@@ -26,6 +26,7 @@ import type {
 	PlaybackSettings
 } from '#lib/validation/schemas.js';
 import type { KindId } from '#lib/media-kinds/registry.js';
+import type { InstallCountStatus } from '#lib/shared/install-count.js';
 
 import type {
 	RootFolder,
@@ -1194,6 +1195,14 @@ export async function getSystemStatus() {
 
 export async function updateInstallCount(enabled: boolean) {
 	return apiPut('/api/system/install-count', { enabled });
+}
+
+export async function updateInstallCountId(idEnabled: boolean): Promise<InstallCountStatus> {
+	const response = await apiPut<{ status?: InstallCountStatus }>('/api/system/install-count/id', {
+		idEnabled
+	});
+	if (!response.status) throw new Error('No install count status returned');
+	return response.status;
 }
 
 export async function getGithubRelease() {

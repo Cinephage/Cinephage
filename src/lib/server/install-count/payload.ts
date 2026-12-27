@@ -24,11 +24,19 @@ export function installAge(installedAt: Date | null, now: Date): InstallAge {
 	return '0-1w';
 }
 
-export function buildPayload(installedAt: Date | null, now: Date): InstallCountPayload {
-	return {
+export function buildPayload(
+	installedAt: Date | null,
+	now: Date,
+	installId?: string | null
+): InstallCountPayload {
+	const payload: InstallCountPayload = {
 		// The build that runs, not the release announced to the gateway.
 		version: countedVersion(resolveAppVersion()),
 		install: installKind(),
 		age: installAge(installedAt, now)
 	};
+	if (installId) {
+		payload.install_id = installId;
+	}
+	return payload;
 }

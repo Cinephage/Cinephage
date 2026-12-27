@@ -1,6 +1,6 @@
 /**
- * The anonymous weekly count of installs: what is sent, and what the
- * administrator is shown before agreeing to it.
+ * The weekly install telemetry: what is sent, and what the administrator is
+ * shown before agreeing to it.
  */
 
 export type InstallKind = 'docker' | 'unraid' | 'proxmox' | 'other';
@@ -11,6 +11,12 @@ export interface InstallCountPayload {
 	version: string;
 	install: InstallKind;
 	age: InstallAge;
+	/**
+	 * Only present after the administrator separately turns on the
+	 * installation ID. It is generated locally and is not the Cinephage
+	 * Network install ID.
+	 */
+	install_id?: string;
 }
 
 export interface InstallCountStatus {
@@ -19,4 +25,6 @@ export interface InstallCountStatus {
 	/** What the next message would contain. */
 	payload: InstallCountPayload;
 	lastSentAt: string | null;
+	/** The random installation ID switch, separate from the count consent. */
+	idEnabled: boolean;
 }

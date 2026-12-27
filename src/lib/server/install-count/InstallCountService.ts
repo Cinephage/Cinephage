@@ -1,17 +1,24 @@
 /**
  * Counts this install once a week, if an administrator agreed.
  *
- * The message carries no identifier: the install remembers on its own that it
- * was counted this week, so the gateway only ever adds one to a total.
+ * The base message carries no identifier. Separately, an administrator can
+ * turn on a random installation ID so repeat installs can be recognized. If
+ * the install is registered with Cinephage Network, the API records which ID
+ * belongs to that install. The ID is generated locally and is not the
+ * Cinephage Network install ID.
  */
 
+import { randomUUID } from 'node:crypto';
 import { eq, min } from 'drizzle-orm';
 import { z } from 'zod';
 import { createChildLogger } from '#lib/logging/index.js';
 import { db } from '#lib/server/db/index.js';
 import { settings, user } from '#lib/server/db/schema.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
+import { getCinephageCore } from '#lib/server/cinephage/core/CinephageCore.js';
+import { getCinephageSettingsService } from '#lib/server/cinephage/settings/CinephageSettingsService.js';
 import type { InstallCountStatus } from '#lib/shared/install-count.js';
+import { InstallCountOptionError, type InstallCountOptionErrorCode } from './errors.js';
 import { buildPayload } from './payload.js';
 
 const logger = createChildLogger({ module: 'InstallCount', logDomain: 'system' });
@@ -21,6 +28,10 @@ const COUNT_URL = 'https://api.cinephage.net/api/v1/count';
 // Two rows, so that a message ending just after a "no" cannot overwrite it.
 const ANSWER_KEY = 'install_count_enabled';
 const PROGRESS_KEY = 'install_count_progress';
+const ID_ENABLED_KEY = 'install_count_id_enabled';
+const ID_KEY = 'install_count_id';
+
+const TELEMETRY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -33,6 +44,8 @@ const progressSchema = z.object({
 	nextAt: z.number()
 });
 type Progress = z.infer<typeof progressSchema>;
+
+export type { InstallCountOptionErrorCode };
 
 /** Monday 00:00 UTC of the week, as the gateway counts them. */
 function weekStart(now: Date): Date {
@@ -52,6 +65,10 @@ async function writeSetting(key: string, value: string): Promise<void> {
 		.insert(settings)
 		.values({ key, value })
 		.onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+async function deleteSetting(key: string): Promise<void> {
+	await db.delete(settings).where(eq(settings.key, key));
 }
 
 async function getAnswer(): Promise<boolean | null> {
@@ -80,17 +97,108 @@ async function getInstalledAt(): Promise<Date | null> {
 	return date && !Number.isNaN(date.getTime()) ? date : null;
 }
 
+interface TelemetryState {
+	/** The random installation ID switch, turned on only after a separate opt-in. */
+	idEnabled: boolean;
+	/** The stored random ID, present only while idEnabled is true. */
+	id: string | null;
+}
+
+function readTelemetryId(raw: string | null): string | null {
+	if (!raw || !TELEMETRY_ID_PATTERN.test(raw)) return null;
+	return raw.toLowerCase();
+}
+
+async function getTelemetryState(): Promise<TelemetryState> {
+	const [idEnabledRaw, idRaw] = await Promise.all([
+		readSetting(ID_ENABLED_KEY),
+		readSetting(ID_KEY)
+	]);
+	const id = readTelemetryId(idRaw);
+	return { idEnabled: idEnabledRaw === 'true' && id !== null, id };
+}
+
+async function isNetworkRegistered(): Promise<boolean> {
+	try {
+		const config = await getCinephageSettingsService().getConfig();
+		return config.installKey.registered;
+	} catch (error) {
+		logger.debug({ err: error }, 'Could not read Cinephage Network registration state');
+		return false;
+	}
+}
+
+/**
+ * Record the ID against this install's Cinephage Network registration when
+ * one exists. Best effort: telemetry still goes out without it, and the next
+ * weekly send tries again.
+ */
+async function recordTelemetryInstallIfRegistered(telemetryId: string): Promise<void> {
+	if (!(await isNetworkRegistered())) return;
+	try {
+		await getCinephageCore().recordTelemetryInstall(telemetryId);
+	} catch (error) {
+		logger.debug({ err: error }, 'Could not record the telemetry installation ID');
+	}
+}
+
+async function clearTelemetryInstallIfRegistered(): Promise<void> {
+	if (!(await isNetworkRegistered())) return;
+	try {
+		await getCinephageCore().clearTelemetryInstall();
+	} catch (error) {
+		logger.debug({ err: error }, 'Could not clear the recorded telemetry installation ID');
+	}
+}
+
 export async function getInstallCountStatus(now = new Date()): Promise<InstallCountStatus> {
-	const [enabled, progress, installedAt] = await Promise.all([
+	const [enabled, progress, installedAt, telemetry] = await Promise.all([
 		getAnswer(),
 		getProgress(),
-		getInstalledAt()
+		getInstalledAt(),
+		getTelemetryState()
 	]);
-	return { enabled, payload: buildPayload(installedAt, now), lastSentAt: progress.sentAt };
+	return {
+		enabled,
+		payload: buildPayload(installedAt, now, telemetry.idEnabled ? telemetry.id : null),
+		lastSentAt: progress.sentAt,
+		idEnabled: telemetry.idEnabled
+	};
 }
 
 export async function setInstallCountEnabled(enabled: boolean): Promise<void> {
 	await writeSetting(ANSWER_KEY, String(enabled));
+}
+
+/**
+ * Turn on the installation ID sent with the weekly message. This is a
+ * separate opt-in from the count itself; requires an answered "yes".
+ */
+export async function setInstallCountIdEnabled(enabled: boolean): Promise<void> {
+	const telemetry = await getTelemetryState();
+
+	if (enabled) {
+		if ((await getAnswer()) !== true) {
+			throw new InstallCountOptionError(
+				'count_not_enabled',
+				'Enable the weekly count before turning on the installation ID'
+			);
+		}
+		if (telemetry.idEnabled && telemetry.id) return;
+		const id = randomUUID();
+		await writeSetting(ID_KEY, id);
+		await writeSetting(ID_ENABLED_KEY, 'true');
+		return;
+	}
+
+	// Delete the ID first: once it is gone no future report can match it.
+	await writeSetting(ID_ENABLED_KEY, 'false');
+	await deleteSetting(ID_KEY);
+	if (telemetry.id) {
+		// Best effort cleanup of the API-side record. The deleted ID cannot be
+		// sent again, so a failed cleanup has nothing left to match.
+		void clearTelemetryInstallIfRegistered();
+	}
 }
 
 /** Sends the message when it is due. Returns true when the install was counted. */
@@ -103,10 +211,16 @@ export async function sendInstallCountIfDue(now = new Date()): Promise<boolean> 
 	if (progress.sentWeek === week || now.getTime() < progress.nextAt) return false;
 
 	try {
+		const [installedAt, telemetry] = await Promise.all([getInstalledAt(), getTelemetryState()]);
+		if (telemetry.idEnabled && telemetry.id) {
+			await recordTelemetryInstallIfRegistered(telemetry.id);
+		}
 		const response = await fetch(process.env.CINEPHAGE_COUNT_URL || COUNT_URL, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(buildPayload(await getInstalledAt(), now)),
+			body: JSON.stringify(
+				buildPayload(installedAt, now, telemetry.idEnabled ? telemetry.id : null)
+			),
 			redirect: 'error',
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 		});
