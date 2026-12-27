@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb } from '../../test/db-helper';
 
 const testDb = createTestDb();
@@ -16,6 +16,7 @@ describe('install ID', () => {
 	beforeEach(() => {
 		testDb.sqlite.prepare('DELETE FROM settings').run();
 	});
+	afterAll(() => destroyTestDb(testDb));
 
 	it('mints an ID once and keeps returning the same one', async () => {
 		expect(await getInstallId()).toBeNull();

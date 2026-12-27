@@ -95,11 +95,6 @@
 		const omittedText = m.installCount_omitted();
 
 		const fixedRow = (label: string, text: string): PreviewRow => ({ label, value: text });
-		const textRow = (label: string, text: string | null | undefined): PreviewRow => ({
-			label,
-			value: text || none,
-			muted: !text
-		});
 		const optionalTextRow = (
 			key: TelemetryOmittableField,
 			label: string,
