@@ -188,7 +188,7 @@ export async function buildQueue(appName: ArrAppName, options: QueueQueryOptions
 
 /**
  * One record per episode of a download, each with the size of the whole, as
- * Sonarr v3 lists a pack. A client that asks for a series (Silo) picks the
+ * Sonarr v3 lists a pack. A client that asks for a series picks the
  * records of the seasons and episodes it wants. A single record would name
  * only the first episode, and no season when the pack holds several.
  */

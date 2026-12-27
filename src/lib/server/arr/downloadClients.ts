@@ -81,7 +81,7 @@ export async function buildDownloadClients(): Promise<Record<string, unknown>[]>
 
 /**
  * `config/downloadclient` - how downloads are handled once the client is done
- * with them. Silo reads `autoRedownloadFailed` to tell whether a request whose
+ * with them. Clients read `autoRedownloadFailed` to tell whether a request whose
  * download failed is still being worked on. Field set of
  * DownloadClientConfigResource; Cinephage has no such settings, so these are
  * the values of what it does.

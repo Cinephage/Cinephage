@@ -219,7 +219,7 @@ async function searchMissingEpisodesOfSeries(seriesArrIds: number[]): Promise<vo
 
 /**
  * SeasonSearch: the monitored, aired episodes of one season that have no file,
- * as in real Sonarr. Silo sends it for each season it requests of a series
+ * as in real Sonarr. Request apps send it for each season they want of a series
  * that is already in the library. The missing search leaves specials out, so
  * those of a requested season 0 are searched one by one.
  */

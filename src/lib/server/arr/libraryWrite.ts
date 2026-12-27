@@ -464,7 +464,7 @@ export async function deleteSeriesFromArr(
  * covers single episodes that were unmonitored inside a season that
  * already was monitored.
  *
- * Silo also requests part of a season with this call alone. Sonarr then goes
+ * Some clients also request part of a season with this call alone. Sonarr then goes
  * by the flag of the episode, but here an episode only counts as monitored
  * while its season is (EpisodeMonitoredSpecification), so an unmonitored
  * season is turned on with it. Its other episodes keep their flags.

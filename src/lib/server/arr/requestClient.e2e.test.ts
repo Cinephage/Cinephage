@@ -1,9 +1,9 @@
 /**
- * Replays, against the route handlers and a real database, what Silo's request
- * plugin (silo.requests.arr, in Go) does to have a movie, a series or further
+ * Replays, against the route handlers and a real database, what a
+ * request app with typed structs does to have a movie, a series or further
  * seasons of one downloaded, and how it follows them until they are on disk.
  * `submit*` and `check*` take the steps of its client in the same order, and
- * every answer is read the way Go decodes it into the client's structs.
+ * every answer is read the way a typed client decodes it into the client's structs.
  * TMDB and the searches are mocked.
  */
 
@@ -323,7 +323,7 @@ interface QueueItem {
 	size: number;
 	sizeleft: number;
 }
-/** A requested season as Silo numbers it (SeasonDetail); without a date it goes by number. */
+/** A requested season as the client numbers it; without a date it goes by number. */
 interface Requested {
 	number: number;
 	firstAirDate?: string;

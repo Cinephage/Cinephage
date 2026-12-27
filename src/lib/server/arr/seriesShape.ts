@@ -19,7 +19,7 @@ export function deriveSeriesStatus(status: string | null): string {
 
 /**
  * `airDateUtc` of an episode: a full timestamp, where Cinephage only knows the
- * day. Typed clients (Silo, in Go) fail on the whole list when one entry holds
+ * day. Typed clients fail on the whole list when one entry holds
  * a bare date.
  */
 export function toAirDateUtc(airDate: string | null): string | null {
