@@ -5,6 +5,7 @@
  * All filtering and scoring is handled by the ScoringProfile.
  */
 
+import { newDefaultScores } from './built-in-scores.js';
 import type { ParsedRelease, Resolution, Source } from '../indexers/parser/types.js';
 import { RESOLUTION_ORDER } from '../indexers/parser/types.js';
 import { db } from '../db/index.js';
@@ -187,6 +188,7 @@ export class QualityFilter {
 	/**
 	 * Seed and sync default scoring profiles to database.
 	 * Built-in profiles are seeded with code defaults; user-customized fields are preserved.
+	 * Scores that came with an update are only offered, see `newDefaultScores`.
 	 * Custom profiles that happen to share an ID are skipped.
 	 */
 	async seedDefaultScoringProfiles(): Promise<void> {
@@ -202,7 +204,14 @@ export class QualityFilter {
 			if (existing && existing.isBuiltIn) {
 				const codeFormatScores = profile.formatScores ?? {};
 				const dbFormatScores = existing.formatScores ?? {};
-				const mergedFormatScores = { ...codeFormatScores, ...dbFormatScores };
+				const hasScores = Object.keys(dbFormatScores).length > 0;
+				const offered = Object.keys(newDefaultScores(codeFormatScores, dbFormatScores)).length;
+				if (hasScores && offered > 0) {
+					logger.info(
+						{ profileId: profile.id, offered },
+						'New format scores are available for a built-in profile, waiting for an admin'
+					);
+				}
 
 				// upgradesAllowed, preventDowngrades, minScore, upgradeUntilScore and
 				// minScoreIncrement are user-editable on built-in profiles, so they are
@@ -214,7 +223,7 @@ export class QualityFilter {
 						description: profile.description ?? null,
 						tags: profile.tags ?? [],
 						resolutionOrder: profile.resolutionOrder ?? null,
-						formatScores: mergedFormatScores,
+						formatScores: hasScores ? dbFormatScores : codeFormatScores,
 						allowedProtocols: profile.allowedProtocols ?? null,
 						minResolution: (profile.minResolution as string | null) ?? null,
 						maxResolution: (profile.maxResolution as string | null) ?? null,
@@ -510,6 +519,7 @@ export class QualityFilter {
 			excludedSources: (row.excludedSources as Source[] | null) ?? null,
 			allowedProtocols: row.allowedProtocols ?? ['torrent', 'usenet'],
 			formatScores: row.formatScores ?? {},
+			acceptedFormatIds: row.acceptedFormatIds ?? [],
 			requiredFormats: row.requiredFormats ?? [],
 			allowedIndexerIds: row.allowedIndexerIds ?? null
 		};

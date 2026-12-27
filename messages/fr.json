@@ -2748,6 +2748,8 @@
 	"setupAssistant_folders_error_overlap": "Ce dossier contient un autre dossier de la bibliothèque, ou se trouve dedans. Choisissez-en un séparé.",
 	"setupAssistant_folders_found": "Déjà là : ses fichiers apparaîtront dans votre bibliothèque.",
 	"setupAssistant_folders_intro": "Cinephage crée ces dossiers pour vous. Si vous en avez déjà, choisissez-les : vos fichiers restent où ils sont.",
+	"setupAssistant_folders_monitorFound": "Surveiller les films et séries déjà présents dans ces dossiers",
+	"setupAssistant_folders_monitorFoundHint": "Cinephage cherche alors leurs épisodes manquants et de meilleures versions, et les télécharge. Décochez pour les laisser tels quels. Ce que vous ajouterez ensuite dans ces dossiers partira du même choix ; vous pouvez le changer pour chaque titre, ou dans les réglages des dossiers racine.",
 	"setupAssistant_folders_noneSelected": "Cochez au moins un type et donnez un dossier à chacun.",
 	"setupAssistant_folders_pathLabel": "Dossier pour {kind}",
 	"setupAssistant_folders_save": "Utiliser ces dossiers",
@@ -3657,5 +3659,17 @@
 	"seerrImport_unnamedBefore": "Demandes importées auparavant et encore affichées avec leur numéro TMDB : {count}. L'import recherche à nouveau leurs noms, si TMDB est configuré.",
 	"seerrImport_named": "Noms ajoutés : {count}",
 	"seerrImport_unnamed": "Demandes encore affichées avec leur numéro TMDB : {count}",
-	"seerrImport_confirmNames": "Demandes importées auparavant dont le nom sera recherché : {count}."
+	"seerrImport_confirmNames": "Demandes importées auparavant dont le nom sera recherché : {count}.",
+	"profiles_newScores_title": "Nouveaux scores de formats pour {name}",
+	"profiles_newScores_description": "Cette mise à jour apporte des scores pour des formats que ce profil ne note pas encore. Rien ne change avant votre choix. Si vous les ajoutez, ils comptent pour les nouveaux téléchargements ; à eux seuls, ils ne remplacent jamais de fichiers de votre bibliothèque.",
+	"profiles_newScores_show": "Afficher les scores ({count})",
+	"profiles_newScores_accept": "Ajouter les scores",
+	"profiles_newScores_decline": "Les laisser à 0",
+	"profiles_newScores_banned": "Jamais accepté",
+	"profiles_newScores_failed": "Impossible d'enregistrer votre choix",
+	"library_cancelDownloads_title": "Annuler les téléchargements en cours ?",
+	"library_cancelDownloads_message": "Plus suivi, mais encore en cours de téléchargement. Annuler supprime aussi ce qui est déjà téléchargé.",
+	"library_cancelDownloads_confirm": "Annuler les téléchargements",
+	"library_cancelDownloads_keep": "Continuer à télécharger",
+	"library_cancelDownloads_failed": "Certains téléchargements n'ont pas pu être annulés"
 }

@@ -184,6 +184,16 @@ function seasonRow(n: number) {
 		.find((s) => s.seasonNumber === n);
 }
 
+function monitoredEpisodeKeys() {
+	return testDb.db
+		.select()
+		.from(episodes)
+		.all()
+		.filter((e) => e.monitored)
+		.map((e) => `${e.seasonNumber}x${e.episodeNumber}`)
+		.sort();
+}
+
 describe('addSeriesToLibrary', () => {
 	it('creates the series, seasons, and episodes under default ordering', async () => {
 		const result = await addSeriesToLibrary({ ...baseInput });
@@ -227,6 +237,43 @@ describe('addSeriesToLibrary', () => {
 		expect(monitored).toHaveLength(2);
 		expect(monitored.every((e) => e.seasonNumber === 2)).toBe(true);
 	});
+
+	it('monitors nothing when every season is unticked', async () => {
+		await addSeriesToLibrary({ ...baseInput, monitorType: 'all', monitoredSeasons: [] });
+
+		expect(testDb.db.select().from(seasons).all()).toHaveLength(2);
+		expect(monitoredEpisodeKeys()).toEqual([]);
+		expect(seasonRow(1)?.monitored).toBe(false);
+	});
+
+	it.each([
+		{ monitorType: 'future', monitoredSeasons: [1, 2], expected: ['2x2'] },
+		{ monitorType: 'recent', monitoredSeasons: [1, 2], expected: ['2x1', '2x2'] },
+		{ monitorType: 'pilot', monitoredSeasons: [1, 2], expected: ['1x1'] },
+		{ monitorType: 'future', monitoredSeasons: [1], expected: [] },
+		{ monitorType: 'all', monitoredSeasons: [2], expected: ['2x1', '2x2'] }
+	] as const)(
+		'monitors the $monitorType episodes of the ticked seasons $monitoredSeasons',
+		async ({ monitorType, monitoredSeasons, expected }) => {
+			const inDays = (days: number) =>
+				new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+			tmdbMock.tmdb.getSeason.mockImplementation(async (_id: number, season: number) => {
+				const { episodes: listed } = seasonEpisodes(season);
+				if (season === 2) {
+					listed[0].air_date = inDays(-10);
+					listed[1].air_date = inDays(10);
+				}
+				return { episodes: listed };
+			});
+			await addSeriesToLibrary({
+				...baseInput,
+				monitorType,
+				monitoredSeasons: [...monitoredSeasons]
+			});
+
+			expect(monitoredEpisodeKeys()).toEqual(expected);
+		}
+	);
 
 	it('monitors all picked-episode seasons even when they are not listed', async () => {
 		await addSeriesToLibrary({

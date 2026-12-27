@@ -162,7 +162,7 @@ const DEBRID_CANONICAL_ENDPOINTS: Record<string, { host: string; port: number }>
  * Clients that authenticate with an API key carried in the password column,
  * rather than a user/password pair.
  */
-function usesPasswordAsApiKey(implementation: string): boolean {
+export function usesPasswordAsApiKey(implementation: string): boolean {
 	return implementation === 'sabnzbd' || implementation === 'slskd';
 }
 

@@ -69,7 +69,7 @@
 <SettingsSection title={m.arrImport_folders()} description={m.arrImport_foldersHelp({ app })}>
 	<ul class="divide-y divide-base-content/10">
 		{#each preview.folders as folder (folder.path)}
-			{@const choice = folders.find(({ path }) => path === folder.path)}
+			{const choice = $derived(folders.find(({ path }) => path === folder.path))}
 			<li class="py-2">
 				{#if choice}
 					<FormCheckbox
@@ -121,7 +121,7 @@
 <SettingsSection title={m.arrImport_profiles()} description={m.arrImport_profilesHelp()}>
 	<ul class="divide-y divide-base-content/10">
 		{#each preview.profiles as profile (profile.id)}
-			{@const choice = profiles.find(({ id }) => id === profile.id)}
+			{const choice = $derived(profiles.find(({ id }) => id === profile.id))}
 			<li class="py-1">
 				{#if choice}
 					<FormCheckbox
@@ -157,7 +157,7 @@
 <SettingsSection title={m.arrImport_clients()} description={m.arrImport_clientsHelp({ app })}>
 	<ul class="divide-y divide-base-content/10">
 		{#each preview.clients as client (client.id)}
-			{@const choice = clients.find(({ id }) => id === client.id)}
+			{const choice = $derived(clients.find(({ id }) => id === client.id))}
 			<li class="py-1">
 				{#if choice}
 					<FormCheckbox

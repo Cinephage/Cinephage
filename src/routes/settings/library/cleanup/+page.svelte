@@ -252,7 +252,7 @@
 {/if}
 
 {#if previewing}
-	{@const { rule, enable: canEnable } = previewing}
+	{const { rule, enable: canEnable } = $derived(previewing)}
 	<CleanupPreviewModal
 		{rule}
 		saving={busy}

@@ -505,22 +505,28 @@
 
 		<div class="join w-full sm:w-auto">
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'all'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.status === 'all' }
+				]}
 				onclick={() => updateFilter('status', 'all')}
 			>
 				{m.common_all()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'enabled'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.status === 'enabled' }
+				]}
 				onclick={() => updateFilter('status', 'enabled')}
 			>
 				{m.common_enabled()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'disabled'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-active': filters.status === 'disabled' }
+				]}
 				onclick={() => updateFilter('status', 'disabled')}
 			>
 				{m.common_disabled()}

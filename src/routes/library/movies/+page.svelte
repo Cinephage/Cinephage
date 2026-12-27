@@ -708,10 +708,10 @@
 			{#if viewPreferences.isReady}
 				<div class="animate-in fade-in slide-in-from-bottom-4 duration-500">
 					{#if data.uniqueCollections.length > 0 && viewPreferences.groupByCollection}
-						{@const collectionGroups = groupMoviesByCollection(filteredMovies)}
+						{const collectionGroups = $derived(groupMoviesByCollection(filteredMovies))}
 						{#each collectionGroups as group (group.name ?? '__none__')}
-							{@const fileCount = group.movies.filter((mv) => mv.hasFile).length}
-							{@const monitoredCount = group.movies.filter((mv) => mv.monitored).length}
+							{const fileCount = $derived(group.movies.filter((mv) => mv.hasFile).length)}
+							{const monitoredCount = $derived(group.movies.filter((mv) => mv.monitored).length)}
 							<div class="mb-8">
 								<div class="flex items-center">
 									<button
@@ -834,7 +834,7 @@
 		id="movies-monitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance={stayOnPage}
+		{@attach (form) => enhance(form, stayOnPage).destroy}
 		class="hidden"
 		aria-hidden="true"
 	>
@@ -845,7 +845,7 @@
 		id="movies-unmonitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance={stayOnPage}
+		{@attach (form) => enhance(form, stayOnPage).destroy}
 		class="hidden"
 		aria-hidden="true"
 	>

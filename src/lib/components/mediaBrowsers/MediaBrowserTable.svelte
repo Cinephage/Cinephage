@@ -257,7 +257,7 @@
 				{/if}
 
 				{#if getPluginBadge(server)}
-					{@const badge = getPluginBadge(server)}
+					{const badge = $derived(getPluginBadge(server))}
 					{#if badge}
 						<span class="badge badge-sm {badge.class}" title={badge.label}>{badge.label}</span>
 					{/if}
@@ -473,7 +473,7 @@
 								<span class="text-base-content/50">{m.common_na()}</span>
 							{/if}
 							{#if getPluginBadge(server)}
-								{@const badge = getPluginBadge(server)}
+								{const badge = $derived(getPluginBadge(server))}
 								{#if badge}
 									<div class="mt-1">
 										<span class="badge badge-sm {badge.class}" title={badge.label}>

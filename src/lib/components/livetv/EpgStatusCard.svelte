@@ -109,15 +109,14 @@
 
 			<!-- Per-account breakdown (collapsible) -->
 			{#if status.accounts && status.accounts.length > 0}
-				<div class="collapse mt-3 bg-base-100" class:collapse-open={detailsOpen}>
+				<div class={['collapse mt-3 bg-base-100', { 'collapse-open': detailsOpen }]}>
 					<button
 						class="collapse-title flex items-center justify-between px-3 py-2 text-sm font-medium"
 						onclick={() => (detailsOpen = !detailsOpen)}
 					>
 						<span>{m.livetv_epgStatus_accountDetails({ count: status.accounts.length })}</span>
 						<svg
-							class="h-4 w-4 transition-transform"
-							class:rotate-180={detailsOpen}
+							class={['h-4 w-4 transition-transform', { 'rotate-180': detailsOpen }]}
 							fill="none"
 							viewBox="0 0 24 24"
 							stroke="currentColor"

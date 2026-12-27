@@ -36,7 +36,7 @@
 	});
 </script>
 
-<tr class="hover" class:opacity-60={downloaded}>
+<tr class={['hover', { 'opacity-60': downloaded }]}>
 	<!-- Language -->
 	<td>
 		<SubtitleBadge

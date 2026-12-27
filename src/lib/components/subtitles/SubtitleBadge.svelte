@@ -72,9 +72,10 @@
 </script>
 
 <span
-	class="badge gap-0.5 badge-outline {sizeClasses[size]}"
-	class:badge-secondary={isForced}
-	class:badge-info={isHearingImpaired && !isForced}
+	class={[
+		`badge gap-0.5 badge-outline ${sizeClasses[size] ?? ''}`,
+		{ 'badge-secondary': isForced, 'badge-info': isHearingImpaired && !isForced }
+	]}
 	title={showTooltip ? tooltip : undefined}
 >
 	{displayCode}

@@ -159,7 +159,7 @@
 				{/if}
 			</button>
 			{#if data.servers?.length > 0}
-				{@const enabledServerCount = data.servers.filter((s) => s.enabled).length}
+				{const enabledServerCount = $derived(data.servers.filter((s) => s.enabled).length)}
 				<button
 					type="button"
 					class="btn gap-2 btn-outline btn-sm"

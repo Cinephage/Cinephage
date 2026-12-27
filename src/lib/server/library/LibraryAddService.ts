@@ -10,14 +10,15 @@
  */
 
 import { db } from '#lib/server/db/index.js';
-import { rootFolders, series } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
+import { episodes, movies, rootFolders, series } from '#lib/server/db/schema.js';
+import { and, eq, ne } from 'drizzle-orm';
 import { tmdb } from '#lib/server/tmdb.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
 import { searchOnAdd } from './searchOnAdd.js';
 import { SearchWorker, workerManager } from '#lib/server/workers/index.js';
 import { ValidationError, NotFoundError, ExternalServiceError } from '#lib/errors/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { todayDateString } from '#lib/utils/format.js';
 import { getEffectiveAnimeRootFolderEnforcement } from './anime-root-enforcement-settings.js';
 import { evaluateIndexerSearchAvailability } from '#lib/server/indexers/search/availability.js';
 import { resolveAllowedIndexerIds } from '#lib/server/indexers/search/profile-indexer-filter.js';
@@ -248,6 +249,14 @@ export async function triggerMovieSearch(params: {
 		return { triggered: false, searchWarning: availability.message };
 	}
 
+	// Adding a movie unmonitored with a search asks for one search now. A
+	// monitored one that is switched off while the search runs is let go.
+	const movieRow = await db.query.movies.findFirst({
+		where: eq(movies.id, movieId),
+		columns: { monitored: true }
+	});
+	const bypassMonitoring = !movieRow?.monitored;
+
 	const worker = new SearchWorker({
 		mediaType: 'movie',
 		mediaId: movieId,
@@ -261,7 +270,7 @@ export async function triggerMovieSearch(params: {
 				title,
 				year,
 				scoringProfileId,
-				bypassMonitoring: true
+				bypassMonitoring
 			});
 			return {
 				searched: 1,
@@ -292,7 +301,7 @@ export async function triggerMovieSearch(params: {
 				title,
 				year,
 				scoringProfileId,
-				bypassMonitoring: true
+				bypassMonitoring
 			})
 			.catch((e: unknown) => {
 				logger.warn(
@@ -344,8 +353,8 @@ export async function triggerSeriesSearch(params: {
 
 	async function runSeriesSearch(): Promise<{ searched: number; found: number; grabbed: number }> {
 		const result = await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, { episodeIds });
-		// The series-wide fallback below ignores monitoring, so it could grab
-		// seasons outside the limit. Monitoring picks up what airs later.
+		// The series-wide fallback below knows no limit, so it could grab
+		// seasons outside of it. Monitoring picks up what airs later.
 		if (episodeIds || result.summary.searched > 0) {
 			return {
 				searched: result.summary.searched,
@@ -354,9 +363,21 @@ export async function triggerSeriesSearch(params: {
 			};
 		}
 
-		// No aired episodes found (e.g. newly-added series where all episodes are
-		// future-dated). Fall back to a broader series/pack search so the user
-		// gets a result even before individual episodes have aired.
+		// Nothing to look for in a series that has aired: what is missing is not
+		// monitored, and must not be downloaded.
+		const regular = await db.query.episodes.findMany({
+			where: and(eq(episodes.seriesId, seriesId), ne(episodes.seasonNumber, 0)),
+			columns: { airDate: true, monitored: true }
+		});
+		const today = todayDateString();
+		const hasAired = regular.some((ep) => !!ep.airDate && ep.airDate <= today);
+		if (hasAired || !regular.some((ep) => ep.monitored)) {
+			return { searched: 0, found: 0, grabbed: 0 };
+		}
+
+		// A new series where all episodes are future-dated. Fall back to a broader
+		// series/pack search so the user gets a result even before individual
+		// episodes have aired.
 		logger.info(
 			{ seriesId, tmdbId, title },
 			'[LibraryAddService] No aired episodes for search-on-add; falling back to series-level search'
@@ -372,8 +393,7 @@ export async function triggerSeriesSearch(params: {
 			imdbId: seriesData.imdbId,
 			title: seriesData.title,
 			year: seriesData.year ?? undefined,
-			scoringProfileId: seriesData.scoringProfileId ?? undefined,
-			bypassMonitoring: true
+			scoringProfileId: seriesData.scoringProfileId ?? undefined
 		});
 		return {
 			searched: 1,

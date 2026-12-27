@@ -41,7 +41,7 @@
 		</thead>
 		<tbody>
 			{#each tracks as track (track.id)}
-				{@const availability = trackAvailability(track)}
+				{const availability = $derived(trackAvailability(track))}
 				<tr class="border-base-content/5 hover:bg-base-200/40">
 					<td class="text-right font-mono text-xs text-base-content/40">
 						{#if track.trackNumber === null}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { fade, fly } from 'svelte/transition';
 	import FilterPanel from './FilterPanel.svelte';
 	import type { FacetGroupView, FacetValue } from '#lib/filters/types.js';
@@ -42,7 +43,7 @@
 	<!-- Drawer -->
 	<div
 		class="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col bg-base-100 shadow-2xl"
-		use:dismissable={{ onDismiss: close, lockScroll: true }}
+		{@attach fromAction(dismissable, () => ({ onDismiss: close, lockScroll: true }))}
 		transition:fly={{ x: '100%', duration: 300, opacity: 1 }}
 	>
 		<!-- Header -->

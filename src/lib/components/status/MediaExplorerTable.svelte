@@ -112,8 +112,8 @@
 	<!-- Mobile: Card View -->
 	<div class="space-y-3 lg:hidden">
 		{#each items as item (item.id)}
-			{@const qualityBadges = getQualityBadges(item)}
-			{@const progress = getEpisodeProgress(item)}
+			{const qualityBadges = $derived(getQualityBadges(item))}
+			{const progress = $derived(getEpisodeProgress(item))}
 			<a href={getDetailUrl(item)} class="block">
 				<div class="rounded-xl bg-base-200 p-3 transition-colors hover:bg-base-300">
 					<div class="flex items-start gap-3">
@@ -344,12 +344,12 @@
 			</thead>
 			<tbody>
 				{#each items as item (item.id)}
-					{@const qualityBadges = getQualityBadges(item)}
-					{@const progress = getEpisodeProgress(item)}
-					{@const addedRel = item.addedAt ? formatRelativeDate(item.addedAt) : null}
-					{@const lastPlayedRel = item.lastPlayedDate
-						? formatRelativeDate(item.lastPlayedDate)
-						: null}
+					{const qualityBadges = $derived(getQualityBadges(item))}
+					{const progress = $derived(getEpisodeProgress(item))}
+					{const addedRel = $derived(item.addedAt ? formatRelativeDate(item.addedAt) : null)}
+					{const lastPlayedRel = $derived(
+						item.lastPlayedDate ? formatRelativeDate(item.lastPlayedDate) : null
+					)}
 					<tr class="transition-colors hover:bg-base-200/60">
 						<td>
 							{#if item.mediaType === 'music'}

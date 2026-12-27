@@ -526,27 +526,30 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<span class="mr-1 text-sm text-base-content/60">{m.settings_naming_rename_filter()}:</span>
 				<button
-					class="btn gap-1 btn-sm"
-					class:btn-primary={mediaTypeFilter === 'all'}
-					class:btn-ghost={mediaTypeFilter !== 'all'}
+					class={[
+						'btn gap-1 btn-sm',
+						{ 'btn-primary': mediaTypeFilter === 'all', 'btn-ghost': mediaTypeFilter !== 'all' }
+					]}
 					onclick={() => (mediaTypeFilter = 'all')}
 				>
 					<Files class="h-4 w-4" />
 					{m.common_all()}
 				</button>
 				<button
-					class="btn gap-1 btn-sm"
-					class:btn-primary={mediaTypeFilter === 'movie'}
-					class:btn-ghost={mediaTypeFilter !== 'movie'}
+					class={[
+						'btn gap-1 btn-sm',
+						{ 'btn-primary': mediaTypeFilter === 'movie', 'btn-ghost': mediaTypeFilter !== 'movie' }
+					]}
 					onclick={() => (mediaTypeFilter = 'movie')}
 				>
 					<Film class="h-4 w-4" />
 					{m.common_movies()}
 				</button>
 				<button
-					class="btn gap-1 btn-sm"
-					class:btn-primary={mediaTypeFilter === 'tv'}
-					class:btn-ghost={mediaTypeFilter !== 'tv'}
+					class={[
+						'btn gap-1 btn-sm',
+						{ 'btn-primary': mediaTypeFilter === 'tv', 'btn-ghost': mediaTypeFilter !== 'tv' }
+					]}
 					onclick={() => (mediaTypeFilter = 'tv')}
 				>
 					<Tv class="h-4 w-4" />
@@ -586,8 +589,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'willChange'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'willChange' }]}
 				onclick={() => (activeTab = 'willChange')}
 			>
 				<FileEdit class="h-4 w-4" />
@@ -597,8 +599,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'alreadyCorrect'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'alreadyCorrect' }]}
 				onclick={() => (activeTab = 'alreadyCorrect')}
 			>
 				<FileCheck class="h-4 w-4" />
@@ -608,8 +609,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'collisions'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'collisions' }]}
 				onclick={() => (activeTab = 'collisions')}
 			>
 				<AlertTriangle class="h-4 w-4" />
@@ -621,8 +621,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'errors'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'errors' }]}
 				onclick={() => (activeTab = 'errors')}
 			>
 				<FileWarning class="h-4 w-4" />
@@ -667,10 +666,14 @@
 				{#if activeTab === 'willChange'}
 					<!-- Will Change Card -->
 					<div
-						class="card bg-base-200 transition-all duration-200 hover:bg-base-300"
-						class:ring-2={selectedIds.has(item.fileId)}
-						class:ring-primary={selectedIds.has(item.fileId)}
-						class:shadow-md={selectedIds.has(item.fileId)}
+						class={[
+							'card bg-base-200 transition-all duration-200 hover:bg-base-300',
+							{
+								'ring-2': selectedIds.has(item.fileId),
+								'ring-primary': selectedIds.has(item.fileId),
+								'shadow-md': selectedIds.has(item.fileId)
+							}
+						]}
 						onclick={() => toggleSelect(item.fileId)}
 						onkeydown={(e) => handleCardKeydown(e, item.fileId)}
 						role="checkbox"

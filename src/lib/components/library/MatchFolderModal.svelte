@@ -238,8 +238,9 @@
 				</p>
 				<div class="max-h-48 space-y-1 overflow-y-auto rounded-lg bg-base-200 p-2">
 					{#each matchPreview.slice(0, 10) as item, index (`${item.file}-${index}`)}
-						{@const resolvedSeason =
-							item.season ?? (seasonOverride !== null ? seasonOverride : undefined)}
+						{const resolvedSeason = $derived(
+							item.season ?? (seasonOverride !== null ? seasonOverride : undefined)
+						)}
 						<div class="flex items-center justify-between rounded bg-base-300/50 px-2 py-1 text-sm">
 							<span class="flex-1 truncate" title={item.file}>{item.file}</span>
 							{#if resolvedSeason !== undefined && item.episode !== undefined}

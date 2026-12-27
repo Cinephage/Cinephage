@@ -87,6 +87,7 @@ vi.mock('#lib/server/library/media-info.js', async (importOriginal) => ({
 }));
 
 const { getDownloadMonitor } = await import('./DownloadMonitorService');
+const { acquisitionService } = await import('#lib/server/acquisition/AcquisitionService.js');
 const { importService } = await import('../import');
 
 const CLIENT_ID = randomUUID();
@@ -253,6 +254,18 @@ async function finishDownload(
 		isAutomatic: true,
 		...row
 	});
+	// The record that a grab makes, and that keeps the row's place.
+	const grab = acquisitionService.createIntent({
+		mediaType: row.seriesId ? 'tv' : 'movie',
+		movieId: row.movieId ?? undefined,
+		seriesId: row.seriesId ?? undefined,
+		episodeIds: row.episodeIds ?? undefined,
+		qualitySlot: row.seriesId ? 'episodes' : 'single',
+		protocol: 'usenet',
+		releaseTitle: row.title,
+		source: 'automatic'
+	});
+	if (grab.ok) acquisitionService.attachQueueId(grab.intentId, id);
 	reported = [
 		{
 			id: `nzo-${id}`,

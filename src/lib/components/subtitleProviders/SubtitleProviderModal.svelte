@@ -390,8 +390,8 @@
 			<!-- Provider List -->
 			<div class="max-h-100 overflow-y-auto rounded-lg border border-base-300">
 				{#each filteredDefinitions() as def (def.implementation)}
-					{@const accessInfo = getAccessTypeInfo(def)}
-					{@const AccessIcon = accessInfo.icon}
+					{const accessInfo = $derived(getAccessTypeInfo(def))}
+					{const AccessIcon = $derived(accessInfo.icon)}
 					<button
 						type="button"
 						class="flex w-full items-center gap-3 border-b border-base-200 p-3 text-left transition-colors last:border-b-0 hover:bg-base-200 sm:gap-4 sm:p-4"
@@ -440,8 +440,8 @@
 	{:else}
 		<!-- Selected provider header (in add mode) -->
 		{#if mode === 'add' && selectedDefinition}
-			{@const selectedAccessInfo = getAccessTypeInfo(selectedDefinition)}
-			{@const SelectedAccessIcon = selectedAccessInfo.icon}
+			{const selectedAccessInfo = $derived(getAccessTypeInfo(selectedDefinition))}
+			{const SelectedAccessIcon = $derived(selectedAccessInfo.icon)}
 			<div class="mb-6 flex items-center justify-between rounded-lg bg-base-200 px-4 py-3">
 				<div class="flex items-center gap-3">
 					<div class="rounded-lg bg-base-300 p-2">

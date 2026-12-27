@@ -2617,8 +2617,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
-						} else if (comparison.languageReason) {
-							wouldGrabReason = comparison.languageReason;
+						} else if (comparison.keptReason) {
+							wouldGrabReason = comparison.keptReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
@@ -3033,8 +3033,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
-						} else if (comparison.languageReason) {
-							wouldGrabReason = comparison.languageReason;
+						} else if (comparison.keptReason) {
+							wouldGrabReason = comparison.keptReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
@@ -3944,7 +3944,8 @@ export class MonitoringSearchService {
 				isAutomatic: options.isAutomatic ?? true,
 				isUpgrade: options.isUpgrade,
 				grabReason: options.grabReason,
-				ignoreAudioGap: this.whyNotForLanguage(options.languageGrabs)
+				ignoreAudioGap: this.whyNotForLanguage(options.languageGrabs),
+				requireMonitored: true
 			}
 		};
 		const result = await (options.dryRun

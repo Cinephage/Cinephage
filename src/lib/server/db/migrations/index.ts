@@ -235,6 +235,7 @@ import { migration_v234 } from './234-add-request-album-identity.js';
 import { migration_v235 } from './235-add-request-deezer-album.js';
 import { migration_v236 } from './236-grab-reason.js';
 import { migration_v237 } from './237-user-hidden-libraries.js';
+import { migration_v238 } from './238-accepted-format-scores.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -470,5 +471,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v234,
 	migration_v235,
 	migration_v236,
-	migration_v237
+	migration_v237,
+	migration_v238
 ];

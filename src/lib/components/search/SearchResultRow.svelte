@@ -459,7 +459,7 @@
 
 				<!-- Seeders/Leechers -->
 				{#if release.protocol === 'torrent'}
-					{@const availability = getTorrentAvailabilityText()}
+					{const availability = $derived(getTorrentAvailabilityText())}
 					{#if availability}
 						<div class="flex items-center gap-1">
 							<ArrowUpCircle size={12} class="text-success" />
@@ -577,13 +577,15 @@
 					<div class="flex flex-wrap gap-2">
 						{#each Object.entries(release.scoringResult.breakdown) as [key, cat] (key)}
 							{#if cat && cat.score !== 0}
-								{@const label =
+								{const label = $derived(
 									key === 'releaseGroupTier'
 										? m.search_group()
-										: key.charAt(0).toUpperCase() + key.slice(1)}
-								{@const scoreClass =
-									cat.score > 0 ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}
-								{@const prefix = cat.score > 0 ? '+' : ''}
+										: key.charAt(0).toUpperCase() + key.slice(1)
+								)}
+								{const scoreClass = $derived(
+									cat.score > 0 ? 'bg-success/10 text-success' : 'bg-error/10 text-error'
+								)}
+								{const prefix = $derived(cat.score > 0 ? '+' : '')}
 								<span
 									class="rounded-full px-2 py-1 text-xs {scoreClass}"
 									title={cat.formats?.length ? cat.formats.join(', ') : undefined}
