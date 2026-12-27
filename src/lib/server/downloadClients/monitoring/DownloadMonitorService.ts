@@ -26,7 +26,19 @@ import {
 	stalledOrphanTracking,
 	deadDownloadSearches
 } from '#lib/server/db/schema.js';
-import { eq, and, or, inArray, not, notInArray, isNull, isNotNull, desc, sql } from 'drizzle-orm';
+import {
+	eq,
+	and,
+	or,
+	inArray,
+	like,
+	not,
+	notInArray,
+	isNull,
+	isNotNull,
+	desc,
+	sql
+} from 'drizzle-orm';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import type { DownloadClientProtocol } from '../DownloadClientManager';
 import { maxAttemptsMessage } from './import-attempts.js';
@@ -73,6 +85,7 @@ import { activityStreamEvents } from '#lib/server/activity/ActivityStreamEvents.
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import {
 	DEAD_TORRENT_RESEARCH_WINDOW_HOURS,
+	USENET_RESEARCH_MAX_PER_ITEM,
 	STALLED_DOWNLOAD_DEFAULTS,
 	parseDeadTorrentSettings
 } from './stalledDownloadDefaults.js';
@@ -229,7 +242,7 @@ const TERMINAL_STATUSES: QueueStatus[] = [...TERMINAL_QUEUE_STATUSES];
 
 type ResearchItem = Pick<
 	typeof downloadQueue.$inferSelect,
-	'title' | 'movieId' | 'seriesId' | 'episodeIds'
+	'id' | 'title' | 'protocol' | 'movieId' | 'seriesId' | 'episodeIds'
 >;
 
 interface ResearchOptions {
@@ -243,6 +256,12 @@ type ResearchPlan = { blockedBy: string } | { search: () => Promise<void> };
 
 const RECENTLY_SEARCHED = `already searched again in the last ${DEAD_TORRENT_RESEARCH_WINDOW_HOURS} hours`;
 const AT_FAILURE_CAP = 'too many failed downloads in a row';
+
+/**
+ * The row in dead_download_searches that counts one search after a failed
+ * usenet download. Not the `#` of importRecoveryKey(): those are counted apart.
+ */
+const usenetSearchKey = (targetKey: string, queueItemId: string) => `${targetKey}@${queueItemId}`;
 
 /**
  * Post-import statuses - items that are imported but still visible in queue (seeding)
@@ -2331,6 +2350,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					// without the blocklist entry the search would only find the release
 					// that just failed again, so that case is left to the scheduled search.
 					if (queueItem.isAutomatic && blocklisted) {
+						await this.resetSearchCooldown(queueItem);
 						this.researchAfterFailure(queueItem, { manual: false });
 					}
 					return;
@@ -3820,7 +3840,13 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			);
 		}
 
-		// Reset search cooldown so scheduled searches pick the media up again
+		await this.resetSearchCooldown(item);
+
+		return true;
+	}
+
+	/** Reset the search cooldown so scheduled searches pick the media up again. */
+	private async resetSearchCooldown(item: typeof downloadQueue.$inferSelect): Promise<void> {
 		try {
 			if (item.movieId) {
 				await db
@@ -3845,8 +3871,6 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				'Failed to reset search cooldown for dead download'
 			);
 		}
-
-		return true;
 	}
 
 	/** Promise of the search started by the last researchAfterFailure (tests await it). */
@@ -3859,7 +3883,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * Automatic (manual = false): at most once per movie/episode per
 	 * DEAD_TORRENT_RESEARCH_WINDOW_HOURS, only for monitored items that are not
 	 * auto-search paused and not at the failure cap, and not while automatic
-	 * search is paused globally.
+	 * search is paused globally. A usenet download has a budget of
+	 * USENET_RESEARCH_MAX_PER_ITEM searches in that window instead of one, and
+	 * the same queue item never uses it twice.
 	 * Manual (the queue's "Mark failed, blocklist and search"): always searches.
 	 *
 	 * Runs in the background: an indexer search can take a minute and must not
@@ -3929,12 +3955,21 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		const selection = await this.selectResearchTargets(item, options);
 		if ('blockedBy' in selection) return selection;
 		let { targets } = selection;
+		// The search for another audio language (replaceFile) keeps to one a day:
+		// its download did not fail.
+		const isCounted = item.protocol === 'usenet' && !options.manual && !options.replaceFile;
 		if (!options.manual) {
-			const recent = await this.recentlySearched(targets.map((target) => target.key));
+			const keys = targets.map((target) => target.key);
+			const recent = isCounted
+				? await this.usenetSearchesSpent(keys, item.id)
+				: await this.recentlySearched(keys);
 			targets = targets.filter((target) => !recent.has(target.key));
 			if (targets.length === 0) return { blockedBy: RECENTLY_SEARCHED };
 		}
-		await this.rememberSearches(targets.map((target) => target.key));
+		// The plain key as well: every other kind of search still sees this one.
+		await this.rememberSearches(
+			targets.flatMap(({ key }) => (isCounted ? [key, usenetSearchKey(key, item.id)] : [key]))
+		);
 		return { search: () => this.searchTargets(item.title, targets, options) };
 	}
 
@@ -4197,6 +4232,32 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				)
 			);
 		return new Set(rows.map((r) => r.key));
+	}
+
+	/**
+	 * Which of the keys may not be searched for this failed usenet download: the
+	 * budget of the search window is used up, or this queue item (a job the
+	 * client ran again) has had its search.
+	 */
+	private async usenetSearchesSpent(keys: string[], queueItemId: string): Promise<Set<string>> {
+		const rows = await db
+			.select({ key: deadDownloadSearches.targetKey })
+			.from(deadDownloadSearches)
+			.where(
+				and(
+					like(deadDownloadSearches.targetKey, usenetSearchKey('%', '%')),
+					sql`${deadDownloadSearches.searchedAt} > ${this.researchWindowStart()}`
+				)
+			);
+		const searched = rows.map((row) => row.key);
+		return new Set(
+			keys.filter(
+				(key) =>
+					searched.includes(usenetSearchKey(key, queueItemId)) ||
+					searched.filter((row) => row.startsWith(usenetSearchKey(key, ''))).length >=
+						USENET_RESEARCH_MAX_PER_ITEM
+			)
+		);
 	}
 
 	private async rememberSearches(keys: string[]): Promise<void> {

@@ -22,6 +22,7 @@ import {
 	downloadClients,
 	downloadQueue,
 	blocklist,
+	deadDownloadSearches,
 	episodes,
 	monitoringSettings,
 	movies,
@@ -625,18 +626,59 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 		expect(searchForMovie).not.toHaveBeenCalled();
 	});
 
-	it('searches the same movie at most once a day', async () => {
+	/** Downloads of one movie that fail one after the other. */
+	async function failInARow(movieId: string, count: number, protocol: 'usenet' | 'torrent') {
+		for (let i = 0; i < count; i++) {
+			const row = await insertQueueRow({ protocol, movieId, isAutomatic: true });
+			await callUpdateQueueItem(row, clientFailure());
+			await researchDone();
+			expect((await getRow(row.id))?.status).toBe('failed');
+		}
+	}
+
+	it('searches the same movie at most once a day for torrents', async () => {
+		await failInARow(await insertMovie(), 2, 'torrent');
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('searches the same movie at most three times a day for usenet', async () => {
 		const movieId = await insertMovie();
-		const first = await insertQueueRow({ protocol: 'usenet', movieId, isAutomatic: true });
-		await callUpdateQueueItem(first, clientFailure());
-		await researchDone();
+		await failInARow(movieId, 2, 'usenet');
+		expect(searchForMovie).toHaveBeenCalledTimes(2);
 
-		// The replacement fails too, the same day.
-		const second = await insertQueueRow({ protocol: 'usenet', movieId, isAutomatic: true });
-		await callUpdateQueueItem(second, clientFailure());
-		await researchDone();
+		// The failure cap is not what stops it: a success in between clears that.
+		await testDb.db.update(movies).set({ consecutiveFailureCount: 0 });
+		await failInARow(movieId, 3, 'usenet');
+		expect(searchForMovie).toHaveBeenCalledTimes(3);
 
-		expect((await getRow(second.id))?.status).toBe('failed');
+		// Another movie has its own budget, and the next day brings a new one.
+		await failInARow(await insertMovie(), 1, 'usenet');
+		expect(searchForMovie).toHaveBeenCalledTimes(4);
+		await testDb.db
+			.update(deadDownloadSearches)
+			.set({ searchedAt: new Date(Date.now() - 25 * 60 * 60_000).toISOString() });
+		await failInARow(movieId, 1, 'usenet');
+		expect(searchForMovie).toHaveBeenCalledTimes(5);
+	});
+
+	it('counts a usenet search as the one search of a dead torrent', async () => {
+		const movieId = await insertMovie();
+		await failInARow(movieId, 1, 'usenet');
+		await failInARow(movieId, 1, 'torrent');
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('resets the search cooldown, so the scheduled searches go on after the budget', async () => {
+		const lastSearchTime = new Date().toISOString();
+		const movieId = await insertMovie({ lastSearchTime });
+		await failInARow(movieId, 1, 'usenet');
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie.lastSearchTime).toBe(new Date(0).toISOString());
+	});
+
+	it('survives a search that fails', async () => {
+		searchForMovie.mockRejectedValueOnce(new Error('indexer down'));
+		await failInARow(await insertMovie(), 1, 'usenet');
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
 	});
 
@@ -660,7 +702,7 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
 	});
 
-	it('searches the same episode at most once a day', async () => {
+	it('searches the same episode at most once a day for torrents', async () => {
 		const { seriesId, seasonId } = await insertShow();
 		const [first, second] = [randomUUID(), randomUUID()];
 		const episode = { seriesId, seasonId, seasonNumber: 1, monitored: true, hasFile: false };
@@ -671,7 +713,7 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 		const failedDownloadOf = async (episodeIds: string[]) =>
 			callUpdateQueueItem(
 				await insertQueueRow({
-					protocol: 'usenet',
+					protocol: 'torrent',
 					seriesId,
 					seasonNumber: 1,
 					episodeIds,

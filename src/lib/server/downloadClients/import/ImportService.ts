@@ -2589,7 +2589,9 @@ export class ImportService extends EventEmitter {
 		try {
 			const plan = await downloadMonitor.planResearchAfterMislabel(
 				{
+					id: queueItem.id,
 					title: queueItem.title,
+					protocol: queueItem.protocol,
 					movieId: queueItem.movieId,
 					seriesId: queueItem.seriesId,
 					episodeIds: queueItem.episodeIds?.length

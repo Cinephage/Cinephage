@@ -63,6 +63,16 @@ export const DEAD_TORRENT_CHECK_INTERVAL_MINUTES = 10;
 /** At most one automatic search per movie or episode in this window. */
 export const DEAD_TORRENT_RESEARCH_WINDOW_HOURS = 24;
 
+/**
+ * Usenet: automatic searches per movie or episode in that window, one per
+ * failed download. A usenet job fails within minutes, and several bad releases
+ * in a row are common (takedowns reach every copy of a post), so one search a
+ * day would leave most items to the next scheduled search. It stays below the
+ * failure cap (DEFAULT_MAX_CONSECUTIVE_FAILURES), which ends the retries for
+ * good.
+ */
+export const USENET_RESEARCH_MAX_PER_ITEM = 3;
+
 /** Dead-torrent settings as stored in monitoring_settings. */
 export const DEAD_TORRENT_SETTING_KEYS = {
 	enabled: 'dead_torrent_enabled',
