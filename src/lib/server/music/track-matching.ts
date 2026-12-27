@@ -9,6 +9,8 @@
  * link rather than dropped.
  */
 
+import { normalizeMusicName } from './audio-folder.js';
+
 export interface TrackRef {
 	id: string;
 	/** Null when MusicBrainz had no position; treated as disc 1, position 0. */
@@ -84,6 +86,48 @@ export function coreTitle(text: string): string {
 		.replace(DECORATIONS, ' ')
 		.replace(/\s+/g, ' ')
 		.trim();
+}
+
+const BRACKETED = /\([^)]*\)|\[[^\]]*\]/g;
+const FEATURED = /\b(?:feat|ft|featuring)\b.*/;
+const REMASTER = /\b(?:(?:19|20)\d{2} )?remaster(?:ed)?(?: (?:19|20)\d{2})?\b/g;
+
+/** A title down to its letters and digits. */
+const letters = (text: string) => normalizeMusicName(text).replaceAll(' ', '');
+
+/** The same without guests and edition wording. */
+function bareTitle(text: string): string {
+	return normalizeMusicName(text)
+		.replace(FEATURED, '')
+		.replace(REMASTER, '')
+		.replace(DECORATIONS, '')
+		.replaceAll(' ', '');
+}
+
+/**
+ * Whether two titles say that they are different songs. A file is deleted or
+ * kept on the answer, so it has to hold for titles in any script, which
+ * `normalizeForMatch` empties, and for two parts told apart in brackets, which
+ * `coreTitle` drops. A bracket that only one of them has says nothing: it can
+ * be the edition. Nor does a blank title.
+ */
+export function isAnotherSong(a: string, b: string): boolean {
+	// One tagger writes "(Part 1)" and the next ", Part 1".
+	if (letters(a) === letters(b)) return false;
+
+	const [first, second] = [a, b].map((title) => {
+		const outside = title.replace(BRACKETED, ' ');
+		const note = (title.match(BRACKETED) ?? []).map(bareTitle).join('');
+		// A song can be called "Anniversary", or have its whole title in brackets.
+		return { name: bareTitle(outside) || letters(outside) || note, note };
+	});
+	const differ = (left: string, right: string) => left !== '' && right !== '' && left !== right;
+	return differ(first.name, second.name) || differ(first.note, second.note);
+}
+
+/** Whether a title tag names no song: it is blank, or a ripper had no title to write. */
+export function isPlaceholderTitle(tag: string | null): boolean {
+	return /^(?:(?:(?:audio ?)?track|unknown) ?\d*)?$/.test(normalizeMusicName(tag));
 }
 
 /**
