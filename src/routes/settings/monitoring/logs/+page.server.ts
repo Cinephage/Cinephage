@@ -1,16 +1,8 @@
 import { error } from '@sveltejs/kit';
 import type { RequestEvent } from '@sveltejs/kit';
 
-import {
-	CAPTURED_LOG_DOMAINS,
-	CAPTURED_LOG_LEVELS,
-	DEFAULT_CAPTURED_LOG_LEVEL
-} from '#lib/logging/log-capture.js';
-import {
-	DEFAULT_LOG_RETENTION_DAYS,
-	MAX_LOG_RETENTION_DAYS,
-	logHistoryService
-} from '#lib/server/logging/log-history.js';
+import { CAPTURED_LOG_DOMAINS, CAPTURED_LOG_LEVELS } from '#lib/logging/log-capture.js';
+import { logHistoryService } from '#lib/server/logging/log-history.js';
 
 export const load = async ({ locals }: RequestEvent) => {
 	if (!locals.user) {
@@ -38,11 +30,6 @@ export const load = async ({ locals }: RequestEvent) => {
 		initialPage: initialHistory.page,
 		initialPageSize: initialHistory.pageSize,
 		availableLevels: [...CAPTURED_LOG_LEVELS],
-		availableDomains: [...CAPTURED_LOG_DOMAINS],
-		retentionDays: await logHistoryService.getRetentionDays(),
-		defaultRetentionDays: DEFAULT_LOG_RETENTION_DAYS,
-		maxRetentionDays: MAX_LOG_RETENTION_DAYS,
-		minLevel: await logHistoryService.getMinCaptureLevel(),
-		defaultMinLevel: DEFAULT_CAPTURED_LOG_LEVEL
+		availableDomains: [...CAPTURED_LOG_DOMAINS]
 	};
 };

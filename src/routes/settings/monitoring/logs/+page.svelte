@@ -31,11 +31,6 @@
 		initialPageSize: number;
 		availableLevels: CapturedLogLevel[];
 		availableDomains: CapturedLogDomain[];
-		retentionDays: number;
-		defaultRetentionDays: number;
-		maxRetentionDays: number;
-		minLevel: CapturedLogLevel;
-		defaultMinLevel: CapturedLogLevel;
 	}
 
 	interface LogHistoryResponse {
