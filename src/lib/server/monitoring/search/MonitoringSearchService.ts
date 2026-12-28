@@ -878,6 +878,7 @@ export class MonitoringSearchService {
 		if (candidates.length === 0) return results;
 
 		const readOnlySpec = new MovieReadOnlyFolderSpecification();
+		const availabilitySpec = new MovieAvailabilitySpecification();
 
 		for (const movie of candidates) {
 			if (signal?.aborted) {
@@ -922,6 +923,13 @@ export class MonitoringSearchService {
 			const filled = getFilledResolutions(files);
 			const unfilled = effective.filter((r) => !filled.includes(r));
 			if (unfilled.length === 0) continue;
+
+			// Last, because it may have to ask TMDB for the release dates
+			const availabilityResult = await availabilitySpec.isSatisfied({
+				movie,
+				profile: movie.scoringProfile ?? undefined
+			});
+			if (!availabilityResult.accepted) continue;
 
 			// Update lastSearchTime
 			await db

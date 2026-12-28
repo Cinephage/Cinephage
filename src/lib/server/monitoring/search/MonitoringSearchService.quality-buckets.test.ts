@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper.js';
-import { movies, movieFiles, rootFolders } from '#lib/server/db/schema.js';
+import { movies, movieFiles, releaseEvents, rootFolders } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { createSearchRelease, createGrabResponse } from '../../../../test/fixtures/releases.js';
 
@@ -80,6 +80,8 @@ function insertMovie(overrides: Partial<typeof movies.$inferInsert> = {}) {
 			path: 'Test Movie (2026)',
 			monitored: true,
 			hasFile: true,
+			releaseDate: '2020-01-01',
+			digitalReleaseDate: '2020-01-01',
 			...overrides
 		})
 		.run();
@@ -109,7 +111,7 @@ describe('MonitoringSearchService multi-quality bucket search', () => {
 	});
 	beforeEach(() => {
 		testDb.sqlite.exec(
-			'DELETE FROM acquisition_reservations; DELETE FROM acquisition_intents; DELETE FROM movie_files; DELETE FROM movies; DELETE FROM root_folders;'
+			'DELETE FROM acquisition_reservations; DELETE FROM acquisition_intents; DELETE FROM movie_files; DELETE FROM release_events; DELETE FROM movies; DELETE FROM root_folders;'
 		);
 		searchEnhancedMock.mockReset();
 		grabMock.mockReset();
@@ -268,6 +270,41 @@ describe('MonitoringSearchService multi-quality bucket search', () => {
 			insertMovieFile(movieId, 'file-4k', '2160p');
 
 			await service.searchForUpgrades({ cutoffUnmetOnly: false, ignoreCooldown: true });
+
+			expect(searchEnhancedMock).not.toHaveBeenCalled();
+			expect(grabMock).not.toHaveBeenCalled();
+		});
+
+		it('missing search does not fill a bucket of a movie that is not available yet', async () => {
+			// No file at all, like a movie that is not out
+			insertMovie({
+				desiredQualities: ['2160p', '1080p'],
+				hasFile: false,
+				minimumAvailability: 'released',
+				releaseDate: '2999-01-01',
+				digitalReleaseDate: '2999-01-01'
+			});
+
+			await service.searchMissingMovieQualityBuckets(undefined, { ignoreCooldown: true });
+
+			expect(searchEnhancedMock).not.toHaveBeenCalled();
+			expect(grabMock).not.toHaveBeenCalled();
+		});
+
+		it('missing search goes by the release events of such a movie, where it has some', async () => {
+			const movieId = insertMovie({ desiredQualities: ['2160p', '1080p'], hasFile: false });
+			testDb.db
+				.insert(releaseEvents)
+				.values({
+					mediaType: 'movie',
+					mediaId: movieId,
+					kind: 'digital',
+					releaseDate: '2999-01-01',
+					source: 'tmdb'
+				})
+				.run();
+
+			await service.searchMissingMovieQualityBuckets(undefined, { ignoreCooldown: true });
 
 			expect(searchEnhancedMock).not.toHaveBeenCalled();
 			expect(grabMock).not.toHaveBeenCalled();
