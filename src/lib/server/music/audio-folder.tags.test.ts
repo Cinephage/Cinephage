@@ -60,6 +60,58 @@ function flac(seconds: number, data: Buffer): Buffer {
 	return Buffer.concat([Buffer.from('fLaC'), Buffer.from([0x80, 0, 0, 34]), info, data]);
 }
 
+function uint32(...values: number[]): Buffer {
+	const bytes = Buffer.alloc(4 * values.length);
+	values.forEach((value, index) => bytes.writeUInt32BE(value, 4 * index));
+	return bytes;
+}
+
+/** An MP4 box: its length, its name and what it holds. */
+function box(name: string, ...parts: Buffer[]): Buffer {
+	const body = Buffer.concat(parts);
+	return Buffer.concat([uint32(body.length + 8), Buffer.from(name, 'latin1'), body]);
+}
+
+/** Two seconds of AAC in an MP4 whose first box names no brand. */
+function unbrandedM4a(): Buffer {
+	const samples = 86 * 1024;
+	const decoder = box(
+		'esds',
+		uint32(0),
+		Buffer.from([3, 25, 0, 1, 0, 4, 17, 0x40, 0x15, 0, 0, 0]),
+		uint32(128_000, 128_000),
+		Buffer.from([5, 2, 0x12, 0x10, 6, 1, 2])
+	);
+	const sound = box(
+		'mp4a',
+		Buffer.alloc(6),
+		Buffer.from([0, 1]),
+		Buffer.alloc(8),
+		Buffer.from([0, 2, 0, 16]),
+		Buffer.alloc(4),
+		uint32(44_100 * 65_536),
+		decoder
+	);
+	const table = box('stbl', box('stsd', uint32(0, 1), sound), box('stts', uint32(0, 1, 86, 1024)));
+	const media = box(
+		'mdia',
+		box('mdhd', uint32(0, 0, 0, 44_100, samples, 0x55c40000)),
+		box('hdlr', uint32(0, 0), Buffer.from('soun'), Buffer.alloc(13)),
+		box('minf', box('smhd', uint32(0, 0)), table)
+	);
+	const track = box('trak', box('tkhd', uint32(7, 0, 0, 1, 0, samples), Buffer.alloc(60)), media);
+	const movie = box(
+		'moov',
+		box('mvhd', uint32(0, 0, 0, 44_100, samples, 65_536), Buffer.alloc(72), uint32(2)),
+		track
+	);
+	return Buffer.concat([
+		box('ftyp', Buffer.alloc(4), uint32(0)),
+		movie,
+		box('mdat', Buffer.alloc(100 * 1024))
+	]);
+}
+
 /** Bytes that are no audio, the same ones every time. */
 function junk(): Buffer {
 	const bytes = Buffer.alloc(100 * 1024);
@@ -135,7 +187,8 @@ describe('reading tags from audio files on disk', () => {
 
 	it.each([
 		{ what: 'without a title', name: 'untitled.wav', content: taggedWav({}, 1) },
-		{ what: 'without a length', name: 'streamed.flac', content: flac(0, Buffer.alloc(100 * 1024)) }
+		{ what: 'without a length', name: 'streamed.flac', content: flac(0, Buffer.alloc(100 * 1024)) },
+		{ what: 'in an MP4 that names no brand', name: 'unbranded.m4a', content: unbrandedM4a() }
 	])('does not mark audio $what', async ({ name, content }) => {
 		const tags = await read(name, content);
 

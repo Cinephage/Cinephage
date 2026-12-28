@@ -58,7 +58,10 @@ export interface TaggedAudioFile {
 	sampleRateHz: number | null;
 	channels: number | null;
 	durationSeconds: number | null;
-	/** Set when the tag reader failed on the file or found no audio in it. Empty tags alone do not mean that. */
+	/**
+	 * Set when the tag reader failed on the file, found no audio in it or could not
+	 * tell what it is. Empty tags alone do not mean that.
+	 */
 	unreadable?: true;
 }
 
@@ -153,8 +156,10 @@ export async function readAudioTags(
 			sampleRateHz: format.sampleRate ?? null,
 			channels: format.numberOfChannels ?? null,
 			durationSeconds: format.duration ? Math.round(format.duration) : null,
-			// For some formats the reader does not throw on a file that is no audio.
-			...(format.hasAudio ? {} : { unreadable: true })
+			// For some formats the reader does not throw on a file that is no audio, and
+			// for some it then still says there is audio, without naming a format. An MP4
+			// that names no brand has an empty container and a codec.
+			...(format.hasAudio && (format.container || format.codec) ? {} : { unreadable: true })
 		};
 	} catch (error) {
 		// An unreadable tag block must not lose the file: the matcher falls back
