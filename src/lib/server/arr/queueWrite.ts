@@ -60,7 +60,9 @@ export async function removeQueueItemFromArr(
  * DELETE /queue/{id}. Unlike a bulk removal it answers for its one item: 404
  * when it is not in the queue, and the real route's own refusal. As in real
  * Radarr/Sonarr, a blocklisted release is searched for again unless the client
- * asks to skip that.
+ * asks to skip that; without its blocklist entry the search would find the same
+ * release, so then there is none. Removing from the client takes the downloaded
+ * data along, also as in Radarr/Sonarr.
  */
 export async function deleteQueueItemFromArr(
 	fetchFn: FetchFn,
@@ -76,16 +78,22 @@ export async function deleteQueueItemFromArr(
 		return { status: 404, body: { message: 'Queue item not found' } };
 	}
 
-	const params = new URLSearchParams({
-		removeFromClient: options.removeFromClient === false ? 'false' : 'true'
-	});
+	const removeFromClient = String(options.removeFromClient !== false);
+	const params = new URLSearchParams({ removeFromClient, deleteFiles: removeFromClient });
 	if (options.blocklist) params.set('blocklist', 'true');
 	const response = await fetchFn(`/api/queue/${item.id}?${params}`, { method: 'DELETE' });
+	const body = await response.json().catch(() => ({}));
 	if (!response.ok) {
-		const body = await response.json().catch(() => ({}));
 		return {
 			status: response.status,
 			body: { message: body.message ?? body.error ?? 'Failed to remove queue item' }
+		};
+	}
+
+	if (options.blocklist && body.blocklisted !== true) {
+		return {
+			status: 500,
+			body: { message: 'Removed from the queue, but the release could not be blocklisted' }
 		};
 	}
 

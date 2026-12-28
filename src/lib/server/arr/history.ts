@@ -120,7 +120,7 @@ export async function loadImportedFiles(rows: HistoryRow[]): Promise<Map<string,
 		// The path of a pack is only its series folder, so its files are named by
 		// where they are now.
 		const fileIds = row.episodeFileIds ?? [];
-		const known = fileIds.flatMap((id) => {
+		const known: ImportedFile[] = fileIds.flatMap((id) => {
 			const file = fileById.get(id);
 			if (!file) return [];
 			const path = absoluteFilePath(folders.get(file.seriesId), file.relativePath);
@@ -132,18 +132,19 @@ export async function loadImportedFiles(rows: HistoryRow[]): Promise<Map<string,
 				}
 			];
 		});
-		result.set(
-			row.id,
-			known.length > 0
-				? known
-				: [
-						{
-							destPath,
-							fileId: fileIds.length === 1 ? fileIds[0] : undefined,
-							episodeIds: row.episodeIds ?? undefined
-						}
-					]
-		);
+		// A file deleted since then took its episodes along, but not the fact that
+		// they were imported: what no remaining file covers belongs to the gone ones.
+		const gone = fileIds.filter((id) => !fileById.has(id));
+		const covered = new Set(known.flatMap((file) => file.episodeIds ?? []));
+		const uncovered = (row.episodeIds ?? []).filter((id) => !covered.has(id));
+		if (known.length === 0 || (gone.length > 0 && uncovered.length > 0)) {
+			known.push({
+				destPath,
+				fileId: gone.length === 1 ? gone[0] : undefined,
+				episodeIds: uncovered.length > 0 ? uncovered : undefined
+			});
+		}
+		result.set(row.id, known);
 	}
 	return result;
 }

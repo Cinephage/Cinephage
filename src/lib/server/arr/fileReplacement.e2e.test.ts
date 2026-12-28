@@ -466,6 +466,69 @@ describe('replacing a broken file of a season pack through the Sonarr API', () =
 	});
 });
 
+describe('history of an import that was looked at again', () => {
+	it('keeps the episodes of a legacy pack when one of its files is deleted', async () => {
+		addHistory({
+			downloadId: PACK,
+			seriesId: 'show',
+			episodeIds: ['e1', 'e2', 'e3'],
+			grabbedAt: at(0),
+			importedAt: at(10),
+			importedPath: SHOW,
+			episodeFileIds: ['f12', 'f3']
+		});
+		const read = async () =>
+			(await get(`${S}/history?downloadId=${PACK}&eventType=3&pageSize=1000`)).records;
+		const before = await read();
+
+		testDb.db.delete(episodeFiles).where(eq(episodeFiles.id, 'f3')).run();
+		const after = await read();
+		const idsOf = (records: { id: number; episodeId: number }[]) =>
+			records.map(({ id, episodeId }) => [id, episodeId]);
+		expect(idsOf(after)).toEqual(idsOf(before));
+	});
+
+	it('claims no episode that a legacy import never delivered', async () => {
+		addHistory({
+			downloadId: PACK,
+			seriesId: 'show',
+			episodeIds: ['e1', 'e2', 'e3'],
+			importedAt: at(10),
+			importedPath: SHOW,
+			episodeFileIds: ['f12']
+		});
+		const { records } = await get(`${S}/history?downloadId=${PACK}&eventType=3&pageSize=1000`);
+		expect(records).toHaveLength(2);
+	});
+
+	it('lists a release marked as failed, once, next to its grab and import', async () => {
+		addMovieImport();
+		const history = async (type: number) =>
+			(await get(`${R}/history?downloadId=${MOVIE_JOB}&eventType=${type}`)).records;
+		const [grab] = await history(1);
+		const imports = await history(3);
+		expect(await history(4)).toEqual([]);
+
+		for (let i = 0; i < 2; i++) {
+			expect((await send('POST', `${R}/history/failed/${grab.id}`)).status).toBe(200);
+		}
+
+		const failures = await history(4);
+		expect(failures).toMatchObject([{ eventType: 'downloadFailed', movieId: grab.movieId }]);
+		expect(failures[0].id).toBeGreaterThan(grab.id);
+		expect(await history(1)).toEqual([grab]);
+		expect(await history(3)).toEqual(imports);
+	});
+
+	it('lists the failure of a pack for each of its episodes', async () => {
+		addPackImport();
+		const { records } = await get(`${S}/history?downloadId=${PACK}&eventType=1`);
+		await send('POST', `${S}/history/failed/${records[0].id}`);
+		const failures = await get(`${S}/history?downloadId=${PACK}&eventType=4`);
+		expect(new Set(failures.records.map((r: { episodeId: number }) => r.episodeId)).size).toBe(3);
+	});
+});
+
 describe('replacing a broken movie file through the Radarr API', () => {
 	it('goes from the import to a new search, step by step', async () => {
 		addMovieImport();
@@ -611,6 +674,39 @@ describe('refusals', () => {
 		expect(searchForEpisode).not.toHaveBeenCalled();
 	});
 
+	it('keeps the record of a file that the disk refuses to delete', async () => {
+		const refusal = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+		unlink.mockRejectedValueOnce(refusal);
+		deletePhysicalFile.mockRejectedValueOnce(refusal);
+		const [movie] = await get(`${R}/movie`);
+		const [show] = await get(`${S}/series`);
+		const [episodeFile] = await get(`${S}/episodefile?seriesId=${show.id}`);
+		for (const path of [
+			`${R}/moviefile/${movie.movieFileId}`,
+			`${S}/episodefile/${episodeFile.id}`
+		]) {
+			const response = await send('DELETE', path);
+			expect(response.status).toBe(500);
+			expect(await response.json()).toEqual({ message: 'Failed to delete the file from disk' });
+			expect((await send('GET', path)).status).toBe(200);
+		}
+		expect(
+			testDb.db
+				.select()
+				.from(episodes)
+				.all()
+				.every((e) => e.hasFile)
+		).toBe(true);
+	});
+
+	it('drops the record of a file that is already gone from disk', async () => {
+		unlink.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+		const [show] = await get(`${S}/series`);
+		const [file] = await get(`${S}/episodefile?seriesId=${show.id}`);
+		expect((await send('DELETE', `${S}/episodefile/${file.id}`)).status).toBe(200);
+		expect((await send('GET', `${S}/episodefile/${file.id}`)).status).toBe(404);
+	});
+
 	it('does not fail a movie grab through the Sonarr API', async () => {
 		addMovieImport();
 		const { records } = await get(`${R}/history?eventType=1`);
@@ -689,6 +785,45 @@ describe('refusals', () => {
 });
 
 describe('DELETE queue/{id}', () => {
+	it('does not search when the release could not be blocklisted', async () => {
+		addQueued({ id: 'q', movieId: 'movie' });
+		const { records } = await get(`${R}/queue`);
+		const { blocklistService } =
+			await import('#lib/server/monitoring/specifications/BlocklistSpecification.js');
+		const write = vi.spyOn(blocklistService, 'addToBlocklist').mockImplementation(() => {
+			throw new Error('database is locked');
+		});
+		try {
+			const path = `${R}/queue/${records[0].id}?removeFromClient=false&blocklist=true`;
+			expect((await send('DELETE', path)).status).toBe(500);
+			expect(testDb.db.select().from(blocklist).all()).toHaveLength(0);
+			expect(searchForMovie).not.toHaveBeenCalled();
+		} finally {
+			write.mockRestore();
+		}
+	});
+
+	it.each([
+		['true', [['new-job', true]]],
+		['false', []]
+	])('removes the data as well with removeFromClient=%s', async (removeFromClient, calls) => {
+		addQueued({ id: 'q', movieId: 'movie' });
+		const { records } = await get(`${R}/queue`);
+		const { getDownloadClientManager } =
+			await import('#lib/server/downloadClients/DownloadClientManager.js');
+		const removeDownload = vi.fn().mockResolvedValue(undefined);
+		const client = vi
+			.spyOn(getDownloadClientManager(), 'getClientInstance')
+			.mockResolvedValue({ removeDownload } as never);
+		try {
+			const path = `${R}/queue/${records[0].id}?removeFromClient=${removeFromClient}`;
+			expect((await send('DELETE', path)).status).toBe(200);
+			expect(removeDownload.mock.calls).toEqual(calls);
+		} finally {
+			client.mockRestore();
+		}
+	});
+
 	const remove = async (query: string) => {
 		addQueued({ id: 'q', seriesId: 'show', episodeIds: ['e1', 'e2'] });
 		const { records } = await get(`${S}/queue`);

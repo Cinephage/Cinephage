@@ -4972,7 +4972,13 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					.select()
 					.from(downloadHistory)
 					.where(
-						and(eq(downloadHistory.downloadId, download.hash), eq(downloadHistory.status, 'failed'))
+						and(
+							eq(downloadHistory.downloadId, download.hash),
+							eq(downloadHistory.status, 'failed'),
+							// An import marked as failed later on (arr/historyWrite.ts) was no
+							// lost download: it has no grab time and must not come back.
+							isNotNull(downloadHistory.grabbedAt)
+						)
 					)
 					.orderBy(desc(downloadHistory.grabbedAt))
 					.limit(1);

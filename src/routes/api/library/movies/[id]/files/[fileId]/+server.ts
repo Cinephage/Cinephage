@@ -5,7 +5,10 @@ import { eq, and } from 'drizzle-orm';
 import { rmdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
-import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
+import {
+	deletePhysicalFile,
+	isMissingFileError
+} from '#lib/server/downloadClients/import/FileTransfer.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { releaseMovieFiles } from '#lib/server/library/release-files.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -61,8 +64,22 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 					{ fullPath, recycleEnabled },
 					'[API] Removed movie file (recycled if enabled)'
 				);
-			} catch {
-				logger.warn({ fullPath }, '[API] Could not delete movie file from disk');
+			} catch (diskError) {
+				if (!isMissingFileError(diskError)) {
+					// The file is still there, so its record stays as well.
+					logger.warn(
+						{
+							fullPath,
+							error: diskError instanceof Error ? diskError.message : String(diskError)
+						},
+						'[API] Could not delete movie file from disk'
+					);
+					return Response.json(
+						{ success: false, error: 'Failed to delete the file from disk' },
+						{ status: 500 }
+					);
+				}
+				logger.debug({ fullPath }, '[API] Movie file was already gone from disk');
 			}
 
 			// Try to remove empty parent directories up to movie folder
