@@ -171,3 +171,26 @@ describe('episode-title-matcher (season 0 specials)', () => {
 		expect(agreeing!.method).toBe('tokenSubset');
 	});
 });
+
+describe('specials with titles in another script', () => {
+	const specials = [
+		{ seasonNumber: 0, episodeNumber: 1, title: 'Дальний Свет 2010', airDate: null },
+		{ seasonNumber: 0, episodeNumber: 2, title: 'Тихий Берег', airDate: null },
+		{ seasonNumber: 0, episodeNumber: 3, title: '静かな海', airDate: null },
+		{ seasonNumber: 0, episodeNumber: 4, title: '조용한 바다', airDate: null }
+	];
+	const find = (name: string) =>
+		matchSpecialEpisodeByTitle(specials, [name])?.episode.episodeNumber;
+
+	it.each([
+		['Маяк - Тихий берег (2010)', 2],
+		['灯台 静かな海 1080p', 3],
+		['조용한 바다'.normalize('NFD'), 4]
+	])('finds %s', (name, episode) => {
+		expect(find(name)).toBe(episode);
+	});
+
+	it('does not match on the year in a title alone', () => {
+		expect(find('Белая Ночь (2010)')).toBeUndefined();
+	});
+});

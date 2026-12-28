@@ -51,9 +51,7 @@ export function foldAccents(title: string): string {
  * and "Blood and Chrome" both reduce via the shared token pipeline below).
  */
 export function normalizeForEpisodeTitle(title: string): string {
-	return foldAccents(title)
-		.toLowerCase()
-		.replace(/[^a-z0-9]/g, '');
+	return titleWords(foldAccents(title)).join('');
 }
 
 /**

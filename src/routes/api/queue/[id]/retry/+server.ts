@@ -1,3 +1,5 @@
+import { normalizeReleaseKey } from '#lib/server/activity/dedup-utils.js';
+import { inSharedScripts } from '#lib/utils/shared-scripts.js';
 import { join } from 'node:path';
 import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -48,14 +50,6 @@ function isDebridConfigurationFailure(value: unknown): boolean {
 function isAmbiguousDebridSubmission(value: unknown): boolean {
 	const message = value instanceof Error ? value.message : String(value ?? '');
 	return message.toLowerCase().includes(AMBIGUOUS_SUBMISSION_MARKER);
-}
-
-function normalizeReleaseKey(value: string | null | undefined): string {
-	if (!value) return '';
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '')
-		.trim();
 }
 
 function isImportRetryCandidate(queueItem: typeof downloadQueue.$inferSelect): boolean {
@@ -157,8 +151,10 @@ function matchesQueueItemByTitleAndSize(
 	queueItem: typeof downloadQueue.$inferSelect,
 	download: DownloadInfo
 ): boolean {
-	const queueKey = normalizeReleaseKey(queueItem.title);
-	const downloadKey = normalizeReleaseKey(download.name);
+	// The client may name the files in one script and the tracker in two.
+	const [queueTitle, downloadName] = inSharedScripts(queueItem.title ?? '', download.name ?? '');
+	const queueKey = normalizeReleaseKey(queueTitle);
+	const downloadKey = normalizeReleaseKey(downloadName);
 	if (!queueKey || !downloadKey) return false;
 
 	const titleMatches =
