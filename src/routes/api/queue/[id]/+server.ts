@@ -412,7 +412,9 @@ export const DELETE: RequestHandler = async ({ params, url, locals }) => {
 		return Response.json({
 			success: true,
 			message: 'Queue item removed',
-			// The removal stands when the blocklist write failed; the caller can tell.
+			// The removal stands when the client could not be reached or the blocklist
+			// write failed; the caller can tell.
+			...(removeFromClient ? { removedFromClient } : {}),
 			...(addToBlocklist ? { blocklisted } : {})
 		});
 	} catch (err) {

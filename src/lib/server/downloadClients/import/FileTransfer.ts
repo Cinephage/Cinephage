@@ -963,6 +963,18 @@ export async function deletePhysicalFile(
 	}
 }
 
+/**
+ * Whether the storage of a root folder is there. An unmounted share leaves an
+ * empty folder or none, and every file in it then looks as if it was deleted.
+ */
+export async function isRootFolderAvailable(rootFolderPath: string): Promise<boolean> {
+	try {
+		return (await readdir(rootFolderPath)).length > 0;
+	} catch {
+		return false;
+	}
+}
+
 /** Whether a filesystem error says that the file is not there (any more). */
 export function isMissingFileError(error: unknown): boolean {
 	const code = (error as NodeJS.ErrnoException | null)?.code;

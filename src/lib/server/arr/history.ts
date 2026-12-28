@@ -60,8 +60,8 @@ interface HistoryQueryOptions {
 	sortKey: string | null;
 	sortDirection: string;
 	downloadId?: string | null;
-	/** Number or name of the event type. */
-	eventType?: string | null;
+	/** Numbers or names of the event types. */
+	eventTypes?: string[];
 	/** Surrogate movie ids (Radarr) or series ids (Sonarr). */
 	mediaIds?: number[];
 	episodeId?: number;
@@ -82,7 +82,7 @@ export function parseHistoryQuery(appName: ArrAppName, url: URL): HistoryQueryOp
 		sortKey: searchParams.get('sortKey'),
 		sortDirection: searchParams.get('sortDirection') ?? 'default',
 		downloadId: searchParams.get('downloadId'),
-		eventType: searchParams.get('eventType'),
+		eventTypes: searchParams.getAll('eventType').filter(Boolean),
 		mediaIds: readIds(appName === 'Radarr' ? 'movieIds' : 'seriesIds'),
 		episodeId: appName === 'Sonarr' ? readIds('episodeId')[0] : undefined
 	};
@@ -210,14 +210,15 @@ export async function buildHistory(appName: ArrAppName, options: HistoryQueryOpt
 	);
 
 	const downloadId = options.downloadId?.toLowerCase();
-	const eventType = options.eventType
-		? (EVENT_TYPE_NUMBERS[appName][options.eventType] ?? options.eventType).toLowerCase()
-		: undefined;
+	const eventTypes = options.eventTypes?.map((type) =>
+		(EVENT_TYPE_NUMBERS[appName][type] ?? type).toLowerCase()
+	);
 	const matching = events
 		.filter(
 			({ row, event, episodeId }) =>
 				(!downloadId || row.downloadId?.toLowerCase() === downloadId) &&
-				(!eventType || EVENT_TYPE_MAP[event.type]?.toLowerCase() === eventType) &&
+				(!eventTypes?.length ||
+					eventTypes.includes(EVENT_TYPE_MAP[event.type]?.toLowerCase() ?? '')) &&
 				(!options.mediaIds?.length ||
 					options.mediaIds.includes(mediaArrIds.get(mediaIdOf(row)) ?? 0)) &&
 				(options.episodeId === undefined ||

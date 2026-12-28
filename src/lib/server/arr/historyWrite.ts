@@ -19,14 +19,17 @@ import { searchMediaFromArr } from './command.js';
 import { episodeIdsOf, loadImportedFiles } from './history.js';
 import type { ArrAppName } from './systemStatus.js';
 
-type HistoryRow = typeof downloadHistory.$inferSelect;
+/** A release that failed, from its history entry or its place in the queue. */
+type FailedRelease = Omit<
+	typeof downloadHistory.$inferInsert,
+	'id' | 'status' | 'statusReason' | 'episodeIds' | 'grabbedAt' | 'createdAt'
+>;
 
 /**
  * Record that a download was marked as failed. It has no `grabbedAt`: that
  * belongs to the entry of the grab, and tells the two apart.
  */
-async function recordFailure(row: HistoryRow, episodeIds: string[]): Promise<void> {
-	if (row.status === 'failed') return;
+export async function recordFailure(row: FailedRelease, episodeIds: string[]): Promise<void> {
 	if (row.downloadId) {
 		const recorded = await db
 			.select({ id: downloadHistory.id })
@@ -89,7 +92,7 @@ export async function markHistoryFailedFromArr(
 	}
 
 	const episodeIds = episodeIdsOf(row, (await loadImportedFiles([row])).get(row.id));
-	await recordFailure(row, episodeIds);
+	if (row.status !== 'failed') await recordFailure(row, episodeIds);
 	await searchMediaFromArr(appName, { movieId: row.movieId, episodeIds });
 	return { status: 200, body: {} };
 }

@@ -1891,8 +1891,6 @@ export const importOperations = sqliteTable(
 /**
  * When a movie or episode was last searched automatically because its
  * download died (`movie:<id>` / `episode:<id>`): at most once per item per day.
- * A failed usenet download is allowed a few, and adds one row per download with
- * the queue id behind an `@` to count them.
  * The recovery of a failed import adds one row per replaced download, with the
  * queue id behind a `#` (see import-recovery.ts), and counts them.
  */

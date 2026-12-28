@@ -43,17 +43,21 @@ vi.mock('#lib/server/library/searchOnAdd/index.js', () => ({
 	searchOnAdd: { searchForMovie, searchForEpisode }
 }));
 
-const unlink = vi.fn().mockResolvedValue(undefined);
 vi.mock('node:fs/promises', async (importOriginal) => ({
 	...(await importOriginal<typeof import('node:fs/promises')>()),
-	unlink: (path: string) => unlink(path),
 	rmdir: vi.fn().mockResolvedValue(undefined)
 }));
 const deletePhysicalFile = vi.fn().mockResolvedValue(undefined);
+const isRootFolderAvailable = vi.fn().mockResolvedValue(true);
 vi.mock('#lib/server/downloadClients/import/FileTransfer.js', async (importOriginal) => ({
 	...(await importOriginal<typeof import('#lib/server/downloadClients/import/FileTransfer.js')>()),
-	deletePhysicalFile: (path: string) => deletePhysicalFile(path)
+	deletePhysicalFile: (...args: unknown[]) => deletePhysicalFile(...args),
+	isRootFolderAvailable: (path: string) => isRootFolderAvailable(path)
 }));
+const { invalidateFileManagementCache, setFileManagementSettings } =
+	await import('#lib/server/settings/file-management.js');
+const { setAutoSearchGloballyPaused } =
+	await import('#lib/server/monitoring/global-search-pause.js');
 
 type Handler = (event: never) => Response | Promise<Response>;
 type Route = Partial<Record<'GET' | 'POST' | 'DELETE', Handler>>;
@@ -394,7 +398,7 @@ describe('replacing a broken file of a season pack through the Sonarr API', () =
 		]);
 
 		// It grabbed another pack: every episode of it finds it in the queue.
-		addQueued({ id: 'q', seriesId: 'show', episodeIds: ['e3', 'e2', 'e1'] });
+		addQueued({ id: 'q', seriesId: 'show', episodeIds: ['e3', 'e2', 'e1'], isAutomatic: true });
 		expect(await get(details)).toMatchObject([{ downloadId: 'new-job' }]);
 
 		// 7. That one fails too: it is off the queue, its failure follows its grab.
@@ -409,7 +413,11 @@ describe('replacing a broken file of a season pack through the Sonarr API', () =
 
 		// 8. The file is deleted and its episodes searched by the client.
 		expect((await send('DELETE', `${S}/episodefile/${fileId}`)).status).toBe(200);
-		expect(unlink).toHaveBeenCalledWith(join(SHOW, 'S01/E01-E02.mkv'));
+		expect(deletePhysicalFile).toHaveBeenCalledWith(
+			join(SHOW, 'S01/E01-E02.mkv'),
+			false,
+			`${ROOT}/tv`
+		);
 		expect((await send('GET', `${S}/episodefile/${fileId}`)).status).toBe(404);
 		expect((await get(`${S}/episode/${ids[0]}`)).episodeFileId).toBe(0);
 		searchForEpisode.mockClear();
@@ -576,7 +584,7 @@ describe('replacing a broken movie file through the Radarr API', () => {
 
 		// 8.
 		expect((await send('DELETE', `${R}/moviefile/${movieFile.id}`)).status).toBe(200);
-		expect(deletePhysicalFile).toHaveBeenCalledWith(movieFile.path);
+		expect(deletePhysicalFile).toHaveBeenCalledWith(movieFile.path, false, `${ROOT}/movies`);
 		expect((await send('GET', `${R}/moviefile/${movieFile.id}`)).status).toBe(404);
 		expect(await get(`${R}/movie/${movieId}`)).not.toHaveProperty('movieFile');
 		expect(
@@ -641,6 +649,10 @@ describe('GET history', () => {
 		expect(await types('page=2&pageSize=3')).toEqual(['grabbed']);
 		expect(await types('eventType=4')).toEqual(['downloadFailed']);
 		expect(await types('eventType=Grabbed')).toEqual(['grabbed', 'grabbed']);
+		expect(await types('eventType=4&eventType=3')).toEqual([
+			'downloadFailed',
+			'downloadFolderImported'
+		]);
 		expect(await types('eventType=2')).toEqual([]);
 		expect(await types('downloadId=unknown')).toEqual([]);
 		expect((await send('GET', `${R}/history?movieIds=x`)).status).toBe(400);
@@ -676,8 +688,7 @@ describe('refusals', () => {
 
 	it('keeps the record of a file that the disk refuses to delete', async () => {
 		const refusal = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
-		unlink.mockRejectedValueOnce(refusal);
-		deletePhysicalFile.mockRejectedValueOnce(refusal);
+		deletePhysicalFile.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
 		const [movie] = await get(`${R}/movie`);
 		const [show] = await get(`${S}/series`);
 		const [episodeFile] = await get(`${S}/episodefile?seriesId=${show.id}`);
@@ -700,11 +711,59 @@ describe('refusals', () => {
 	});
 
 	it('drops the record of a file that is already gone from disk', async () => {
-		unlink.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+		deletePhysicalFile.mockRejectedValueOnce(
+			Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+		);
 		const [show] = await get(`${S}/series`);
 		const [file] = await get(`${S}/episodefile?seriesId=${show.id}`);
 		expect((await send('DELETE', `${S}/episodefile/${file.id}`)).status).toBe(200);
 		expect((await send('GET', `${S}/episodefile/${file.id}`)).status).toBe(404);
+	});
+
+	/** The file of the movie and the first one of the show, as DELETE paths. */
+	async function filePaths() {
+		const [movie] = await get(`${R}/movie`);
+		const [show] = await get(`${S}/series`);
+		const [episodeFile] = await get(`${S}/episodefile?seriesId=${show.id}`);
+		return [`${R}/moviefile/${movie.movieFileId}`, `${S}/episodefile/${episodeFile.id}`];
+	}
+
+	it.each([
+		[
+			'whose storage is not mounted',
+			'Root folder is empty or not available',
+			() => isRootFolderAvailable.mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+		],
+		[
+			'without a root folder',
+			'File has no root folder',
+			() => {
+				testDb.db.update(movies).set({ rootFolderId: null }).run();
+				testDb.db.update(series).set({ rootFolderId: null }).run();
+			}
+		]
+	])('keeps the record of a file %s', async (_case, message, arrange) => {
+		const paths = await filePaths();
+		arrange();
+		for (const path of paths) {
+			const response = await send('DELETE', path);
+			expect(response.status).toBe(409);
+			expect(await response.json()).toEqual({ message });
+		}
+		expect(deletePhysicalFile).not.toHaveBeenCalled();
+		expect(testDb.db.select().from(movieFiles).all()).toHaveLength(1);
+		expect(testDb.db.select().from(episodeFiles).all()).toHaveLength(2);
+	});
+
+	it('uses the recycle bin for both kinds of files', async () => {
+		await setFileManagementSettings({ recycleEnabled: true });
+		try {
+			for (const path of await filePaths()) expect((await send('DELETE', path)).status).toBe(200);
+			expect(deletePhysicalFile.mock.calls.map(([, recycle]) => recycle)).toEqual([true, true]);
+		} finally {
+			testDb.db.delete(settings).run();
+			invalidateFileManagementCache();
+		}
 	});
 
 	it('does not fail a movie grab through the Sonarr API', async () => {
@@ -745,7 +804,6 @@ describe('refusals', () => {
 				message: 'Cannot delete files from read-only folder'
 			});
 		}
-		expect(unlink).not.toHaveBeenCalled();
 		expect(deletePhysicalFile).not.toHaveBeenCalled();
 		expect(testDb.db.select().from(episodeFiles).all()).toHaveLength(2);
 	});
@@ -781,6 +839,22 @@ describe('refusals', () => {
 	it.each(NEW_ROUTES)('refuses %s %s to an account that is not admin', async (method, path) => {
 		role = 'user';
 		expect((await send(method, path)).status).toBe(403);
+	});
+});
+
+describe('GET queue/details', () => {
+	it('leaves out a failed download only while a search for another release follows', async () => {
+		const details = async () =>
+			(await get(`${R}/queue/details`)).map((r: { downloadId: string }) => r.downloadId);
+		addQueued({ downloadId: 'automatic', movieId: 'movie', status: 'failed', isAutomatic: true });
+		addQueued({ downloadId: 'manual', movieId: 'movie', status: 'failed' });
+		expect(await details()).toEqual(['manual']);
+		await setAutoSearchGloballyPaused(true);
+		try {
+			expect((await details()).sort()).toEqual(['automatic', 'manual']);
+		} finally {
+			await setAutoSearchGloballyPaused(false);
+		}
 	});
 });
 
@@ -823,6 +897,43 @@ describe('DELETE queue/{id}', () => {
 			client.mockRestore();
 		}
 	});
+
+	it('says so when the download client could not be reached', async () => {
+		addQueued({ id: 'q', movieId: 'movie' });
+		const { records } = await get(`${R}/queue`);
+		const { getDownloadClientManager } =
+			await import('#lib/server/downloadClients/DownloadClientManager.js');
+		const client = vi.spyOn(getDownloadClientManager(), 'getClientInstance').mockResolvedValue({
+			removeDownload: vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED'))
+		} as never);
+		try {
+			const response = await send('DELETE', `${R}/queue/${records[0].id}?blocklist=true`);
+			expect(response.status).toBe(500);
+			expect(await response.json()).toEqual({
+				message: 'Removed from the queue, but the download client could not be reached'
+			});
+			// The release is blocklisted all the same, so a replacement is searched.
+			await vi.waitFor(() => expect(searchForMovie).toHaveBeenCalledTimes(1));
+		} finally {
+			client.mockRestore();
+		}
+	});
+
+	it.each(['downloading', 'failed'] as const)(
+		'leaves a failure in the history of a blocklisted download that was %s',
+		async (status) => {
+			addQueued({ id: 'q', movieId: 'movie', status, addedAt: at(20) });
+			if (status === 'failed') {
+				// The removal turns this entry into one of its own.
+				addFailed('new-job', { movieId: 'movie', title: 'New', downloadClientId: 'client' });
+			}
+			const { records } = await get(`${R}/queue`);
+			const path = `${R}/queue/${records[0].id}?removeFromClient=false&blocklist=true`;
+			expect((await send('DELETE', path)).status).toBe(200);
+			const failures = await get(`${R}/history?downloadId=new-job&eventType=4`);
+			expect(failures.records).toMatchObject([{ sourceTitle: 'New' }]);
+		}
+	);
 
 	const remove = async (query: string) => {
 		addQueued({ id: 'q', seriesId: 'show', episodeIds: ['e1', 'e2'] });

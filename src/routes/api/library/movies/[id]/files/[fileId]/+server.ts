@@ -7,7 +7,8 @@ import { join, dirname } from 'node:path';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import {
 	deletePhysicalFile,
-	isMissingFileError
+	isMissingFileError,
+	isRootFolderAvailable
 } from '#lib/server/downloadClients/import/FileTransfer.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { releaseMovieFiles } from '#lib/server/library/release-files.js';
@@ -56,6 +57,13 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 		if (unmatch) {
 			releaseMovieFiles(movieId, fileId);
 		} else if (file.rootFolderPath && file.moviePath && file.relativePath) {
+			if (!(await isRootFolderAvailable(file.rootFolderPath))) {
+				// Every file would count as gone, and its record would be lost.
+				return Response.json(
+					{ success: false, error: 'Root folder is empty or not available' },
+					{ status: 409 }
+				);
+			}
 			const fullPath = join(file.rootFolderPath, file.moviePath, file.relativePath);
 			try {
 				const { recycleEnabled } = await getFileManagementSettings();

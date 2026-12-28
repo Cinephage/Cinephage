@@ -13,6 +13,7 @@ import { db } from '#lib/server/db/index.js';
 import { downloadQueue } from '#lib/server/db/schema.js';
 import { getEntityIdForArrId } from './ArrIdMappingService.js';
 import { searchMediaFromArr } from './command.js';
+import { recordFailure } from './historyWrite.js';
 import type { ArrAppName } from './systemStatus.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -61,8 +62,10 @@ export async function removeQueueItemFromArr(
  * when it is not in the queue, and the real route's own refusal. As in real
  * Radarr/Sonarr, a blocklisted release is searched for again unless the client
  * asks to skip that; without its blocklist entry the search would find the same
- * release, so then there is none. Removing from the client takes the downloaded
- * data along, also as in Radarr/Sonarr.
+ * release, so then there is none. The failure becomes a history entry, which
+ * the removal alone does not leave. Removing from the client takes the
+ * downloaded data along, also as in Radarr/Sonarr; a client that could not be
+ * reached still has the download, and the answer says so.
  */
 export async function deleteQueueItemFromArr(
 	fetchFn: FetchFn,
@@ -97,7 +100,18 @@ export async function deleteQueueItemFromArr(
 		};
 	}
 
-	if (options.blocklist && !options.skipRedownload) await searchMediaFromArr(appName, item);
+	if (options.blocklist) {
+		await recordFailure(item, item.episodeIds ?? []);
+		if (!options.skipRedownload) await searchMediaFromArr(appName, item);
+	}
+
+	// Without an id there never was a download in the client.
+	if (body.removedFromClient === false && (item.downloadId || item.infoHash)) {
+		return {
+			status: 500,
+			body: { message: 'Removed from the queue, but the download client could not be reached' }
+		};
+	}
 	return { status: 200, body: {} };
 }
 

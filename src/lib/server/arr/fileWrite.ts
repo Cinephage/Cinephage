@@ -10,9 +10,13 @@
 
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { episodeFiles, movieFiles } from '#lib/server/db/schema.js';
+import { episodeFiles, movieFiles, movies, series } from '#lib/server/db/schema.js';
 import { getEntityIdForArrId } from './ArrIdMappingService.js';
 import type { ArrAppName } from './systemStatus.js';
+
+// Without a root folder nobody knows where the file is. The real routes then
+// only drop its record, which would pass for a deletion here.
+const NO_ROOT_FOLDER = { status: 409, message: 'File has no root folder' };
 
 /** The real route of a file, or the reason there is none. */
 async function resolveFileRoute(
@@ -23,20 +27,24 @@ async function resolveFileRoute(
 	const fileId = await getEntityIdForArrId(isRadarr ? 'movieFile' : 'episodeFile', arrId);
 	if (fileId && isRadarr) {
 		const file = await db
-			.select({ movieId: movieFiles.movieId })
+			.select({ movieId: movieFiles.movieId, rootFolderId: movies.rootFolderId })
 			.from(movieFiles)
+			.innerJoin(movies, eq(movieFiles.movieId, movies.id))
 			.where(eq(movieFiles.id, fileId))
 			.get();
+		if (file && !file.rootFolderId) return NO_ROOT_FOLDER;
 		if (file) return { route: `/api/library/movies/${file.movieId}/files/${fileId}` };
 	} else if (fileId) {
 		const file = await db
-			.select({ episodeIds: episodeFiles.episodeIds })
+			.select({ episodeIds: episodeFiles.episodeIds, rootFolderId: series.rootFolderId })
 			.from(episodeFiles)
+			.innerJoin(series, eq(episodeFiles.seriesId, series.id))
 			.where(eq(episodeFiles.id, fileId))
 			.get();
 		if (file && !file.episodeIds?.length) {
 			return { status: 409, message: 'File is not linked to an episode' };
 		}
+		if (file && !file.rootFolderId) return NO_ROOT_FOLDER;
 		if (file) return { route: `/api/library/episodes/${file.episodeIds![0]}/files/${fileId}` };
 	}
 	return { status: 404, message: isRadarr ? 'Movie file not found' : 'Episode file not found' };
