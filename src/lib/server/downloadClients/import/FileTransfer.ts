@@ -203,6 +203,14 @@ export async function transferFile(
 	preserveSymlinks = false
 ): Promise<TransferResult> {
 	try {
+		// The destination is removed first, and here it is the only copy.
+		if (await isSameFile(source, dest)) {
+			throw new Error(`Source and destination are the same file: ${dest}`);
+		}
+
+		// A source that is gone must not cost the file that is already there.
+		await stat(source);
+
 		// Ensure destination directory exists
 		await ensureDirectory(dirname(dest));
 
@@ -322,6 +330,29 @@ async function isOtherSpelling(first: string, second: string): Promise<boolean> 
 		]);
 		return a.dev === b.dev && a.ino === b.ino;
 	} catch {
+		return false;
+	}
+}
+
+/** The entry a path names, with the folders above it followed. */
+async function entryOf(path: string): Promise<string> {
+	return join(await realpath(dirname(path)), basename(path));
+}
+
+/**
+ * Whether removing the destination removes the source: both name one entry,
+ * as written or through a linked folder, the source is a link to the
+ * destination, or the two are spellings of one name on a case-insensitive
+ * disk. A hard link of the source is another file.
+ */
+async function isSameFile(source: string, dest: string): Promise<boolean> {
+	try {
+		const [from, to] = [await entryOf(source), await entryOf(dest)];
+		if (from === to || (await isOtherSpelling(from, to))) return true;
+		const target = await realpath(source);
+		return target === to || (await isOtherSpelling(target, to));
+	} catch {
+		// A folder that is not there, or a source that leads nowhere.
 		return false;
 	}
 }
@@ -454,6 +485,15 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
  */
 export async function createSymlinkImport(source: string, dest: string): Promise<TransferResult> {
 	try {
+		// A link to itself leads nowhere, and the destination is the only copy.
+		if (await isSameFile(source, dest)) {
+			throw new Error(`Source and destination are the same file: ${dest}`);
+		}
+
+		// A broken link is linked to all the same. A path that is not there at all
+		// must not cost the file that is at the destination.
+		await lstat(source);
+
 		await ensureDirectory(dirname(dest));
 
 		// Use lstat (not stat) so we detect and remove dangling symlinks too;
