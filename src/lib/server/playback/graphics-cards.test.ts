@@ -4,7 +4,9 @@ import { playbackSettingsSchema } from '#lib/validation/schemas.js';
 const probes = vi.hoisted(() => ({
 	probeNvenc: vi.fn(),
 	probeVaapi: vi.fn(),
-	renderNodes: vi.fn(async (): Promise<string[]> => [])
+	renderNodes: vi.fn(async (): Promise<string[]> => []),
+	cardVendor: vi.fn(async () => ''),
+	INTEL_VENDOR: '0x8086'
 }));
 const execFile = vi.hoisted(() => vi.fn<() => [Error | null, { stdout: string }?]>());
 
@@ -17,7 +19,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 
 const { listGraphicsCards, parseNvidiaCards } = await import('./graphics-cards.js');
 const settings = playbackSettingsSchema.parse({ transcodeGpuIndex: 1 });
-const works = { works: true, lowPower: false, tonemap: false, error: null };
+const works = { works: true, lowPower: false, bFrames: false, tonemap: false, error: null };
 
 afterEach(() => vi.clearAllMocks());
 
