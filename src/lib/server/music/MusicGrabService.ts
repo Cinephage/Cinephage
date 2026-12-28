@@ -1,6 +1,7 @@
 import { resolveGrabReason } from '#lib/server/downloads/grab-reason.js';
 import type { GrabReason } from '#lib/types/grab-reason.js';
-import { and, eq, notInArray } from 'drizzle-orm';
+import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.js';
+import { and, eq, ne, notInArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, downloadQueue } from '#lib/server/db/schema.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
@@ -119,6 +120,37 @@ export class MusicGrabService {
 		return row?.id ?? null;
 	}
 
+	/**
+	 * The import leaves songs that the library has out of what a search took. A
+	 * person who picks a release while that is on its way wants files. An import
+	 * that runs has left them out already, and stays known as the search's.
+	 */
+	private importWhole(queueId: string): void {
+		db.update(downloadQueue)
+			.set({ isAutomatic: false })
+			.where(and(eq(downloadQueue.id, queueId), ne(downloadQueue.status, 'importing')))
+			.run();
+	}
+
+	/** Whether the client has a torrent because a search took it for this album. */
+	private wasTakenBySearch(mediaItemId: string, infoHash: string): boolean {
+		return Boolean(
+			db
+				.select({ id: downloadQueue.id })
+				.from(downloadQueue)
+				.where(
+					and(
+						eq(downloadQueue.mediaItemId, mediaItemId),
+						eq(downloadQueue.infoHash, infoHash.toLowerCase()),
+						eq(downloadQueue.status, 'imported'),
+						eq(downloadQueue.isAutomatic, true),
+						eq(downloadQueue.isUpgrade, false)
+					)
+				)
+				.get()
+		);
+	}
+
 	async grabAlbum(
 		albumId: string,
 		options: {
@@ -145,6 +177,7 @@ export class MusicGrabService {
 
 		const active = this.activeQueueForMediaItem(album.mediaItemId);
 		if (active) {
+			if (!options.isAutomatic) this.importWhole(active);
 			throw new ValidationError('This album already has a download in flight', {
 				queueId: active
 			});
@@ -267,9 +300,11 @@ export class MusicGrabService {
 				protocol: 'soulseek',
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
+				isAutomatic: options.isAutomatic,
 				isUpgrade,
 				grabReason,
-				quality: this.qualityFromCandidate(chosen)
+				quality: this.qualityFromCandidate(chosen),
+				isAtClient: true
 			});
 
 			publishGrab({
@@ -350,9 +385,11 @@ export class MusicGrabService {
 				protocol: 'usenet',
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
+				isAutomatic: options.isAutomatic,
 				isUpgrade,
 				grabReason,
-				quality: this.qualityFromCandidate(chosen)
+				quality: this.qualityFromCandidate(chosen),
+				isAtClient: true
 			});
 			publishGrab({
 				albumId: album.id,
@@ -397,17 +434,29 @@ export class MusicGrabService {
 		const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
 		const savePath = remoteRoot ? `${remoteRoot}/${category}` : undefined;
 
-		const downloadId = await instance.addDownload({
-			magnetUri: resolved.magnetUrl,
-			torrentFile: resolved.torrentFile,
-			infoHash: resolved.infoHash,
-			downloadUrl:
-				resolved.magnetUrl || resolved.torrentFile ? undefined : (chosen.downloadUrl ?? undefined),
-			category,
-			savePath,
-			title: chosen.title,
-			paused: false
-		});
+		const downloadId = await instance
+			.addDownload({
+				magnetUri: resolved.magnetUrl,
+				torrentFile: resolved.torrentFile,
+				infoHash: resolved.infoHash,
+				downloadUrl:
+					resolved.magnetUrl || resolved.torrentFile
+						? undefined
+						: (chosen.downloadUrl ?? undefined),
+				category,
+				savePath,
+				title: chosen.title,
+				paused: false
+			})
+			.catch((error: Error & { existingTorrent?: DownloadInfo }) => {
+				// The client refuses a torrent that it still has. The files that were left
+				// out when a search took it are there for a person who picks it.
+				const hash = error.existingTorrent?.hash;
+				if (options.isAutomatic || !hash || !this.wasTakenBySearch(album.mediaItemId, hash)) {
+					throw error;
+				}
+				return hash;
+			});
 		if (!downloadId) {
 			throw new ValidationError(
 				'The download client did not return a download id; the release cannot be tracked'
@@ -426,10 +475,14 @@ export class MusicGrabService {
 			protocol: chosen.protocol ?? 'torrent',
 			size: chosen.size ?? undefined,
 			mediaItemId: album.mediaItemId,
+			isAutomatic: options.isAutomatic,
 			isUpgrade,
 			grabReason,
-			quality: this.qualityFromCandidate(chosen)
+			quality: this.qualityFromCandidate(chosen),
+			isAtClient: true
 		});
+		// A search that took the same torrent at this moment can have written the row.
+		if (!options.isAutomatic && queueItem.isAutomatic) this.importWhole(queueItem.id);
 
 		publishGrab({
 			albumId: album.id,

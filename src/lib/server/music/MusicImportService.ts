@@ -1,6 +1,6 @@
 import { promises as fs, constants } from 'node:fs';
 import path from 'node:path';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	unmatchedFiles,
@@ -55,6 +55,7 @@ import { isShortcut, musicFileService } from './MusicFileService.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { musicFileTier } from './album-quality.js';
 import { recordMusicImportFailure, resolveMusicImportFailures } from './music-reports.js';
+import { libraryHasSong } from './song-in-library.js';
 import { removeUsenetSource, type ImportedCopy } from './usenet-source.js';
 
 const logger = createChildLogger({ module: 'MusicImportService', logDomain: 'imports' });
@@ -347,6 +348,7 @@ export class MusicImportService {
 						outputPath: downloadQueue.outputPath,
 						downloadClientId: downloadQueue.downloadClientId,
 						importedPath: downloadQueue.importedPath,
+						isAutomatic: downloadQueue.isAutomatic,
 						isUpgrade: downloadQueue.isUpgrade
 					})
 					.from(downloadQueue)
@@ -429,7 +431,7 @@ export class MusicImportService {
 			trackIdByPath.set(anchored[0].relativePath, options.trackIdOverride);
 		}
 
-		const planned = anchored
+		let planned = anchored
 			.map((file) => ({ file, relativePath: this.sanitizeRelativePath(file.relativePath) }))
 			// Belt and braces: a file outside the album's folder belongs to something
 			// else in the release, and copying it in would nest it under a `..`.
@@ -449,10 +451,36 @@ export class MusicImportService {
 
 		await this.applyTrackNames(row, planned, trackIdByPath, destinationFolder, config, replaces);
 
+		// Nobody picked this release, so a second copy of a song the album has is
+		// not wanted. What a person picked is imported whole. An album that moves
+		// to another folder with this import leaves its files behind. What is left
+		// out of a debrid download is deleted with its staging folder, and its
+		// release cannot be picked again while its row exists.
+		const offered = planned.length;
+		if (
+			queueRow?.isAutomatic &&
+			!queueRow.isUpgrade &&
+			queueRow.protocol !== 'debrid' &&
+			existingFolder
+		) {
+			planned = await this.withoutSongsInLibrary(
+				albumId,
+				{ root: rootFolder.path, folder: existingFolder },
+				planned,
+				trackIdByPath
+			);
+		}
+		const leftOut = offered - planned.length;
+		const leftOutNote =
+			leftOut > 0
+				? `Imported ${planned.length} of ${offered} audio files; left out ${leftOut} the library already has in the same or a better quality`
+				: undefined;
+
 		if (options.dryRun) {
 			return {
 				albumId,
 				status: 'imported',
+				reason: leftOutNote,
 				albumPath: destinationFolder,
 				filesImported: planned.length,
 				tracksMatched: matches.length,
@@ -498,7 +526,11 @@ export class MusicImportService {
 				})
 				.where(eq(downloadQueue.id, options.queueId))
 				.run();
-			this.recordImportedHistory(options.queueId, destinationFolder);
+			this.recordImportedHistory(
+				options.queueId,
+				destinationFolder,
+				leftOutNote ? { note: leftOutNote, nothingAdded: planned.length === 0 } : undefined
+			);
 			await downloadMonitor.announceImported(options.queueId);
 		}
 
@@ -508,6 +540,7 @@ export class MusicImportService {
 				files: copies.length,
 				matched: matches.length,
 				unmatched: unmatched.length,
+				leftOut,
 				destinationFolder
 			},
 			'[MusicImport] album imported'
@@ -518,6 +551,7 @@ export class MusicImportService {
 		return {
 			albumId,
 			status: 'imported',
+			reason: leftOutNote,
 			albumPath: destinationFolder,
 			filesImported: copies.length,
 			tracksMatched: matches.length,
@@ -619,6 +653,37 @@ export class MusicImportService {
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * The planned files without those that would only put a second copy of a song
+	 * beside the one the album has. A file that an earlier attempt placed under
+	 * its planned name stays: importing it adds nothing, and the clean-up of the
+	 * download has to know that it is there.
+	 */
+	private async withoutSongsInLibrary(
+		albumId: string,
+		library: { root: string; folder: string },
+		planned: PlannedFile[],
+		trackIdByPath: Map<string, string | null>
+	): Promise<PlannedFile[]> {
+		const albumTracks = db
+			.select({ id: tracks.id, title: tracks.title })
+			.from(tracks)
+			.where(eq(tracks.albumId, albumId))
+			.all();
+		const profile = musicProfileService.resolveForAlbum(albumId);
+		const wanted: PlannedFile[] = [];
+		for (const item of planned) {
+			const trackId = trackIdByPath.get(item.file.relativePath);
+			const placed = await fs.stat(path.join(library.folder, item.relativePath)).catch(() => null);
+			const hasSong =
+				trackId &&
+				placed?.size !== item.file.sizeBytes &&
+				(await libraryHasSong(item.file, trackId, albumTracks, library, profile));
+			if (!hasSong) wanted.push(item);
+		}
+		return wanted;
 	}
 
 	/**
@@ -1144,7 +1209,12 @@ export class MusicImportService {
 	 * queue row is the source (title, client, protocol, size); `media_item_id`
 	 * is what lets Activity name the album after the queue row is gone.
 	 */
-	private recordImportedHistory(queueId: string, importedPath: string): void {
+	private recordImportedHistory(
+		queueId: string,
+		importedPath: string,
+		/** Why files of the download are not in the library. */
+		leftOut?: { note: string; nothingAdded: boolean }
+	): void {
 		const row = db.select().from(downloadQueue).where(eq(downloadQueue.id, queueId)).get();
 		if (!row?.mediaItemId) return;
 
@@ -1155,7 +1225,12 @@ export class MusicImportService {
 				and(
 					eq(downloadHistory.mediaItemId, row.mediaItemId),
 					eq(downloadHistory.title, row.title),
-					eq(downloadHistory.status, 'imported')
+					eq(downloadHistory.status, 'imported'),
+					// A note is about one download, not an earlier one of the release, and an
+					// entry with a note does not say that all of it was imported later.
+					leftOut
+						? eq(downloadHistory.grabbedAt, row.addedAt ?? '')
+						: isNull(downloadHistory.statusReason)
 				)
 			)
 			.get();
@@ -1173,12 +1248,13 @@ export class MusicImportService {
 			.from(albums)
 			.where(eq(albums.mediaItemId, row.mediaItemId))
 			.get();
-		if (album) {
+		if (album && !leftOut?.nothingAdded) {
 			publishImport({
 				mediaType: 'album',
 				mediaId: album.id,
 				releaseName: row.title,
-				quality: null
+				quality: null,
+				note: leftOut?.note
 			});
 		}
 
@@ -1194,6 +1270,7 @@ export class MusicImportService {
 				protocol: row.protocol,
 				mediaItemId: row.mediaItemId,
 				status: 'imported',
+				statusReason: leftOut?.note,
 				isUpgrade: row.isUpgrade,
 				grabReason: row.grabReason,
 				size: row.size,
