@@ -111,6 +111,8 @@ interface Song {
 	/** The title tag, when it is not the song's name; null for none. */
 	title?: string | null;
 	name?: string;
+	/** The content of the file, when it is not a WAV with these tags. */
+	bytes?: Buffer;
 }
 
 const written: Array<{ content: string; bytes: Buffer }> = [];
@@ -230,7 +232,8 @@ async function write(folder: string, songs: Song[]) {
 	await mkdir(folder, { recursive: true });
 	for (const song of songs) {
 		const name = song.name ?? `0${song.track} - ${song.song}.wav`;
-		await writeFile(join(folder, name), audio(song));
+		if (song.bytes) written.push({ content: `${song.song}, ${name}`, bytes: song.bytes });
+		await writeFile(join(folder, name), song.bytes ?? audio(song));
 	}
 }
 
@@ -263,7 +266,10 @@ const grabByHand = () =>
 
 /** The provider has these files ready, and the poller fetches and imports them. */
 async function providerFinishes(songs: Song[], name = sceneName, folder = BETTER) {
-	provided = songs.map((song) => ({ path: `/${folder}/${name(song)}`, bytes: audio(song) }));
+	provided = songs.map((song) => ({
+		path: `/${folder}/${song.name ?? name(song)}`,
+		bytes: song.bytes ?? audio(song)
+	}));
 	await new DebridPollService().tickOnce();
 }
 
@@ -375,5 +381,52 @@ describe('the import of a debrid upgrade', () => {
 		expect(await readdir(stagingFolder(), { recursive: true })).toContain(
 			join(BETTER, sceneName({ song: 'Glass Harbour', track: 1 }))
 		);
+	});
+
+	describe('with a file that cannot be read', () => {
+		const frame = Buffer.alloc(417);
+		frame.writeUInt32BE(0xfffb9000);
+		/** Five seconds of an MP3 without tags, 128 kbps. */
+		const mp3 = Buffer.concat(Array(200).fill(frame));
+		const inLibrary: Song = { song: 'Opening Bell', name: '01 - Opening Bell.mp3', bytes: mp3 };
+		/** By its name it is lossless, and it is as large as a short song. */
+		const damaged: Song = {
+			song: 'Opening Bell',
+			name: '01 - Opening Bell.flac',
+			bytes: Buffer.alloc(100 * 1024, 1)
+		};
+
+		it('keeps the MP3 it would have replaced', async () => {
+			await libraryHolds([inLibrary]);
+			const files = await heard();
+			await grabByHand();
+
+			await providerFinishes([damaged]);
+
+			expect(files).toEqual({ '01 - Opening Bell.mp3': 'Opening Bell, 01 - Opening Bell.mp3' });
+			expect(await heard()).toEqual(files);
+			expect(queueRow()).toMatchObject({
+				isUpgrade: true,
+				status: 'failed',
+				errorMessage: 'The better files of this release could not be read'
+			});
+			expect(testDb.db.select().from(schema.blocklist).all()).toMatchObject([
+				{ title: BETTER, albumId: 'album-1', reason: 'import_failed' }
+			]);
+		});
+
+		it('replaces the other tracks of the album', async () => {
+			await libraryHolds([inLibrary, ...FULL_ALBUM.slice(1)]);
+			await grabByHand();
+
+			await providerFinishes([damaged, ...BETTER_ALBUM.slice(1)]);
+
+			expect(queueRow().status).toBe('imported');
+			expect(await heard()).toEqual({
+				'01 - Opening Bell.mp3': 'Opening Bell, 01 - Opening Bell.mp3',
+				'02 - Paper Boats.wav': 'Paper Boats, 24 bit',
+				'03 - Glass Harbour.wav': 'Glass Harbour, 24 bit'
+			});
+		});
 	});
 });
