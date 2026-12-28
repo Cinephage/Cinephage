@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mkdtemp, rm, access } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../test/db-helper';
 import { eq, and } from 'drizzle-orm';
 import {
@@ -549,7 +549,7 @@ describe('sidecar files on manual match', () => {
 
 		const writtenPaths = mocks.writeFile.mock.calls.map((call) => String(call[0]));
 		expect(writtenPaths).toContain('/mnt/tv-t/Show (2021)/Season 1/ep1.nfo');
-		expect(writtenPaths).toContain('/mnt/tv-t/Show (2021)/tvshow.nfo');
+		expect(writtenPaths).toContain(normalize('/mnt/tv-t/Show (2021)/tvshow.nfo'));
 
 		const episodeNfoCall = mocks.writeFile.mock.calls.find(
 			(call) => String(call[0]) === '/mnt/tv-t/Show (2021)/Season 1/ep1.nfo'
@@ -796,7 +796,7 @@ describe('special episode title fallback (AroTheHawk report)', () => {
 		expect(fileRow.seasonNumber).toBe(0);
 		// "razor2" is contained in normalized "razor2007"; "razor1" is not.
 		expect(fileRow.episodeIds).toEqual(['ep-razor-2']);
-		expect(fileRow.relativePath).toBe('Razor (2007)/Razor (2007).mp4');
+		expect(fileRow.relativePath).toBe(join('Razor (2007)', 'Razor (2007).mp4'));
 		expect(await unmatchedStillExists('uf-razor')).toBe(false);
 	});
 
@@ -1515,7 +1515,7 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 			.from(episodeFiles)
 			.where(eq(episodeFiles.seriesId, 's627d'));
 		expect(files).toHaveLength(1);
-		expect(files[0].relativePath).toBe('Season 1/Show X - S01E01 - New Name.mkv');
+		expect(files[0].relativePath).toBe(join('Season 1', 'Show X - S01E01 - New Name.mkv'));
 		await expect(access(oldSubtitlePath)).rejects.toThrow();
 		expect(await testDb.db.select().from(subtitles)).toHaveLength(0);
 	});
@@ -1612,5 +1612,65 @@ describe('collection tagging on manual match', () => {
 		const [movie] = await testDb.db.select().from(movies).where(eq(movies.tmdbId, 7002));
 		expect(movie.tmdbCollectionId).toBeNull();
 		expect(movie.collectionName).toBeNull();
+	});
+});
+
+describe('manual match of one file to a range of episodes (issue #994)', () => {
+	async function insertShowFile() {
+		await insertRootFolder('rf-range', '/mnt/tv-range', 'tv');
+		await insertUnmatchedFile({
+			id: 'uf-range',
+			path: '/mnt/tv-range/Sing Along (2008)/Season 1/Sing Along.mkv',
+			rootFolderId: 'rf-range',
+			mediaType: 'tv'
+		});
+		mocks.getTVShow.mockResolvedValue({
+			id: 9940,
+			name: 'Sing Along',
+			first_air_date: '2008-07-15',
+			seasons: [],
+			genres: []
+		});
+		mocks.getSeason.mockResolvedValue({
+			name: 'Season 1',
+			episodes: [1, 2, 3].map((n) => ({ episode_number: n, name: `Act ${n}` }))
+		});
+	}
+
+	it('links the file to every episode of the range', async () => {
+		await insertShowFile();
+
+		const result = await unmatchedFileService.matchFiles({
+			fileIds: ['uf-range'],
+			tmdbId: 9940,
+			mediaType: 'tv',
+			season: 1,
+			episode: 1,
+			episodeEnd: 3
+		});
+
+		expect(result.errors).toEqual([]);
+		const [file] = await testDb.db.select().from(episodeFiles);
+		const rows = await testDb.db.select().from(episodes);
+		const linked = rows.filter((row) => file.episodeIds?.includes(row.id));
+		expect(linked.map((row) => row.episodeNumber).sort()).toEqual([1, 2, 3]);
+		expect(linked.every((row) => row.hasFile)).toBe(true);
+	});
+
+	it('refuses a range with an episode that does not exist', async () => {
+		await insertShowFile();
+
+		const result = await unmatchedFileService.matchFiles({
+			fileIds: ['uf-range'],
+			tmdbId: 9940,
+			mediaType: 'tv',
+			season: 1,
+			episode: 1,
+			episodeEnd: 5
+		});
+
+		expect(result.errors[0]).toContain('no episode 4, 5');
+		expect(await testDb.db.select().from(episodeFiles)).toEqual([]);
+		expect(await unmatchedStillExists('uf-range')).toBe(true);
 	});
 });

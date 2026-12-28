@@ -13,6 +13,7 @@
 	import type { UnmatchedFile } from '#lib/types/unmatched.js';
 	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
+	import { pathWithin } from '#lib/shared/path-within.js';
 
 	interface Props {
 		file: UnmatchedFile;
@@ -46,10 +47,7 @@
 
 	function formatPath(fullPath: string, rootPath: string | null): string {
 		if (!rootPath) return fullPath;
-		if (fullPath.startsWith(rootPath)) {
-			return fullPath.substring(rootPath.length).replace(/^\//, '');
-		}
-		return fullPath;
+		return pathWithin(rootPath, fullPath) ?? fullPath;
 	}
 
 	const topCandidate = $derived(file.suggestedMatches?.[0] ?? null);

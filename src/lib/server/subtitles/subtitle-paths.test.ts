@@ -8,7 +8,7 @@ import {
 	series,
 	subtitles
 } from '#lib/server/db/schema.js';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -107,7 +107,9 @@ describe('subtitle-paths', () => {
 			row({ id: 'sub-movie', movieId: 'movie-1', relativePath: 'Status Movie (2020).en.srt' })
 		);
 
-		expect(path).toBe(join('/media/movies', 'Status Movie (2020)', 'Status Movie (2020).en.srt'));
+		expect(path).toBe(
+			resolve('/media/movies', 'Status Movie (2020)', 'Status Movie (2020).en.srt')
+		);
 	});
 
 	it('resolves episode rows against the episode file directory (including the season folder)', async () => {
@@ -124,7 +126,9 @@ describe('subtitle-paths', () => {
 			})
 		);
 
-		expect(path).toBe(join('/media/tv', 'Status Show', 'Season 01', 'Status Show S01E01.en.srt'));
+		expect(path).toBe(
+			resolve('/media/tv', 'Status Show', 'Season 01', 'Status Show S01E01.en.srt')
+		);
 	});
 
 	it('picks deterministically when multiple episode files claim the episode', async () => {
@@ -139,7 +143,7 @@ describe('subtitle-paths', () => {
 			row({ id: 'sub-ep', episodeId: 'ep-1', relativePath: 'sub.en.srt' })
 		);
 
-		expect(path).toBe(join('/media/tv', 'Status Show', 'Season 01', 'sub.en.srt'));
+		expect(path).toBe(resolve('/media/tv', 'Status Show', 'Season 01', 'sub.en.srt'));
 	});
 
 	it('returns null for unresolved owners', async () => {
@@ -187,7 +191,7 @@ describe('subtitle-paths', () => {
 		await (await import('node:fs/promises')).symlink(target, link);
 
 		expect(await resolveDestructivePathWithinBase(base, 'subtitle.en.srt')).toBeNull();
-		expect(await resolveDestructivePathWithinBase(base, 'safe-target.srt')).toBe(target);
+		expect(await resolveDestructivePathWithinBase(base, 'safe-target.srt')).toBe(resolve(target));
 		await (await import('node:fs/promises')).rm(base, { recursive: true, force: true });
 	});
 
@@ -228,8 +232,8 @@ describe('subtitle-paths', () => {
 			row({ id: 'm2', movieId: 'missing-movie', relativePath: 'x.srt' })
 		]);
 
-		expect(resolved.get('m1')).toBe(join('/media/movies', 'Movie One', 'Movie One.en.srt'));
-		expect(resolved.get('e1')).toBe(join('/media/tv', 'Show One', 'Show One S01E01.en.srt'));
+		expect(resolved.get('m1')).toBe(resolve('/media/movies', 'Movie One', 'Movie One.en.srt'));
+		expect(resolved.get('e1')).toBe(resolve('/media/tv', 'Show One', 'Show One S01E01.en.srt'));
 		expect(resolved.get('m2')).toBeNull();
 	});
 
@@ -247,7 +251,7 @@ describe('subtitle-paths', () => {
 			row({ id: 'sub-ep-rt', episodeId: 'ep-rt', relativePath: stored })
 		);
 
-		expect(resolved).toBe('/media/tv/Show/Season 01/Show S01E01.en.srt');
+		expect(resolved).toBe(resolve('/media/tv/Show/Season 01/Show S01E01.en.srt'));
 	});
 });
 

@@ -27,7 +27,7 @@ import {
 import { eq, and, gt, asc, inArray } from 'drizzle-orm';
 import { tmdb, type SearchResult } from '#lib/server/tmdb.js';
 import { mediaInfoService } from './media-info.js';
-import { basename, dirname, extname, isAbsolute, join, relative } from 'path';
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'path';
 import { RootFolderConflictError } from '#lib/errors/index.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
@@ -106,6 +106,12 @@ interface SuggestedMatch {
 /**
  * MediaMatcherService - Match files to TMDB entries
  */
+/** Split a file's path below the root into its show folder and the rest. */
+function splitSeriesPath(relativePath: string): { seriesFolder: string; episodePath: string } {
+	const [seriesFolder, ...rest] = relativePath.split(sep);
+	return { seriesFolder, episodePath: rest.length > 0 ? rest.join(sep) : relativePath };
+}
+
 export class MediaMatcherService {
 	private static instance: MediaMatcherService;
 
@@ -887,7 +893,7 @@ export class MediaMatcherService {
 		unmatchedFileId: string,
 		tmdbId: number,
 		mediaType: 'movie' | 'tv',
-		options?: { allowReplace?: boolean }
+		options?: { allowReplace?: boolean; episodeNumbers?: number[] }
 	): Promise<void> {
 		const allowReplace = options?.allowReplace ?? false;
 		const [file] = await db
@@ -917,7 +923,7 @@ export class MediaMatcherService {
 		// is stale (e.g. retry after a prior partial failure). Remove it and return early
 		// rather than re-running the full create path and hitting UNIQUE constraints.
 		{
-			const relPath = file.path.replace(rootFolder.path, '').replace(/^\//, '');
+			const relPath = relative(rootFolder.path, file.path);
 			let alreadyMatched = false;
 
 			if (mediaType === 'movie') {
@@ -940,9 +946,7 @@ export class MediaMatcherService {
 					alreadyMatched = !!existingFile;
 				}
 			} else {
-				const pathParts = relPath.split('/');
-				const seriesFolder = pathParts[0] || relPath;
-				const epRelPath = relPath.replace(seriesFolder + '/', '');
+				const { episodePath: epRelPath } = splitSeriesPath(relPath);
 				const [existingSeries] = await db
 					.select({ id: series.id })
 					.from(series)
@@ -1004,7 +1008,14 @@ export class MediaMatcherService {
 		if (mediaType === 'movie') {
 			await this.createMovieEntry(file, tmdbId, rootFolder, mediaInfo, allowReplace);
 		} else {
-			await this.createSeriesEntry(file, tmdbId, rootFolder, mediaInfo, allowReplace);
+			await this.createSeriesEntry(
+				file,
+				tmdbId,
+				rootFolder,
+				mediaInfo,
+				allowReplace,
+				options?.episodeNumbers
+			);
 		}
 
 		// Remove from unmatched
@@ -1117,8 +1128,9 @@ export class MediaMatcherService {
 		]);
 
 		// Calculate relative path from root folder
-		const relativePath = file.path.replace(rootFolder.path, '').replace(/^\//, '');
-		const movieFolder = dirname(relativePath);
+		const relativePath = relative(rootFolder.path, file.path);
+		// Media folders are stored with '/' on every platform
+		const movieFolder = dirname(relativePath).split(sep).join('/');
 		const fileName = basename(relativePath);
 
 		// Check if movie already exists
@@ -1495,7 +1507,9 @@ export class MediaMatcherService {
 		tmdbId: number,
 		rootFolder: typeof rootFolders.$inferSelect,
 		mediaInfo: Awaited<ReturnType<typeof mediaInfoService.extractMediaInfo>>,
-		allowReplace: boolean
+		allowReplace: boolean,
+		/** The episodes the file holds, when given; else read from its name */
+		requestedEpisodes?: number[]
 	): Promise<void> {
 		// Fetch series details and external IDs from TMDB
 		const [tmdbSeries, externalIds] = await Promise.all([
@@ -1513,9 +1527,8 @@ export class MediaMatcherService {
 		]);
 
 		// Calculate relative path from root folder
-		const relativePath = file.path.replace(rootFolder.path, '').replace(/^\//, '');
-		const pathParts = relativePath.split('/');
-		const seriesFolder = pathParts[0] || relativePath;
+		const relativePath = relative(rootFolder.path, file.path);
+		const { seriesFolder, episodePath } = splitSeriesPath(relativePath);
 
 		// Check if series already exists
 		const [existingSeries] = await db.select().from(series).where(eq(series.tmdbId, tmdbId));
@@ -1678,6 +1691,7 @@ export class MediaMatcherService {
 		// Re-parse the filename to detect all episodes for multi-episode files (e.g. S01E01-E02).
 		// parsedEpisode only stores the first episode number, so we always re-derive the full set.
 		const allEpisodeNumbers = (() => {
+			if (requestedEpisodes?.includes(episodeNumber)) return requestedEpisodes;
 			const stem = getMediaParseStem(file.path);
 			const reparsed = parseRelease(stem);
 			const tvId = resolveTvEpisodeIdentifier({
@@ -1709,6 +1723,22 @@ export class MediaMatcherService {
 				},
 				'[MediaMatcher] Could not fetch TMDB season data'
 			);
+		}
+
+		// A range picked by hand must not create episodes that do not exist
+		if (requestedEpisodes && requestedEpisodes.length > 1) {
+			const known = new Set(tmdbSeason?.episodes?.map((e) => e.episode_number));
+			const rows = await db
+				.select({ episodeNumber: episodes.episodeNumber })
+				.from(episodes)
+				.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)));
+			for (const row of rows) known.add(row.episodeNumber);
+			const missing = requestedEpisodes.filter((n) => !known.has(n));
+			if (missing.length > 0) {
+				throw new Error(
+					`Season ${seasonNumber} has no episode ${missing.join(', ')}. Check the episode range.`
+				);
+			}
 		}
 
 		// Ensure season exists
@@ -1850,7 +1880,7 @@ export class MediaMatcherService {
 			seriesId,
 			seasonNumber,
 			episodeIds: allEpisodeIds,
-			relativePath: relativePath.replace(seriesFolder + '/', ''),
+			relativePath: episodePath,
 			size: file.size,
 			mediaInfo,
 			sceneName: originalFilename,

@@ -16,6 +16,7 @@ import { qualityFilter } from '#lib/server/quality/index.js';
 import { initializeDatabase } from '#lib/server/db/index.js';
 import { getCaptchaSolver } from '#lib/server/captcha/index.js';
 import { ensureCamoufoxBrowserInBackground } from '#lib/server/captcha/browser/browserProvisioning.js';
+import { getCamoufoxManager } from '#lib/server/captcha/browser/CamoufoxManager.js';
 import { getServiceManager } from '#lib/server/services/service-manager.js';
 import { getNntpManager } from '#lib/server/streaming/usenet/NntpManager.js';
 import { getExtractionCacheManager } from '#lib/server/streaming/nzb/extraction/ExtractionCacheManager.js';
@@ -36,6 +37,8 @@ import { ensureStreamingApiKeyRateLimit } from '#lib/server/auth/index.js';
 import { logCaptureStore } from '#lib/server/logging/log-capture-store.js';
 import { logHistoryService } from '#lib/server/logging/log-history.js';
 import { getCinephageApiService } from '#lib/server/cinephage/CinephageApiService.js';
+import { getInstallCountService } from '#lib/server/install-count/InstallCountService.js';
+import { ensureInstallId } from '#lib/server/install-id.js';
 import { getDebridPollService } from '#lib/server/downloadClients/debrid/DebridPollService.js';
 import { getRequestAvailabilityProjector } from '#lib/server/requests/RequestAvailabilityProjector.js';
 
@@ -67,6 +70,8 @@ async function initializeServices(): Promise<void> {
 			});
 
 			await initializeDatabase();
+			// Every install gets its ID on first start, before any account exists.
+			await ensureInstallId();
 
 			// Before anything can start a task or a move of this run.
 			await mediaMoveService.cleanUpInterruptedMoves();
@@ -253,6 +258,8 @@ async function initializeServices(): Promise<void> {
 			const cinephageApiService = getCinephageApiService();
 			serviceManager.register(cinephageApiService);
 
+			serviceManager.register(getInstallCountService());
+
 			// WL-05E: Debrid polling and exactly-once import handoff. A narrowly
 			// scoped background service that polls submitted debrid provider items,
 			// projects status, and invokes map → materialize → finalize exactly
@@ -269,7 +276,9 @@ async function initializeServices(): Promise<void> {
 			// Camoufox launcher provisioned for self-hosted deployments
 			// (see browserProvisioning.ts).
 			setImmediate(() => {
-				void ensureCamoufoxBrowserInBackground();
+				void ensureCamoufoxBrowserInBackground().then(() =>
+					getCamoufoxManager().browserInstalled()
+				);
 			});
 		} catch (error) {
 			logger.error('Failed to initialize services', error);

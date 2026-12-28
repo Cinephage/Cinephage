@@ -71,5 +71,5 @@
 </div>
 
 <div class="modal-action">
-	<button class="btn btn-ghost" onclick={onCancel}>Cancel</button>
+	<button class="btn btn-ghost" onclick={onCancel}>{m.action_cancel()}</button>
 </div>

@@ -8,5 +8,3 @@ export const REQUEST_REFUSALS = {
 		'This series uses another episode order, and the request could not be matched to its episodes',
 	refresh_running: 'The series is being refreshed, try again in a moment'
 } as const;
-
-export type RequestRefusalCode = keyof typeof REQUEST_REFUSALS;

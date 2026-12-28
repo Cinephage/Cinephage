@@ -10,9 +10,4 @@ export {
 	isSafeRecoveryCandidate,
 	resetDownloadMonitor
 } from './DownloadMonitorService';
-export {
-	mapClientPathToLocal,
-	getContentPath,
-	needsPathMapping,
-	type PathMappingConfig
-} from './PathMapping';
+export { mapClientPathToLocal, getContentPath, needsPathMapping } from './PathMapping';

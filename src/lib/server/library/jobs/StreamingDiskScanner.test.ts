@@ -46,7 +46,10 @@ describe('StreamingDiskScanner', () => {
 		expect(allFiles).toHaveLength(2);
 
 		const paths = allFiles.map((f) => f.relativePath).sort();
-		expect(paths).toEqual(['Movies/Some Movie (2020)/Movie.mkv', 'Movies/Trailer.mp4']);
+		expect(paths).toEqual([
+			join('Movies', 'Some Movie (2020)', 'Movie.mkv'),
+			join('Movies', 'Trailer.mp4')
+		]);
 
 		await cleanup(root);
 	});
@@ -91,7 +94,7 @@ describe('StreamingDiskScanner', () => {
 		}
 
 		expect(allFiles).toHaveLength(1);
-		expect(allFiles[0].relativePath).toBe('Season 1/Episode 01.mkv');
+		expect(allFiles[0].relativePath).toBe(join('Season 1', 'Episode 01.mkv'));
 
 		await cleanup(root);
 	});

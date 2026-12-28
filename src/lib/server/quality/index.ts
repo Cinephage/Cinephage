@@ -44,6 +44,5 @@ export {
 	rankReleases,
 	isUpgrade,
 	getProfile,
-	isBuiltInProfile,
-	getBuiltInProfileIds
+	isBuiltInProfile
 } from '../scoring/index.js';

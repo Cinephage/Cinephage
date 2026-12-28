@@ -48,12 +48,14 @@
 			};
 
 			if (result?.status === 'failed') {
-				throw new Error(result?.errorMessage ?? result?.error ?? 'Smart list refresh failed');
+				throw new Error(
+					result?.errorMessage ?? result?.error ?? m.smartlists_detail_refreshFailed()
+				);
 			}
 
 			await refreshAll();
 		} catch (error) {
-			actionError = error instanceof Error ? error.message : 'Smart list refresh failed';
+			actionError = error instanceof Error ? error.message : m.smartlists_detail_refreshFailed();
 		} finally {
 			refreshingIds.delete(id);
 		}
@@ -78,7 +80,7 @@
 			confirmDeleteOpen = false;
 			deleteTarget = null;
 		} catch (error) {
-			actionError = error instanceof Error ? error.message : 'Failed to delete smart list';
+			actionError = error instanceof Error ? error.message : m.smartlists_deleteFailed();
 		} finally {
 			deleteLoading = false;
 			deletingIds.delete(id);

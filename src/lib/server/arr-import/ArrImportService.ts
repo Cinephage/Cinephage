@@ -24,6 +24,7 @@ import { pathExists } from '#lib/server/storage/insights/path-exists.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { addMovieSchema, addSeriesSchema } from '#lib/validation/schemas.js';
 import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+import { pathWithin } from '#lib/shared/path-within.js';
 import type {
 	ArrConnection,
 	ArrImportPreview,
@@ -61,15 +62,6 @@ const IDLE: ArrImportStatus = {
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** The path of a title below a folder, or null when it is not in there. */
-export function pathWithin(folder: string, path: string): string | null {
-	const isWindows = /^([a-z]:|\\)/i.test(folder);
-	const normalize = (value: string) =>
-		(isWindows ? value.replace(/\\/g, '/') : value).replace(/\/+$/, '');
-	const [parent, child] = [normalize(folder), normalize(path)];
-	return child.startsWith(`${parent}/`) ? child.slice(parent.length + 1) : null;
-}
 
 /** Which episodes Sonarr looks for, as adding a show takes it. */
 export function monitoringOf(episodes: ArrEpisode[]) {

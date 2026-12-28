@@ -135,6 +135,22 @@ describe('IdentityStage', () => {
 		expect(result.accepted).toBe(true);
 	});
 
+	it.each([
+		' - S04E24 [1080p][HEVC x265 10bit][Multi-Subs] (Weekly)',
+		' (Season 4) [1080p][HEVC x265 10bit][Multi-Subs]',
+		' (Seasons 1-4) [BD 1080p][HEVC x265 10bit]'
+	])('accepts a release named in two languages: "%s" (GitHub #1005)', async (suffix) => {
+		const slime = 'That Time I Got Reincarnated as a Slime';
+		const ctx = makeGrabDecisionContext({
+			targetInfo: { mediaType: 'tv', titles: [slime], year: 2018, seasonNumber: 4 },
+			release: {
+				title: `[Judas] Tensei Shitara Slime Datta Ken (${slime})${suffix}`,
+				protocol: 'torrent'
+			}
+		});
+		expect((await stage.evaluate(ctx)).accepted).toBe(true);
+	});
+
 	it('accepts TV releases with air years far past the series first-air year', async () => {
 		const ctx = makeGrabDecisionContext({
 			targetInfo: {

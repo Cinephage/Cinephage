@@ -53,50 +53,6 @@ export interface IndexerMutationResponse {
 	indexer: IndexerInfo;
 }
 
-/** Available indexer definition from GET /api/indexers/definitions (raw array payload). */
-export interface IndexerDefinitionInfo {
-	id: string;
-	name: string;
-	description?: string;
-	type: 'public' | 'semi-private' | 'private';
-	protocol: 'torrent' | 'usenet' | 'streaming';
-	siteUrl: string;
-	alternateUrls: string[];
-	isCustom?: boolean;
-	capabilities: {
-		search?: { available: boolean; supportedParams: string[] };
-		movieSearch?: { available: boolean; supportedParams: string[] };
-		tvSearch?: { available: boolean; supportedParams: string[] };
-		categories?: Record<string, string>;
-		limits?: { default: number; max: number };
-		flags?: { supportsInfoHash?: boolean; supportsPagination?: boolean };
-	};
-	settings: Array<{
-		name: string;
-		label?: string;
-		type:
-			| 'text'
-			| 'password'
-			| 'checkbox'
-			| 'select'
-			| 'number'
-			| 'info'
-			| 'info_cookie'
-			| 'info_cloudflare'
-			| 'info_useragent'
-			| 'info_category_8000'
-			| 'cardigannCaptcha';
-		required?: boolean;
-		default?: string;
-		helpText?: string;
-		options?: Record<string, string>;
-		placeholder?: string;
-	}>;
-}
-
-/** Response of GET /api/indexers/definitions (raw array payload). */
-export type IndexerDefinitionsResponse = IndexerDefinitionInfo[];
-
 /** Format list entry from GET /api/custom-formats (built-in or user-defined). */
 export interface CustomFormatListItem {
 	id: string;
@@ -122,14 +78,6 @@ export interface CustomFormatListItem {
 	/** Present on user-defined rows only. */
 	createdAt?: string | null;
 	updatedAt?: string | null;
-}
-
-/** Response of GET /api/custom-formats. */
-export interface CustomFormatsResponse {
-	formats: CustomFormatListItem[];
-	count: number;
-	builtInCount: number;
-	customCount: number;
 }
 
 /** Raw custom_formats row as returned by POST/PUT /api/custom-formats (unwrapped payload). */
@@ -204,20 +152,12 @@ export async function testIndexer(payload: IndexerTest) {
 	return apiPost('/api/indexers/test', payload);
 }
 
-export async function getIndexerDefinitions() {
-	return apiGet<IndexerDefinitionsResponse>('/api/indexers/definitions');
-}
-
 // Left untyped on purpose: the /api/search payload is a union of the enriched
 // and standard search shapes (nullable downloadUrl after URL redaction,
 // indexerResults as an array in one mode and a record in the other), and the
 // precise types conflict with consumer view types in the interactive search UI.
 export async function searchReleases(params: Record<string, string>) {
 	return apiGet('/api/search', params);
-}
-
-export async function getCustomFormats() {
-	return apiGet<CustomFormatsResponse>('/api/custom-formats');
 }
 
 export async function createCustomFormat(payload: CustomFormatCreate) {

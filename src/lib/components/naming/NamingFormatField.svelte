@@ -82,7 +82,7 @@
 			class="btn gap-1 btn-ghost opacity-100 transition-opacity btn-xs sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
 			onclick={onReset}
 			disabled={!onReset}
-			aria-label={`Reset ${label}`}
+			aria-label={m.naming_resetField({ label })}
 		>
 			<RotateCcw class="h-3 w-3" />
 			{m.naming_reset()}

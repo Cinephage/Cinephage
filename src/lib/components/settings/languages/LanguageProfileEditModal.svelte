@@ -2,7 +2,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { Plus, X, ArrowUp, ArrowDown, Flag, Info } from '@lucide/svelte';
 	import { getResponseErrorMessage } from '#lib/utils/http.js';
-	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+	import { localLanguageOptions } from '#lib/utils/language-names.js';
 	import { requirementKey } from '#lib/shared/language-profile.js';
 	import type {
 		LanguageProfileV2,
@@ -27,7 +27,7 @@
 		updatedAt?: string;
 	}
 
-	const LANGUAGES = ALL_LANGUAGE_OPTIONS;
+	const LANGUAGES = localLanguageOptions();
 
 	const VARIANT_OPTIONS: ReadonlyArray<SubtitleVariant> = ['regular', 'forced', 'both'];
 

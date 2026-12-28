@@ -69,7 +69,7 @@
 					class="btn gap-1.5 btn-ghost btn-sm"
 					onclick={onApplyCleanNames}
 					disabled={loading}
-					title="Apply cleaned names to selected channels"
+					title={m.livetv_bulk_cleanNamesHint()}
 				>
 					{#if loading && currentAction === 'clean-names'}
 						<Loader2 size={16} class="animate-spin" />
@@ -140,7 +140,7 @@
 					class="btn gap-1.5 btn-ghost text-error btn-sm hover:bg-error/10"
 					onclick={onRemove}
 					disabled={loading}
-					title="Remove from lineup"
+					title={m.livetv_bulk_removeFromLineup()}
 				>
 					{#if loading && currentAction === 'remove'}
 						<Loader2 size={16} class="animate-spin" />

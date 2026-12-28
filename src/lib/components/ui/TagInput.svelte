@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { X } from '@lucide/svelte';
 
 	interface Props {
@@ -11,7 +12,7 @@
 
 	let {
 		values = $bindable([]),
-		placeholder = 'Add and press Enter',
+		placeholder = m.ui_tagInput_placeholder(),
 		label = '',
 		hint = '',
 		normalize = (v) => v.trim()
@@ -75,7 +76,7 @@
 					type="button"
 					class="hover:text-error"
 					onclick={() => remove(i)}
-					aria-label="Remove {tag}"
+					aria-label="{m.action_remove()} {tag}"
 				>
 					<X class="h-3 w-3" />
 				</button>

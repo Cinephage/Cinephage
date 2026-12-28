@@ -325,23 +325,3 @@ export const AUDIO_CODEC_ORDER: Record<AudioCodec, number> = {
 	mp3: 0, // MP3
 	unknown: -1
 };
-
-/**
- * HDR format quality hierarchy (higher = better/more capable).
- *
- * Derived from HDR_FORMAT_ORDER so priority is declared in exactly one place.
- */
-export const HDR_ORDER: Record<HdrFormat, number> = Object.fromEntries(
-	HDR_FORMAT_ORDER.map((format, index) => [format, HDR_FORMAT_ORDER.length - index])
-) as Record<HdrFormat, number>;
-
-/**
- * Audio channel configuration hierarchy (higher = more channels)
- */
-export const AUDIO_CHANNELS_ORDER: Record<AudioChannels, number> = {
-	'7.1': 4,
-	'5.1': 3,
-	'2.0': 2,
-	'1.0': 1,
-	unknown: 0
-};

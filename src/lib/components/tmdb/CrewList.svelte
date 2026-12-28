@@ -12,6 +12,11 @@
 		showJobs?: string[];
 	} = $props();
 
+	const JOB_LABELS: Record<string, () => string> = {
+		Director: m.livetv_epgGuide_director,
+		Writer: m.tmdb_crewList_writer
+	};
+
 	// Group crew by job, limit to 2 per role
 	const groupedCrew = $derived.by(() => {
 		const groups: Record<string, CrewMember[]> = {};
@@ -45,7 +50,7 @@
 
 		{#each Object.entries(groupedCrew) as [job, members] (job)}
 			<div class="flex items-center gap-2">
-				<span class="text-base-content/60">{job}</span>
+				<span class="text-base-content/60">{JOB_LABELS[job]?.() ?? job}</span>
 				<span class="font-medium text-base-content">
 					{members.map((m) => m.name).join(', ')}
 				</span>

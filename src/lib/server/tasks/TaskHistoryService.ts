@@ -412,10 +412,5 @@ export function getTaskHistoryService(): TaskHistoryService {
 	return TaskHistoryService.getInstance();
 }
 
-// Reset singleton (for testing)
-export function resetTaskHistoryService(): void {
-	TaskHistoryService.resetInstance();
-}
-
 // Backward-compatible export (prefer getTaskHistoryService())
 export const taskHistoryService = TaskHistoryService.getInstance();

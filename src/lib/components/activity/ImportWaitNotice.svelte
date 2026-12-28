@@ -36,7 +36,7 @@
 		{/if}
 		{#if failed}
 			<p>{m.activity_searches_importWaitFix()}</p>
-			<a class="link" href={resolvePath('/settings/library/root-folders')}>
+			<a class="link" href={resolvePath('/settings/library/libraries?tab=folders')}>
 				{m.nav_rootFolders()}
 			</a>
 		{/if}

@@ -48,6 +48,6 @@ describe('smart-list settings root-folder destination', () => {
 			{ id: 'tv', path: '/media/tv', mediaType: 'tv', readOnly: false }
 		]);
 
-		expect(screen.getByText('No writable movie root folders configured.')).toBeTruthy();
+		expect(screen.getByText('No writable Movie root folders configured.')).toBeTruthy();
 	});
 });

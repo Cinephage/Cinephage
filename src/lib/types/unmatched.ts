@@ -92,7 +92,9 @@ export interface MatchRequest {
 	mediaType: 'movie' | 'tv' | 'music';
 	season?: number;
 	episode?: number;
-	episodeMapping?: Record<string, { season: number; episode: number }>;
+	/** Last episode when the file holds several, starting at `episode` */
+	episodeEnd?: number;
+	episodeMapping?: Record<string, { season: number; episode: number; episodes?: number[] }>;
 	/** Music matches only: false for bulk actions, which must not move files. */
 	allowMove?: boolean;
 	/** Music matches only: the track picked per file id. */

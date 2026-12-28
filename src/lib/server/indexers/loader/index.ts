@@ -12,21 +12,17 @@
 // Types
 export type {
 	IndexerDefinition,
-	IndexerDefinitionSummary,
 	SettingField,
 	SettingFieldType,
 	CategoryMapping,
 	DefinitionSource,
-	CreateIndexerConfig,
 	UIDefinitionSetting,
 	UIIndexerDefinition
 } from './types';
 
 export {
-	getDefaultSettings,
 	getRequiredSettings,
 	requiresAuth,
-	toDefinitionSummary,
 	toUIDefinition,
 	yamlToUnifiedDefinition
 } from './types';
@@ -35,13 +31,8 @@ export {
 export {
 	YamlDefinitionLoader,
 	getYamlDefinitionLoader,
-	resetYamlDefinitionLoader,
 	type DefinitionLoadResult
 } from './YamlDefinitionLoader';
 
 // YAML Indexer Factory
-export {
-	YamlIndexerFactory,
-	getYamlIndexerFactory,
-	resetYamlIndexerFactory
-} from './YamlIndexerFactory';
+export { YamlIndexerFactory } from './YamlIndexerFactory';

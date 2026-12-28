@@ -1189,8 +1189,3 @@ export function getPlaybackManager(): PlaybackManager {
 	singleton ??= new PlaybackManager();
 	return singleton;
 }
-
-/** Replace the singleton (tests). */
-export function setPlaybackManager(manager: PlaybackManager | undefined): void {
-	singleton = manager ?? null;
-}

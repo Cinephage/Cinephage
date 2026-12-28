@@ -95,17 +95,3 @@ export async function remove(id: string): Promise<boolean> {
 	await db.delete(resolutionCategories).where(eq(resolutionCategories.id, id));
 	return true;
 }
-
-/**
- * Ensure exactly one fallback category exists. If none, return null.
- */
-export async function getFallback(): Promise<ResCategory | null> {
-	return (
-		(await db
-			.select()
-			.from(resolutionCategories)
-			.where(eq(resolutionCategories.isFallback, true))
-			.limit(1)
-			.get()) ?? null
-	);
-}

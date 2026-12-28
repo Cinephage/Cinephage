@@ -17,7 +17,7 @@
 
 	let {
 		open,
-		title = 'Delete',
+		title = m.action_delete(),
 		itemName,
 		allowRemoveFromLibrary = true,
 		hasFiles = true,

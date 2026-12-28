@@ -127,7 +127,9 @@
 			};
 
 			if (result?.status === 'failed') {
-				throw new Error(result?.errorMessage ?? result?.error ?? 'Smart list refresh failed');
+				throw new Error(
+					result?.errorMessage ?? result?.error ?? m.smartlists_detail_refreshFailed()
+				);
 			}
 
 			await refreshAll();
@@ -621,7 +623,7 @@
 						searchQuery = '';
 						applyFilters({ keepFocus: true, replaceState: true });
 					}}
-					aria-label="Clear search"
+					aria-label={m.discover_clearSearch()}
 				>
 					<X class="h-3.5 w-3.5" />
 				</button>
@@ -663,7 +665,7 @@
 							: 'aspect-2/3'} overflow-hidden rounded-lg bg-base-300 shadow-sm"
 						role="button"
 						tabindex="0"
-						aria-label={`Open details for ${item.title}`}
+						aria-label={m.smartlists_openDetails({ title: item.title })}
 						onpointerup={() => handleCardActivate(item)}
 						onkeydown={(event) => {
 							if (event.key === 'Enter' || event.key === ' ') {
@@ -789,7 +791,7 @@
 						<button
 							type="button"
 							class="line-clamp-1 w-full cursor-pointer text-left text-xs font-medium hover:underline"
-							title={`Open details for ${item.title}`}
+							title={m.smartlists_openDetails({ title: item.title })}
 							onclick={() => openItemDetails(item)}
 						>
 							{item.title}
