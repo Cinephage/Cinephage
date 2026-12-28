@@ -71,7 +71,8 @@ async function collectFeatures(): Promise<Required<TelemetryFeatures>> {
 			})
 			.from(cinephageApiConfig)
 			.where(eq(cinephageApiConfig.id, 1)),
-		db.select({ n: count() }).from(indexers),
+		// Every install has the built-in Cinephage Library row, so it says nothing.
+		db.select({ n: count() }).from(indexers).where(eq(indexers.isBuiltIn, false)),
 		db.selectDistinct({ value: downloadClients.implementation }).from(downloadClients),
 		db
 			.select({ type: mediaBrowserServers.serverType, n: count() })

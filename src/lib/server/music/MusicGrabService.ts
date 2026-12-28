@@ -105,7 +105,7 @@ export class MusicGrabService {
 	}
 
 	/** A queue row already in flight for this album, if any. */
-	private activeQueueForMediaItem(mediaItemId: string): string | null {
+	activeQueueForMediaItem(mediaItemId: string): string | null {
 		const row = db
 			.select({ id: downloadQueue.id })
 			.from(downloadQueue)
