@@ -52,6 +52,7 @@ import {
 	type SuggestedMatch
 } from '#lib/server/library/suggested-matches.js';
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
+import { isSamePath } from '#lib/server/filesystem/path-within.js';
 import { isVideoFile } from '#lib/config/constants.js';
 import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
 import { recordImportFailure, type ImportFailureReason } from '../import/import-failures.js';
@@ -160,6 +161,19 @@ const QUEUE_TOMBSTONE_CLEANUP_INTERVAL_MS = getQueueTombstoneCleanupIntervalMs()
 const FAILED_FOR_RELEASE_FAULT = sql`(${downloadQueue.importFailed} = 1
 	and ${downloadQueue.status} in ('importing', 'failed')
 	and coalesce(${downloadQueue.errorMessage}, '') like ${`${RELEASE_FAULT_PREFIX}%`})`;
+
+/**
+ * The row, as long as no one has moved it on since the poll read it. An import
+ * or the user can do that while the poll waits, and their result has to stay.
+ * A second failure leaves the status "failed", so the import flag counts too.
+ */
+function stillAsRead(row: typeof downloadQueue.$inferSelect) {
+	return and(
+		eq(downloadQueue.id, row.id),
+		eq(downloadQueue.status, row.status),
+		eq(downloadQueue.importFailed, row.importFailed)
+	);
+}
 
 interface ImportRecoveryOptions {
 	/** Remove the job from the client; otherwise only search. */
@@ -281,12 +295,10 @@ export function buildTorrentRecoveryPath(
 	downloadPathLocal: string,
 	category: string
 ): string | null {
-	const normalizedBase = downloadPathLocal.replace(/\/+$/, '');
-	const normalizedCategory = sanitizeCategorySegment(category);
 	const parts = outputPath.replace(/\\/g, '/').split('/').filter(Boolean);
 	const lastComponent = parts[parts.length - 1];
 	if (!lastComponent) return null;
-	return `${normalizedBase}/${normalizedCategory}/${lastComponent}`;
+	return join(downloadPathLocal, sanitizeCategorySegment(category), lastComponent);
 }
 
 /** Client config subset needed to judge a recovery candidate path. */
@@ -358,10 +370,6 @@ function unmatchedSourceLabel(protocol: DownloadClientProtocol): string {
 		case 'soulseek':
 			return 'Soulseek';
 	}
-}
-
-function isSamePath(firstPath: string, secondPath: string): boolean {
-	return relative(resolve(firstPath), resolve(secondPath)) === '';
 }
 
 export function isSameOrDescendant(candidatePath: string, parentPath: string): boolean {
@@ -2030,7 +2038,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				if (isReadyForImport && canBeChecked && !queueItem.importedAt) {
 					// This download is ready for import - hand it to its importer
 					const updatedItem = await this.getQueueItem(queueItem.id);
-					if (updatedItem) {
+					// Anything else on the row by now was put there during this poll
+					const asReported = mapDownloadStatusToQueueStatus(download.status, download.progress);
+					if (updatedItem && updatedItem.status === asReported) {
 						this.emit('queue:completed', updatedItem);
 						this.emitSSE('queue:completed', updatedItem);
 
@@ -2262,7 +2272,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			const written = await db
 				.update(downloadQueue)
 				.set(updates)
-				.where(and(eq(downloadQueue.id, queueItem.id), not(FAILED_FOR_RELEASE_FAULT)));
+				.where(and(stillAsRead(queueItem), not(FAILED_FOR_RELEASE_FAULT)));
 			if (written.changes === 0) return;
 
 			// When a failed download recovers, remove the failed history record so it
@@ -2368,7 +2378,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * both tiers behave identically.
 	 */
 	private async completeRecoveredDownload(
-		queueId: string,
+		queueItem: typeof downloadQueue.$inferSelect,
 		options: { outputPath?: string; completedAtFallback: string }
 	): Promise<void> {
 		const updates: Partial<typeof downloadQueue.$inferInsert> = {
@@ -2382,9 +2392,10 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			updates.outputPath = options.outputPath;
 		}
 
-		await db.update(downloadQueue).set(updates).where(eq(downloadQueue.id, queueId));
+		const written = await db.update(downloadQueue).set(updates).where(stillAsRead(queueItem));
+		if (written.changes === 0) return;
 
-		const recoveredItem = await this.getQueueItem(queueId);
+		const recoveredItem = await this.getQueueItem(queueItem.id);
 		if (recoveredItem) {
 			this.emit('queue:completed', recoveredItem);
 			this.emitSSE('queue:completed', recoveredItem);
@@ -2467,13 +2478,14 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 			// Max 12 recovery attempts
 			if (attempts >= 12) {
-				await db
+				const written = await db
 					.update(downloadQueue)
 					.set({
 						status: 'failed',
 						errorMessage: 'Download removed from client unexpectedly (recovery exhausted)'
 					})
-					.where(eq(downloadQueue.id, queueItem.id));
+					.where(stillAsRead(queueItem));
+				if (written.changes === 0) return;
 
 				const failedItem = await this.getQueueItem(queueItem.id);
 				if (failedItem) {
@@ -2506,7 +2518,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				queueItem.outputPath &&
 				(await isSafeRecoveryCandidate(queueItem.outputPath, queueItem, client, allDownloads))
 			) {
-				await this.completeRecoveredDownload(queueItem.id, { completedAtFallback });
+				await this.completeRecoveredDownload(queueItem, { completedAtFallback });
 				return;
 			}
 
@@ -2522,7 +2534,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					recoveryPath &&
 					(await isSafeRecoveryCandidate(recoveryPath, queueItem, client, allDownloads))
 				) {
-					await this.completeRecoveredDownload(queueItem.id, {
+					await this.completeRecoveredDownload(queueItem, {
 						outputPath: recoveryPath,
 						completedAtFallback
 					});
@@ -2537,7 +2549,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					importAttempts: attempts + 1,
 					lastAttemptAt: new Date().toISOString()
 				})
-				.where(eq(downloadQueue.id, queueItem.id));
+				.where(stillAsRead(queueItem));
 			return;
 		}
 
@@ -2638,7 +2650,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				);
 
 				const now = new Date().toISOString();
-				await db
+				const written = await db
 					.update(downloadQueue)
 					.set({
 						status: 'completed',
@@ -2646,7 +2658,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 						// Kept for the terminal message, as in updateQueueItem() (#784).
 						errorMessage: isImportBudgetSpent(queueItem) ? queueItem.errorMessage : null
 					})
-					.where(eq(downloadQueue.id, queueItem.id));
+					.where(stillAsRead(queueItem));
+				if (written.changes === 0) return;
 
 				const updatedItem = await this.getQueueItem(queueItem.id);
 				if (updatedItem) {
@@ -2695,7 +2708,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				'Download missing from client but output path exists, queueing import'
 			);
 
-			await this.completeRecoveredDownload(queueItem.id, {
+			await this.completeRecoveredDownload(queueItem, {
 				completedAtFallback: queueItem.completedAt ?? new Date().toISOString()
 			});
 			return;
@@ -2723,7 +2736,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					'Download recovered via client path reconstruction'
 				);
 
-				await this.completeRecoveredDownload(queueItem.id, {
+				await this.completeRecoveredDownload(queueItem, {
 					outputPath: recoveryPath,
 					completedAtFallback: queueItem.completedAt ?? new Date().toISOString()
 				});
@@ -2752,7 +2765,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				importAttempts: 1,
 				lastAttemptAt: new Date().toISOString()
 			})
-			.where(eq(downloadQueue.id, queueItem.id));
+			.where(stillAsRead(queueItem));
 	}
 
 	/**

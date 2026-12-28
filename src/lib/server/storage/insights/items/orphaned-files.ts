@@ -1,5 +1,6 @@
 import { unmatchedFiles } from '#lib/server/db/schema.js';
 import { count } from 'drizzle-orm';
+import { basename } from 'node:path';
 import type { InsightItemResolver } from './types.js';
 
 export const orphanedFilesResolver: InsightItemResolver = async ({ db, page, limit }) => {
@@ -27,7 +28,7 @@ export const orphanedFilesResolver: InsightItemResolver = async ({ db, page, lim
 		items: rows.map((row) => ({
 			id: `of-${row.id}`,
 			kind: 'file' as const,
-			title: row.parsedTitle ?? row.path.split('/').pop() ?? row.id,
+			title: row.parsedTitle ?? (basename(row.path) || row.id),
 			subtitle: row.path,
 			sizeBytes: row.size ?? undefined,
 			badges: [

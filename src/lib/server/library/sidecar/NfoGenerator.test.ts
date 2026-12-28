@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { join } from 'node:path';
 import { buildMovieNfo, buildSeasonNfo, buildEpisodeNfo, nfoPathFor } from './NfoGenerator.js';
 import type { movies, series, seasons, episodes } from '#lib/server/db/schema.js';
 
@@ -235,6 +236,11 @@ describe('NfoGenerator', () => {
 
 		it('handles filenames with dots in the directory but not the base name', () => {
 			expect(nfoPathFor('/movies/Movie Vol. 2/file.mkv')).toBe('/movies/Movie Vol. 2/file.nfo');
+		});
+
+		it('leaves a dot of the directory alone when the file has no extension', () => {
+			const file = join('/movies', 'Movie Vol. 2', 'file');
+			expect(nfoPathFor(file)).toBe(`${file}.nfo`);
 		});
 	});
 });

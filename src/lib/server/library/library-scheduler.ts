@@ -549,10 +549,5 @@ export function getLibraryScheduler(): LibrarySchedulerService {
 	return LibrarySchedulerService.getInstance();
 }
 
-// Reset singleton (for testing)
-export async function resetLibraryScheduler(): Promise<void> {
-	await LibrarySchedulerService.resetInstance();
-}
-
 // Backward-compatible export (prefer getLibraryScheduler())
 export const librarySchedulerService = LibrarySchedulerService.getInstance();

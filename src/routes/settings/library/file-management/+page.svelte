@@ -4,6 +4,7 @@
 	import FolderBrowser from '#lib/components/library/FolderBrowser.svelte';
 	import TagInput from '#lib/components/ui/TagInput.svelte';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import ExtractionCacheSettings from '#lib/components/settings/ExtractionCacheSettings.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { formatBytes } from '#lib/utils/format.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -97,9 +98,7 @@
 			const stripped = extraFileExtensions.filter((e) => BLOCKED_EXTS.has(e.toLowerCase()));
 			if (stripped.length > 0) {
 				extraFileExtensions = extraFileExtensions.filter((e) => !BLOCKED_EXTS.has(e.toLowerCase()));
-				toasts.warning(
-					`Removed blocked extensions: ${stripped.join(', ')} - these are dangerous or executable file types that can never be imported.`
-				);
+				toasts.warning(m.fileManagement_strippedExtensions({ extensions: stripped.join(', ') }));
 			}
 			const preservePermissions = permissionsMode === 'preserve';
 			const chmodFile = permissionsMode === 'custom' ? chmodInput : '';
@@ -240,7 +239,7 @@
 				<div class="min-w-0 flex-1">
 					<div class="flex items-center gap-2">
 						<span class="font-medium">{m.settings_fileManagement_moveLabel()}</span>
-						<span class="badge badge-sm badge-primary">Recommended</span>
+						<span class="badge badge-sm badge-primary">{m.fileManagement_recommended()}</span>
 					</div>
 					<p class="mt-1 text-sm text-base-content/60">
 						{m.settings_fileManagement_moveDesc()}
@@ -468,7 +467,7 @@
 		<TagInput
 			bind:values={extraFileExtensions}
 			label={m.settings_fileManagement_extraFilesLabel()}
-			placeholder="e.g. .srt"
+			placeholder={m.fileManagement_extensionPlaceholder()}
 			hint={m.settings_fileManagement_extraFilesHint()}
 			normalize={(v) => {
 				const t = v.trim().toLowerCase();
@@ -774,6 +773,8 @@
 		</div>
 	</SettingsSection>
 
+	<ExtractionCacheSettings cacheStats={data.cacheStats} />
+
 	<div class="flex justify-end">
 		<button class="btn btn-primary" onclick={save} disabled={saving || !canSave}>
 			{#if saving}
@@ -781,7 +782,7 @@
 			{:else}
 				<FolderSync class="h-4 w-4" />
 			{/if}
-			Save
+			{m.action_save()}
 		</button>
 	</div>
 </SettingsPage>

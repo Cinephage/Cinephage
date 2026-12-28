@@ -203,7 +203,7 @@
 			}
 
 			if (!portalId) {
-				throw new Error('No portal selected');
+				throw new Error(m.livetv_portalScan_noPortal());
 			}
 
 			const scanRequest: Record<string, unknown> = {
@@ -517,7 +517,7 @@
 						{const rangeSize = $derived(Math.abs(endNum - startNum) + 1)}
 						<div class="text-sm text-base-content/60">
 							{m.livetv_portalScanModal_rangeSize()}
-							{rangeSize.toLocaleString(undefined)} MACs
+							{m.livetv_portalScan_macCount({ count: rangeSize.toLocaleString(undefined) })}
 							{#if rangeSize > 1000000}
 								<span class="text-warning">{m.livetv_portalScanModal_largeRangeWarning()}</span>
 							{/if}

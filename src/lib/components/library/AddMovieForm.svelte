@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { withBase } from '#lib/paths.js';
 	import CommonOptions from './add/CommonOptions.svelte';
 	import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
@@ -114,7 +115,7 @@
 			/>
 		{:else}
 			<div class="flex h-24 w-16 items-center justify-center rounded-md bg-base-300">
-				<span class="text-xs text-base-content/30">No Image</span>
+				<span class="text-xs text-base-content/30">{m.library_add_noImage()}</span>
 			</div>
 		{/if}
 		<div>
@@ -122,7 +123,7 @@
 			{#if year}
 				<p class="text-sm text-base-content/70">{year}</p>
 			{/if}
-			<span class="mt-1 badge badge-sm badge-primary">Movie</span>
+			<span class="mt-1 badge badge-sm badge-primary">{m.common_movie()}</span>
 		</div>
 	</div>
 
@@ -136,8 +137,8 @@
 		<div class="alert text-sm alert-info">
 			<span>
 				{requiredMediaSubType === 'anime'
-					? 'Anime detected. Only folders with subtype Anime are available.'
-					: 'Anime root folder enforcement is enabled. Only Standard folders are available.'}
+					? m.library_add_animeDetected()
+					: m.library_add_animeEnforced()}
 			</span>
 		</div>
 	{/if}

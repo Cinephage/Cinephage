@@ -617,6 +617,12 @@ export function backfillMigrationRecords(
  * we mark it as failed so it re-runs.
  */
 export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column: string }>> = {
+	239: [
+		{ table: 'track_files', column: 'integrated_lufs' },
+		{ table: 'track_files', column: 'true_peak_dbfs' },
+		{ table: 'track_files', column: 'loudness_range_lu' },
+		{ table: 'track_files', column: 'analyzed_at' }
+	],
 	3: [{ table: 'root_folders', column: 'read_only' }],
 	5: [{ table: 'root_folders', column: 'preserve_symlinks' }],
 	11: [

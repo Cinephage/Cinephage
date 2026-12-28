@@ -39,14 +39,6 @@ export const PROVIDER_IMPLEMENTATIONS = [
 /** Provider implementation type (derived from the const array) */
 export type ProviderImplementation = (typeof PROVIDER_IMPLEMENTATIONS)[number];
 
-/** Sync options for alass */
-export interface SyncOptionsType {
-	referenceType?: 'video' | 'subtitle';
-	referencePath?: string;
-	splitPenalty?: number;
-	noSplits?: boolean;
-}
-
 /** Subtitle history action types */
 export type SubtitleAction =
 	'downloaded' | 'deleted' | 'synced' | 'upgraded' | 'manual_upload' | 'discovered' | 'extracted';

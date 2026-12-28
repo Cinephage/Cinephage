@@ -1141,10 +1141,10 @@
 						tabindex="0"
 						role="button"
 						class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm"
-						aria-label="Monitoring actions"
+						aria-label={m.music_monitoringActions()}
 					>
 						<Eye class="h-4 w-4" />
-						<span class="hidden xl:inline">Monitoring</span>
+						<span class="hidden xl:inline">{m.nav_monitoring()}</span>
 						<ChevronDown class="hidden h-3 w-3 sm:block" />
 					</div>
 					<ul
@@ -1283,7 +1283,7 @@
 							href={resolvePath(`/discover?type=music&q=${encodeURIComponent(searchQuery)}`)}
 							class="btn btn-primary"
 						>
-							Search in Discover
+							{m.music_searchInDiscover()}
 						</a>
 					</div>
 				</div>
@@ -1419,7 +1419,6 @@
 	<BulkDeleteModal
 		open={removeSelectedOpen}
 		selectedCount={selection.count}
-		itemNoun={bulkItemLabel}
 		loading={bulkLoading}
 		onConfirm={bulkRemoveSelected}
 		onCancel={() => (removeSelectedOpen = false)}

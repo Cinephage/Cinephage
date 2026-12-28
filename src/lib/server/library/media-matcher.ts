@@ -27,7 +27,7 @@ import {
 import { eq, and, gt, asc, inArray } from 'drizzle-orm';
 import { tmdb, type SearchResult } from '#lib/server/tmdb.js';
 import { mediaInfoService } from './media-info.js';
-import { basename, dirname, extname, isAbsolute, join, relative } from 'path';
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'path';
 import { RootFolderConflictError } from '#lib/errors/index.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
@@ -54,6 +54,7 @@ import {
 	computeEpisodeReplacement
 } from '#lib/server/downloadClients/import/replacement.js';
 import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import {
@@ -105,6 +106,12 @@ interface SuggestedMatch {
 /**
  * MediaMatcherService - Match files to TMDB entries
  */
+/** Split a file's path below the root into its show folder and the rest. */
+function splitSeriesPath(relativePath: string): { seriesFolder: string; episodePath: string } {
+	const [seriesFolder, ...rest] = relativePath.split(sep);
+	return { seriesFolder, episodePath: rest.length > 0 ? rest.join(sep) : relativePath };
+}
+
 export class MediaMatcherService {
 	private static instance: MediaMatcherService;
 
@@ -916,7 +923,7 @@ export class MediaMatcherService {
 		// is stale (e.g. retry after a prior partial failure). Remove it and return early
 		// rather than re-running the full create path and hitting UNIQUE constraints.
 		{
-			const relPath = file.path.replace(rootFolder.path, '').replace(/^\//, '');
+			const relPath = relative(rootFolder.path, file.path);
 			let alreadyMatched = false;
 
 			if (mediaType === 'movie') {
@@ -939,9 +946,7 @@ export class MediaMatcherService {
 					alreadyMatched = !!existingFile;
 				}
 			} else {
-				const pathParts = relPath.split('/');
-				const seriesFolder = pathParts[0] || relPath;
-				const epRelPath = relPath.replace(seriesFolder + '/', '');
+				const { episodePath: epRelPath } = splitSeriesPath(relPath);
 				const [existingSeries] = await db
 					.select({ id: series.id })
 					.from(series)
@@ -1123,8 +1128,9 @@ export class MediaMatcherService {
 		]);
 
 		// Calculate relative path from root folder
-		const relativePath = file.path.replace(rootFolder.path, '').replace(/^\//, '');
-		const movieFolder = dirname(relativePath);
+		const relativePath = relative(rootFolder.path, file.path);
+		// Media folders are stored with '/' on every platform
+		const movieFolder = dirname(relativePath).split(sep).join('/');
 		const fileName = basename(relativePath);
 
 		// Check if movie already exists
@@ -1391,6 +1397,12 @@ export class MediaMatcherService {
 					'[MediaMatcher] Failed to delete displaced movie .nfo sidecar (non-fatal)'
 				);
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled,
+				owner: { movieId }
+			});
 			await db.delete(movieFiles).where(eq(movieFiles.id, oldFile.id));
 			logger.info(
 				{ movieId, fileId: oldFile.id, relativePath: oldFile.relativePath },
@@ -1458,6 +1470,12 @@ export class MediaMatcherService {
 					'[MediaMatcher] Failed to delete displaced episode .nfo sidecar (non-fatal)'
 				);
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled,
+				owner: { episodeIds: oldFile.episodeIds ?? [] }
+			});
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, oldFile.id));
 			logger.info(
 				{ seriesId, fileId: oldFile.id, relativePath: oldFile.relativePath },
@@ -1509,9 +1527,8 @@ export class MediaMatcherService {
 		]);
 
 		// Calculate relative path from root folder
-		const relativePath = file.path.replace(rootFolder.path, '').replace(/^\//, '');
-		const pathParts = relativePath.split('/');
-		const seriesFolder = pathParts[0] || relativePath;
+		const relativePath = relative(rootFolder.path, file.path);
+		const { seriesFolder, episodePath } = splitSeriesPath(relativePath);
 
 		// Check if series already exists
 		const [existingSeries] = await db.select().from(series).where(eq(series.tmdbId, tmdbId));
@@ -1863,7 +1880,7 @@ export class MediaMatcherService {
 			seriesId,
 			seasonNumber,
 			episodeIds: allEpisodeIds,
-			relativePath: relativePath.replace(seriesFolder + '/', ''),
+			relativePath: episodePath,
 			size: file.size,
 			mediaInfo,
 			sceneName: originalFilename,

@@ -32,7 +32,7 @@
 			const payload = await browseFilesystem(path);
 
 			if (!payload || typeof payload !== 'object') {
-				error = 'Invalid response from filesystem browser';
+				error = m.errors_browseInvalid();
 				return;
 			}
 
@@ -44,7 +44,7 @@
 			parentPath = payload.parentPath ?? null;
 			entries = payload.entries ?? [];
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to browse directory';
+			error = e instanceof Error ? e.message : m.errors_browse();
 		} finally {
 			loading = false;
 		}

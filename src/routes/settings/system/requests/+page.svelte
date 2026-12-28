@@ -76,10 +76,10 @@
 </script>
 
 <svelte:head>
-	<title>{m.requestsSettings_title()}</title>
+	<title>{m.settings_ia_requestPolicy()}</title>
 </svelte:head>
 
-<SettingsPage title={m.requestsSettings_title()} subtitle={m.requestsSettings_subtitle()}>
+<SettingsPage title={m.settings_ia_requestPolicy()} subtitle={m.requestsSettings_subtitle()}>
 	{#snippet actions()}
 		<button
 			type="button"
@@ -211,7 +211,7 @@
 							type="number"
 							min="1"
 							class="input-bordered input w-20 input-sm"
-							placeholder="days"
+							placeholder={m.library_availabilityDelay_unit()}
 							aria-label={m.requestsSettings_quotaDays()}
 							value={quotaValue(settings.defaultQuotas.movie.days)}
 							oninput={(e) =>
@@ -240,7 +240,7 @@
 							type="number"
 							min="1"
 							class="input-bordered input w-20 input-sm"
-							placeholder="days"
+							placeholder={m.library_availabilityDelay_unit()}
 							aria-label={m.requestsSettings_quotaDays()}
 							value={quotaValue(settings.defaultQuotas.tv.days)}
 							oninput={(e) => (settings!.defaultQuotas.tv.days = quotaInput(e.currentTarget.value))}
@@ -272,7 +272,7 @@
 							type="number"
 							min="1"
 							class="input-bordered input w-20 input-sm"
-							placeholder="days"
+							placeholder={m.library_availabilityDelay_unit()}
 							aria-label={m.requestsSettings_quotaDays()}
 							value={quotaValue(settings.defaultQuotas.music.days)}
 							oninput={(e) =>

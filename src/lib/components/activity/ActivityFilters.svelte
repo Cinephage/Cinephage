@@ -252,9 +252,11 @@
 			<select
 				class="select w-28 border-base-content/20 bg-base-200 select-sm sm:w-auto"
 				onchange={(e) => handleDatePresetChange(e.currentTarget.value)}
-				aria-label="Date range"
+				aria-label={m.activity_filters_dateRange()}
 			>
-				<option value="" selected={activeDatePresetValue === ''}>All time</option>
+				<option value="" selected={activeDatePresetValue === ''}>
+					{m.reports_filter_allTime()}
+				</option>
 				{#each datePresets as preset (preset.label)}
 					<option value={preset.days} selected={activeDatePresetValue === String(preset.days)}>
 						{preset.label}
@@ -266,7 +268,7 @@
 		<button
 			class="btn ml-auto gap-1.5 btn-ghost btn-sm"
 			onclick={() => (isExpanded = !isExpanded)}
-			aria-label={isExpanded ? 'Collapse filters' : 'Expand filters'}
+			aria-label={isExpanded ? m.common_collapseFilters() : m.common_expandFilters()}
 		>
 			<Filter class="h-4 w-4 text-base-content/50" />
 			{#if isExpanded}

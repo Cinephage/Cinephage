@@ -258,6 +258,51 @@ describe('pushRelease - series', () => {
 		);
 	});
 
+	it('recognises a release named in two languages (GitHub #1005)', async () => {
+		testDb.db
+			.insert(series)
+			.values({
+				id: 'series-1',
+				tmdbId: 100,
+				title: 'That Time I Got Reincarnated as a Slime',
+				year: 2018,
+				path: '/tv/slime',
+				monitored: true
+			})
+			.run();
+		testDb.db
+			.insert(episodes)
+			.values({
+				id: 'ep-1',
+				seriesId: 'series-1',
+				seasonNumber: 1,
+				episodeNumber: 1,
+				title: 'Pilot',
+				monitored: true
+			})
+			.run();
+
+		const fetchFn = fetchMock({ ok: true, status: 200, body: { success: true } });
+		const result = await pushRelease(
+			'sonarr',
+			{
+				title:
+					'[Judas] Tensei Shitara Slime Datta Ken (That Time I Got Reincarnated as a Slime) - S01E01 [1080p][HEVC x265 10bit]',
+				downloadUrl: 'https://example.com/download/5',
+				downloadProtocol: 'torrent'
+			},
+			fetchFn
+		);
+
+		expect(result.body).toEqual([
+			{ approved: true, rejected: false, temporarilyRejected: false, rejections: [] }
+		]);
+		expect(fetchFn).toHaveBeenCalledWith(
+			'/api/download/grab',
+			expect.objectContaining({ method: 'POST' })
+		);
+	});
+
 	it('rejects when no library series matches the title', async () => {
 		const result = await pushRelease(
 			'sonarr',

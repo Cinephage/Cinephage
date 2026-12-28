@@ -35,16 +35,6 @@ import { isSetupComplete } from './setup.js';
 
 const logger = createChildLogger({ module: 'PlexSignIn', logDomain: 'auth' });
 
-export const PLEX_SIGN_IN_ERROR_CODES = {
-	unavailable: IDENTITY_ERROR_CODES.unavailable,
-	noAccess: IDENTITY_ERROR_CODES.noAccess,
-	notLinked: IDENTITY_ERROR_CODES.notLinked,
-	accountUnavailable: IDENTITY_ERROR_CODES.accountUnavailable,
-	ambiguous: IDENTITY_ERROR_CODES.ambiguous,
-	upstream: IDENTITY_ERROR_CODES.upstream,
-	rateLimited: IDENTITY_ERROR_CODES.rateLimited
-} as const;
-
 function refuse(
 	status: 'FORBIDDEN' | 'CONFLICT' | 'BAD_GATEWAY' | 'TOO_MANY_REQUESTS',
 	code: string,

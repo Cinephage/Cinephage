@@ -65,23 +65,3 @@ export const SUBF2M_LANGUAGES: Record<string, string> = {
 	tl: 'tagalog',
 	my: 'burmese'
 };
-
-/** Reverse mapping for parsing */
-export const SUBF2M_LANGUAGE_REVERSE: Record<string, string> = Object.entries(
-	SUBF2M_LANGUAGES
-).reduce(
-	(acc, [iso, name]) => {
-		acc[name.toLowerCase()] = iso;
-		// Handle variations
-		if (name === 'brazillian-portuguese') {
-			acc['brazilian portuguese'] = 'pt-br';
-			acc['brazilian-portuguese'] = 'pt-br';
-		}
-		if (name === 'farsi_persian') {
-			acc['farsi'] = 'fa';
-			acc['persian'] = 'fa';
-		}
-		return acc;
-	},
-	{} as Record<string, string>
-);

@@ -10,13 +10,9 @@ import { libraryPatternConfig } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import {
-	compilePatterns,
-	DEFAULT_IGNORE_PATTERNS,
 	DEFAULT_BONUS_FOLDER_NAMES,
 	DEFAULT_BONUS_FILE_PATTERNS,
-	buildBonusPatterns,
-	type CompiledPatterns,
-	type PatternConfig
+	buildBonusPatterns
 } from '#lib/server/library/patterns/PatternRecognitionService.js';
 
 // ---------------------------------------------------------------------------
@@ -25,16 +21,6 @@ import {
 
 export type PatternRow = typeof libraryPatternConfig.$inferSelect;
 export type PatternRowInsert = typeof libraryPatternConfig.$inferInsert;
-
-export interface CreatePatternConfigInput {
-	libraryId?: string | null;
-	scope: 'global' | 'library';
-	ignoreDefaultsEnabled?: boolean;
-	ignoreUserPatterns?: string[];
-	bonusPatterns?: string[];
-	structureMode?: string | null;
-	structureConfig?: Record<string, unknown> | null;
-}
 
 export interface UpdatePatternConfigInput {
 	ignoreDefaultsEnabled?: boolean;
@@ -153,72 +139,4 @@ export async function updateGlobalPatternConfig(
 		.where(eq(libraryPatternConfig.id, existing.id));
 
 	return (await getOrCreateGlobalPatternConfig())!;
-}
-
-// ---------------------------------------------------------------------------
-// Compile helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Compile the effective pattern config for a library by merging its
- * library-level overrides with the global defaults.
- */
-export async function compileLibraryPatterns(libraryId: string): Promise<CompiledPatterns> {
-	const [global, local] = await Promise.all([
-		getOrCreateGlobalPatternConfig(),
-		getLibraryPatternConfig(libraryId)
-	]);
-
-	const ignoreDefaultsEnabled =
-		local?.ignoreDefaultsEnabled ?? global.ignoreDefaultsEnabled ?? true;
-	const ignoreUser = local?.ignoreUserPatterns ?? global.ignoreUserPatterns ?? [];
-	const bonus = local?.bonusPatterns ?? global.bonusPatterns ?? [];
-
-	let structure: PatternConfig['structure'] = null;
-	const structRow = local ?? global;
-	if (structRow?.structureMode && structRow.structureMode !== 'none') {
-		structure = {
-			mode: structRow.structureMode as 'folder_depth' | 'regex',
-			seriesFolderDepth:
-				typeof structRow.structureConfig === 'object' &&
-				structRow.structureConfig &&
-				'seriesFolderDepth' in structRow.structureConfig
-					? (structRow.structureConfig as Record<string, number>).seriesFolderDepth
-					: undefined,
-			seasonFolderDepth:
-				typeof structRow.structureConfig === 'object' &&
-				structRow.structureConfig &&
-				'seasonFolderDepth' in structRow.structureConfig
-					? (structRow.structureConfig as Record<string, number>).seasonFolderDepth
-					: undefined,
-			seriesFolderRegexes:
-				typeof structRow.structureConfig === 'object' &&
-				structRow.structureConfig &&
-				'seriesFolderRegexes' in structRow.structureConfig
-					? (structRow.structureConfig as Record<string, string[]>).seriesFolderRegexes
-					: undefined,
-			seasonFolderRegexes:
-				typeof structRow.structureConfig === 'object' &&
-				structRow.structureConfig &&
-				'seasonFolderRegexes' in structRow.structureConfig
-					? (structRow.structureConfig as Record<string, string[]>).seasonFolderRegexes
-					: undefined,
-			episodeFileRegexes:
-				typeof structRow.structureConfig === 'object' &&
-				structRow.structureConfig &&
-				'episodeFileRegexes' in structRow.structureConfig
-					? (structRow.structureConfig as Record<string, string[]>).episodeFileRegexes
-					: undefined
-		};
-	}
-
-	return compilePatterns({
-		ignore: {
-			defaultEnabled: ignoreDefaultsEnabled,
-			defaults: DEFAULT_IGNORE_PATTERNS,
-			user: ignoreUser
-		},
-		bonus: { patterns: bonus },
-		structure
-	});
 }

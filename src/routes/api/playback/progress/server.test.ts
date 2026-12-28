@@ -4,7 +4,8 @@ import { createRequest, createRequestEvent } from '../../../../test/api-helper.j
 const progressMock = vi.hoisted(() => ({
 	getPlaybackProgress: vi.fn(),
 	playbackFileExists: vi.fn(),
-	savePlaybackProgress: vi.fn()
+	savePlaybackProgress: vi.fn(),
+	clearPlaybackProgress: vi.fn()
 }));
 
 vi.mock('#lib/server/playback/progress.js', () => progressMock);
@@ -22,22 +23,23 @@ vi.mock('#lib/logging/index.js', () => ({
 	createChildLogger: vi.fn(() => mockLogger)
 }));
 
-const { GET, POST } = await import('./+server');
+const { GET, POST, DELETE } = await import('./+server');
 
 const URL_BASE = 'http://localhost/api/playback/progress';
 
 async function call(
-	method: 'GET' | 'POST',
+	method: 'GET' | 'POST' | 'DELETE',
 	body: unknown,
 	url: string,
 	auth: 'admin' | 'user' | false = 'user'
 ): Promise<Response> {
 	const request = createRequest(method, body, { url });
-	const handler = method === 'GET' ? GET : POST;
+	const handler = method === 'GET' ? GET : method === 'DELETE' ? DELETE : POST;
 	return await handler(createRequestEvent(request, {}, { auth }) as never);
 }
 
 beforeEach(() => {
+	progressMock.clearPlaybackProgress.mockReset();
 	progressMock.getPlaybackProgress.mockReset();
 	progressMock.playbackFileExists.mockReset();
 	progressMock.savePlaybackProgress.mockReset();
@@ -130,5 +132,22 @@ describe('GET/POST /api/playback/progress', () => {
 			expect.any(String),
 			expect.objectContaining({ fileId: 'mf-1', seq: 2, clientSessionId: 'client-a' })
 		);
+	});
+
+	it('clears only the signed-in user state for a file', async () => {
+		progressMock.clearPlaybackProgress.mockResolvedValueOnce(undefined);
+		const res = await call('DELETE', undefined, `${URL_BASE}?kind=movie&fileId=mf-1`);
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ cleared: true });
+		expect(progressMock.clearPlaybackProgress).toHaveBeenCalledWith(
+			'test-user-user',
+			'movie',
+			'mf-1'
+		);
+
+		expect((await call('DELETE', undefined, URL_BASE)).status).toBe(400);
+		expect(
+			(await call('DELETE', undefined, `${URL_BASE}?kind=movie&fileId=mf-1`, false)).status
+		).toBe(401);
 	});
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import {
 		Loader2,
 		RefreshCw,
@@ -94,7 +95,7 @@
 		const groups = new SvelteMap<string, SubtitleItem[]>();
 
 		for (const sub of subtitles) {
-			const label = sub.label || 'Unknown';
+			const label = sub.label || m.common_unknown();
 			const existing = groups.get(label) || [];
 			existing.push(sub);
 			groups.set(label, existing);
@@ -131,7 +132,7 @@
 
 	function formatOffset(syncOffset?: number | null): string {
 		if (syncOffset === null || syncOffset === undefined) {
-			return 'Not synced yet';
+			return m.settings_subtitles_notSyncedYet();
 		}
 
 		const seconds = syncOffset / 1000;
@@ -230,10 +231,12 @@
 <ModalWrapper {open} {onClose} maxWidth="4xl" labelledBy="subtitle-sync-modal-title">
 	<div class="mb-4 flex items-center justify-between gap-4">
 		<div>
-			<h3 id="subtitle-sync-modal-title" class="text-lg font-bold">Subtitle Sync</h3>
+			<h3 id="subtitle-sync-modal-title" class="text-lg font-bold">
+				{m.settings_subtitles_subtitleSync()}
+			</h3>
 			<p class="text-sm text-base-content/60">{title}</p>
 		</div>
-		<button class="btn btn-ghost btn-sm" onclick={onClose}>Close</button>
+		<button class="btn btn-ghost btn-sm" onclick={onClose}>{m.action_close()}</button>
 	</div>
 
 	{#if errorMessage}
@@ -245,16 +248,16 @@
 
 	<!-- Sync Settings -->
 	<div class="mb-4 rounded-lg border border-base-300 bg-base-200/40 p-4">
-		<h4 class="mb-3 text-sm font-semibold">Sync Settings</h4>
+		<h4 class="mb-3 text-sm font-semibold">{m.settings_subtitles_syncSettings()}</h4>
 
 		<div class="space-y-3">
 			<!-- No-splits toggle -->
 			<label class="flex cursor-pointer items-center gap-3">
 				<input type="checkbox" class="toggle toggle-primary toggle-sm" bind:checked={noSplits} />
 				<div>
-					<span class="text-sm font-medium">Offset only (fast)</span>
+					<span class="text-sm font-medium">{m.settings_subtitles_offsetOnly()}</span>
 					<p class="text-xs text-base-content/60">
-						Apply a constant time shift without introducing splits. Much faster.
+						{m.settings_subtitles_offsetOnlyDesc()}
 					</p>
 				</div>
 				{#if noSplits}
@@ -263,7 +266,9 @@
 			</label>
 
 			<div>
-				<label for="max-offset" class="text-sm font-medium">Max offset (minutes)</label>
+				<label for="max-offset" class="text-sm font-medium">
+					{m.settings_subtitles_maxOffset()}
+				</label>
 				<input
 					id="max-offset"
 					type="number"
@@ -274,8 +279,7 @@
 					bind:value={maxOffsetMinutes}
 				/>
 				<p class="mt-1 text-xs text-base-content/60">
-					How far a video sync may move a subtitle. A larger true offset is left alone rather than
-					moved onto a wrong alignment.
+					{m.settings_subtitles_maxOffsetHint()}
 				</p>
 			</div>
 
@@ -283,7 +287,9 @@
 			{#if !noSplits}
 				<div>
 					<div class="mb-1 flex items-center justify-between">
-						<label for="split-penalty" class="text-sm font-medium">Split Penalty</label>
+						<label for="split-penalty" class="text-sm font-medium">
+							{m.settings_subtitles_splitPenalty()}
+						</label>
 						<span class="font-mono text-sm text-base-content/70">{splitPenalty}</span>
 					</div>
 					<input
@@ -296,9 +302,9 @@
 						bind:value={splitPenalty}
 					/>
 					<div class="mt-1 flex justify-between text-xs text-base-content/50">
-						<span>More splits</span>
-						<span>5-20 recommended</span>
-						<span>Fewer splits</span>
+						<span>{m.settings_subtitles_moreSplits()}</span>
+						<span>{m.settings_subtitles_splitRecommended()}</span>
+						<span>{m.settings_subtitles_fewerSplits()}</span>
 					</div>
 				</div>
 			{/if}
@@ -315,10 +321,11 @@
 			>
 				{#if bulkSyncStatus === 'syncing'}
 					<Loader2 size={14} class="animate-spin" />
-					Syncing {bulkSyncProgress.completed}/{bulkSyncProgress.total}...
+					{m.common_syncing()}
+					{bulkSyncProgress.completed}/{bulkSyncProgress.total}...
 				{:else}
 					<RefreshCw size={14} />
-					Sync All ({subtitles.length})
+					{m.settings_subtitles_syncAll({ count: subtitles.length })}
 				{/if}
 			</button>
 
@@ -329,7 +336,7 @@
 					disabled={bulkSyncStatus === 'syncing' || syncingSubtitleId !== null}
 				>
 					<RefreshCw size={14} />
-					Sync Unsynced ({unsyncedCount})
+					{m.settings_subtitles_syncUnsynced({ count: unsyncedCount })}
 				</button>
 			{/if}
 
@@ -338,19 +345,19 @@
 					{#if bulkSyncSuccessCount > 0}
 						<span class="flex items-center gap-1 text-success">
 							<CheckCircle2 size={14} />
-							{bulkSyncSuccessCount} synced
+							{m.settings_subtitles_syncedCount({ count: bulkSyncSuccessCount })}
 						</span>
 					{/if}
 					{#if bulkSyncUnchangedCount > 0}
 						<span class="flex items-center gap-1 text-base-content/60">
 							<CheckCircle2 size={14} />
-							{bulkSyncUnchangedCount} already in sync
+							{m.settings_subtitles_alreadyInSyncCount({ count: bulkSyncUnchangedCount })}
 						</span>
 					{/if}
 					{#if bulkSyncErrorCount > 0}
 						<span class="flex items-center gap-1 text-error">
 							<XCircle size={14} />
-							{bulkSyncErrorCount} failed
+							{m.settings_subtitles_failedCount({ count: bulkSyncErrorCount })}
 						</span>
 					{/if}
 				</div>
@@ -373,7 +380,7 @@
 		<div
 			class="rounded-lg border border-dashed border-base-300 bg-base-200/60 p-8 text-center text-sm text-base-content/60"
 		>
-			No downloaded subtitle files are available for sync yet.
+			{m.settings_subtitles_noSubtitlesAvailable()}
 		</div>
 	{:else if groupedSubtitles.size === 1}
 		<!-- Single episode - no need for grouping, show flat list -->
@@ -395,26 +402,30 @@
 									<span class="badge badge-ghost">{subtitle.format.toUpperCase()}</span>
 								{/if}
 								{#if subtitle.isForced}
-									<span class="badge badge-soft badge-secondary">Forced</span>
+									<span class="badge badge-soft badge-secondary">
+										{m.settings_languages_profiles_variantForced()}
+									</span>
 								{/if}
 								{#if subtitle.isHearingImpaired}
-									<span class="badge badge-soft badge-info">HI</span>
+									<span class="badge badge-soft badge-info">
+										{m.settings_languages_profiles_hi()}
+									</span>
 								{/if}
 								{#if syncState === 'unchanged'}
 									<span class="badge badge-ghost badge-soft">
 										<CheckCircle2 size={12} />
-										Already in sync
+										{m.settings_subtitles_alreadyInSync()}
 									</span>
 								{:else if syncState === 'success' || (!syncState && subtitle.wasSynced)}
 									<span class="badge badge-soft badge-accent">
 										<CheckCircle2 size={12} />
-										Synced
+										{m.livetv_accountTable_syncedStatus()}
 									</span>
 								{/if}
 								{#if syncState === 'error'}
 									<span class="badge badge-soft badge-error">
 										<XCircle size={12} />
-										Failed
+										{m.status_failed()}
 									</span>
 								{/if}
 							</div>
@@ -423,19 +434,24 @@
 								<div class="flex items-center gap-2">
 									<Clock3 size={14} class="text-base-content/50" />
 									<span>
-										Offset: {syncResult
-											? syncResult.offsetMs !== 0
-												? formatOffset(syncResult.offsetMs)
-												: formatOffset(subtitle.syncOffset)
-											: formatOffset(subtitle.syncOffset)}
+										{m.settings_subtitles_offsetLabel({
+											offset:
+												syncResult && syncResult.offsetMs !== 0
+													? formatOffset(syncResult.offsetMs)
+													: formatOffset(subtitle.syncOffset)
+										})}
 									</span>
 								</div>
 								{#if syncState === 'error' && syncResult?.error}
 									<div class="text-error">{syncResult.error}</div>
 								{/if}
-								<div>Added: {formatDisplayDateShort(subtitle.dateAdded)}</div>
+								<div>
+									{m.settings_subtitles_addedLabel({
+										date: formatDisplayDateShort(subtitle.dateAdded)
+									})}
+								</div>
 								{#if subtitle.matchScore !== null && subtitle.matchScore !== undefined}
-									<div>Match score: {subtitle.matchScore}</div>
+									<div>{m.settings_subtitles_matchScore({ score: subtitle.matchScore })}</div>
 								{/if}
 							</div>
 						</div>
@@ -449,10 +465,10 @@
 						>
 							{#if syncingSubtitleId === subtitle.id || syncState === 'syncing'}
 								<Loader2 size={14} class="animate-spin" />
-								Syncing
+								{m.common_syncing()}
 							{:else}
 								<RefreshCw size={14} />
-								Re-sync
+								{m.settings_subtitles_reSync()}
 							{/if}
 						</button>
 					</div>
@@ -481,10 +497,10 @@
 
 						<div class="flex shrink-0 items-center gap-2">
 							<span class="badge badge-ghost badge-sm">
-								{groupSubs.length} sub{groupSubs.length !== 1 ? 's' : ''}
+								{m.settings_subtitles_groupSubtitleCount({ count: groupSubs.length })}
 							</span>
 							{#if summary.synced === summary.total}
-								<span class="badge badge-xs badge-success">All synced</span>
+								<span class="badge badge-xs badge-success">{m.settings_subtitles_allSynced()}</span>
 							{:else if summary.synced > 0}
 								<span class="badge badge-xs badge-primary">{summary.synced}/{summary.total}</span>
 							{/if}
@@ -520,26 +536,30 @@
 												</span>
 											{/if}
 											{#if subtitle.isForced}
-												<span class="badge badge-soft badge-sm badge-secondary">Forced</span>
+												<span class="badge badge-soft badge-sm badge-secondary">
+													{m.settings_languages_profiles_variantForced()}
+												</span>
 											{/if}
 											{#if subtitle.isHearingImpaired}
-												<span class="badge badge-soft badge-sm badge-info">HI</span>
+												<span class="badge badge-soft badge-sm badge-info">
+													{m.settings_languages_profiles_hi()}
+												</span>
 											{/if}
 											{#if syncState === 'unchanged'}
 												<span class="badge badge-ghost badge-soft badge-sm">
 													<CheckCircle2 size={10} />
-													Already in sync
+													{m.settings_subtitles_alreadyInSync()}
 												</span>
 											{:else if syncState === 'success' || (!syncState && subtitle.wasSynced)}
 												<span class="badge badge-soft badge-sm badge-accent">
 													<CheckCircle2 size={10} />
-													Synced
+													{m.livetv_accountTable_syncedStatus()}
 												</span>
 											{/if}
 											{#if syncState === 'error'}
 												<span class="badge badge-soft badge-sm badge-error">
 													<XCircle size={10} />
-													Failed
+													{m.status_failed()}
 												</span>
 											{/if}
 
@@ -561,10 +581,10 @@
 										>
 											{#if syncingSubtitleId === subtitle.id || syncState === 'syncing'}
 												<Loader2 size={12} class="animate-spin" />
-												Syncing
+												{m.common_syncing()}
 											{:else}
 												<RefreshCw size={12} />
-												Re-sync
+												{m.settings_subtitles_reSync()}
 											{/if}
 										</button>
 									</div>

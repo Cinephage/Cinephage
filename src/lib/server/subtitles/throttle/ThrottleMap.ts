@@ -149,21 +149,3 @@ export const PROVIDER_RESET_CALCULATORS: Partial<Record<ProviderImplementation, 
 	// SubDL has daily limits that reset at midnight UTC
 	subdl: () => getTimeUntilMidnight('UTC')
 };
-
-/**
- * Check if a provider has a special reset calculator
- */
-export function hasResetCalculator(implementation: ProviderImplementation): boolean {
-	return implementation in PROVIDER_RESET_CALCULATORS;
-}
-
-/**
- * Get the reset time for a provider, if applicable
- */
-export function getProviderResetTime(implementation: ProviderImplementation): Date | null {
-	const calculator = PROVIDER_RESET_CALCULATORS[implementation];
-	if (calculator) {
-		return new Date(Date.now() + calculator());
-	}
-	return null;
-}

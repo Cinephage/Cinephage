@@ -378,7 +378,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 				return Response.json({ success: false, error: 'Root folder not found' }, { status: 400 });
 			}
 			const resolved = normalize(join(rootFolder.path, trimmed));
-			if (!resolved.startsWith(normalize(rootFolder.path) + '/')) {
+			if (relativeWithin(rootFolder.path, resolved) === null) {
 				return Response.json(
 					{ success: false, error: 'Folder must be within the root folder' },
 					{ status: 400 }
@@ -767,5 +767,6 @@ export const DELETE: RequestHandler = async ({ params, url }) => {
 // Import for static method access
 import { MediaInfoService } from '#lib/server/library/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 const logger = createChildLogger({ module: 'LibraryMovieByIdApi', logDomain: 'scans' });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { MoreHorizontal } from '@lucide/svelte';
 	import type { DetailAction } from './detail-actions.js';
 	import { blurOnEscape } from '#lib/actions/dismissable.js';
@@ -97,7 +98,7 @@
 						class="flex flex-1 flex-col items-center gap-1 py-3 text-error/60 transition-colors active:text-error"
 					>
 						<MoreHorizontal size={20} />
-						<span class="text-[10px] tracking-wide">More</span>
+						<span class="text-[10px] tracking-wide">{m.common_moreActions()}</span>
 					</button>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<ul

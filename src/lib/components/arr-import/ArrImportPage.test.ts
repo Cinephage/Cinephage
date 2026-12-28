@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import ArrImportPage from '../../../routes/settings/system/arr-import/+page.svelte';
+import ArrImportPage from './ArrImportSettings.svelte';
 import type { ArrImportPreview, ArrImportStatus } from '#lib/shared/arr-import.js';
 
 const api = vi.hoisted(() => ({

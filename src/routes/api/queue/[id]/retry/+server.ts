@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db/index.js';
@@ -249,6 +250,23 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			throw error(400, `Cannot retry download with status: ${queueItem.status}`);
 		}
 
+		// An album takes no acquisition slot, so its other downloads are looked
+		// for here. A second one would add every track of the album once more.
+		const isAlbum = await isAlbumDownload(queueItem);
+		if (isAlbum) {
+			const { musicGrabService } = await import('#lib/server/music/MusicGrabService.js');
+			if (musicGrabService.activeQueueForMediaItem(queueItem.mediaItemId!)) {
+				return Response.json(
+					{
+						success: false,
+						error:
+							'Another download of this album is still in the queue. Wait for it or remove it first.'
+					},
+					{ status: 409 }
+				);
+			}
+		}
+
 		if (queueItem.protocol === 'debrid') {
 			let result: Awaited<ReturnType<DebridHandler['retry']>>;
 			try {
@@ -345,8 +363,6 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		if (!clientInstance) {
 			throw error(500, 'Failed to get download client instance');
 		}
-
-		const isAlbum = await isAlbumDownload(queueItem);
 
 		// For import-phase failures, prefer import retry before any re-download attempt.
 		// 1) Reuse existing queue paths if available.
@@ -487,7 +503,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						queueItem.outputPath || '',
 						client.downloadPathLocal,
 						fsCategory
-					) ?? `${client.downloadPathLocal.replace(/\/+$/, '')}/${fsCategory}/${queueItem.title}`;
+					) ?? join(client.downloadPathLocal, fsCategory, queueItem.title);
 
 				// A reconstructed path is a guess: never import from a
 				// client/category root or a directory another active download

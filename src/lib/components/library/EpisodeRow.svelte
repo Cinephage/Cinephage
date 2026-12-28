@@ -493,7 +493,7 @@
 			{#if hasEpisodeFile}
 				<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/60 sm:hidden">
 					{#if isStreamerProfile}
-						<span class="badge badge-xs badge-secondary">Streaming</span>
+						<span class="badge badge-xs badge-secondary">{m.nav_streaming()}</span>
 					{:else}
 						<QualityBadge quality={episode.file?.quality ?? null} mediaInfo={null} size="sm" />
 					{/if}
@@ -568,7 +568,7 @@
 				<div class="flex items-center gap-2">
 					<CheckCircle size={16} class="text-success" />
 					{#if isStreamerProfile}
-						<span class="badge badge-xs badge-secondary">Streaming</span>
+						<span class="badge badge-xs badge-secondary">{m.nav_streaming()}</span>
 					{:else}
 						<QualityBadge quality={episode.file?.quality ?? null} mediaInfo={null} size="sm" />
 					{/if}

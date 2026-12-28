@@ -5,9 +5,8 @@
 	import type { UnifiedTask } from '#lib/server/tasks/UnifiedTaskRegistry.js';
 	import type { TaskHistoryEntry } from '#lib/types/task.js';
 	import TasksTable from '#lib/components/tasks/TasksTable.svelte';
-	import CreateTaskPlaceholder from '#lib/components/tasks/CreateTaskPlaceholder.svelte';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
-	import { Plus, XCircle, CheckCircle2 } from '@lucide/svelte';
+	import { XCircle, CheckCircle2 } from '@lucide/svelte';
 	import { createSSE } from '#lib/sse/index.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
 	import { cancelTask, setTaskEnabled, runTask } from '#lib/api/tasks.js';
@@ -17,7 +16,6 @@
 
 	let errorMessage = $state<string | null>(null);
 	let successMessage = $state<string | null>(null);
-	let showCreateModal = $state(false);
 
 	// --- Reactive local task state (seeded from server, updated by SSE) ---
 
@@ -309,16 +307,6 @@
 </svelte:head>
 
 <SettingsPage title={m.settings_tasks_heading()} subtitle={m.settings_tasks_subtitle()}>
-	{#snippet actions()}
-		<button
-			class="btn w-full gap-2 btn-primary btn-sm sm:w-auto"
-			onclick={() => (showCreateModal = true)}
-		>
-			<Plus class="h-4 w-4" />
-			{m.settings_tasks_createTask()}
-		</button>
-	{/snippet}
-
 	<!-- Alerts -->
 	{#if errorMessage}
 		<div class="alert-sm alert items-start alert-error sm:items-center">
@@ -348,7 +336,4 @@
 		onCancelTask={handleCancelTask}
 		onToggleEnabled={handleToggleEnabled}
 	/>
-
-	<!-- Create Task Modal -->
-	<CreateTaskPlaceholder isOpen={showCreateModal} onClose={() => (showCreateModal = false)} />
 </SettingsPage>

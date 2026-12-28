@@ -477,9 +477,11 @@
 			if (result.skipped.length > 0) {
 				const reasons = [...new Set(result.skipped.map((s) => s.reason))];
 				const hint = reasons.includes('no_default_root_folder')
-					? ' - set a default root folder for this media type in Settings > Libraries, or use Import'
-					: ' - use the Import Wizard instead';
-				toasts.warning(`${result.skipped.length} skipped: ${reasons.join(', ')}${hint}`);
+					? m.activity_unmatched_hintRootFolder()
+					: m.activity_unmatched_hintWizard();
+				toasts.warning(
+					`${m.activity_unmatched_enrollSkipped({ count: result.skipped.length, reasons: reasons.join(', ') })}${hint}`
+				);
 			}
 			for (const item of itemsToConfirm) selected.delete(item.hash);
 			await load(true);
@@ -641,7 +643,7 @@
 			<button
 				class="btn ml-auto gap-1.5 btn-ghost btn-sm"
 				onclick={() => (moreFiltersExpanded = !moreFiltersExpanded)}
-				aria-label={moreFiltersExpanded ? 'Collapse filters' : 'Expand filters'}
+				aria-label={moreFiltersExpanded ? m.common_collapseFilters() : m.common_expandFilters()}
 			>
 				<Filter class="h-4 w-4 text-base-content/50" />
 				{#if moreFiltersExpanded}
@@ -781,7 +783,7 @@
 							class="btn gap-1.5 btn-outline btn-sm"
 							disabled={confirming}
 							onclick={() => confirmSuggestions(selectedSuggestable)}
-							title="Accept each selected download's suggested match now - skips the import wizard, works even while still downloading."
+							title={m.activity_unmatched_confirmHint()}
 						>
 							<Link2 class="h-3.5 w-3.5" />
 							{m.activity_unmatched_confirmSuggested({ count: selectedSuggestable.length })}
@@ -791,7 +793,7 @@
 						<button
 							class="btn gap-1.5 btn-primary btn-sm"
 							onclick={openWizardSelected}
-							title="Open the import wizard for each selected download to review or change its match"
+							title={m.activity_unmatched_wizardHint()}
 						>
 							<Download class="h-3.5 w-3.5" />
 							{m.activity_unmatched_importSelected({ count: selectedImportable.length })}

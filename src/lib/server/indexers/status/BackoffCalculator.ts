@@ -50,10 +50,3 @@ export class BackoffCalculator {
 		return new Date() >= disabledUntil;
 	}
 }
-
-/** Default backoff calculator instance */
-export const defaultBackoffCalculator = new BackoffCalculator(
-	60_000, // 1 minute base
-	3_600_000, // 1 hour max
-	2 // double each time
-);

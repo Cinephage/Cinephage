@@ -12,7 +12,7 @@
  *   DELETE /api/settings/delay-profiles/[id]   - delete a profile
  */
 
-import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
+import { apiPost, apiPut, apiDelete } from './client.js';
 
 /**
  * A delay_profiles row as serialized by GET /api/settings/delay-profiles
@@ -52,15 +52,6 @@ export interface DelayProfileInput {
 	tags?: string[];
 	qualityDelays?: Record<string, number>;
 	sortOrder?: number;
-}
-
-/**
- * List all delay profiles.
- * The endpoint returns the bare profiles array, not the success/error envelope.
- */
-export async function listDelayProfiles(): Promise<DelayProfile[]> {
-	const response = await apiGet('/api/settings/delay-profiles');
-	return response as unknown as DelayProfile[];
 }
 
 /**

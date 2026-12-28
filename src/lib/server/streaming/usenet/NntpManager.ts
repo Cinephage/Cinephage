@@ -481,13 +481,3 @@ export function getNntpManager(): NntpManager {
 	}
 	return instance;
 }
-
-/**
- * Reset the singleton (for testing).
- */
-export function resetNntpManager(): void {
-	if (instance) {
-		instance.stop().catch(() => {});
-		instance = null;
-	}
-}

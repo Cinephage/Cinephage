@@ -10,6 +10,7 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../test/db-helper.js';
+import { asMappedPath } from '../../../test/path-helper';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -790,7 +791,7 @@ describe('MusicImportService.importFolder', () => {
 
 			expect(testDb.db.select().from(schema.downloadQueue).get()).toMatchObject({
 				status: 'completed',
-				outputPath: job
+				outputPath: asMappedPath(job)
 			});
 			expect(await keepsSource()).toBe(false);
 		});
