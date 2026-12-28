@@ -38,6 +38,22 @@ export function isWrittenInOtherScript(name: string, text: string): boolean {
 	);
 }
 
+const LETTER = /\p{L}/u;
+const LATIN = /\p{Script=Latin}/gu;
+
+/**
+ * Both names without the words in a script the other lacks, Latin included, or
+ * null when that leaves one of them without a word: "Иди и смотри" and
+ * "Come and See" cannot be compared.
+ */
+export function comparableParts(a: string, b: string): [string, string] | null {
+	const lacking = (text: string) =>
+		LETTER.test(text) && text.search(LATIN) < 0 ? [...missingFrom(text), LATIN] : missingFrom(text);
+	const parts: [string, string] = [without(a, lacking(b)), without(b, lacking(a))];
+	const dropped = parts[0] !== a || parts[1] !== b;
+	return dropped && !parts.every((part) => LETTER.test(part)) ? null : parts;
+}
+
 /** Chinese, Japanese and Korean words are often one or two characters long. */
 export const DENSE_SCRIPT = /[\p{Script=Han}\p{Script=Hangul}]/u;
 
