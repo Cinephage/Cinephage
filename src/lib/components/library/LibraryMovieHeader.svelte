@@ -2,7 +2,7 @@
 	import { withBase } from '#lib/paths.js';
 	import type { LibraryMovie } from '#lib/types/library.js';
 	import type { MovieDetails, ReleaseDate } from '#lib/types/tmdb.js';
-	import { getBestQualityFromFiles, displayTitle } from '#lib/types/library.js';
+	import { displayTitle } from '#lib/types/library.js';
 	import { pickBestMovieFile } from '#lib/shared/best-file.js';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
 	import CrewList from '#lib/components/tmdb/CrewList.svelte';
@@ -186,7 +186,6 @@
 		}
 		return links;
 	});
-	const bestQuality = $derived(getBestQualityFromFiles(movie.files));
 	const bestFile = $derived(pickBestMovieFile(movie.files));
 	const isStreamerProfile = $derived(movie.scoringProfileId === 'streamer');
 	const fileStatus = $derived.by(() => {
@@ -215,15 +214,9 @@
 	});
 	const unreleasedBadgeStyle = $derived(
 		movieAvailability === 'inCinemas'
-			? 'bg-info/5 text-info/80 ring-info/25'
-			: 'bg-error/5 text-error/80 ring-error/25'
+			? 'bg-info/5 text-info ring-info/25'
+			: 'bg-error/5 text-error ring-error/25'
 	);
-	const statusQualityText = $derived.by(() => {
-		if (isStreamerProfile && movie.hasFile) return m.activity_resolutionAuto();
-		if (!bestQuality.quality) return null;
-		return `${bestQuality.quality}${bestQuality.hdr ? ` ${bestQuality.hdr}` : ''}`;
-	});
-
 	let showReport = $state(false);
 	const reportAction = $derived<DetailAction[]>(
 		movie.hasFile
@@ -394,7 +387,7 @@
 		{#if tmdbMovie}
 			<div class="grid grid-cols-2 gap-x-4 gap-y-3">
 				<div class="col-span-2">
-					<div class="text-xs text-base-content/50">{m.hero_metadata_status()}</div>
+					<div class="text-xs text-base-content/60">{m.hero_metadata_status()}</div>
 					{#if smartRelease}
 						<div
 							class="font-medium {smartRelease.variant === 'released'
@@ -414,38 +407,38 @@
 
 				{#if movie.added}
 					<div>
-						<div class="text-xs text-base-content/50">{m.common_added()}</div>
+						<div class="text-xs text-base-content/60">{m.common_added()}</div>
 						<div class="font-medium">{formatDisplayDateShort(movie.added)}</div>
 					</div>
 				{/if}
 				<div>
-					<div class="text-xs text-base-content/50">{m.hero_metadata_language()}</div>
+					<div class="text-xs text-base-content/60">{m.hero_metadata_language()}</div>
 					<div class="font-medium">{localLanguageName(tmdbMovie.original_language)}</div>
 				</div>
 
 				{#if releaseInfo?.certification}
 					<div>
-						<div class="text-xs text-base-content/50">{m.hero_metadata_rated()}</div>
+						<div class="text-xs text-base-content/60">{m.hero_metadata_rated()}</div>
 						<div class="font-medium">{releaseInfo.certification}</div>
 					</div>
 				{/if}
 				{#if releaseInfo?.theatrical}
 					<div>
-						<div class="text-xs text-base-content/50">{m.hero_releaseType_theatrical()}</div>
+						<div class="text-xs text-base-content/60">{m.hero_releaseType_theatrical()}</div>
 						<div class="font-medium {releaseInfo.theatrical.isPast ? '' : 'text-primary'}">
 							{releaseInfo.theatrical.date}
 						</div>
 					</div>
 				{:else if tmdbMovie.release_date}
 					<div>
-						<div class="text-xs text-base-content/50">{m.hero_releaseType_theatrical()}</div>
+						<div class="text-xs text-base-content/60">{m.hero_releaseType_theatrical()}</div>
 						<div class="font-medium">{formatDisplayDateShort(tmdbMovie.release_date)}</div>
 					</div>
 				{/if}
 
 				{#if releaseInfo?.digital}
 					<div>
-						<div class="text-xs text-base-content/50">{m.hero_releaseType_digital()}</div>
+						<div class="text-xs text-base-content/60">{m.hero_releaseType_digital()}</div>
 						<div class="font-medium {releaseInfo.digital.isPast ? '' : 'text-primary'}">
 							{releaseInfo.digital.date}
 						</div>
@@ -453,7 +446,7 @@
 				{/if}
 				{#if releaseInfo?.physical}
 					<div>
-						<div class="text-xs text-base-content/50">{m.hero_releaseType_physical()}</div>
+						<div class="text-xs text-base-content/60">{m.hero_releaseType_physical()}</div>
 						<div class="font-medium {releaseInfo.physical.isPast ? '' : 'text-primary'}">
 							{releaseInfo.physical.date}
 						</div>
@@ -462,28 +455,28 @@
 
 				{#if tmdbMovie.belongs_to_collection}
 					<div class="col-span-2">
-						<div class="text-xs text-base-content/50">{m.library_header_collection()}</div>
+						<div class="text-xs text-base-content/60">{m.library_header_collection()}</div>
 						<div class="font-medium">{tmdbMovie.belongs_to_collection.name}</div>
 					</div>
 				{/if}
 
 				{#if tmdbMovie.production_companies && tmdbMovie.production_companies.length > 0}
 					<div class="col-span-2">
-						<div class="text-xs text-base-content/50">{m.hero_metadata_studio()}</div>
+						<div class="text-xs text-base-content/60">{m.hero_metadata_studio()}</div>
 						<div class="font-medium">{tmdbMovie.production_companies[0].name}</div>
 					</div>
 				{/if}
 
 				{#if movie.hasFile && bestFile?.quality?.source}
 					<div>
-						<div class="text-xs text-base-content/50">{m.activity_searches_source()}</div>
+						<div class="text-xs text-base-content/60">{m.activity_searches_source()}</div>
 						<div class="font-medium">{formatSource(bestFile.quality.source)}</div>
 					</div>
 				{/if}
 
 				{#if movie.hasFile && totalSize > 0}
 					<div>
-						<div class="text-xs text-base-content/50">{m.common_size()}</div>
+						<div class="text-xs text-base-content/60">{m.common_size()}</div>
 						<div class="font-medium">{formatBytes(totalSize)}</div>
 					</div>
 				{/if}
@@ -491,7 +484,7 @@
 
 			{#if tmdbMovie['watch/providers']}
 				<div class="mt-4 border-t border-base-content/10 pt-4">
-					<div class="mb-2 text-xs text-base-content/50">{m.hero_metadata_whereToWatch()}</div>
+					<div class="mb-2 text-xs text-base-content/60">{m.hero_metadata_whereToWatch()}</div>
 					<WatchProviders
 						providers={tmdbMovie['watch/providers']}
 						countryCode={defaultRegion}
@@ -538,7 +531,7 @@
 					{#if !readOnly}
 						<span
 							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
-								{movie.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/40'}"
+								{movie.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/60'}"
 						>
 							{#if movie.monitored}
 								<Eye size={13} />
@@ -580,7 +573,7 @@
 					</div>
 
 					{#if tmdbMovie?.tagline}
-						<p class="border-l-2 border-primary pl-3 text-base text-base-content/50 italic">
+						<p class="text-base text-base-content/70 italic">
 							{tmdbMovie.tagline}
 						</p>
 					{/if}
@@ -595,7 +588,7 @@
 								{overview}
 							</p>
 							<button
-								class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
+								class="mt-1 text-sm text-primary sm:hidden"
 								onclick={() => (overviewExpanded = !overviewExpanded)}
 							>
 								{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
@@ -634,7 +627,7 @@
 										<div class="text-center">
 											<div class="line-clamp-2 text-xs leading-tight font-medium">{actor.name}</div>
 											{#if actor.character}
-												<div class="line-clamp-1 text-xs leading-tight text-base-content/50">
+												<div class="line-clamp-1 text-xs leading-tight text-base-content/60">
 													{actor.character}
 												</div>
 											{/if}
@@ -650,7 +643,9 @@
 						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
 					>
 						<div class="flex flex-wrap items-center gap-2">
-							<StatusIndicator status={fileStatus} qualityText={statusQualityText} />
+							<StatusIndicator
+								status={isStreamerProfile && fileStatus === 'downloaded' ? 'streaming' : fileStatus}
+							/>
 							{#if showUnreleasedBadge}
 								<div
 									class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ring-1 {unreleasedBadgeStyle}"
@@ -660,16 +655,12 @@
 								</div>
 							{/if}
 							{#if movie.hasFile && bestFile}
-								{#if isStreamerProfile}
-									<span class="badge badge-sm badge-secondary">{m.status_streaming()}</span>
-								{:else}
+								{#if !isStreamerProfile}
 									<QualityBadge
 										quality={bestFile.quality}
 										mediaInfo={bestFile.mediaInfo}
 										size="md"
 									/>
-								{/if}
-								{#if !isStreamerProfile}
 									<ScoreBadge
 										score={scoreInfo?.score ?? null}
 										isAtCutoff={scoreInfo?.isAtCutoff ?? false}

@@ -182,7 +182,7 @@
 
 	{#if loading || !settings}
 		<div class="flex items-center justify-center py-16">
-			<Loader2 class="h-6 w-6 animate-spin text-base-content/40" />
+			<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 		</div>
 	{:else}
 		<SettingsSection
@@ -218,7 +218,7 @@
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_maxConcurrentJobsHint()}
 							</span>
 						</div>
@@ -242,7 +242,7 @@
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_threadsPerJobHint()}
 							</span>
 						</div>
@@ -263,7 +263,7 @@
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_idleTimeoutSecHint()}
 							</span>
 						</div>
@@ -287,7 +287,7 @@
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_maxEncodeAheadSecHint()}
 							</span>
 						</div>
@@ -311,7 +311,7 @@
 							<option value="high">{m.settings_playback_transcodeQualityHigh()}</option>
 						</select>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_transcodeQualityHint()}
 							</span>
 						</div>
@@ -335,7 +335,7 @@
 							<option value="off">{m.settings_playback_adaptiveBitrateOff()}</option>
 						</select>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_adaptiveBitrateHint()}
 							</span>
 						</div>
@@ -359,7 +359,7 @@
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_maxBitrateMbpsHint()}
 							</span>
 						</div>
@@ -379,7 +379,7 @@
 						disabled={!settings.enabled}
 					/>
 					<div class="label whitespace-normal">
-						<span class="label-text-alt wrap-break-word text-base-content/50">
+						<span class="label-text-alt wrap-break-word text-base-content/60">
 							{m.settings_playback_tempDirHint()}
 						</span>
 					</div>
@@ -558,7 +558,7 @@
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_trickplayIntervalSecHint()}
 							</span>
 						</div>
@@ -582,7 +582,7 @@
 							class="input-bordered input w-full min-w-0 input-sm"
 						/>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_playback_trickplayWidthHint()}
 							</span>
 						</div>

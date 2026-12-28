@@ -72,7 +72,7 @@
 		<section class="space-y-2">
 			<h3 class="text-sm font-semibold text-base-content/70">{m.settings_cinephage_modules()}</h3>
 			{#if !config.enabled}
-				<p class="text-xs text-base-content/50">{m.settings_cinephage_subsystemDisabled()}</p>
+				<p class="text-xs text-base-content/60">{m.settings_cinephage_subsystemDisabled()}</p>
 			{/if}
 			<div class="space-y-2">
 				{#each modules as mod (mod.moduleId)}

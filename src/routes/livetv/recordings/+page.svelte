@@ -149,7 +149,7 @@
 							/>
 						{:else}
 							<Clock
-								class="mt-0.5 h-4 w-4 text-base-content/50"
+								class="mt-0.5 h-4 w-4 text-base-content/60"
 								aria-label={m.recordings_planned()}
 							/>
 						{/if}
@@ -223,7 +223,7 @@
 				<ul class="divide-y divide-base-content/10 text-sm">
 					{#each overview.rules as rule (rule.id)}
 						<li class="flex items-center gap-3 py-1.5">
-							<Repeat class="h-4 w-4 text-base-content/50" />
+							<Repeat class="h-4 w-4 text-base-content/60" />
 							<span class="min-w-0 flex-1 truncate">
 								{rule.title}
 								<span class="text-xs text-base-content/60">{rule.channelName}</span>

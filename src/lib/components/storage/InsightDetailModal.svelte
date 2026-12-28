@@ -379,7 +379,7 @@
 						{insight ? insightTypeLabel(insight.insightType) : ''}
 					</span>
 					{#if insight?.reclaimableBytes}
-						<span class="text-xs text-base-content/50">
+						<span class="text-xs text-base-content/60">
 							{m.storage_insight_reclaimable({ size: formatBytes(insight.reclaimableBytes) })}
 						</span>
 					{/if}
@@ -415,7 +415,7 @@
 		<div class="flex-1 overflow-y-auto px-6 py-4">
 			{#if loading}
 				<div class="flex items-center justify-center py-16">
-					<span class="loading loading-lg loading-dots text-base-content/50"></span>
+					<span class="loading loading-lg loading-dots text-base-content/60"></span>
 				</div>
 			{:else if error}
 				<div class="flex flex-col items-center gap-3 py-12 text-center">
@@ -424,7 +424,7 @@
 					<button class="btn btn-ghost btn-sm" onclick={fetchItems}>{m.common_retry()}</button>
 				</div>
 			{:else if items.length === 0}
-				<div class="flex items-center justify-center py-12 text-sm text-base-content/40">
+				<div class="flex items-center justify-center py-12 text-sm text-base-content/60">
 					{m.storage_insight_noItems()}
 				</div>
 			{:else}
@@ -465,17 +465,17 @@
 						>
 							<div class="flex items-center gap-3">
 								{#if group.kind === 'movie'}
-									<Film class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Film class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'series'}
-									<Tv class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Tv class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'episode'}
-									<Monitor class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Monitor class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'album'}
-									<EighthNotes class="h-4 w-4 shrink-0 text-base-content/40" />
+									<EighthNotes class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'folder'}
-									<Folder class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Folder class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else}
-									<File class="h-4 w-4 shrink-0 text-base-content/40" />
+									<File class="h-4 w-4 shrink-0 text-base-content/60" />
 								{/if}
 								<div class="min-w-0 flex-1">
 									<div class="truncate text-sm font-medium text-base-content">
@@ -492,7 +492,7 @@
 									<span class="badge badge-sm">{group.count}</span>
 								{/if}
 								{#if flatItem?.sizeBytes}
-									<span class="text-xs text-base-content/50">
+									<span class="text-xs text-base-content/60">
 										{formatBytes(flatItem.sizeBytes)}
 									</span>
 								{/if}
@@ -646,7 +646,7 @@
 										}}
 									>
 										<div class="flex items-center gap-2">
-											<Monitor class="h-3.5 w-3.5 shrink-0 text-base-content/40" />
+											<Monitor class="h-3.5 w-3.5 shrink-0 text-base-content/60" />
 											<div class="min-w-0 flex-1">
 												<div class="truncate text-xs font-medium text-base-content">
 													{item.title}
@@ -660,7 +660,7 @@
 												{/each}
 											{/if}
 											{#if item.sizeBytes}
-												<span class="text-xs text-base-content/50">
+												<span class="text-xs text-base-content/60">
 													{formatBytes(item.sizeBytes)}
 												</span>
 											{/if}
@@ -790,7 +790,7 @@
 
 				{#if totalPages > 1}
 					<div class="mt-4 flex items-center justify-between">
-						<span class="text-xs text-base-content/40">
+						<span class="text-xs text-base-content/60">
 							{m.storage_itemsCount({ count: total })}
 						</span>
 						<div class="join">
@@ -807,7 +807,7 @@
 									<button class="btn join-item btn-ghost btn-xs" disabled> ... </button>
 								{:else}
 									<button
-										class={['btn join-item btn-ghost btn-xs', { 'btn-active': isActive }]}
+										class={['btn join-item btn-xs', isActive ? 'btn-selected' : 'btn-ghost']}
 										onclick={() => handlePageChange(btn)}
 									>
 										{btn}

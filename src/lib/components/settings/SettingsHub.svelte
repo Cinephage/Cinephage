@@ -32,7 +32,7 @@
 
 <div class="mb-5 max-w-2xl">
 	<label class="input w-full">
-		<Search class="h-4 w-4 text-base-content/50" />
+		<Search class="h-4 w-4 text-base-content/60" />
 		<input
 			type="search"
 			class="grow"
@@ -54,7 +54,7 @@
 				<div class="card-body gap-1 p-3 sm:p-4">
 					<div class="flex items-baseline justify-between gap-3 px-2 pb-2">
 						<h2 class="text-sm font-bold">{group.label()}</h2>
-						<span class="text-xs text-base-content/50">
+						<span class="text-xs text-base-content/60">
 							{group.destinations.length}
 						</span>
 					</div>
@@ -76,7 +76,7 @@
 									</span>
 								</span>
 								<ChevronRight
-									class="h-4 w-4 shrink-0 text-base-content/30 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+									class="h-4 w-4 shrink-0 text-base-content/60 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
 								/>
 							</a>
 						{/each}

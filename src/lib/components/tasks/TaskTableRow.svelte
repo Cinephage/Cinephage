@@ -164,7 +164,7 @@
 					{liveTimeUntil}
 				</span>
 			{:else}
-				<span class="text-base-content/40">-</span>
+				<span class="text-base-content/60">-</span>
 			{/if}
 		</td>
 	{:else}
@@ -192,7 +192,7 @@
 		<label class="swap swap-rotate">
 			<input
 				type="checkbox"
-				class="toggle toggle-sm"
+				class="toggle toggle-primary toggle-sm"
 				checked={task.enabled}
 				onchange={toggleEnabled}
 				disabled={task.isRunning}

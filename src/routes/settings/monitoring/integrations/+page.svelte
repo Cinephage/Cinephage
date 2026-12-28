@@ -166,7 +166,11 @@
 	{#snippet actions()}
 		<div class="flex w-full flex-wrap items-center gap-3 sm:w-auto">
 			<label class="label cursor-pointer gap-2 text-sm">
-				<input type="checkbox" class="toggle toggle-sm" bind:checked={problemsOnly} />
+				<input
+					type="checkbox"
+					class="toggle toggle-primary toggle-sm"
+					bind:checked={problemsOnly}
+				/>
 				{m.settings_integrationHealth_problemsOnly()}
 			</label>
 			<button class="btn gap-2 btn-ghost btn-sm" onclick={refresh} disabled={refreshing}>
@@ -280,7 +284,7 @@
 												{row.lastError}
 											</span>
 										{:else}
-											<span class="text-base-content/40">-</span>
+											<span class="text-base-content/60">-</span>
 										{/if}
 									</td>
 									<td class="text-right">

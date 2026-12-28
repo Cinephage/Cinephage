@@ -27,16 +27,11 @@
 	<title>{m.music_scanIssuesTitle()} - Cinephage</title>
 </svelte:head>
 
-<div class="mx-auto max-w-4xl space-y-6">
+<div class="space-y-6">
 	<div class="flex items-center justify-between gap-3">
-		<div class="flex items-center gap-3">
-			<div class="rounded-lg bg-warning/10 p-2">
-				<EighthNotes class="h-6 w-6 text-warning" />
-			</div>
-			<div>
-				<h1 class="text-2xl font-bold">{m.music_scanIssuesTitle()}</h1>
-				<p class="text-sm text-base-content/60">{m.music_scanIssuesHint()}</p>
-			</div>
+		<div>
+			<h1 class="text-2xl font-bold">{m.music_scanIssuesTitle()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.music_scanIssuesHint()}</p>
 		</div>
 		<!-- Desktop only: mobile already has a bell inline in its own app-bar
 		     header (see root +layout.svelte). -->

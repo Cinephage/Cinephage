@@ -185,7 +185,7 @@
 		description={m.settings_filters_excludedGenresHint()}
 	>
 		{#if data.genres.length === 0}
-			<p class="text-sm text-base-content/50 italic">
+			<p class="text-sm text-base-content/60 italic">
 				{#if !data.tmdbConfigured}
 					{m.settings_filters_configureTmdbForGenres()}
 				{:else}

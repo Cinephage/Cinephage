@@ -224,7 +224,7 @@
 				{:else}
 					<span class="text-sm">
 						{localLanguageName(requirement.tag)}
-						<span class="text-base-content/50">
+						<span class="text-base-content/60">
 							· {variantLabel(requirement.variant)}
 							{#if requirement.accessibility !== 'any'}
 								· {accessibilityLabel(requirement.accessibility)}

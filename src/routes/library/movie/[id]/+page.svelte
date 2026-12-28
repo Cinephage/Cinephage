@@ -1003,7 +1003,7 @@
 						<ul class="space-y-1 text-xs text-base-content/70">
 							{#each data.searchRejections.latest as row (row.title + row.rejectedAt)}
 								<li class="truncate" title={row.detail ?? row.reason ?? ''}>
-									<span class="text-base-content/50">{row.reason}</span>
+									<span class="text-base-content/60">{row.reason}</span>
 									· {row.title}
 								</li>
 							{/each}
@@ -1097,7 +1097,7 @@
 										<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
 											{part.title}
 										</span>
-										{#if part.year}<span class="text-[10px] text-base-content/50">
+										{#if part.year}<span class="text-[10px] text-base-content/60">
 												{part.year}
 											</span>{/if}
 									</a>
@@ -1150,11 +1150,11 @@
 											</div>
 										</div>
 										<span
-											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
+											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/60"
 										>
 											{part.title}
 										</span>
-										{#if part.year}<span class="text-[10px] text-base-content/40">
+										{#if part.year}<span class="text-[10px] text-base-content/60">
 												{part.year}
 											</span>{/if}
 									</div>
@@ -1190,13 +1190,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {addPartAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1247,13 +1247,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {trackAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1373,7 +1373,7 @@
 									<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
 										{part.title}
 									</span>
-									{#if part.year}<span class="text-[10px] text-base-content/50">
+									{#if part.year}<span class="text-[10px] text-base-content/60">
 											{part.year}
 										</span>{/if}
 								</a>
@@ -1426,11 +1426,11 @@
 										</div>
 									</div>
 									<span
-										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
+										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/60"
 									>
 										{part.title}
 									</span>
-									{#if part.year}<span class="text-[10px] text-base-content/40">
+									{#if part.year}<span class="text-[10px] text-base-content/60">
 											{part.year}
 										</span>{/if}
 								</div>
@@ -1464,13 +1464,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {addPartAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1520,13 +1520,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {trackAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}

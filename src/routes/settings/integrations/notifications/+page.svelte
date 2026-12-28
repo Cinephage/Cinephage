@@ -193,6 +193,7 @@
 					<table class="table table-sm">
 						<thead>
 							<tr>
+								<th class="w-12"><span class="sr-only">{m.notifications_fieldEnabled()}</span></th>
 								<th>{m.notifications_colName()}</th>
 								<th>{m.notifications_colProvider()}</th>
 								<th class="hidden md:table-cell">{m.notifications_colEvents()}</th>
@@ -364,7 +365,7 @@
 									</td>
 									<td>
 										{delivery.connectionName ?? '-'}
-										<span class="text-xs text-base-content/50">
+										<span class="text-xs text-base-content/60">
 											{delivery.connectionProvider ?? ''}
 										</span>
 									</td>
@@ -375,7 +376,7 @@
 												<CheckCircle2 class="h-3.5 w-3.5" />
 												{m.notifications_deliveryOk()}
 												{#if delivery.durationMs !== null}
-													<span class="text-base-content/50">{delivery.durationMs} ms</span>
+													<span class="text-base-content/60">{delivery.durationMs} ms</span>
 												{/if}
 											</span>
 										{:else}

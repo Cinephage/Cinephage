@@ -321,7 +321,7 @@
 									})}
 								</div>
 								{#if account.lastEpgSyncAt}
-									<div class="text-sm text-base-content/50">
+									<div class="text-sm text-base-content/60">
 										{m.livetv_epgStatusPanel_syncedRelative({
 											time: formatRelativeTime(account.lastEpgSyncAt)
 										})}
@@ -358,11 +358,11 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="py-8 text-center text-base-content/50">
+			<div class="py-8 text-center text-base-content/60">
 				{m.livetv_epgStatusPanel_noAccounts()}
 			</div>
 		{/if}
 	{:else}
-		<div class="py-8 text-center text-base-content/50">{m.livetv_epgStatus_unableToLoad()}</div>
+		<div class="py-8 text-center text-base-content/60">{m.livetv_epgStatus_unableToLoad()}</div>
 	{/if}
 </div>

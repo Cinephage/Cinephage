@@ -47,7 +47,7 @@
 					{insightTypeLabel(insight.insightType)}
 				</span>
 				{#if insight.reclaimableBytes}
-					<span class="text-xs text-base-content/50">
+					<span class="text-xs text-base-content/60">
 						{m.storage_insight_reclaimable({ size: formatBytes(insight.reclaimableBytes) })}
 					</span>
 				{/if}

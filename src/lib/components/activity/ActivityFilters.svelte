@@ -204,13 +204,13 @@
 			<div class="group relative">
 				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
-						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+						class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 				</div>
 				<input
 					type="text"
 					placeholder={m.activity_filters_searchPlaceholder()}
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					value={searchValue}
 					oninput={(e) => onSearchInput(e.currentTarget.value)}
 				/>
@@ -221,25 +221,25 @@
 
 		<div class="join">
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'all' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'all' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'all')}
 			>
 				{m.common_all()}
 			</button>
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'movie')}
 			>
 				{m.common_movies()}
 			</button>
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'tv')}
 			>
 				{m.common_tvShows()}
 			</button>
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'music' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'music')}
 			>
 				{m.nav_music()}
@@ -270,7 +270,7 @@
 			onclick={() => (isExpanded = !isExpanded)}
 			aria-label={isExpanded ? m.common_collapseFilters() : m.common_expandFilters()}
 		>
-			<Filter class="h-4 w-4 text-base-content/50" />
+			<Filter class="h-4 w-4 text-base-content/60" />
 			{#if isExpanded}
 				<span>{m.activity_filters_lessFilters()}</span>
 				<ChevronUp class="h-4 w-4" />
@@ -436,7 +436,7 @@
 						value={filters.startDate || ''}
 						onchange={(e) => updateFilter('startDate', e.currentTarget.value || undefined)}
 					/>
-					<span class="text-base-content/50">{m.activity_activeFilters_toSeparator()}</span>
+					<span class="text-base-content/60">{m.activity_activeFilters_toSeparator()}</span>
 					<input
 						type="date"
 						class="input-bordered input input-sm"

@@ -190,7 +190,7 @@
 		<div class="mb-3 flex items-center gap-2">
 			<div class="relative flex-1">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60"
 				/>
 				<input
 					type="text"
@@ -241,7 +241,7 @@
 							/>
 							<div class="min-w-0 flex-1">
 								<div class="truncate text-sm font-medium">{logoItem.name}</div>
-								<div class="truncate text-xs text-base-content/50">
+								<div class="truncate text-xs text-base-content/60">
 									{logoItem.country}
 								</div>
 							</div>
@@ -257,7 +257,7 @@
 		</div>
 
 		<div class="mt-3 flex items-center justify-between gap-2">
-			<p class="text-xs text-base-content/50">
+			<p class="text-xs text-base-content/60">
 				{m.livetv_channelEditModal_pasteOrPickLogo()}
 			</p>
 			<div class="flex items-center gap-2">

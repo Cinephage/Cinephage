@@ -260,7 +260,7 @@
 								{/if}
 								<span class="truncate text-sm font-medium">{batchLabel(batch)}</span>
 							</div>
-							<span class="shrink-0 text-xs text-base-content/50">
+							<span class="shrink-0 text-xs text-base-content/60">
 								{elapsedLabel(batch.createdAt)}
 							</span>
 						</div>

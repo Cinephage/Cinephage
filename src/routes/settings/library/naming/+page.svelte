@@ -642,7 +642,7 @@
 
 				<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
 					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+						<p class="text-xs font-semibold text-base-content/60">
 							{m.settings_naming_server()}
 						</p>
 						<p class="mt-1 font-medium">{namingPresetText('server', selectedServerPreset).name}</p>
@@ -651,7 +651,7 @@
 						</p>
 					</div>
 					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+						<p class="text-xs font-semibold text-base-content/60">
 							{m.settings_naming_style()}
 						</p>
 						<p class="mt-1 font-medium">{namingPresetText('style', selectedStylePreset).name}</p>
@@ -660,7 +660,7 @@
 						</p>
 					</div>
 					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+						<p class="text-xs font-semibold text-base-content/60">
 							{m.settings_naming_detail()}
 						</p>
 						<p class="mt-1 font-medium">{namingPresetText('detail', selectedDetailPreset).name}</p>
@@ -679,12 +679,12 @@
 							{m.settings_naming_currentSavedSetupDesc()}
 						</p>
 						{#if savedCustomPresetName}
-							<p class="mt-2 text-xs text-base-content/55">
+							<p class="mt-2 text-xs text-base-content/60">
 								{m.settings_naming_savedCustomSource()}: {savedCustomPresetName}
 							</p>
 						{/if}
 						{#if draftCustomPresetName && draftCustomPresetName !== savedCustomPresetName}
-							<p class="mt-1 text-xs text-base-content/55">
+							<p class="mt-1 text-xs text-base-content/60">
 								{m.settings_naming_draftCustomSource()}: {draftCustomPresetName}
 							</p>
 						{/if}
@@ -764,7 +764,7 @@
 									{#if selectedPreset?.description}
 										<p class="mt-1 text-xs text-base-content/60">{selectedPreset.description}</p>
 									{/if}
-									<p class="mt-1 text-xs text-base-content/50">
+									<p class="mt-1 text-xs text-base-content/60">
 										{m.settings_naming_loadPresetDraftOnly()}
 									</p>
 								{/if}

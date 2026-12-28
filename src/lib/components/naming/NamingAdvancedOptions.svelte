@@ -33,7 +33,7 @@
 		<div id="advanced-options-panel" class="card-body border-t border-base-300 pt-4">
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 				<div class="rounded-xl border border-base-300 bg-base-100 p-3 sm:col-span-2 lg:col-span-3">
-					<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+					<p class="text-xs font-semibold text-base-content/60">
 						{m.settings_naming_presetAwareOptions()}
 					</p>
 					<p class="mt-1 text-sm text-base-content/65">
@@ -99,7 +99,7 @@
 						/>
 						<div class="flex flex-col gap-0.5">
 							<span class="label-text">{m.settings_naming_useSpecialsFolder()}</span>
-							<span class="text-xs text-base-content/55">
+							<span class="text-xs text-base-content/60">
 								{m.settings_naming_useSpecialsFolderHelp()}
 							</span>
 						</div>

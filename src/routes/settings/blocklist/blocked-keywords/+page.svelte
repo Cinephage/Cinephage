@@ -185,11 +185,11 @@
 			<h2 class="card-title text-base">{m.blocklist_keywords_add()}</h2>
 			<div class="relative">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60"
 				/>
 				{#if searching}
 					<Loader2
-						class="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/40"
+						class="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
 					/>
 				{/if}
 				<input
@@ -197,7 +197,7 @@
 					bind:value={query}
 					oninput={handleInput}
 					placeholder={m.blocklist_keywords_search()}
-					class="input w-full rounded-full border-base-content/20 bg-base-100 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200/60 focus:border-primary/50 focus:bg-base-200/60 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-100 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200/60 focus:border-primary/50 focus:bg-base-200/60 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				/>
 			</div>
 			{#if searchResults.length > 0}
@@ -271,7 +271,7 @@
 					<Loader2 class="h-6 w-6 animate-spin" />
 				</div>
 			{:else if blockedKeywords.length === 0}
-				<div class="py-8 text-center text-base-content/50">
+				<div class="py-8 text-center text-base-content/60">
 					{m.blocklist_keywords_empty()}
 				</div>
 			{:else}
@@ -309,8 +309,8 @@
 										/>
 									</td>
 									<td class="font-medium">{kw.name}</td>
-									<td class="text-base-content/50">{kw.keywordId}</td>
-									<td class="text-base-content/50">{formatDisplayDate(kw.createdAt)}</td>
+									<td class="text-base-content/60">{kw.keywordId}</td>
+									<td class="text-base-content/60">{formatDisplayDate(kw.createdAt)}</td>
 									<td>
 										<button
 											class="btn btn-ghost text-error btn-xs"

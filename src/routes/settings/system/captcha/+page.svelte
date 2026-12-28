@@ -333,7 +333,7 @@
 							<option value={180}>{m.settings_integrations_captcha_minutes3()}</option>
 						</select>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_integrations_captcha_solveTimeoutHelp()}
 							</span>
 						</div>
@@ -358,7 +358,7 @@
 							<option value={86400}>{m.settings_integrations_captcha_hours24()}</option>
 						</select>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_integrations_captcha_cacheDurationHelp()}
 							</span>
 						</div>
@@ -384,7 +384,7 @@
 						disabled={!captchaSettings.enabled}
 					/>
 					<div class="label whitespace-normal">
-						<span class="label-text-alt wrap-break-word text-base-content/50">
+						<span class="label-text-alt wrap-break-word text-base-content/60">
 							{m.settings_integrations_captcha_proxyUrlHelp()}
 						</span>
 					</div>

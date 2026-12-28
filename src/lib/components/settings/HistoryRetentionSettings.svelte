@@ -97,7 +97,7 @@
 
 			{#if forecast}
 				<div class="rounded-lg border border-base-300 bg-base-100 p-3">
-					<div class="text-xs font-semibold tracking-wide text-base-content/60 uppercase">
+					<div class="text-xs font-semibold text-base-content/60">
 						{m.settings_history_forecast()}
 					</div>
 					<div class="mt-2 grid gap-3 text-sm sm:grid-cols-3">
@@ -133,7 +133,7 @@
 		</div>
 	{:else}
 		<div class="flex justify-center py-6">
-			<span class="loading loading-spinner text-base-content/30"></span>
+			<span class="loading loading-spinner text-base-content/60"></span>
 		</div>
 	{/if}
 </SettingsSection>

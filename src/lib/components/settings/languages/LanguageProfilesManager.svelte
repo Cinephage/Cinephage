@@ -149,7 +149,7 @@
 				<p class="text-base-content/70">
 					{m.settings_languages_profiles_noProfiles()}
 				</p>
-				<p class="text-sm text-base-content/50">
+				<p class="text-sm text-base-content/60">
 					{m.settings_languages_profiles_noProfilesHint()}
 				</p>
 				<button class="btn mt-2 gap-2 btn-primary btn-sm" onclick={openAddModal}>

@@ -45,7 +45,7 @@
 </script>
 
 <tr
-	class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+	class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 >
 	<th class="w-10 px-2">
 		{#if selectableCount > 0}

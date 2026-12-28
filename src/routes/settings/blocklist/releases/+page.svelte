@@ -221,12 +221,12 @@
 	<div class="mb-4 flex flex-wrap items-center gap-2">
 		<div class="form-control relative w-full sm:w-56">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60"
 			/>
 			<input
 				type="text"
 				placeholder={m.blocklist_searchPlaceholder()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={filters.search}
 			/>
 		</div>
@@ -289,7 +289,7 @@
 					onUpdateExpiry={handleUpdateExpiry}
 				/>
 			{:else}
-				<div class="py-12 text-center text-base-content/50">
+				<div class="py-12 text-center text-base-content/60">
 					<Ban class="mx-auto mb-4 h-12 w-12 opacity-40" />
 					<p class="text-lg font-medium">{m.blocklist_emptyTitle()}</p>
 					<p class="mt-1 text-sm">

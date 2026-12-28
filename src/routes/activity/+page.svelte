@@ -1584,7 +1584,7 @@
 				/>
 				{#if activityTab === 'active'}
 					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-bold tracking-wide text-base-content/70">
+						<span class="text-sm font-semibold text-base-content/70">
 							{m.activity_queue_bulkActionsHeading()}
 						</span>
 						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
@@ -1665,7 +1665,7 @@
 
 			{#snippet historyControlsContent()}
 				<div class="flex flex-wrap items-center gap-2">
-					<span class="text-sm font-bold tracking-wide text-base-content/70">
+					<span class="text-sm font-semibold text-base-content/70">
 						{m.activity_history_management()}
 					</span>
 					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>

@@ -115,18 +115,18 @@
 					<div class="min-w-0 flex-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="text-sm font-medium">{connection.name}</span>
-							<span class="text-sm text-base-content/50">
+							<span class="text-sm text-base-content/60">
 								{provider?.label ?? connection.provider}
 							</span>
 							<span class="badge badge-xs {status.cls}">{status.label}</span>
 						</div>
-						<div class="mt-0.5 text-xs text-base-content/50">
+						<div class="mt-0.5 text-xs text-base-content/60">
 							{connection.events.includes('*')
 								? m.notifications_allEvents()
 								: connection.events.map(eventLabel).join(', ')}
 						</div>
 						{#if status.detail}
-							<div class="mt-0.5 truncate text-xs text-base-content/50" title={status.detail}>
+							<div class="mt-0.5 truncate text-xs text-base-content/60" title={status.detail}>
 								{status.detail}
 							</div>
 						{/if}

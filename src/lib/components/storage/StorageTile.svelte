@@ -53,7 +53,7 @@
 				<div class={`rounded-lg p-1.5 ${iconClass}`}>
 					<Icon class="h-4 w-4" />
 				</div>
-				<span class="text-xs font-medium tracking-wide text-base-content/50 uppercase">
+				<span class="text-xs font-medium text-base-content/60">
 					{label}
 				</span>
 			</div>
@@ -64,7 +64,7 @@
 		</div>
 		<div class="text-xl font-bold text-base-content">{value}</div>
 		{#if context}
-			<div class="text-xs text-base-content/50">{context}</div>
+			<div class="text-xs text-base-content/60">{context}</div>
 		{/if}
 		{#if miniSegments && totalSegments > 0}
 			<div class="mt-1 flex h-1.5 overflow-hidden rounded-full bg-base-300/60">

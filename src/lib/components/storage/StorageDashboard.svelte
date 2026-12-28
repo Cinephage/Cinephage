@@ -285,18 +285,18 @@ result and timestamp (one line per media server). -->
 		<span class="font-medium text-base-content/80">{m.storage_libraryScan()}</span>
 		{#if lastScan}
 			<span class="min-w-0 truncate text-base-content/60">{lastScanResult}</span>
-			<span class="ml-auto shrink-0 text-xs text-base-content/50">
+			<span class="ml-auto shrink-0 text-xs text-base-content/60">
 				{formatTimestamp(lastScan.completedAt ?? lastScan.startedAt)}
 			</span>
 		{:else}
-			<span class="text-base-content/50">{m.settings_general_noScanHistory()}</span>
+			<span class="text-base-content/60">{m.settings_general_noScanHistory()}</span>
 		{/if}
 	</div>
 	{#if serverStatuses.length === 0}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
 			<span class="inline-block h-2 w-2 shrink-0 rounded-full bg-base-content/20"></span>
 			<span class="font-medium text-base-content/80">{m.storage_statsSync()}</span>
-			<span class="text-base-content/50">
+			<span class="text-base-content/60">
 				{m.storage_noServerConnect()}<a
 					href={resolvePath('/settings/integrations/media-browsers')}
 					class="link"
@@ -323,10 +323,10 @@ result and timestamp (one line per media server). -->
 				<span class="badge badge-xs {getSyncStatusColor(server.lastSyncStatus, server.lastSyncAt)}">
 					{server.lastSyncStatus ?? 'pending'}
 				</span>
-				<span class="text-xs text-base-content/50">
+				<span class="text-xs text-base-content/60">
 					{m.storage_itemsCount({ count: server.itemCount })}
 				</span>
-				<span class="ml-auto shrink-0 text-xs text-base-content/50">
+				<span class="ml-auto shrink-0 text-xs text-base-content/60">
 					{formatTimestamp(server.lastSyncAt)}
 				</span>
 			</div>
@@ -355,7 +355,7 @@ result and timestamp (one line per media server). -->
 						onclick={() => onOpenInsight?.(insight)}
 						class="card min-w-0 bg-base-200 p-3 text-left transition-colors hover:bg-base-300/70"
 					>
-						<span class="text-[11px] font-semibold tracking-wide text-base-content/40 uppercase">
+						<span class="text-[11px] font-semibold text-base-content/60">
 							{PRIORITY_LABELS[i]}
 						</span>
 						<span class="mt-1 flex items-center gap-2">
@@ -366,11 +366,11 @@ result and timestamp (one line per media server). -->
 								{insightTitle(insight)}
 							</span>
 							{#if insight.itemCount > 1}
-								<span class="shrink-0 text-xs text-base-content/50">{insight.itemCount}</span>
+								<span class="shrink-0 text-xs text-base-content/60">{insight.itemCount}</span>
 							{/if}
 						</span>
 						{#if insight.summary}
-							<span class="mt-1 line-clamp-2 text-xs text-base-content/50">{insight.summary}</span>
+							<span class="mt-1 line-clamp-2 text-xs text-base-content/60">{insight.summary}</span>
 						{/if}
 					</button>
 				{/each}
@@ -393,7 +393,7 @@ result and timestamp (one line per media server). -->
 				/>
 				<span class="text-lg font-bold">{healthLabel}</span>
 			</span>
-			<span class="text-xs text-base-content/50">
+			<span class="text-xs text-base-content/60">
 				{#if insights.length === 0}
 					{m.storage_noIssues()}
 				{:else}
@@ -444,10 +444,10 @@ result and timestamp (one line per media server). -->
 			{const hrefs = $derived(segmentHrefs.get(section.title))}
 			<div class="card min-w-0 bg-base-200 p-3">
 				<div class="mb-2 flex items-center justify-between">
-					<h3 class="text-xs font-semibold tracking-wide text-base-content/60 uppercase">
+					<h3 class="text-xs font-semibold text-base-content/60">
 						{section.title}
 					</h3>
-					<span class="text-xs text-base-content/40">{section.totalLabel}</span>
+					<span class="text-xs text-base-content/60">{section.totalLabel}</span>
 				</div>
 				<BreakdownBar
 					segments={section.segments}
@@ -466,7 +466,7 @@ result and timestamp (one line per media server). -->
 	{#if serverStatuses.length === 0}
 		<div class="flex flex-col items-center gap-1 px-4 py-6 text-center">
 			<p class="text-sm text-base-content/60">{m.storage_noServer()}</p>
-			<p class="text-xs text-base-content/40">
+			<p class="text-xs text-base-content/60">
 				{m.storage_playsFrom()}<a
 					href={resolvePath('/settings/integrations/media-browsers')}
 					class="link"
@@ -478,7 +478,7 @@ result and timestamp (one line per media server). -->
 	{:else}
 		<div class="flex flex-col items-center gap-1 px-4 py-6 text-center">
 			<p class="text-sm text-base-content/60">{m.storage_noPlayData()}</p>
-			<p class="text-xs text-base-content/40">
+			<p class="text-xs text-base-content/60">
 				{m.storage_noPlayDataHint()}
 			</p>
 		</div>
@@ -510,7 +510,7 @@ result and timestamp (one line per media server). -->
 			<EighthNotes class="h-4 w-4 text-accent" />
 			<h3 class="text-sm font-semibold text-base-content/70">{m.nav_music()}</h3>
 			{#if mediaServerStats.music.tracks > 0}
-				<span class="ml-auto text-xs text-base-content/40">
+				<span class="ml-auto text-xs text-base-content/60">
 					{m.storage_playsTracks({
 						plays: mediaServerStats.music.plays,
 						tracks: mediaServerStats.music.tracks
@@ -519,49 +519,49 @@ result and timestamp (one line per media server). -->
 			{/if}
 		</div>
 		{#if mediaServerStats.music.tracks === 0}
-			<div class="px-4 py-6 text-center text-sm text-base-content/50">{m.storage_noMusic()}</div>
+			<div class="px-4 py-6 text-center text-sm text-base-content/60">{m.storage_noMusic()}</div>
 		{:else}
 			<div class="space-y-3 p-3">
 				<div>
-					<p class="mb-1.5 text-[11px] font-semibold tracking-wide text-base-content/40 uppercase">
+					<p class="mb-1.5 text-[11px] font-semibold text-base-content/60">
 						{m.music_topArtists()}
 					</p>
 					{#if mediaServerStats.music.topArtists.length === 0}
-						<p class="text-xs text-base-content/40">{m.storage_noPlays()}</p>
+						<p class="text-xs text-base-content/60">{m.storage_noPlays()}</p>
 					{:else}
 						{#each mediaServerStats.music.topArtists as artist (artist.name)}
 							<div class="flex items-center justify-between gap-2 py-0.5 text-sm">
 								<span class="truncate">{artist.name}</span>
-								<span class="shrink-0 text-xs text-base-content/50">{artist.plays}</span>
+								<span class="shrink-0 text-xs text-base-content/60">{artist.plays}</span>
 							</div>
 						{/each}
 					{/if}
 				</div>
 				<div>
-					<p class="mb-1.5 text-[11px] font-semibold tracking-wide text-base-content/40 uppercase">
+					<p class="mb-1.5 text-[11px] font-semibold text-base-content/60">
 						{m.music_topAlbums()}
 					</p>
 					{#if mediaServerStats.music.topAlbums.length === 0}
-						<p class="text-xs text-base-content/40">{m.storage_noPlays()}</p>
+						<p class="text-xs text-base-content/60">{m.storage_noPlays()}</p>
 					{:else}
 						{#each mediaServerStats.music.topAlbums as album (`${album.artist}-${album.album}`)}
 							<div class="flex items-center justify-between gap-2 py-0.5 text-sm">
 								<div class="min-w-0">
 									<div class="truncate">{album.album}</div>
-									<div class="truncate text-[11px] text-base-content/40">
+									<div class="truncate text-[11px] text-base-content/60">
 										{album.artist ?? m.common_unknown()} · {m.storage_tracksCount({
 											count: album.tracks
 										})}
 									</div>
 								</div>
-								<span class="shrink-0 text-xs text-base-content/50">{album.plays}</span>
+								<span class="shrink-0 text-xs text-base-content/60">{album.plays}</span>
 							</div>
 						{/each}
 					{/if}
 				</div>
 				{#if mediaServerStats.music.formatBreakdown.length > 0}
 					<div class="flex flex-wrap items-center gap-1.5 border-t border-base-300 pt-2">
-						<span class="text-[11px] text-base-content/40">{m.music_tierFormats()}</span>
+						<span class="text-[11px] text-base-content/60">{m.music_tierFormats()}</span>
 						{#each mediaServerStats.music.formatBreakdown as format (format.label)}
 							<span class="badge badge-ghost badge-xs">{format.label} · {format.count}</span>
 						{/each}

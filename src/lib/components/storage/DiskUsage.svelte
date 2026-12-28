@@ -56,7 +56,7 @@
 		{#if help}
 			<button
 				type="button"
-				class="tooltip shrink-0 cursor-help text-base-content/50 hover:text-base-content"
+				class="tooltip shrink-0 cursor-help text-base-content/60 hover:text-base-content"
 				data-tip={help}
 				aria-label={help}
 			>

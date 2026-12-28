@@ -105,7 +105,7 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="text-sm text-base-content/40 italic">{m.blocklist_ext_none()}</p>
+				<p class="text-sm text-base-content/60 italic">{m.blocklist_ext_none()}</p>
 			{/if}
 
 			<div class="flex gap-2">

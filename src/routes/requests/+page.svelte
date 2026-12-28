@@ -324,7 +324,7 @@
 	<div class="flex items-center justify-between">
 		<div>
 			<h1 class="flex items-center gap-2 text-2xl font-bold">
-				<Inbox class="h-8 w-8" />
+				<Inbox class="h-6 w-6" />
 				{showRequester ? m.requests_allRequests() : m.requests_myRequests()}
 			</h1>
 			<p class="text-base-content/70">{m.requests_pageSubtitle()}</p>
@@ -397,7 +397,7 @@
 					{#each [{ key: 'mine', label: m.requests_scopeMine() }, { key: 'all', label: m.requests_filterAll() }] as const as choice (choice.key)}
 						<button
 							type="button"
-							class="btn join-item btn-sm {scope === choice.key ? 'btn-primary' : 'btn-ghost'}"
+							class="btn join-item btn-sm {scope === choice.key ? 'btn-selected' : 'btn-ghost'}"
 							aria-pressed={scope === choice.key}
 							onclick={() => {
 								scope = choice.key;
@@ -483,7 +483,7 @@
 		<!-- List -->
 		{#if loading}
 			<div class="flex items-center justify-center py-12">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 			</div>
 		{:else if rows.length === 0}
 			<div class="py-12 text-center text-base-content/60">
@@ -575,30 +575,30 @@
 												{/if}
 											</div>
 											{#if scopeSummary(row)}
-												<div class="mt-0.5 text-xs text-base-content/50">{scopeSummary(row)}</div>
+												<div class="mt-0.5 text-xs text-base-content/60">{scopeSummary(row)}</div>
 											{/if}
 											{#if row.scoringProfileName}
-												<div class="mt-0.5 text-xs text-base-content/50">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_profileLabel({ name: row.scoringProfileName })}
 												</div>
 											{/if}
 											{#if row.desiredResolution}
-												<div class="mt-0.5 text-xs text-base-content/50">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_profileResolution({ range: row.desiredResolution })}
 												</div>
 											{/if}
 											{#if row.maxResolution}
-												<div class="mt-0.5 text-xs text-base-content/50">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_maxResolution({ resolution: row.maxResolution })}
 												</div>
 											{/if}
 											{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}
-												<div class="mt-0.5 text-xs text-base-content/45">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_reason({ reason: row.declineReason })}
 												</div>
 											{/if}
 											{#if row.status === 'failed' && row.failureReason}
-												<div class="mt-0.5 text-xs text-error/80">
+												<div class="mt-0.5 text-xs text-error">
 													{m.requests_reason({
 														reason: translatedRefusal(row.failureReason) ?? row.failureReason
 													})}

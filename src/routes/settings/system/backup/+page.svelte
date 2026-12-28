@@ -776,7 +776,7 @@
 								{const latest = $derived(
 									[...dbScheduledBackups].sort((a, b) => b.filename.localeCompare(a.filename))[0]
 								)}
-								<p class="mt-1 text-xs text-base-content/40">
+								<p class="mt-1 text-xs text-base-content/60">
 									{m.settings_system_backup_db_lastBackup({
 										timestamp: latest.filename
 											.replace('cinephage-backup-', '')
@@ -810,7 +810,7 @@
 								<option value={n}>{n}</option>
 							{/each}
 						</select>
-						<p class="text-xs text-base-content/50">
+						<p class="text-xs text-base-content/60">
 							{m.settings_system_backup_db_copiesToKeepHint()}
 						</p>
 					</div>
@@ -838,7 +838,7 @@
 								<FolderOpen class="h-4 w-4" />
 							</button>
 						</div>
-						<p class="text-xs text-base-content/50">
+						<p class="text-xs text-base-content/60">
 							{m.settings_system_backup_db_backupFolderHint()}
 						</p>
 					</div>
@@ -870,9 +870,9 @@
 						{/if}
 					</h4>
 					{#if dbBackupLoading}
-						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noScheduled()}</p>
+						<p class="text-sm text-base-content/60">{m.settings_system_backup_db_noScheduled()}</p>
 					{:else if dbScheduledBackups.length === 0}
-						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noScheduled()}</p>
+						<p class="text-sm text-base-content/60">{m.settings_system_backup_db_noScheduled()}</p>
 					{:else}
 						{const reversed = $derived([...dbScheduledBackups].reverse())}
 						{const visible = $derived(
@@ -884,13 +884,13 @@
 									class="flex items-center justify-between rounded-box bg-base-200 px-3 py-2 text-sm"
 								>
 									<span class="truncate font-mono">{f.filename}</span>
-									<span class="ml-4 shrink-0 text-base-content/50">{fmtBytes(f.sizeBytes)}</span>
+									<span class="ml-4 shrink-0 text-base-content/60">{fmtBytes(f.sizeBytes)}</span>
 								</li>
 							{/each}
 						</ul>
 						{#if reversed.length > BACKUP_LIST_PREVIEW}
 							<button
-								class="flex items-center gap-1 text-xs text-base-content/50 transition-colors hover:text-base-content"
+								class="flex items-center gap-1 text-xs text-base-content/60 transition-colors hover:text-base-content"
 								onclick={() => (showAllScheduled = !showAllScheduled)}
 							>
 								{#if showAllScheduled}
@@ -917,9 +917,9 @@
 						{m.settings_system_backup_db_preUpdateDesc()}
 					</p>
 					{#if dbBackupLoading}
-						<p class="text-sm text-base-content/50">{m.common_loading()}</p>
+						<p class="text-sm text-base-content/60">{m.common_loading()}</p>
 					{:else if dbPreUpdateBackups.length === 0}
-						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noPreUpdate()}</p>
+						<p class="text-sm text-base-content/60">{m.settings_system_backup_db_noPreUpdate()}</p>
 					{:else}
 						{const reversedPre = $derived([...dbPreUpdateBackups].reverse())}
 						{const visiblePre = $derived(
@@ -931,13 +931,13 @@
 									class="flex items-center justify-between rounded-box bg-base-200 px-3 py-2 text-sm"
 								>
 									<span class="truncate font-mono">{f.filename}</span>
-									<span class="ml-4 shrink-0 text-base-content/50">{fmtBytes(f.sizeBytes)}</span>
+									<span class="ml-4 shrink-0 text-base-content/60">{fmtBytes(f.sizeBytes)}</span>
 								</li>
 							{/each}
 						</ul>
 						{#if reversedPre.length > BACKUP_LIST_PREVIEW}
 							<button
-								class="flex items-center gap-1 text-xs text-base-content/50 transition-colors hover:text-base-content"
+								class="flex items-center gap-1 text-xs text-base-content/60 transition-colors hover:text-base-content"
 								onclick={() => (showAllPreUpdate = !showAllPreUpdate)}
 							>
 								{#if showAllPreUpdate}

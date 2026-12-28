@@ -311,7 +311,7 @@
 					{activeGroup.displayName}
 				</div>
 				<div
-					class="mt-0.5 truncate text-xs text-base-content/50"
+					class="mt-0.5 truncate text-xs text-base-content/60"
 					title={activeGroup.selectedFilePath}
 				>
 					{activeGroup.selectedFilePath}
@@ -398,7 +398,7 @@
 					<div class="flex gap-1">
 						<button
 							type="button"
-							class="btn btn-xs {selectedMediaType === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+							class="btn btn-xs {selectedMediaType === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 							onclick={() => onSwitchMediaType('movie')}
 						>
 							<Clapperboard class="h-3 w-3" />
@@ -406,7 +406,7 @@
 						</button>
 						<button
 							type="button"
-							class="btn btn-xs {selectedMediaType === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+							class="btn btn-xs {selectedMediaType === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 							onclick={() => onSwitchMediaType('tv')}
 						>
 							<Tv class="h-3 w-3" />
@@ -425,7 +425,7 @@
 						<Clapperboard class="h-3.5 w-3.5" />
 						{m.common_movie()}
 					{/if}
-					<span class="text-base-content/40">·</span>
+					<span class="text-base-content/60">·</span>
 					{m.library_import_mediaTypeLocked()}
 				</div>
 			{/if}
@@ -455,11 +455,11 @@
 								class="flex h-full items-center rounded-md border border-base-300 bg-base-200/60 px-2.5 text-xs text-base-content/70"
 							>
 								E{episodeNumber}-E{episodeEnd}
-								<span class="ml-1.5 text-base-content/40">{m.library_import_auto()}</span>
+								<span class="ml-1.5 text-base-content/60">{m.library_import_auto()}</span>
 							</div>
 							<button
 								type="button"
-								class="btn btn-ghost text-base-content/50 btn-xs"
+								class="btn btn-ghost text-base-content/60 btn-xs"
 								onclick={() => (episodeOverrideActive = true)}
 							>
 								{m.livetv_epgCoverage_override()}
@@ -496,7 +496,7 @@
 							{#if detectedEnd !== null}
 								<button
 									type="button"
-									class="btn btn-ghost text-base-content/50 btn-xs"
+									class="btn btn-ghost text-base-content/60 btn-xs"
 									onclick={() => {
 										episodeOverrideActive = false;
 										episodeDraft = null;
@@ -616,7 +616,7 @@
 		{#if routeImportContext && !selectedMatchContextMismatch}
 			<!-- Direct import context: show selected match as a compact row -->
 			<div class="min-w-0">
-				<div class="mb-1 text-xs text-base-content/50">{m.library_import_directImportFor()}</div>
+				<div class="mb-1 text-xs text-base-content/60">{m.library_import_directImportFor()}</div>
 				{#if selectedMatch}
 					<div class="flex flex-wrap items-center gap-2">
 						<span class="truncate font-medium">
@@ -643,18 +643,18 @@
 					<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 						{#if searchingMatches}
 							<Loader2
-								class="h-4 w-4 animate-spin text-base-content/40 transition-colors group-focus-within:text-primary"
+								class="h-4 w-4 animate-spin text-base-content/60 transition-colors group-focus-within:text-primary"
 							/>
 						{:else}
 							<Search
-								class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+								class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 							/>
 						{/if}
 					</div>
 					<input
 						type="text"
 						placeholder={m.library_import_searchTmdbPlaceholder()}
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						value={searchQuery}
 						oninput={onSearchInput}
 						onkeydown={(event) => {
@@ -669,7 +669,7 @@
 					/>
 					{#if searchQuery}
 						<button
-							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 							onclick={onClearSearch}
 							aria-label={m.library_import_clearTmdbSearch()}
 						>
@@ -705,7 +705,7 @@
 					<span class="text-sm font-medium">{m.library_import_matchEntireSelectedSeason()}</span>
 					<input
 						type="checkbox"
-						class="toggle toggle-sm"
+						class="toggle toggle-primary toggle-sm"
 						bind:checked={applyMatchToSeasonOnSelect}
 					/>
 				</label>
@@ -853,7 +853,7 @@
 
 				{#if activeReviewTvSection.seasonSections && activeReviewTvSection.seasonSections.length > 0}
 					<div>
-						<div class="mb-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+						<div class="mb-1 text-[10px] font-bold text-base-content/60">
 							{m.library_import_seasonsHeading()}
 						</div>
 						<div class="flex flex-wrap gap-2">
@@ -959,7 +959,7 @@
 								<button
 									type="button"
 									class="btn join-item whitespace-nowrap btn-xs {episodeStatusFilter === 'all'
-										? 'btn-primary'
+										? 'btn-selected'
 										: 'btn-ghost'}"
 									onclick={() => (episodeStatusFilter = 'all')}
 								>
@@ -970,7 +970,7 @@
 									type="button"
 									class="btn join-item whitespace-nowrap btn-xs {episodeStatusFilter ===
 									'needsInput'
-										? 'btn-primary'
+										? 'btn-selected'
 										: 'btn-ghost'}"
 									onclick={() => (episodeStatusFilter = 'needsInput')}
 								>
@@ -982,7 +982,7 @@
 								<button
 									type="button"
 									class="btn join-item whitespace-nowrap btn-xs {episodeStatusFilter === 'skipped'
-										? 'btn-primary'
+										? 'btn-selected'
 										: 'btn-ghost'}"
 									onclick={() => (episodeStatusFilter = 'skipped')}
 								>
@@ -1118,7 +1118,7 @@
 							<button
 								type="button"
 								class="btn join-item whitespace-nowrap btn-xs {musicStatusFilter === 'all'
-									? 'btn-primary'
+									? 'btn-selected'
 									: 'btn-ghost'}"
 								onclick={() => (musicStatusFilter = 'all')}
 							>
@@ -1128,7 +1128,7 @@
 							<button
 								type="button"
 								class="btn join-item whitespace-nowrap btn-xs {musicStatusFilter === 'needsInput'
-									? 'btn-primary'
+									? 'btn-selected'
 									: 'btn-ghost'}"
 								onclick={() => (musicStatusFilter = 'needsInput')}
 							>
@@ -1140,7 +1140,7 @@
 							<button
 								type="button"
 								class="btn join-item whitespace-nowrap btn-xs {musicStatusFilter === 'skipped'
-									? 'btn-primary'
+									? 'btn-selected'
 									: 'btn-ghost'}"
 								onclick={() => (musicStatusFilter = 'skipped')}
 							>

@@ -96,7 +96,7 @@
 
 	{#if loading || !settings}
 		<div class="flex items-center justify-center py-16">
-			<Loader2 class="h-6 w-6 animate-spin text-base-content/40" />
+			<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 		</div>
 	{:else}
 		<SettingsSection title={m.requestsSettings_enabled()}>
@@ -206,7 +206,7 @@
 							oninput={(e) =>
 								(settings!.defaultQuotas.movie.limit = quotaInput(e.currentTarget.value))}
 						/>
-						<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+						<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 						<input
 							type="number"
 							min="1"
@@ -218,7 +218,7 @@
 								(settings!.defaultQuotas.movie.days = quotaInput(e.currentTarget.value))}
 						/>
 					</div>
-					<p class="mt-1.5 text-xs text-base-content/45">
+					<p class="mt-1.5 text-xs text-base-content/60">
 						{m.requestsSettings_quotaUnlimitedValue()}
 					</p>
 				</div>
@@ -235,7 +235,7 @@
 							oninput={(e) =>
 								(settings!.defaultQuotas.tv.limit = quotaInput(e.currentTarget.value))}
 						/>
-						<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+						<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 						<input
 							type="number"
 							min="1"
@@ -251,7 +251,7 @@
 							<option value="episodes">{m.requestsSettings_tvUnitEpisodes()}</option>
 							<option value="seasons">{m.requestsSettings_tvUnitSeasons()}</option>
 						</select>
-						<span class="text-xs text-base-content/45">{m.requestsSettings_tvUnit()}</span>
+						<span class="text-xs text-base-content/60">{m.requestsSettings_tvUnit()}</span>
 					</div>
 				</div>
 				<div>
@@ -267,7 +267,7 @@
 							oninput={(e) =>
 								(settings!.defaultQuotas.music.limit = quotaInput(e.currentTarget.value))}
 						/>
-						<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+						<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 						<input
 							type="number"
 							min="1"
@@ -279,7 +279,7 @@
 								(settings!.defaultQuotas.music.days = quotaInput(e.currentTarget.value))}
 						/>
 					</div>
-					<p class="mt-1.5 text-xs text-base-content/45">
+					<p class="mt-1.5 text-xs text-base-content/60">
 						{m.requestsSettings_quotaUnlimitedValue()}
 					</p>
 				</div>
@@ -297,9 +297,9 @@
 							class="input-bordered input w-20 input-sm"
 							bind:value={settings.pendingTtlDays}
 						/>
-						<span class="text-xs text-base-content/45">{m.requestsSettings_quotaDays()}</span>
+						<span class="text-xs text-base-content/60">{m.requestsSettings_quotaDays()}</span>
 					</div>
-					<p class="mt-1.5 text-xs text-base-content/45">{m.requestsSettings_ttlHint()}</p>
+					<p class="mt-1.5 text-xs text-base-content/60">{m.requestsSettings_ttlHint()}</p>
 				</div>
 				<div>
 					<p class="mb-2 text-sm font-medium">{m.requestsSettings_cooldown()}</p>
@@ -310,9 +310,9 @@
 							class="input-bordered input w-20 input-sm"
 							bind:value={settings.reRequestCooldownDays}
 						/>
-						<span class="text-xs text-base-content/45">{m.requestsSettings_quotaDays()}</span>
+						<span class="text-xs text-base-content/60">{m.requestsSettings_quotaDays()}</span>
 					</div>
-					<p class="mt-1.5 text-xs text-base-content/45">{m.requestsSettings_cooldownHint()}</p>
+					<p class="mt-1.5 text-xs text-base-content/60">{m.requestsSettings_cooldownHint()}</p>
 				</div>
 			</div>
 		</SettingsSection>

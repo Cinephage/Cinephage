@@ -22,6 +22,7 @@
 		Unlink,
 		X
 	} from '@lucide/svelte';
+	import StatTile from '#lib/components/ui/StatTile.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import MatchFileModal from '#lib/components/library/MatchFileModal.svelte';
@@ -1007,83 +1008,46 @@
 	{#if activeTab === 'unmatched-imports'}
 		<!-- Stat cards -->
 		{#if unmatchedStats}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+			<div class="grid grid-cols-2 gap-2 lg:grid-cols-5">
 				<!-- Total (shows all) -->
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeStatCard === 'all'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				<StatTile
+					label={m.reports_unmatched_stat_total()}
+					count={unmatchedStats.total}
+					tone="text-error"
+					active={activeStatCard === 'all'}
 					onclick={() => applyStatCard('all')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_unmatched_stat_total()}
-					</p>
-					<p class="text-3xl font-bold text-error">{unmatchedStats.total}</p>
-				</button>
+				/>
 				<!-- New in 24h -->
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeStatCard === '24h'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				<StatTile
+					label={m.reports_unmatched_stat_newIn24h()}
+					count={unmatchedStats.newIn24h}
+					tone="text-warning"
+					active={activeStatCard === '24h'}
 					onclick={() => applyStatCard('24h')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_unmatched_stat_newIn24h()}
-					</p>
-					<p
-						class="text-3xl font-bold {unmatchedStats.newIn24h > 0
-							? 'text-warning'
-							: 'text-success'}"
-					>
-						{unmatchedStats.newIn24h}
-					</p>
-				</button>
+				/>
 				<!-- No title match -->
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeStatCard === 'no_match'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				<StatTile
+					label={m.reports_unmatched_stat_noMatch()}
+					count={unmatchedStats.noMatch}
+					active={activeStatCard === 'no_match'}
 					onclick={() => applyStatCard('no_match')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_unmatched_stat_noMatch()}
-					</p>
-					<p class="text-3xl font-bold">{unmatchedStats.noMatch}</p>
-				</button>
+				/>
 				<!-- Parse failures -->
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeStatCard === 'parse_failed'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				<StatTile
+					label={m.reports_unmatched_stat_parseFailures()}
+					count={unmatchedStats.parseFailures}
+					tone="text-error"
+					active={activeStatCard === 'parse_failed'}
 					onclick={() => applyStatCard('parse_failed')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_unmatched_stat_parseFailures()}
-					</p>
-					<p class="text-3xl font-bold {unmatchedStats.parseFailures > 0 ? 'text-error' : ''}">
-						{unmatchedStats.parseFailures}
-					</p>
-				</button>
+				/>
 				<!-- Unresolved (multiple matches, ambiguous, low confidence) -->
-				<button
-					class="col-span-2 flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all sm:col-span-1
-						{activeStatCard === 'unresolved'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				<StatTile
+					label={m.reports_unmatched_stat_unresolved()}
+					count={unmatchedStats.belowThreshold}
+					hint={m.reports_unmatched_stat_unresolved_sub()}
+					active={activeStatCard === 'unresolved'}
 					onclick={() => applyStatCard('unresolved')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_unmatched_stat_unresolved()}
-					</p>
-					<p class="text-3xl font-bold">{unmatchedStats.belowThreshold}</p>
-					<p class="text-[10px] leading-tight text-base-content/40">
-						{m.reports_unmatched_stat_unresolved_sub()}
-					</p>
-				</button>
+				/>
 			</div>
 		{/if}
 
@@ -1093,19 +1057,19 @@
 			<div class="group relative w-full sm:w-64">
 				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
-						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+						class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 				</div>
 				<input
 					type="text"
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					placeholder={m.reports_search_fileOrTitle()}
 					bind:value={searchQuery}
 					oninput={onSearchInput}
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/40 hover:text-base-content"
+						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords(activeTab, 1);
@@ -1123,7 +1087,7 @@
 					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => {
 								mediaTypeFilter = opt.value;
@@ -1154,7 +1118,7 @@
 			</div>
 
 			<div class="flex items-center justify-between gap-2 sm:ml-auto sm:justify-end">
-				<span class="text-xs text-base-content/40 tabular-nums">
+				<span class="text-xs text-base-content/60 tabular-nums">
 					{m.reports_showing({ shown: records.length, total })}
 				</span>
 				{#if selectedIds.size > 0}
@@ -1202,21 +1166,21 @@
 		<!-- Table -->
 		{#if loading}
 			<div class="flex items-center justify-center py-16">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 				<span class="ml-2 text-sm text-base-content/60">{m.reports_loading()}</span>
 			</div>
 		{:else if records.length === 0}
 			<div class="flex flex-col items-center justify-center py-20 text-center">
 				<Unlink class="mb-3 h-12 w-12 text-base-content/15" />
 				<p class="font-medium text-base-content/60">{m.reports_empty()}</p>
-				<p class="mt-1 text-sm text-base-content/40">{m.reports_emptyDescription()}</p>
+				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
 			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
-							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 						>
 							<th class="w-8 pr-0">
 								<input
@@ -1277,7 +1241,7 @@
 								<td class="max-w-[42vw] sm:max-w-xs">
 									<div class="flex items-start gap-1.5">
 										<ChevronRight
-											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expanded
+											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/60 transition-transform {expanded
 												? 'rotate-90'
 												: ''}"
 										/>
@@ -1290,7 +1254,7 @@
 													.split('/')
 													.pop() || '-'}
 											</p>
-											<p class="truncate text-xs text-base-content/40">
+											<p class="truncate text-xs text-base-content/60">
 												{String(record.path ?? '')
 													.split('/')
 													.slice(0, -1)
@@ -1307,7 +1271,7 @@
 								<td class="hidden text-sm sm:table-cell">
 									{#if top}
 										<span class="font-medium">{top.title}</span>
-										{#if top.year}<span class="text-base-content/50"> ({top.year})</span>{/if}
+										{#if top.year}<span class="text-base-content/60"> ({top.year})</span>{/if}
 									{:else}
 										<span class="text-base-content/25">-</span>
 									{/if}
@@ -1321,11 +1285,11 @@
 										<span class="text-base-content/25">-</span>
 									{/if}
 								</td>
-								<td class="hidden text-sm whitespace-nowrap text-base-content/50 sm:table-cell">
+								<td class="hidden text-sm whitespace-nowrap text-base-content/60 sm:table-cell">
 									{timeAgo(String(record.discoveredAt ?? ''))}
 								</td>
 								<td class="hidden sm:table-cell">
-									<span class="text-lg leading-none text-base-content/30">···</span>
+									<span class="text-lg leading-none text-base-content/60">···</span>
 								</td>
 							</tr>
 
@@ -1334,12 +1298,12 @@
 								<tr>
 									<td colspan="7" class="border-b border-base-content/10 p-0">
 										<!-- Full-width bg so it bleeds edge to edge; content indented to align under filename -->
-										<div class="border-l-4 border-l-primary bg-base-200 py-5 pr-6 pl-10">
+										<div class="bg-base-200 py-5 pr-6 pl-10">
 											<!-- Full file path banner -->
 											<div
 												class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50">
+												<span class="mr-2 font-semibold text-base-content/60">
 													{m.reports_banner_source()}
 												</span>
 												<span class="text-base-content/80">{record.path ?? '-'}</span>
@@ -1347,9 +1311,7 @@
 											<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 												<!-- LEFT: Match candidates -->
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_unmatched_matchCandidates()}
 													</h4>
 													{#if candidates && candidates.length > 0}
@@ -1363,10 +1325,10 @@
 																			<span class="text-sm font-semibold text-primary">
 																				{c.title}
 																			</span>
-																			{#if c.year}<span class="text-sm text-base-content/55">
+																			{#if c.year}<span class="text-sm text-base-content/60">
 																					({c.year})
 																				</span>{/if}
-																			<span class="text-xs text-base-content/40">
+																			<span class="text-xs text-base-content/60">
 																				· {c.tmdbId ? `tmdb:${c.tmdbId}` : c.artistName}
 																			</span>
 																			{#if i === 0}
@@ -1398,7 +1360,7 @@
 														<div
 															class="rounded-lg border border-dashed border-base-content/20 px-3 py-5 text-center"
 														>
-															<p class="text-sm text-base-content/50">
+															<p class="text-sm text-base-content/60">
 																{m.reports_unmatched_noCandidatesDetail()}
 															</p>
 														</div>
@@ -1408,12 +1370,12 @@
 													<div
 														class="rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs"
 													>
-														<span class="font-semibold text-base-content/50">
+														<span class="font-semibold text-base-content/60">
 															{m.reports_unmatched_parsedTokens()}
 														</span>
 														<span class="text-base-content/70">{parsedTokens(record)}</span>
 														{#if record.ambiguityMargin != null}
-															<span class="text-base-content/40">
+															<span class="text-base-content/60">
 																· {m.reports_margin({
 																	value: Number(record.ambiguityMargin).toFixed(2)
 																})}
@@ -1424,9 +1386,7 @@
 
 												<!-- RIGHT: File info + actions -->
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_fileDetails()}
 													</h4>
 													<!-- Details table -->
@@ -1436,7 +1396,7 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_detail_mediaType()}
 															</span>
 															<span class="badge badge-outline badge-sm">
@@ -1447,7 +1407,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_detail_category()}
 																</span>
 																<span class="font-semibold capitalize">
@@ -1459,7 +1419,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_detail_fileSize()}
 																</span>
 																<span class="font-semibold">
@@ -1472,7 +1432,7 @@
 																? 'border-b border-base-content/8'
 																: ''}"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_detail_discovered()}
 															</span>
 															<span class="text-base-content/70">
@@ -1483,7 +1443,7 @@
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55">
+																<span class="shrink-0 font-medium text-base-content/60">
 																	{m.reports_detail_correlationId()}
 																</span>
 																<span
@@ -1573,7 +1533,7 @@
 							<tr>
 								<td colspan="6" class="border-t border-base-content/8 py-2 text-center">
 									<button
-										class="btn btn-ghost text-base-content/50 btn-xs hover:text-base-content"
+										class="btn btn-ghost text-base-content/60 btn-xs hover:text-base-content"
 										onclick={() => appendRecords(activeTab, currentPage + 1)}
 									>
 										{m.reports_loadMore()}
@@ -1634,74 +1594,41 @@
 	{:else if activeTab === 'rejected-releases'}
 		<!-- Stat cards -->
 		{#if rejectedStats}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRejectedStatCard === 'all'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+			<div class="grid grid-cols-2 gap-2 lg:grid-cols-5">
+				<StatTile
+					label={m.reports_rejected_stat_total()}
+					count={rejectedStats.total}
+					tone="text-error"
+					active={activeRejectedStatCard === 'all'}
 					onclick={() => applyRejectedStatCard('all')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_rejected_stat_total()}
-					</p>
-					<p class="text-3xl font-bold text-error">{rejectedStats.total}</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRejectedStatCard === '24h'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_rejected_stat_newIn24h()}
+					count={rejectedStats.newIn24h}
+					tone="text-warning"
+					active={activeRejectedStatCard === '24h'}
 					onclick={() => applyRejectedStatCard('24h')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_rejected_stat_newIn24h()}
-					</p>
-					<p
-						class="text-3xl font-bold {rejectedStats.newIn24h > 0
-							? 'text-warning'
-							: 'text-success'}"
-					>
-						{rejectedStats.newIn24h}
-					</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRejectedStatCard === 'format'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_rejected_stat_formatMismatch()}
+					count={rejectedStats.formatMismatch}
+					active={activeRejectedStatCard === 'format'}
 					onclick={() => applyRejectedStatCard('format')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_rejected_stat_formatMismatch()}
-					</p>
-					<p class="text-3xl font-bold">{rejectedStats.formatMismatch}</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRejectedStatCard === 'profile'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_rejected_stat_profileMismatch()}
+					count={rejectedStats.profileMismatch}
+					active={activeRejectedStatCard === 'profile'}
 					onclick={() => applyRejectedStatCard('profile')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_rejected_stat_profileMismatch()}
-					</p>
-					<p class="text-3xl font-bold">{rejectedStats.profileMismatch}</p>
-				</button>
-				<button
-					class="col-span-2 flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all sm:col-span-1
-						{activeRejectedStatCard === 'delay'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_rejected_stat_delayPending()}
+					count={rejectedStats.delayPending}
+					tone="text-info"
+					hint={m.reports_heldByDelay()}
+					active={activeRejectedStatCard === 'delay'}
 					onclick={() => applyRejectedStatCard('delay')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_rejected_stat_delayPending()}
-					</p>
-					<p class="text-3xl font-bold text-info">{rejectedStats.delayPending}</p>
-					<p class="text-[10px] leading-tight text-base-content/40">{m.reports_heldByDelay()}</p>
-				</button>
+				/>
 			</div>
 		{/if}
 
@@ -1711,19 +1638,19 @@
 			<div class="group relative w-full sm:w-64">
 				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
-						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+						class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 				</div>
 				<input
 					type="text"
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					placeholder={m.reports_search_releaseOrTitle()}
 					bind:value={searchQuery}
 					oninput={onSearchInput}
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/40 hover:text-base-content"
+						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords(activeTab, 1);
@@ -1741,7 +1668,7 @@
 					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'tv', label: m.reports_type_tv() }, { value: 'music', label: m.reports_type_music() }] as opt (opt)}
 						<button
 							class="btn font-medium btn-sm {mediaTypeFilter === opt.value
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => {
 								mediaTypeFilter = opt.value;
@@ -1785,7 +1712,7 @@
 
 			<!-- Right side: count + bulk actions + export -->
 			<div class="flex flex-col items-end gap-1.5 self-end sm:ml-auto">
-				<span class="text-xs text-base-content/40 tabular-nums">
+				<span class="text-xs text-base-content/60 tabular-nums">
 					{m.reports_showing({ shown: records.length, total })}
 				</span>
 				<div class="flex flex-wrap items-center gap-2">
@@ -1895,21 +1822,21 @@
 		<!-- Table -->
 		{#if loading}
 			<div class="flex items-center justify-center py-16">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 				<span class="ml-2 text-sm text-base-content/60">{m.reports_loading()}</span>
 			</div>
 		{:else if records.length === 0}
 			<div class="flex flex-col items-center justify-center py-20 text-center">
 				<ShieldX class="mb-3 h-12 w-12 text-base-content/15" />
 				<p class="font-medium text-base-content/60">{m.reports_empty()}</p>
-				<p class="mt-1 text-sm text-base-content/40">{m.reports_emptyDescription()}</p>
+				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
 			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
-							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 						>
 							<th class="w-8 pr-0">
 								<input
@@ -1961,7 +1888,7 @@
 								<td class="max-w-[42vw] sm:max-w-xs">
 									<div class="flex items-start gap-1.5">
 										<ChevronRight
-											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expanded
+											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/60 transition-transform {expanded
 												? 'rotate-90'
 												: ''}"
 										/>
@@ -1970,7 +1897,7 @@
 												{record.releaseTitle ?? '-'}
 											</p>
 											{#if record.mediaTitle}
-												<p class="truncate text-xs text-base-content/40">
+												<p class="truncate text-xs text-base-content/60">
 													{record.mediaTitle}
 												</p>
 											{/if}
@@ -2015,12 +1942,12 @@
 							{#if expanded}
 								<tr>
 									<td colspan="7" class="border-b border-base-content/10 p-0">
-										<div class="border-l-4 border-l-primary bg-base-200 py-5 pr-6 pl-10">
+										<div class="bg-base-200 py-5 pr-6 pl-10">
 											<!-- Full release filename -->
 											<div
 												class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50">
+												<span class="mr-2 font-semibold text-base-content/60">
 													{m.reports_banner_release()}
 												</span>
 												<span class="text-base-content/80">{record.releaseTitle ?? '-'}</span>
@@ -2029,9 +1956,7 @@
 											<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 												<!-- LEFT: Format checks -->
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_rejected_formatChecks()}
 													</h4>
 													{#if checks.length > 0}
@@ -2057,7 +1982,7 @@
 																				{check.rule}
 																			</p>
 																			{#if check.detail}
-																				<p class="mt-0.5 text-xs text-base-content/45">
+																				<p class="mt-0.5 text-xs text-base-content/60">
 																					{check.detail}
 																				</p>
 																			{/if}
@@ -2070,7 +1995,7 @@
 														<div
 															class="rounded-lg border border-dashed border-base-content/20 px-3 py-5 text-center"
 														>
-															<p class="text-sm text-base-content/50">
+															<p class="text-sm text-base-content/60">
 																{m.reports_detail_noCheckDetails()}
 															</p>
 														</div>
@@ -2079,9 +2004,7 @@
 
 												<!-- RIGHT: Release details + actions -->
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_releaseDetails()}
 													</h4>
 													<div
@@ -2091,7 +2014,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_detail_media()}
 																</span>
 																<span class="font-semibold">{record.mediaTitle}</span>
@@ -2101,7 +2024,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_detail_mediaType()}
 																</span>
 																<span class="badge badge-outline badge-sm">
@@ -2113,7 +2036,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_detail_profile()}
 																</span>
 																<span>{record.qualityProfileName}</span>
@@ -2123,7 +2046,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_detail_group()}
 																</span>
 																<span class="font-mono text-xs">{record.releaseGroup}</span>
@@ -2133,7 +2056,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_detail_size()}
 																</span>
 																<span class="font-semibold">
@@ -2146,7 +2069,7 @@
 																? 'border-b border-base-content/8'
 																: ''}"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_detail_rejected()}
 															</span>
 															<span class="text-base-content/70">
@@ -2157,7 +2080,7 @@
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55">
+																<span class="shrink-0 font-medium text-base-content/60">
 																	{m.reports_detail_correlationId()}
 																</span>
 																<span class="truncate font-mono text-xs text-base-content/60">
@@ -2283,59 +2206,34 @@
 	{:else if activeTab === 'import-failures'}
 		<!-- Stat cards -->
 		{#if importStats}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeImportStatCard === 'all'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+			<div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
+				<StatTile
+					label={m.reports_import_stat_total()}
+					count={importStats.total}
+					tone="text-error"
+					active={activeImportStatCard === 'all'}
 					onclick={() => applyImportStatCard('all')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_import_stat_total()}
-					</p>
-					<p class="text-3xl font-bold text-error">{importStats.total}</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeImportStatCard === '24h'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_import_stat_newIn24h()}
+					count={importStats.newIn24h}
+					tone="text-warning"
+					active={activeImportStatCard === '24h'}
 					onclick={() => applyImportStatCard('24h')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_import_stat_newIn24h()}
-					</p>
-					<p
-						class="text-3xl font-bold {importStats.newIn24h > 0 ? 'text-warning' : 'text-success'}"
-					>
-						{importStats.newIn24h}
-					</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeImportStatCard === 'transfer'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_import_stat_transfer()}
+					count={importStats.transfer}
+					active={activeImportStatCard === 'transfer'}
 					onclick={() => applyImportStatCard('transfer')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_import_stat_transfer()}
-					</p>
-					<p class="text-3xl font-bold">{importStats.transfer}</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeImportStatCard === 'disk_space'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_import_stat_diskSpace()}
+					count={importStats.diskSpace}
+					tone="text-warning"
+					active={activeImportStatCard === 'disk_space'}
 					onclick={() => applyImportStatCard('disk_space')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_import_stat_diskSpace()}
-					</p>
-					<p class="text-3xl font-bold text-warning">{importStats.diskSpace}</p>
-				</button>
+				/>
 			</div>
 		{/if}
 
@@ -2345,19 +2243,19 @@
 			<div class="group relative w-full sm:w-64">
 				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
-						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+						class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 				</div>
 				<input
 					type="text"
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					placeholder={m.reports_search_releaseOrPath()}
 					bind:value={searchQuery}
 					oninput={onSearchInput}
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/40 hover:text-base-content"
+						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords('import-failures', 1);
@@ -2397,7 +2295,7 @@
 			<!-- Right side: count + last refreshed + bulk actions + export -->
 			<div class="flex flex-col items-end gap-1.5 self-end sm:ml-auto">
 				<div class="flex items-center gap-2">
-					<span class="text-xs text-base-content/40 tabular-nums">
+					<span class="text-xs text-base-content/60 tabular-nums">
 						{m.reports_showing({ shown: records.length, total })}
 					</span>
 					{#if lastRefreshed}
@@ -2514,21 +2412,21 @@
 
 		{#if loading}
 			<div class="flex items-center justify-center py-16">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 				<span class="ml-2 text-sm text-base-content/60">{m.reports_loading()}</span>
 			</div>
 		{:else if records.length === 0}
 			<div class="flex flex-col items-center justify-center py-20 text-center">
 				<AlertTriangle class="mb-3 h-12 w-12 text-base-content/15" />
 				<p class="font-medium text-base-content/60">{m.reports_empty()}</p>
-				<p class="mt-1 text-sm text-base-content/40">{m.reports_emptyDescription()}</p>
+				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
 			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
-							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 						>
 							<th class="w-8 pr-0">
 								<input
@@ -2575,7 +2473,7 @@
 								<td class="max-w-[42vw] sm:max-w-xs">
 									<div class="flex items-start gap-1.5">
 										<ChevronRight
-											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expanded
+											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/60 transition-transform {expanded
 												? 'rotate-90'
 												: ''}"
 										/>
@@ -2583,7 +2481,7 @@
 											<p class="truncate leading-tight font-semibold">
 												{record.releaseTitle ?? '-'}
 											</p>
-											<p class="truncate text-xs text-base-content/40 sm:hidden">
+											<p class="truncate text-xs text-base-content/60 sm:hidden">
 												{stageLabel(String(record.failureStage ?? ''))}
 											</p>
 										</div>
@@ -2615,12 +2513,12 @@
 							{#if expanded}
 								<tr>
 									<td colspan="6" class="border-b border-base-content/10 p-0">
-										<div class="border-l-4 border-l-primary bg-base-200 py-5 pr-6 pl-10">
+										<div class="bg-base-200 py-5 pr-6 pl-10">
 											{#if record.sourcePath}
 												<div
 													class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 												>
-													<span class="mr-2 font-semibold text-base-content/50">
+													<span class="mr-2 font-semibold text-base-content/60">
 														{m.reports_banner_source()}
 													</span>
 													<span class="text-base-content/80">{record.sourcePath}</span>
@@ -2630,9 +2528,7 @@
 											<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 												<!-- LEFT: Error details -->
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_section_errorDetails()}
 													</h4>
 													{#if record.reasonDetail || record.reason}
@@ -2646,7 +2542,7 @@
 																		{record.reasonDetail ?? record.reason}
 																	</p>
 																	{#if record.reasonDetail && record.reason && record.reasonDetail !== record.reason}
-																		<p class="mt-0.5 text-xs text-base-content/45">
+																		<p class="mt-0.5 text-xs text-base-content/60">
 																			{record.reason}
 																		</p>
 																	{/if}
@@ -2664,7 +2560,7 @@
 															<ul class="space-y-0.5 font-mono text-xs text-base-content/70">
 																{#each record.dangerousFiles as f (f)}<li>
 																		{f.path}
-																		<span class="text-base-content/40">({f.extension})</span>
+																		<span class="text-base-content/60">({f.extension})</span>
 																	</li>{/each}
 															</ul>
 														</div>
@@ -2673,7 +2569,7 @@
 														<div
 															class="rounded-lg border border-dashed border-base-content/20 px-3 py-5 text-center"
 														>
-															<p class="text-sm text-base-content/50">
+															<p class="text-sm text-base-content/60">
 																{m.reports_detail_noErrorDetails()}
 															</p>
 														</div>
@@ -2682,9 +2578,7 @@
 
 												<!-- RIGHT: Import details + actions -->
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_importDetails()}
 													</h4>
 													<div
@@ -2693,7 +2587,7 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_detail_stage()}
 															</span>
 															<span class="badge badge-sm badge-warning">
@@ -2704,7 +2598,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="font-medium text-base-content/55">
+																<span class="font-medium text-base-content/60">
 																	{m.reports_import_detail_client()}
 																</span>
 																<span class="font-mono text-xs text-base-content/80">
@@ -2716,7 +2610,7 @@
 															<div
 																class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55">
+																<span class="shrink-0 font-medium text-base-content/60">
 																	{m.reports_detail_destination()}
 																</span>
 																<span class="ml-4 truncate text-right font-mono text-xs">
@@ -2727,7 +2621,7 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_detail_attempts()}
 															</span>
 															<span
@@ -2744,7 +2638,7 @@
 																? 'border-b border-base-content/8'
 																: ''}"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_detail_failed()}
 															</span>
 															<span class="text-base-content/70">
@@ -2755,7 +2649,7 @@
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55">
+																<span class="shrink-0 font-medium text-base-content/60">
 																	{m.reports_detail_correlationId()}
 																</span>
 																<span class="truncate font-mono text-xs text-base-content/60">
@@ -2877,63 +2771,34 @@
 		<!-- RENAMING FAILURES SubTab -->
 	{:else if activeTab === 'renaming-failures'}
 		{#if renamingStats}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRenamingStatCard === 'all'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+			<div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
+				<StatTile
+					label={m.reports_renaming_stat_total()}
+					count={renamingStats.total}
+					tone="text-error"
+					active={activeRenamingStatCard === 'all'}
 					onclick={() => applyRenamingStatCard('all')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_renaming_stat_total()}
-					</p>
-					<p class="text-3xl font-bold text-error">{renamingStats.total}</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRenamingStatCard === '24h'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_renaming_stat_newIn24h()}
+					count={renamingStats.newIn24h}
+					tone="text-warning"
+					active={activeRenamingStatCard === '24h'}
 					onclick={() => applyRenamingStatCard('24h')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_renaming_stat_newIn24h()}
-					</p>
-					<p
-						class="text-3xl font-bold {renamingStats.newIn24h > 0
-							? 'text-warning'
-							: 'text-success'}"
-					>
-						{renamingStats.newIn24h}
-					</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRenamingStatCard === 'collision'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_renaming_stat_collisions()}
+					count={renamingStats.collisions}
+					active={activeRenamingStatCard === 'collision'}
 					onclick={() => applyRenamingStatCard('collision')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_renaming_stat_collisions()}
-					</p>
-					<p class="text-3xl font-bold">{renamingStats.collisions}</p>
-				</button>
-				<button
-					class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all
-						{activeRenamingStatCard === 'permissionIo'
-						? 'border-primary/60 bg-primary/8 ring-1 ring-primary/30'
-						: 'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80'}"
+				/>
+				<StatTile
+					label={m.reports_renaming_stat_permissionIo()}
+					count={renamingStats.permissionIo}
+					tone="text-warning"
+					active={activeRenamingStatCard === 'permissionIo'}
 					onclick={() => applyRenamingStatCard('permissionIo')}
-				>
-					<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-						{m.reports_renaming_stat_permissionIo()}
-					</p>
-					<p class="text-3xl font-bold {renamingStats.permissionIo > 0 ? 'text-warning' : ''}">
-						{renamingStats.permissionIo}
-					</p>
-				</button>
+				/>
 			</div>
 		{/if}
 
@@ -2941,19 +2806,19 @@
 			<div class="group relative w-full sm:w-64">
 				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
-						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+						class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 				</div>
 				<input
 					type="text"
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					placeholder={m.reports_search_sourceOrPath()}
 					bind:value={searchQuery}
 					oninput={onSearchInput}
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/40 hover:text-base-content"
+						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords('renaming-failures', 1);
@@ -2968,7 +2833,7 @@
 					{#each [{ value: '', label: m.reports_filter_all() }, { value: 'movie', label: m.reports_type_movie() }, { value: 'episode', label: m.reports_type_tv() }, { value: 'track', label: m.reports_type_music() }] as opt (opt.value)}
 						<button
 							class="btn font-medium btn-sm {renamingFileTypeFilter === opt.value
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => {
 								renamingFileTypeFilter = opt.value;
@@ -3006,7 +2871,7 @@
 				</select>
 			</div>
 			<div class="flex flex-col items-end gap-1.5 self-end sm:ml-auto">
-				<span class="text-xs text-base-content/40 tabular-nums">
+				<span class="text-xs text-base-content/60 tabular-nums">
 					{m.reports_showing({ shown: records.length, total })}
 				</span>
 				<div class="flex flex-wrap items-center gap-2">
@@ -3114,7 +2979,7 @@
 
 		{#if loading}
 			<div class="flex items-center justify-center py-16">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" /><span
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" /><span
 					class="ml-2 text-sm text-base-content/60"
 				>
 					{m.reports_loading()}
@@ -3124,14 +2989,14 @@
 			<div class="flex flex-col items-center justify-center py-20 text-center">
 				<FileX class="mb-3 h-12 w-12 text-base-content/15" />
 				<p class="font-medium text-base-content/60">{m.reports_empty()}</p>
-				<p class="mt-1 text-sm text-base-content/40">{m.reports_emptyDescription()}</p>
+				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
 			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
-							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 						>
 							<th class="w-8 pr-0">
 								<input
@@ -3179,7 +3044,7 @@
 								<td class="max-w-[42vw] sm:max-w-xs">
 									<div class="flex items-start gap-1.5">
 										<ChevronRight
-											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expanded
+											class="mt-0.5 h-3.5 w-3.5 shrink-0 text-base-content/60 transition-transform {expanded
 												? 'rotate-90'
 												: ''}"
 										/>
@@ -3193,7 +3058,7 @@
 													.pop() ?? record.sourcePath}
 											</p>
 											<p
-												class="truncate font-mono text-[12px] text-base-content/40"
+												class="truncate font-mono text-[12px] text-base-content/60"
 												title={String(record.intendedPath ?? '')}
 											>
 												&#x2192; {String(record.intendedPath ?? '')
@@ -3232,11 +3097,11 @@
 							{#if expanded}
 								<tr>
 									<td colspan="6" class="border-b border-base-content/10 p-0">
-										<div class="border-l-4 border-l-primary bg-base-200 py-5 pr-6 pl-10">
+										<div class="bg-base-200 py-5 pr-6 pl-10">
 											<div
 												class="mb-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50">
+												<span class="mr-2 font-semibold text-base-content/60">
 													{m.reports_banner_source()}
 												</span>
 												<span class="text-base-content/80">{record.sourcePath}</span>
@@ -3244,7 +3109,7 @@
 											<div
 												class="mb-5 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2.5 font-mono text-xs break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50">
+												<span class="mr-2 font-semibold text-base-content/60">
 													{m.reports_renaming_intended()}
 												</span>
 												<span class="text-base-content/80">{record.intendedPath}</span>
@@ -3252,9 +3117,7 @@
 
 											<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_section_errorDetails()}
 													</h4>
 													<div
@@ -3268,7 +3131,7 @@
 																		renamingReasonLabel(String(record.reason ?? ''))}
 																</p>
 																{#if record.reasonDetail}<p
-																		class="mt-0.5 text-xs text-base-content/45"
+																		class="mt-0.5 text-xs text-base-content/60"
 																	>
 																		{renamingReasonLabel(String(record.reason ?? ''))}
 																	</p>{/if}
@@ -3278,9 +3141,7 @@
 												</div>
 
 												<div class="space-y-3">
-													<h4
-														class="text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<h4 class="text-[10px] font-bold text-base-content/60">
 														{m.reports_section_renameDetails()}
 													</h4>
 													<div
@@ -3289,7 +3150,7 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_col_type()}
 															</span>
 															<span class="badge badge-outline badge-sm">
@@ -3299,7 +3160,7 @@
 														<div
 															class="flex items-center justify-between border-b border-base-content/8 px-3 py-2.5 text-sm"
 														>
-															<span class="font-medium text-base-content/55">
+															<span class="font-medium text-base-content/60">
 																{m.reports_detail_failed()}
 															</span>
 															<span class="text-base-content/70">
@@ -3310,7 +3171,7 @@
 															<div
 																class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm"
 															>
-																<span class="shrink-0 font-medium text-base-content/55">
+																<span class="shrink-0 font-medium text-base-content/60">
 																	{m.reports_detail_correlationId()}
 																</span>
 																<span class="truncate font-mono text-xs text-base-content/60">
@@ -3395,7 +3256,7 @@
 															</button>
 														{/if}
 														{#if record.reason === 'source_not_found' && record.status !== 'resolved'}
-															<p class="mt-1 w-full text-xs text-base-content/45">
+															<p class="mt-1 w-full text-xs text-base-content/60">
 																{m.reports_renaming_sourceGone()}
 															</p>
 														{/if}
@@ -3439,14 +3300,14 @@
 	{:else}
 		{#if loading}
 			<div class="flex items-center justify-center py-16">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 				<span class="ml-2 text-sm text-base-content/60">{m.reports_loading()}</span>
 			</div>
 		{:else if records.length === 0}
 			<div class="flex flex-col items-center justify-center py-20 text-center">
 				<AlertTriangle class="mb-3 h-12 w-12 text-base-content/15" />
 				<p class="font-medium text-base-content/60">{m.reports_empty()}</p>
-				<p class="mt-1 text-sm text-base-content/40">{m.reports_emptyDescription()}</p>
+				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
 			<div class="flex items-center justify-between">
@@ -3460,7 +3321,7 @@
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
-							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+							class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 						>
 							{#if activeTab === 'rejected-releases'}
 								<th>{m.reports_col_release()}</th><th>{m.reports_col_indexer()}</th><th>
@@ -3490,7 +3351,7 @@
 									<td>
 										<div class="flex items-center gap-1.5">
 											<ChevronRight
-												class="h-3 w-3 shrink-0 text-base-content/30 transition-transform {expanded
+												class="h-3 w-3 shrink-0 text-base-content/60 transition-transform {expanded
 													? 'rotate-90'
 													: ''}"
 											/><span class="max-w-xs truncate font-medium">
@@ -3529,7 +3390,7 @@
 									<td>
 										<div class="flex items-center gap-1.5">
 											<ChevronRight
-												class="h-3 w-3 shrink-0 text-base-content/30 transition-transform {expanded
+												class="h-3 w-3 shrink-0 text-base-content/60 transition-transform {expanded
 													? 'rotate-90'
 													: ''}"
 											/><span class="max-w-xs truncate font-medium">
@@ -3561,7 +3422,7 @@
 									<td>
 										<div class="flex items-center gap-1.5">
 											<ChevronRight
-												class="h-3 w-3 shrink-0 text-base-content/30 transition-transform {expanded
+												class="h-3 w-3 shrink-0 text-base-content/60 transition-transform {expanded
 													? 'rotate-90'
 													: ''}"
 											/><span class="max-w-xs truncate font-medium">
@@ -3594,12 +3455,10 @@
 							{#if expanded}
 								<tr>
 									<td colspan="7" class="p-0">
-										<div
-											class="space-y-2 border-l-4 border-l-primary bg-base-200 py-4 pr-6 pl-10 text-sm"
-										>
+										<div class="space-y-2 bg-base-200 py-4 pr-6 pl-10 text-sm">
 											{#if activeTab === 'rejected-releases'}
 												{#if record.mediaTitle}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_media()}
 														</span><span>
 															{record.mediaTitle}
@@ -3607,18 +3466,18 @@
 														</span>
 													</div>{/if}
 												{#if record.releaseSize}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_size()}
 														</span><span>{formatBytes(Number(record.releaseSize))}</span>
 													</div>{/if}
 												{#if record.qualityProfileName}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_profile()}
 														</span><span>{record.qualityProfileName}</span>
 													</div>{/if}
 												{#if Array.isArray(record.rejectionReasons) && record.rejectionReasons.length > 0}
 													<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_reasons()}
 														</span>
 														<ul class="list-disc space-y-0.5 pl-4">
@@ -3627,7 +3486,7 @@
 													</div>
 												{/if}
 												{#if record.correlationId}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_trace()}
 														</span><a
 															href={resolvePath(
@@ -3641,28 +3500,28 @@
 													</div>{/if}
 											{:else if activeTab === 'import-failures'}
 												{#if record.sourcePath}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_source()}
 														</span><span class="font-mono text-xs break-all">
 															{record.sourcePath}
 														</span>
 													</div>{/if}
 												{#if record.destinationPath}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_destination()}
 														</span><span class="font-mono text-xs break-all">
 															{record.destinationPath}
 														</span>
 													</div>{/if}
 												{#if record.reasonDetail}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_error()}
 														</span><span class="text-error">{record.reasonDetail}</span>
 													</div>{/if}
 												{#if Array.isArray(record.dangerousFiles) && record.dangerousFiles.length > 0}<div
 														class="flex gap-2"
 													>
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_dangerous()}
 														</span>
 														<ul class="list-disc pl-4 font-mono text-xs">
@@ -3672,12 +3531,12 @@
 														</ul>
 													</div>{/if}
 												<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50">
+													<span class="w-24 shrink-0 text-base-content/60">
 														{m.reports_detail_attempts()}
 													</span><span>{record.attemptCount ?? 1}</span>
 												</div>
 												{#if record.correlationId}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_trace()}
 														</span><a
 															href={resolvePath(
@@ -3691,32 +3550,32 @@
 													</div>{/if}
 											{:else if activeTab === 'renaming-failures'}
 												<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50">
+													<span class="w-24 shrink-0 text-base-content/60">
 														{m.reports_detail_source()}
 													</span><span class="font-mono text-xs break-all">
 														{record.sourcePath}
 													</span>
 												</div>
 												<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50">
+													<span class="w-24 shrink-0 text-base-content/60">
 														{m.reports_detail_intended()}
 													</span><span class="font-mono text-xs break-all">
 														{record.intendedPath}
 													</span>
 												</div>
 												{#if record.namingTemplate}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_template()}
 														</span><span class="font-mono text-xs">{record.namingTemplate}</span>
 													</div>{/if}
 												{#if record.reasonDetail}<div class="flex gap-2">
-														<span class="w-24 shrink-0 text-base-content/50">
+														<span class="w-24 shrink-0 text-base-content/60">
 															{m.reports_detail_error()}
 														</span><span class="text-error">{record.reasonDetail}</span>
 													</div>{/if}
 											{/if}
 											{#if record.correlationId}<div class="flex gap-2">
-													<span class="w-24 shrink-0 text-base-content/50">
+													<span class="w-24 shrink-0 text-base-content/60">
 														{m.reports_detail_trace()}
 													</span><a
 														href={resolvePath(

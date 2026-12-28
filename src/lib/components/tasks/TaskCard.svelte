@@ -139,7 +139,7 @@
 						{liveTimeUntil}
 					</span>
 				{:else}
-					<span class="text-base-content/40">-</span>
+					<span class="text-base-content/60">-</span>
 				{/if}
 			</div>
 		{:else}
@@ -156,7 +156,7 @@
 			<span class="text-xs text-base-content/70">{m.task_card_enabled()}</span>
 			<input
 				type="checkbox"
-				class="toggle toggle-xs"
+				class="toggle toggle-primary toggle-xs"
 				checked={task.enabled}
 				onchange={toggleEnabled}
 				disabled={task.isRunning}

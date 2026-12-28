@@ -712,12 +712,12 @@
 			</div>
 			<dl class="grid w-full grid-cols-1 gap-x-6 gap-y-2 text-sm sm:w-auto sm:min-w-72">
 				<div class="flex items-center gap-2">
-					<dt class="w-28 shrink-0 text-base-content/50">{m.users_columnEmail()}</dt>
+					<dt class="w-28 shrink-0 text-base-content/60">{m.users_columnEmail()}</dt>
 					<dd class="min-w-0 truncate">{data.user?.email}</dd>
 				</div>
 				{#if memberSince}
 					<div class="flex items-center gap-2">
-						<dt class="w-28 shrink-0 text-base-content/50">{m.profile_memberSince()}</dt>
+						<dt class="w-28 shrink-0 text-base-content/60">{m.profile_memberSince()}</dt>
 						<dd>{memberSince}</dd>
 					</div>
 				{/if}
@@ -732,26 +732,26 @@
 	>
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
-				<Globe class="h-4 w-4 text-base-content/50" />
+				<Globe class="h-4 w-4 text-base-content/60" />
 				{m.profile_interfaceLanguage()}
 			</div>
 			<LanguageSelector class="dropdown-end dropdown-top" showLabel={false} />
 		</div>
 		<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
-				<Palette class="h-4 w-4 text-base-content/50" />
+				<Palette class="h-4 w-4 text-base-content/60" />
 				{m.ui_themeLabel()}
 			</div>
 			<ThemeSelector class="dropdown-end dropdown-top" showLabel={false} />
 		</div>
 		<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
-				<AtSign class="h-4 w-4 text-base-content/50" />
+				<AtSign class="h-4 w-4 text-base-content/60" />
 				{m.profile_sidebarShowUsername()}
 			</div>
 			<input
 				type="checkbox"
-				class="toggle toggle-sm"
+				class="toggle toggle-primary toggle-sm"
 				checked={sidebarShowUsername}
 				onchange={(e) => toggleSidebarShowUsername(e.currentTarget.checked)}
 			/>
@@ -764,14 +764,14 @@
 			<ul class="divide-y divide-base-content/10">
 				{#each mediaLinks as mediaLink (mediaLink.serverId)}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<Tv class="h-5 w-5 shrink-0 text-base-content/40" />
+						<Tv class="h-5 w-5 shrink-0 text-base-content/60" />
 						<div class="min-w-0 flex-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-medium">{mediaLink.serverUsername}</span>
 								<span class="badge badge-ghost badge-xs">{mediaLink.serverName}</span>
 							</div>
 							{#if mediaLink.linkedAt}
-								<div class="mt-0.5 text-xs text-base-content/50">
+								<div class="mt-0.5 text-xs text-base-content/60">
 									{m.link_linkedSince({ date: formatDisplayDate(mediaLink.linkedAt) })}
 								</div>
 							{/if}
@@ -799,7 +799,7 @@
 						<p class="max-w-md text-center text-sm text-base-content/70">
 							{m.link_pairingInstructions()}
 						</p>
-						<div class="flex items-center gap-2 text-xs text-base-content/50">
+						<div class="flex items-center gap-2 text-xs text-base-content/60">
 							<Loader2 class="h-3.5 w-3.5 animate-spin" />
 							{m.link_pairingWaiting()}
 						</div>
@@ -1113,18 +1113,18 @@
 				{#each sessions as ownSession (ownSession.id)}
 					{const device = $derived(describeDevice(ownSession.userAgent))}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<device.icon class="h-5 w-5 shrink-0 text-base-content/40" />
+						<device.icon class="h-5 w-5 shrink-0 text-base-content/60" />
 						<div class="min-w-0 flex-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-medium">{device.label}</span>
-								<span class="text-sm text-base-content/50">
+								<span class="text-sm text-base-content/60">
 									{describeBrowser(ownSession.userAgent)}
 								</span>
 								{#if ownSession.current}
 									<span class="badge badge-xs badge-primary">{m.users_sessionCurrent()}</span>
 								{/if}
 							</div>
-							<div class="mt-0.5 text-xs text-base-content/50">
+							<div class="mt-0.5 text-xs text-base-content/60">
 								{#if ownSession.ipAddress}
 									{ownSession.ipAddress} ·
 								{/if}

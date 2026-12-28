@@ -489,29 +489,29 @@
 					</div>
 					<dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
 						<div class="flex items-center gap-2">
-							<dt class="w-28 shrink-0 text-base-content/50">{m.users_columnEmail()}</dt>
+							<dt class="w-28 shrink-0 text-base-content/60">{m.users_columnEmail()}</dt>
 							<dd class="min-w-0 truncate">{data.profile.email}</dd>
 						</div>
 						<div class="flex items-center gap-2">
-							<dt class="w-28 shrink-0 text-base-content/50">{m.users_columnCreated()}</dt>
+							<dt class="w-28 shrink-0 text-base-content/60">{m.users_columnCreated()}</dt>
 							<dd>{data.profile.createdAt ? formatDisplayDate(data.profile.createdAt) : '-'}</dd>
 						</div>
 						{#if data.profile.username}
 							<div class="flex items-center gap-2">
-								<dt class="w-28 shrink-0 text-base-content/50">{m.users_formUsername()}</dt>
+								<dt class="w-28 shrink-0 text-base-content/60">{m.users_formUsername()}</dt>
 								<dd class="min-w-0 truncate">@{data.profile.username}</dd>
 							</div>
 						{/if}
 						{#if data.sessions.length === 0 && data.profile.lastActiveAt}
 							<div class="flex items-center gap-2">
-								<dt class="w-28 shrink-0 text-base-content/50">{m.profile_lastActive()}</dt>
+								<dt class="w-28 shrink-0 text-base-content/60">{m.profile_lastActive()}</dt>
 								<dd>{formatDisplayDate(data.profile.lastActiveAt)}</dd>
 							</div>
 						{/if}
 
 						{#if data.profile.banned && data.profile.banReason}
 							<div class="flex items-center gap-2">
-								<dt class="w-28 shrink-0 text-base-content/50">{m.users_banReasonLabel()}</dt>
+								<dt class="w-28 shrink-0 text-base-content/60">{m.users_banReasonLabel()}</dt>
 								<dd class="min-w-0 truncate">{data.profile.banReason}</dd>
 							</div>
 						{/if}
@@ -607,18 +607,18 @@
 				{#each data.sessions as userSession (userSession.id)}
 					{const device = $derived(describeDevice(userSession.userAgent ?? null))}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<device.icon class="h-5 w-5 shrink-0 text-base-content/40" />
+						<device.icon class="h-5 w-5 shrink-0 text-base-content/60" />
 						<div class="min-w-0 flex-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-medium">{device.label}</span>
-								<span class="text-sm text-base-content/50">
+								<span class="text-sm text-base-content/60">
 									{describeBrowser(userSession.userAgent ?? null)}
 								</span>
 								{#if userSession.current}
 									<span class="badge badge-xs badge-primary">{m.users_sessionCurrent()}</span>
 								{/if}
 							</div>
-							<div class="mt-0.5 text-xs text-base-content/50">
+							<div class="mt-0.5 text-xs text-base-content/60">
 								{#if userSession.ipAddress}
 									{userSession.ipAddress} ·
 								{/if}
@@ -650,7 +650,7 @@
 			<ul class="divide-y divide-base-content/10">
 				{#each mediaLinks as mediaLink (mediaLink.serverId)}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<Tv class="h-5 w-5 shrink-0 text-base-content/40" />
+						<Tv class="h-5 w-5 shrink-0 text-base-content/60" />
 						<div class="min-w-0 flex-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-medium">{mediaLink.serverUsername}</span>
@@ -711,7 +711,7 @@
 					<span class="text-sm text-base-content/60">{m.link_noServerUsers()}</span>
 				{/if}
 			</div>
-			<p class="mt-2 text-xs text-base-content/50">{m.link_adminHint()}</p>
+			<p class="mt-2 text-xs text-base-content/60">{m.link_adminHint()}</p>
 		{/if}
 	</SettingsSection>
 
@@ -780,7 +780,7 @@
 						<p class="text-sm font-medium">{m.requestsSettings_userQuotaOverride()}</p>
 						<button
 							type="button"
-							class="btn gap-1 btn-ghost text-base-content/50 btn-xs"
+							class="btn gap-1 btn-ghost text-base-content/60 btn-xs"
 							disabled={savingRequestSettings}
 							onclick={() => {
 								void updateRequestSettings({
@@ -811,7 +811,7 @@
 												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
 										})}
 								/>
-								<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+								<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 								<input
 									type="number"
 									min="1"
@@ -841,7 +841,7 @@
 												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
 										})}
 								/>
-								<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+								<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 								<input
 									type="number"
 									min="1"
@@ -871,7 +871,7 @@
 												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
 										})}
 								/>
-								<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+								<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 								<input
 									type="number"
 									min="1"
@@ -944,7 +944,7 @@
 				bind:value={banReason}
 				placeholder={m.users_defaultBanReason()}
 			/>
-			<p class="mt-1 text-xs text-base-content/50">{m.users_banHint()}</p>
+			<p class="mt-1 text-xs text-base-content/60">{m.users_banHint()}</p>
 		</div>
 	</div>
 	<ModalFooter
@@ -977,7 +977,7 @@
 					{m.users_generatePassword()}
 				</button>
 			</div>
-			<p class="mt-1 text-xs text-base-content/50">{m.users_setPasswordHint()}</p>
+			<p class="mt-1 text-xs text-base-content/60">{m.users_setPasswordHint()}</p>
 		</div>
 	</div>
 	<ModalFooter
