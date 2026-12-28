@@ -54,7 +54,7 @@ vi.mock('#lib/server/downloadClients/import/FileTransfer.js', async (importOrigi
 	deletePhysicalFile: (...args: unknown[]) => deletePhysicalFile(...args),
 	isRootFolderAvailable: (path: string) => isRootFolderAvailable(path)
 }));
-const { invalidateFileManagementCache, setFileManagementSettings } =
+const { getFileManagementSettings, invalidateFileManagementCache, setFileManagementSettings } =
 	await import('#lib/server/settings/file-management.js');
 const { setAutoSearchGloballyPaused } =
 	await import('#lib/server/monitoring/global-search-pause.js');
@@ -756,7 +756,10 @@ describe('refusals', () => {
 	});
 
 	it('uses the recycle bin for both kinds of files', async () => {
-		await setFileManagementSettings({ recycleEnabled: true });
+		await setFileManagementSettings({
+			...(await getFileManagementSettings()),
+			recycleEnabled: true
+		});
 		try {
 			for (const path of await filePaths()) expect((await send('DELETE', path)).status).toBe(200);
 			expect(deletePhysicalFile.mock.calls.map(([, recycle]) => recycle)).toEqual([true, true]);
