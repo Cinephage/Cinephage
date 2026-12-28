@@ -394,17 +394,118 @@ describe('addSeriesToLibrary', () => {
 			});
 		});
 
-		it('stays with the listing of TMDB for a caller that brings the numbers along', async () => {
-			offer([first, [second[0]], [second[1]]]);
-
-			await addSeriesToLibrary({ ...baseInput }, { folder: 'S/Show', allowEpisodeGroup: false });
-
-			expect(stored()).toEqual({
+		describe('for a caller that brings the numbers of its files along', () => {
+			const airDates: Record<number, string> = {
+				101: '2020-01-01',
+				102: '2020-01-08',
+				201: '2021-01-01',
+				202: '2021-01-08'
+			};
+			const dated = (list: { id: number }[]) =>
+				list.map((episode) => ({ ...episode, air_date: airDates[episode.id] }));
+			const [one, two] = [dated(first), dated(second)];
+			beforeEach(() => {
+				tmdbMock.tmdb.getSeason.mockImplementation(async (_id: number, season: number) => ({
+					episodes: season === 1 ? one : two
+				}));
+				mockLogger.warn.mockClear();
+			});
+			afterEach(() => {
+				tmdbMock.tmdb.getSeason.mockImplementation(async (_id: number, season: number) =>
+					seasonEpisodes(season)
+				);
+			});
+			/** Adds the show with files numbered as in these seasons of TMDB episode ids. */
+			const addWithFiles = (...seasonsOfFiles: number[][]) =>
+				addSeriesToLibrary(
+					{ ...baseInput },
+					{
+						folder: 'S/Show',
+						fileEpisodes: seasonsOfFiles.flatMap((ids, season) =>
+							ids.map((id, index) => ({
+								seasonNumber: season + 1,
+								episodeNumber: index + 1,
+								airDate: airDates[id]
+							}))
+						)
+					}
+				);
+			const inTmdbOrder = {
 				ordering: 'tmdb',
 				group: null,
 				numbers: ['1x1', '1x2', '2x1', '2x2']
+			};
+			const warned = () =>
+				mockLogger.warn.mock.calls.some(([, text]) => String(text).includes('[SeriesAdd] TMDB'));
+
+			it('asks for no group when the listing of TMDB has their numbers', async () => {
+				offer([first, [second[0]], [second[1]]]);
+
+				await addWithFiles([101, 102], [201, 202]);
+
+				expect(stored()).toEqual(inTmdbOrder);
+				expect(tmdbMock.tmdb.getEpisodeGroups).not.toHaveBeenCalled();
+				expect(warned()).toBe(false);
 			});
-			expect(tmdbMock.tmdb.getEpisodeGroups).not.toHaveBeenCalled();
+
+			it('takes the group when only that has their numbers', async () => {
+				offer([[one[0]], [one[1], ...two]]);
+
+				await addWithFiles([101], [102, 201, 202]);
+
+				expect(stored()).toEqual({
+					ordering: 'tmdb_group',
+					group: 'parts',
+					numbers: ['1x1', '2x1', '2x2', '2x3']
+				});
+				const row = testDb.db
+					.select()
+					.from(episodes)
+					.all()
+					.find((episode) => episode.seasonNumber === 2 && episode.episodeNumber === 1);
+				expect(row?.tmdbId).toBe(102);
+				expect(warned()).toBe(false);
+			});
+
+			it('leaves a group with seasons of the same size but another sequence, and warns', async () => {
+				offer([[one[1]], [one[0], ...two]]);
+
+				await addWithFiles([101], [102, 201, 202]);
+
+				expect(stored()).toEqual(inTmdbOrder);
+				expect(warned()).toBe(true);
+			});
+
+			it('warns when there is no group at all', async () => {
+				tmdbMock.tmdb.getEpisodeGroups.mockResolvedValue({ results: [] });
+
+				await addWithFiles([101], [102, 201, 202]);
+
+				expect(stored()).toEqual(inTmdbOrder);
+				expect(warned()).toBe(true);
+			});
+
+			it('stays with the listing of TMDB when a season of it cannot be read', async () => {
+				offer([[one[0]], [one[1], ...two]]);
+				tmdbMock.tmdb.getSeason.mockImplementation(async (_id: number, season: number) => {
+					if (season === 1) throw new Error('TMDB 500');
+					return { episodes: two };
+				});
+
+				await addWithFiles([101], [102, 201, 202]);
+
+				expect(stored()).toMatchObject({ ordering: 'tmdb', group: null });
+				expect(tmdbMock.tmdb.getEpisodeGroups).not.toHaveBeenCalled();
+			});
+
+			it('does not warn about files when a show is added without any', async () => {
+				tmdbMock.tmdb.getEpisodeGroups.mockResolvedValue({ results: [] });
+
+				await addSeriesToLibrary({ ...baseInput });
+
+				expect(stored()).toEqual(inTmdbOrder);
+				expect(warned()).toBe(false);
+			});
 		});
 	});
 

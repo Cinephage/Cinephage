@@ -282,24 +282,6 @@ describe('resolveEpisodeOrderingPlan', () => {
 		});
 	});
 
-	it('picks no group for a caller that brings the numbers along (add)', async () => {
-		tmdbMock.getEpisodeGroups.mockResolvedValue({
-			results: [makeSummary({ id: 'full-t4', type: 4, episode_count: 500 })]
-		});
-		tmdbMock.getEpisodeGroup.mockResolvedValue(makeGroup({ id: 'full-t4' }));
-
-		const result = await resolveEpisodeOrderingPlan({
-			seriesId: 's1',
-			tmdbId: 1,
-			stored: { source: 'tmdb' },
-			selection: 'auto',
-			allowEpisodeGroup: false
-		});
-
-		expect(result).toEqual({ kind: 'default-ordering' });
-		expect(tmdbMock.getEpisodeGroups).not.toHaveBeenCalled();
-	});
-
 	it('re-selects when the stored group vanished mid-add (auto)', async () => {
 		tmdbMock.getEpisodeGroup.mockRejectedValue(new Error('TMDB 404'));
 		tmdbMock.getEpisodeGroups.mockResolvedValue({ results: [] });
@@ -432,7 +414,10 @@ describe('resolveEpisodeOrderingPlan with external orderings', () => {
 		expect(tmdbMock.getEpisodeGroups).toHaveBeenCalled();
 	});
 
-	it("applies the library's TVmaze default also where no group may be picked", async () => {
+	const listed = [{ seasonNumber: 1, episodeNumber: 1, airDate: '2020-01-01', tmdbId: 1 }];
+	const filesAsListed = { episodes: listed, loadListing: async () => listed };
+
+	it("applies the library's TVmaze default also for a caller with files of its own", async () => {
 		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
 			ok: true,
 			plan: externalPlan
@@ -444,13 +429,13 @@ describe('resolveEpisodeOrderingPlan with external orderings', () => {
 			stored: { source: 'tmdb' },
 			selection: 'auto',
 			preferredOrdering: 'tvmaze',
-			allowEpisodeGroup: false
+			files: filesAsListed
 		});
 
 		expect(result).toMatchObject({ kind: 'alternate-ordering', ordering: { source: 'tvmaze' } });
 	});
 
-	it('picks no group where the library default cannot serve the series and none may be picked', async () => {
+	it('asks for no group where the library default cannot serve the series and the listing fits the files', async () => {
 		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
 			ok: false,
 			reason: 'ordering-mismatch'
@@ -462,7 +447,7 @@ describe('resolveEpisodeOrderingPlan with external orderings', () => {
 			stored: { source: 'tmdb' },
 			selection: 'auto',
 			preferredOrdering: 'tvmaze',
-			allowEpisodeGroup: false
+			files: filesAsListed
 		});
 
 		expect(result).toEqual({ kind: 'default-ordering' });

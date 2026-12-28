@@ -22,6 +22,7 @@ import {
 	type DefaultOrderingPlanOptions,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
+import type { FileEpisode, ListedEpisode } from '#lib/server/metadata/file-numbering.js';
 import { orderingToColumns, TMDB_ORDERING } from '#lib/server/metadata/ordering/types.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { NamingService, type MediaNamingInfo } from '#lib/server/library/naming/NamingService.js';
@@ -99,20 +100,20 @@ async function generateSeriesFolderName(
  * of TMDB, which is where a show is picked before it is in the library. The two
  * only differ when the show gets another episode order than the one of TMDB.
  *
- * `allowEpisodeGroup: false` keeps a TMDB episode group from being picked for
- * the show. It is for a caller that brings the show's episode numbers along,
- * such as an import of files another application has named.
+ * `fileEpisodes` is for a caller that brings the show's episode numbers along,
+ * such as an import of files another application has named: a TMDB episode group
+ * is then only picked when it has the episodes under those numbers.
  */
 export async function addSeriesToLibrary(
 	input: AddSeriesInput,
 	{
 		folder,
 		selectionNumbering = 'stored',
-		allowEpisodeGroup = true
+		fileEpisodes
 	}: {
 		folder?: string;
 		selectionNumbering?: 'stored' | 'tmdb';
-		allowEpisodeGroup?: boolean;
+		fileEpisodes?: FileEpisode[];
 	} = {}
 ): Promise<AddSeriesResult> {
 	const {
@@ -198,6 +199,25 @@ export async function addSeriesToLibrary(
 			?.filter((s) => s.season_number !== 0)
 			.reduce((sum, s) => sum + (s.episode_count ?? 0), 0) ?? 0;
 
+	/** TMDB's own listing; null when a season of it cannot be read. */
+	const loadListing = async (): Promise<ListedEpisode[] | null> => {
+		const listing: ListedEpisode[] = [];
+		for (const { season_number, episode_count } of tvDetails.seasons ?? []) {
+			if (!episode_count) continue;
+			const season = await tmdb.getSeason(tmdbId, season_number).catch(() => null);
+			if (!season?.episodes?.length) return null;
+			for (const episode of season.episodes) {
+				listing.push({
+					seasonNumber: episode.season_number,
+					episodeNumber: episode.episode_number,
+					airDate: episode.air_date,
+					tmdbId: episode.id
+				});
+			}
+		}
+		return listing;
+	};
+
 	const effectiveProfileId = await getEffectiveScoringProfileId(scoringProfileId, owningLibrary);
 
 	// Pre-generate the series ID so the plan and the series row can commit
@@ -209,10 +229,16 @@ export async function addSeriesToLibrary(
 		stored: TMDB_ORDERING,
 		selection: 'auto',
 		preferredOrdering: owningLibrary.defaultEpisodeOrdering,
-		allowEpisodeGroup,
+		files: fileEpisodes && { episodes: fileEpisodes, loadListing },
 		defaultEpisodeCount: regularEpisodes,
 		externalIds: { tvdbId, imdbId }
 	});
+	if (fileEpisodes && resolution.kind === 'default-ordering' && resolution.fallbackReason) {
+		logger.warn(
+			{ seriesId, tmdbId, reason: resolution.fallbackReason },
+			'[SeriesAdd] TMDB numbers this show differently from its files; files can be linked to other episodes'
+		);
+	}
 	const orderingColumns = orderingToColumns(
 		resolution.kind === 'alternate-ordering' ? resolution.ordering : TMDB_ORDERING
 	);

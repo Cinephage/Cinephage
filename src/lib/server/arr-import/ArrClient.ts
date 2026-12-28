@@ -94,6 +94,9 @@ export interface ArrSeries extends ArrTitle {
 export interface ArrEpisode {
 	seasonNumber: number;
 	episodeNumber: number;
+	/** The day it aired, as YYYY-MM-DD; missing while Sonarr does not know it. */
+	airDate?: string | null;
+	hasFile?: boolean;
 	monitored: boolean;
 }
 
