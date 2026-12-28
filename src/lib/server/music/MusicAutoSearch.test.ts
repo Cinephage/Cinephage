@@ -257,6 +257,17 @@ describe('releaseMatchesAlbum with special letters', () => {
 		expect(releaseMatchesAlbum(album, `Nyora - ${album.replace('ú', 'u')}`, 'Nyöra')).toBe(true);
 	});
 
+	it.each([
+		['Götterlaterne Nachtwache 夢', 'Gotterlaterne Nachtwache 雨', 'Gotterlaterne Nachtwache'],
+		['Rúna 해', 'Runa 달', 'Runa']
+	])('asks another spelling for the one-character word of %s', (album, otherRecord, without) => {
+		const plain = album.replace('ö', 'o').replace('ú', 'u');
+
+		expect(releaseMatchesAlbum(album, `Nyora - ${otherRecord} FLAC`, 'Nyöra')).toBe(false);
+		expect(releaseMatchesAlbum(album, `Nyora - ${without} FLAC`, 'Nyöra')).toBe(false);
+		expect(releaseMatchesAlbum(album, `Nyora - ${plain} FLAC`, 'Nyöra')).toBe(true);
+	});
+
 	it('asks the check as written for no single letter of the album', () => {
 		expect(releaseMatchesAlbum('A Harbour', 'Lanterns - Harbour', 'Paper Lanterns')).toBe(true);
 	});

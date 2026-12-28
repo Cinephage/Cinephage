@@ -99,8 +99,11 @@ function matchesOtherSpelling(
 	const release = wholeWords(releaseTitle);
 	return compareSpellings(albumTitle, releaseTitle).some(([spelling]) => {
 		if (!latinWords(spelling).some((word) => word.length >= 2)) return false;
-		// A single digit tells one volume from another.
-		const album = wholeWords(spelling).filter((word) => word.length >= 2 || /\p{N}/u.test(word));
+		// A single digit tells one volume from another, and a single Chinese or Korean
+		// character is a word.
+		const album = wholeWords(spelling).filter(
+			(word) => word.length >= 2 || /\p{N}/u.test(word) || DENSE_SCRIPT.test(word)
+		);
 		if (!album.every((word) => release.includes(word))) return false;
 		// A word that names the album does not also name the artist.
 		const rest = [...release];
