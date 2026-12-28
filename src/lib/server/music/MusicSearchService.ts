@@ -4,6 +4,7 @@ import { albums, artists, tracks } from '#lib/server/db/schema.js';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import {
 	getCategoriesForSearchType,
+	type MusicSearchCriteria,
 	type RejectedIndexer,
 	type SearchResult
 } from '#lib/server/indexers/types/index.js';
@@ -14,7 +15,7 @@ import {
 	normalizeTitleForMatch
 } from '#lib/server/library/title-matching.js';
 import { anotherArtistInFront, type WantedMusic } from './another-artist.js';
-import { compareSpellings } from './name-spellings.js';
+import { compareSpellings, plainSpelling } from './name-spellings.js';
 import { gradeMusicRelease, type MusicQualityProfile } from './parse-release.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
@@ -162,6 +163,51 @@ export function musicSearchQuery(...parts: string[]): string {
 		.trim();
 	// A name made only of punctuation is still a name.
 	return cleaned || raw;
+}
+
+/**
+ * When the indexers are asked a second time, with the accented letters of the
+ * query written plain: when they found nothing at all, or when the release a
+ * person picked is not among what they returned.
+ */
+export type AskPlain = 'if-nothing-found' | { unlessListed: string };
+
+/**
+ * Ask the indexers. One that matches words letter by letter returns a release
+ * written without accents only when asked that way. A search by hand and the
+ * grab of a listed release say when that is worth it; without `askPlain` the
+ * name is asked as written only.
+ */
+async function searchIndexers(
+	manager: Awaited<ReturnType<typeof getIndexerManager>>,
+	criteria: MusicSearchCriteria & { query: string },
+	askPlain?: AskPlain
+): Promise<SearchResult> {
+	const options = { searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS } as const;
+	const result = await manager.search(criteria, options);
+	const plain = askPlain && plainSpelling(criteria.query);
+	if (!plain) return result;
+
+	const askAgain =
+		askPlain === 'if-nothing-found'
+			? // A failed search is left as it is: it is not known what it would have
+				// found. An answer from the cache names no indexer and is never empty.
+				result.indexerResults.length > 0 &&
+				result.indexerResults.every((answer) => !answer.error && answer.results.length === 0)
+			: !result.releases.some((release) => release.guid === askPlain.unlessListed);
+	if (!askAgain) return result;
+
+	try {
+		const second = await manager.search({ ...criteria, query: plain }, options);
+		// Without a release from it, report the search for the name as it is.
+		return second.releases.length > 0 ? second : result;
+	} catch (error) {
+		logger.warn(
+			{ query: plain, error: error instanceof Error ? error.message : String(error) },
+			'[MusicSearch] search without accents failed'
+		);
+		return result;
+	}
 }
 
 /** Below this a title is a different record, not a sloppy match. */
@@ -316,7 +362,12 @@ async function notBlocklistedFor(albumId: string) {
 export class MusicSearchService {
 	async searchForAlbum(
 		albumId: string,
-		options: { limit?: number; profile?: MusicQualityProfile; soulseek?: boolean } = {}
+		options: {
+			limit?: number;
+			profile?: MusicQualityProfile;
+			soulseek?: boolean;
+			askPlain?: AskPlain;
+		} = {}
 	): Promise<{
 		albumId: string;
 		title: string;
@@ -360,7 +411,8 @@ export class MusicSearchService {
 				})
 			: null;
 
-		const result = await manager.search(
+		const result = await searchIndexers(
+			manager,
 			{
 				searchType: 'music',
 				query: musicSearchQuery(row.artist, row.title),
@@ -369,7 +421,7 @@ export class MusicSearchService {
 				year: row.year ?? undefined,
 				categories: getCategoriesForSearchType('music')
 			},
-			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
+			options.askPlain
 		);
 
 		const candidates = toCandidates(
@@ -472,7 +524,8 @@ export class MusicSearchService {
 				})
 			: null;
 
-		const result = await manager.search(
+		const result = await searchIndexers(
+			manager,
 			{
 				searchType: 'music',
 				query: musicSearchQuery(row.artist, row.title),
@@ -481,7 +534,7 @@ export class MusicSearchService {
 				year: row.year ?? undefined,
 				categories: getCategoriesForSearchType('music')
 			},
-			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
+			'if-nothing-found'
 		);
 
 		const candidates = toCandidates(
@@ -562,14 +615,15 @@ export class MusicSearchService {
 		}
 
 		const manager = await getIndexerManager();
-		const result = await manager.search(
+		const result = await searchIndexers(
+			manager,
 			{
 				searchType: 'music',
 				query: musicSearchQuery(artistRow.name),
 				artist: artistRow.name,
 				categories: getCategoriesForSearchType('music')
 			},
-			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
+			'if-nothing-found'
 		);
 
 		const filed: Array<MusicReleaseCandidate & { albumId: string; albumTitle: string }> = [];

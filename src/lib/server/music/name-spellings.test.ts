@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareSpellings, foldLetters } from './name-spellings.js';
+import { compareSpellings, foldLetters, plainSpelling } from './name-spellings.js';
 
 describe('foldLetters', () => {
 	it('lowercases and strips accents, composed or decomposed', () => {
@@ -9,6 +9,28 @@ describe('foldLetters', () => {
 
 	it('leaves symbols as they are, so the filters after it treat them as before', () => {
 		expect(foldLetters('№ 9½ Harbour²™ ª')).toBe('№ 9½ harbour²™ ª');
+	});
+});
+
+describe('plainSpelling', () => {
+	it.each([
+		['Zoë Märkel Éclats', 'zoe markel eclats'],
+		['Zoë'.normalize('NFD'), 'zoe'],
+		['Søren Straße', 'soren strasse'],
+		['ØLNA', 'olna'],
+		['Zoë Край ガ', 'zoe Край ガ']
+	])('writes the Latin letters of %s plain', (name, plain) => {
+		expect(plainSpelling(name)).toBe(plain);
+	});
+
+	it.each([
+		'Glass Harbour',
+		'Gl!ss № 9½²™',
+		'Край',
+		'ガラス'.normalize('NFD'),
+		'하늘'.normalize('NFD')
+	])('has no second spelling for %s', (name) => {
+		expect(plainSpelling(name)).toBeNull();
 	});
 });
 
