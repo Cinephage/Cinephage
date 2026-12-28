@@ -1198,9 +1198,9 @@ describe('ImportService and library files that are better than the download', ()
 			expect(blocked).toHaveLength(0);
 		});
 
-		it('control: does not overrule a title that names one', async () => {
+		it('control: does not take the file name over a resolution the title names', async () => {
 			await seedShow(['720p', null]);
-			extractMediaInfo.mockResolvedValue(frame(640, 480));
+			extractMediaInfo.mockResolvedValue(frame(1920, 1080));
 			await importPack(['S01E01.480p', 'S01E02.480p']);
 			expect((await filesOf(1)).map((file) => file.sceneName)).toEqual([PACK]);
 		});
@@ -1452,6 +1452,9 @@ describe('ImportService and library files that are better than the download', ()
 			});
 		}
 
+		const probedEnglish = (width: number, height: number) =>
+			extractMediaInfo.mockResolvedValue({ ...audio('eng'), width, height, videoBitDepth: 8 });
+
 		/** Another library file for the first episode. */
 		const addSecond = (resolution: string, language: string, overrides = {}) =>
 			addLibraryFile([1], resolution, {
@@ -1475,6 +1478,30 @@ describe('ImportService and library files that are better than the download', ()
 			await seedEnglish();
 			extractMediaInfo.mockResolvedValue(audio('eng'));
 			const { result } = await importPack(['S01E01', 'S01E02'], { title: GERMAN_PACK });
+			await expectKept(1, '1080p');
+			expect(result.failedFiles).toMatchObject([{ audioLoss: { unproven: ['de'] } }]);
+		});
+
+		it('has to be proven when the file is a gain only by what the title does not claim', async () => {
+			await seedEnglish();
+			probedEnglish(1920, 1080);
+			const title = 'Example.Show.S01.German.2160p.WEB-DL.DDP5.1.x264-NEW';
+			const { result } = await importPack(['S01E01', 'S01E02'], { title });
+			expect(await filesOf(1)).toHaveLength(1);
+			expect(result.failedFiles).toMatchObject([{ audioLoss: { unproven: ['de'] } }]);
+		});
+
+		it('still has to be proven when only the title needs it for the gain', async () => {
+			// The quality filter keeps a profile by its id from one test to the next.
+			const scoringProfileId = `hdr-penalty-${randomUUID()}`;
+			await seedFormat('format-new', { type: 'release_group', pattern: 'NEW' });
+			await seedProfile(scoringProfileId, {
+				formatScores: { 'resolution-1080p': 1000, 'format-new': 50, 'hdr-hdr10': -50 }
+			});
+			await seedEnglish(NEW_SIZE, scoringProfileId);
+			probedEnglish(1920, 1080);
+			const title = 'Example.Show.S01.German.1080p.WEB-DL.DDP5.1.HDR10.x264-NEW';
+			const { result } = await importPack(['S01E01', 'S01E02'], { title });
 			await expectKept(1, '1080p');
 			expect(result.failedFiles).toMatchObject([{ audioLoss: { unproven: ['de'] } }]);
 		});
@@ -1748,6 +1775,377 @@ describe('ImportService and library files that are better than the download', ()
 			expect(files).toHaveLength(1);
 			expect(files[0]).toMatchObject({ sceneName: title, size: NEW_SIZE });
 			expect(await exists(libraryPath('Season 01/Old E01 480p.mkv'))).toBe(false);
+		});
+	});
+
+	describe('a title that claims more than the probe finds in the file', () => {
+		const titled = (tags: string) => `Example.Show.S01.${tags}-NEW`;
+		const FILES = ['S01E01', 'S01E02'];
+		type MediaInfo = NonNullable<typeof episodeFiles.$inferSelect.mediaInfo>;
+
+		const probed = (video: Partial<MediaInfo>) =>
+			extractMediaInfo.mockResolvedValue({
+				videoCodec: 'H.264',
+				width: 1920,
+				height: 1080,
+				videoBitDepth: 8,
+				...video
+			});
+
+		/** One library file for the first episode, none for the second. */
+		async function seedMeasured(
+			resolution: string,
+			formatScores: Record<string, number> = {},
+			library: Partial<typeof episodeFiles.$inferInsert> = {}
+		) {
+			// The quality filter keeps a profile by its id from one test to the next.
+			const scoringProfileId = `measured-${randomUUID()}`;
+			await seedProfile(scoringProfileId, {
+				formatScores: {
+					'resolution-2160p': 2000,
+					'resolution-1080p': 1000,
+					'resolution-720p': 500,
+					'resolution-480p': 100,
+					...formatScores
+				}
+			});
+			await seedShow([null, null], { scoringProfileId });
+			await addLibraryFile([1], resolution, library);
+			await testDb.db.update(episodes).set({ hasFile: true }).where(eq(episodes.id, episodeIds[0]));
+		}
+
+		async function expectTaken(title: string) {
+			const { row, log } = await importPack(FILES, { title });
+			expect(row.status).toBe('imported');
+			expect((await filesOf(1)).map((file) => file.sceneName)).toEqual([title]);
+			return log;
+		}
+
+		async function expectLeft(title: string, resolution: string) {
+			const { row, log } = await importPack(FILES, { title });
+			expect(row.status).toBe('imported');
+			await expectKept(1, resolution);
+			expect(await filesOf(2)).toHaveLength(1);
+			return log.join('\n');
+		}
+
+		it.each([
+			['1080p', 1280, 720, '720p'],
+			['2160p', 1920, 800, '1080p'],
+			['720p', 640, 352, '480p']
+		])('keeps the file when a %s title holds %ix%i', async (claim, width, height, old) => {
+			await seedMeasured(old);
+			probed({ width, height });
+			const log = await expectLeft(titled(`${claim}.WEB.x264`), old);
+			expect(log).toContain(`(the file is ${width}x${height} where the title says ${claim})`);
+		});
+
+		it('says what was measured also where the title alone would keep the file', async () => {
+			await seedMeasured('2160p');
+			probed({ width: 1280, height: 720 });
+			const log = await expectLeft(titled('1080p.WEB.x264'), '2160p');
+			expect(log).toContain(
+				'it scores 1500 points more (2160p, the download 720p)' +
+					' (the file is 1280x720 where the title says 1080p)'
+			);
+		});
+
+		it.each([
+			['a cropped wide frame', '1080p', 1916, 800, '720p'],
+			['a cropped 4:3 frame', '1080p', 1440, 1040, '720p'],
+			['a frame cropped on both sides', '1080p', 1728, 1036, '720p'],
+			['an anamorphic frame', '1080p', 1440, 1080, '720p'],
+			['a cropped 2160p frame', '2160p', 3840, 1600, '1080p'],
+			['a cropped 4:3 720p frame', '720p', 960, 720, '480p']
+		])('control: takes %s for what the title says', async (_, claim, width, height, old) => {
+			await seedMeasured(old);
+			probed({ width, height });
+			await expectTaken(titled(`${claim}.WEB.x264`));
+		});
+
+		it('control: counts a frame below 480p as 480p, not as unknown', async () => {
+			await seedMeasured('720p', { 'resolution-720p': 0 });
+			probed({ width: 624, height: 352 });
+			await expectTaken(titled('480p.WEB.x264'));
+		});
+
+		it('control: finds nothing short in a small frame under a 480p title', async () => {
+			await seedMeasured('480p');
+			probed({ width: 480, height: 272 });
+			const log = await expectLeft(titled('480p.WEB.x264'), '480p');
+			expect(log).not.toContain('the file is');
+		});
+
+		it('control: gives a frame below 480p the score of 480p', async () => {
+			await seedFormat('format-claim', { type: 'codec', codec: 'h264' });
+			await seedMeasured(
+				'720p',
+				{ 'format-claim': 450 },
+				{ sceneName: 'Example.Show.S01E01.720p.WEB-DL.DDP5.1-OLD' }
+			);
+			probed({ width: 624, height: 352 });
+			await expectTaken(titled('720p.WEB.x264'));
+		});
+
+		it('keeps the file when only the probe would make the download better', async () => {
+			await seedMeasured('720p', { 'codec-x265': -5000 });
+			probed({});
+			await expectLeft(titled('1080p.WEB.x265'), '720p');
+		});
+
+		it('control: does not go by a frame that is larger than the title says', async () => {
+			await seedMeasured('720p', { 'resolution-2160p': -5000 });
+			probed({ width: 3840, height: 2160 });
+			await expectTaken(titled('1080p.WEB.x264'));
+		});
+
+		it.each<[string, Partial<MediaInfo>]>([
+			['was not probed', { width: undefined, height: undefined }],
+			['has only one dimension', { width: 1280, height: undefined }],
+			['is a stream that was not probed', { containerFormat: 'strm', width: 1280, height: 720 }]
+		])('control: goes by the title when the file %s', async (_, video) => {
+			await seedMeasured('720p');
+			probed(video);
+			await expectTaken(titled('1080p.WEB.x264'));
+		});
+
+		const scoreClaim = async (what: Parameters<typeof seedFormat>[1]) => {
+			await seedFormat('format-claim', what);
+			return { 'format-claim': 500 };
+		};
+
+		it.each([
+			['x265', 'h265', 'H.264'],
+			['x265', 'h265', 'AV1'],
+			['x265', 'h265', 'VP9'],
+			['x265', 'h265', 'VC-1'],
+			['x265', 'h265', 'MPEG-2'],
+			['x264', 'h264', 'HEVC']
+		] as const)(
+			'keeps the file when a %s title holds %s no more: %s',
+			async (tag, codec, found) => {
+				const scores = await scoreClaim({ type: 'codec', codec });
+				await seedMeasured('1080p', scores, {
+					sceneName: 'Example.Show.S01E01.1080p.WEB-DL.DDP5.1-OLD'
+				});
+				probed({ videoCodec: found });
+				const log = await expectLeft(titled(`1080p.WEB.${tag}`), '1080p');
+				expect(log).toContain(`the file is ${found} where the title says ${codec}`);
+			}
+		);
+
+		it.each([
+			['x264', 'h264', 'H.264'],
+			['x265', 'h265', 'HEVC'],
+			['AV1', 'av1', 'AV1'],
+			['VC-1', 'vc1', 'VC-1'],
+			['MPEG2', 'mpeg2', 'MPEG-2'],
+			['XviD', 'xvid', 'MPEG-4'],
+			['DivX', 'divx', 'MPEG-4'],
+			['x265', 'h265', 'WMV3']
+		] as const)(
+			'control: takes a %s title as %s when the probe says %s',
+			async (tag, codec, found) => {
+				const scores = await scoreClaim({ type: 'codec', codec });
+				await seedMeasured('1080p', scores, {
+					sceneName: 'Example.Show.S01E01.1080p.WEB-DL.DDP5.1-OLD'
+				});
+				probed({ videoCodec: found });
+				await expectTaken(titled(`1080p.WEB.${tag}`));
+			}
+		);
+
+		it('control: does not add a codec to a title that names none', async () => {
+			await seedMeasured('480p', { 'codec-x265': -5000 });
+			probed({ videoCodec: 'HEVC' });
+			await expectTaken(titled('1080p.WEB'));
+		});
+
+		it('names only what the title claims and the file is not', async () => {
+			await seedMeasured('720p');
+			probed({ width: 1280, height: 720 });
+			const log = await expectLeft(titled('1080p.WEB.x264'), '720p');
+			expect(log).not.toContain('H.264');
+		});
+
+		it.each([
+			['HDR10', 'hdr10'],
+			['DV', 'dolby-vision'],
+			['HLG', 'hlg']
+		] as const)('keeps the file when a %s title holds 8 bit SDR', async (tag, hdr) => {
+			const scores = await scoreClaim({ type: 'hdr', hdr });
+			await seedMeasured('1080p', scores);
+			probed({});
+			const log = await expectLeft(titled(`1080p.WEB.${tag}.x264`), '1080p');
+			expect(log).toContain(`the file is 8 bit SDR where the title says ${hdr}`);
+		});
+
+		it('control: has nothing to say against a title that says SDR', async () => {
+			await seedMeasured('1080p');
+			probed({});
+			const log = await expectLeft(titled('1080p.WEB.SDR.x264'), '1080p');
+			expect(log).not.toContain('the file is');
+		});
+
+		it.each<[string, string, 'hdr10' | 'dolby-vision', Partial<MediaInfo>]>([
+			['10 bit without an HDR format', 'HDR10', 'hdr10', { videoBitDepth: 10 }],
+			['of unknown bit depth', 'HDR10', 'hdr10', { videoBitDepth: undefined }],
+			['8 bit with an HDR format', 'HDR10', 'hdr10', { videoHdrFormat: 'HDR' }],
+			[
+				'HDR10 where the title says Dolby Vision',
+				'DV',
+				'dolby-vision',
+				{ videoBitDepth: 10, videoHdrFormat: 'HDR10' }
+			]
+		])('control: takes the title for a file that is %s', async (_, tag, hdr, video) => {
+			const scores = await scoreClaim({ type: 'hdr', hdr });
+			await seedMeasured('1080p', scores);
+			probed(video);
+			await expectTaken(titled(`1080p.WEB.${tag}.x264`));
+		});
+
+		it('judges the codec also when the title names no resolution', async () => {
+			const scores = await scoreClaim({ type: 'codec', codec: 'h265' });
+			await seedMeasured('1080p', scores, {
+				sceneName: 'Example.Show.S01E01.1080p.WEB-DL.DDP5.1-OLD'
+			});
+			probed({});
+			await expectLeft(titled('WEB.x265'), '1080p');
+		});
+
+		it('judges each file of a pack by its own probe', async () => {
+			const scoringProfileId = `by-probe-${randomUUID()}`;
+			await seedProfile(scoringProfileId, {
+				formatScores: { 'resolution-1080p': 1000, 'resolution-720p': 500 }
+			});
+			await seedShow(['720p', '720p', null], { scoringProfileId });
+			extractMediaInfo.mockImplementation(async (path: string) =>
+				path.includes('S01E02')
+					? { videoCodec: 'H.264', width: 1280, height: 720 }
+					: { videoCodec: 'H.264', width: 1920, height: 1080 }
+			);
+			await importPack(['S01E01', 'S01E02', 'S01E03']);
+			await expectFromPack(1);
+			await expectKept(2, '720p');
+			await expectFromPack(3);
+		});
+
+		it('is not downloaded again when the file is worse than its title says', async () => {
+			await seedMeasured('720p');
+			probed({ width: 1280, height: 720 });
+			const release = { title: titled('1080p.WEB.x264'), files: FILES };
+			expect(await offer([release, release, release])).toEqual([release.title]);
+			await expectKept(1, '720p');
+			expect(await filesOf(2)).toHaveLength(1);
+			expect(await testDb.db.select().from(blocklist)).toMatchObject([
+				{ title: release.title, indexerId: null, reason: 'bad_release' }
+			]);
+		});
+
+		const storedProbe = (width: number, height: number) =>
+			({ videoCodec: 'H.264', width, height }) as MediaInfo;
+
+		it.each([
+			['its scene name', {}],
+			['the name of the file', { sceneName: null }]
+		])('takes the title when the library file is not what %s says', async (_, name) => {
+			await seedMeasured('720p', {}, { ...name, mediaInfo: storedProbe(640, 360) });
+			probed({ width: 1280, height: 720 });
+			await expectTaken(titled('1080p.WEB.x264'));
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		});
+
+		it('takes the title when one of two library files is not what its name says', async () => {
+			await seedMeasured('720p', {}, { mediaInfo: storedProbe(640, 360) });
+			await addLibraryFile([1], '480p', { mediaInfo: storedProbe(720, 480) });
+			probed({ width: 1280, height: 720 });
+			await expectTaken(titled('1080p.WEB.x264'));
+		});
+
+		it('control: keeps a library file whose probe agrees with its name', async () => {
+			await seedMeasured('720p', {}, { mediaInfo: storedProbe(1280, 720) });
+			probed({ width: 1280, height: 720 });
+			await expectLeft(titled('1080p.WEB.x264'), '720p');
+		});
+
+		/** What the probe makes of an MP4 with its cover picture ahead of the video. */
+		async function probedWithCover(width: number, height: number) {
+			const { MediaInfoService } = await vi.importActual<
+				typeof import('#lib/server/library/media-info.js')
+			>('#lib/server/library/media-info.js');
+			const parser = MediaInfoService.getInstance() as unknown as {
+				parseFFprobeOutput: (output: object, path: string) => MediaInfo;
+			};
+			const picture = { index: 0, codec_type: 'video', codec_name: 'mjpeg', pix_fmt: 'yuvj420p' };
+			const mediaInfo = parser.parseFFprobeOutput(
+				{
+					format: { format_name: 'mp4' },
+					streams: [
+						{ ...picture, width: 600, height: 882, disposition: { attached_pic: 1 } },
+						{
+							index: 1,
+							codec_type: 'video',
+							codec_name: 'h264',
+							pix_fmt: 'yuv420p',
+							width,
+							height
+						}
+					]
+				},
+				'/downloads/video.mp4'
+			);
+			expect(mediaInfo).toMatchObject({ videoCodec: 'MJPEG', width: 600, height: 882 });
+			extractMediaInfo.mockResolvedValue(mediaInfo);
+		}
+
+		it('control: does not take the cover picture of a file for its video', async () => {
+			await seedMeasured('720p');
+			await probedWithCover(1920, 1080);
+			await expectTaken(titled('1080p.WEB.x264'));
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		});
+
+		it.each([
+			['1080p.WEB.x264', 'the file is 1280x720 where the title says 1080p'],
+			['720p.WEB.x265', 'the file is H.264 where the title says h265'],
+			['720p.WEB.HDR10.x264', 'the file is 8 bit SDR where the title says hdr10']
+		])('measures the video behind a cover picture: %s', async (tags, found) => {
+			const scores = await scoreClaim({
+				type: tags.includes('HDR10') ? 'hdr' : 'codec',
+				...(tags.includes('HDR10') ? { hdr: 'hdr10' } : { codec: 'h265' })
+			});
+			await seedMeasured('720p', tags.startsWith('720p') ? scores : {}, {
+				sceneName: 'Example.Show.S01E01.720p.WEB-DL.DDP5.1-OLD'
+			});
+			await probedWithCover(1280, 720);
+			const log = await expectLeft(titled(tags), '720p');
+			expect(log).toContain(found);
+		});
+
+		it('goes by the video behind a cover picture when the title names no resolution', async () => {
+			await seedMeasured('720p');
+			await probedWithCover(1920, 1080);
+			await expectTaken(titled('WEB.x264'));
+		});
+
+		it.each(['MJPEG', 'PNG', 'BMP', 'GIF', 'WEBP'])(
+			'control: measures nothing when all the probe knows is a %s picture',
+			async (videoCodec) => {
+				await seedMeasured('720p');
+				probed({ videoCodec, width: 600, height: 882 });
+				await expectTaken(titled('1080p.WEB.x264'));
+			}
+		);
+
+		it.each<[string, QueueOverrides]>([
+			['that a person picked', { isAutomatic: false, grabReason: 'manual' }],
+			['found by a search the user started', { isAutomatic: true, grabReason: 'manual' }]
+		])('control: replaces the file with a download %s', async (_, queue) => {
+			await seedMeasured('720p');
+			probed({ width: 1280, height: 720 });
+			const title = titled('1080p.WEB.x264');
+			await importPack(FILES, { title, ...queue });
+			expect((await filesOf(1)).map((file) => file.sceneName)).toEqual([title]);
 		});
 	});
 });

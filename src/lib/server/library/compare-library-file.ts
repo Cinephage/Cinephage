@@ -174,7 +174,8 @@ function outcomeOf(comparison: Comparison): EpisodeOutcome {
 	return isAsGood ? 'unchanged' : 'downgraded';
 }
 
-const OUTCOMES: EpisodeOutcome[] = ['downgraded', 'unchanged', 'improved'];
+/** Worst first. */
+export const OUTCOMES: EpisodeOutcome[] = ['downgraded', 'unchanged', 'improved'];
 
 /**
  * Compare a release with every library file of an episode: the import would
