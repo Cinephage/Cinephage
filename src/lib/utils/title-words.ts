@@ -26,3 +26,14 @@ export function titleWords(text: string): string[] {
 	const words = text.toLowerCase().match(WORD) ?? [];
 	return words.map((word) => (NOT_ASCII.test(word) ? foldOtherScripts(word) : word));
 }
+
+/** `titleWords` with accented Latin letters read as plain ones: "Café" is "cafe". */
+export function foldedTitleWords(text: string): string[] {
+	const folded = text
+		.toLowerCase()
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		// "™" and "№" unfold into capitals, which are no words of the title.
+		.replace(/[A-Z]/g, ' ');
+	return titleWords(folded);
+}

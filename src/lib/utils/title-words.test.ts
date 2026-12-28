@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { titleWords } from './title-words.js';
+import { foldedTitleWords, titleWords } from './title-words.js';
 
 describe('titleWords', () => {
 	it.each([
@@ -31,5 +31,16 @@ describe('titleWords', () => {
 	it('takes the common spellings of one word as the same', () => {
 		expect(titleWords('Ёлка')).toEqual(titleWords('елка'));
 		expect(titleWords('ｶﾞﾗｽ')).toEqual(titleWords('ガラス'));
+	});
+});
+
+describe('foldedTitleWords', () => {
+	it.each([
+		['Café', ['cafe']],
+		['Harbour™ № 5 ½', ['harbour', 'o', '5', '1', '2']],
+		['Тихий Café', ['тихии', 'cafe']],
+		['ガラス', ['ガラス']]
+	])('reads %s without accents', (title, words) => {
+		expect(foldedTitleWords(title)).toEqual(words);
 	});
 });
