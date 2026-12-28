@@ -584,6 +584,23 @@ describe('ActivityService active dedupe', () => {
 		expect(deduped[0].id).toBe('queue-active-1');
 	});
 
+	it('keeps two releases of one series apart when their names are in another script', () => {
+		const rows = ['Тихий Берег. Серия первая', 'Тихий Берег. Серия вторая'].map(
+			(releaseTitle, index) =>
+				createActivity(`queue-script-${index}`, {
+					status: 'downloading',
+					mediaType: 'episode',
+					mediaId: '',
+					seriesId: 'series-1',
+					releaseTitle,
+					queueItemId: `queue-script-${index}`
+				})
+		);
+		const service = new ActivityDeduplicationService();
+		expect(service.buildActiveDedupKey(rows[0])).not.toBe(service.buildActiveDedupKey(rows[1]));
+		expect(service.dedupeActiveActivities(rows)).toHaveLength(2);
+	});
+
 	it('dedupes series rows when one side lacks episode ids', () => {
 		const failedHistory = createActivity('history-failed-series-no-episodes', {
 			status: 'failed',

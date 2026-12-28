@@ -8,6 +8,7 @@
  * "first entry with a subtitle extension".
  */
 
+import { titleWords } from '#lib/utils/title-words.js';
 import { basename, extname } from 'node:path';
 import { canonicalizeLanguageTag, normalizeLanguageCode } from '#lib/shared/languages.js';
 import type { SubtitleFormat } from './types';
@@ -426,7 +427,7 @@ export const VARIANT_FLAG_TOKENS = new Set([
  */
 function variantKey(entryName: string): string {
 	const stem = basename(entryName, extname(entryName));
-	return tokens(stem)
+	return titleWords(stem)
 		.filter((token) => !VARIANT_FLAG_TOKENS.has(token) && !canonicalizeLanguageTag(token))
 		.join('');
 }
@@ -435,7 +436,7 @@ function variantKey(entryName: string): string {
 function stemKey(value: string | null | undefined): string {
 	if (!value) return '';
 	const base = basename(value, extname(value));
-	return base.toLowerCase().replace(/[^a-z0-9]/g, '');
+	return titleWords(base).join('');
 }
 
 /**
@@ -447,7 +448,7 @@ function entryStemKey(entryName: string): string {
 	let base = basename(entryName, extname(entryName));
 	base = base.replace(/(\.[a-z]{2,3}(?:-[a-z]{2,4})?)+$/i, '');
 	base = base.replace(/\.(forced|force|hi|sdh|cc|default)$/i, '');
-	return base.toLowerCase().replace(/[^a-z0-9]/g, '');
+	return titleWords(base).join('');
 }
 
 function isReleaseMatch(entryName: string, targetStem: string): boolean {
