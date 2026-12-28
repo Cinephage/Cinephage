@@ -123,7 +123,6 @@ import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { notifyMovieDownload, notifySeriesDownload } from '#lib/server/arr/notifications.js';
 import { publishImport } from '#lib/server/notifications/core/app-events.js';
-import { getOrAssignArrId } from '#lib/server/arr/ArrIdMappingService.js';
 import { getSidecarSettings } from '#lib/server/library/sidecar/sidecarSettings.js';
 import {
 	buildMovieNfo,
@@ -2410,7 +2409,7 @@ export class ImportService extends EventEmitter {
 		notifyMovieDownload(
 			{ title: movie.title, tmdbId: movie.tmdbId, folderPath: dirname(destPath) },
 			{
-				id: await getOrAssignArrId('movieFile', fileId),
+				fileId,
 				relativePath,
 				path: destPath,
 				quality:
@@ -3998,7 +3997,6 @@ export class ImportService extends EventEmitter {
 		);
 
 		// See the movie import path above for why this exists.
-		const episodeFileArrId = await getOrAssignArrId('episodeFile', fileId);
 		notifySeriesDownload(
 			{ title: seriesData.title, tvdbId: seriesData.tvdbId, path: seriesFolder },
 			matchingEpisodes.map((ep) => ({
@@ -4009,7 +4007,7 @@ export class ImportService extends EventEmitter {
 				airDate: ep.airDate
 			})),
 			{
-				id: episodeFileArrId,
+				fileId,
 				relativePath,
 				path: destPath,
 				quality:

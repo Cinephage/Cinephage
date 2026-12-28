@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDb, type TestDatabase } from '../../../test/db-helper.js';
-import { arrNotificationConfigs } from '#lib/server/db/schema.js';
+import { arrIdMappings, arrNotificationConfigs } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -53,7 +53,7 @@ const MOVIE = {
 	folderPath: '/movies/Anchorman 2 (2013)'
 };
 const MOVIE_FILE = {
-	id: 3,
+	fileId: 'movie-file',
 	relativePath: 'Anchorman 2.mkv',
 	path: '/movies/Anchorman 2 (2013)/Anchorman 2.mkv',
 	quality: '1080p',
@@ -78,8 +78,9 @@ describe('arr-compat import notifications', () => {
 		expect(payloads().every((p) => p.eventType === 'Download' && p.isUpgrade === false)).toBe(true);
 		expect(payloads()[0]).toMatchObject({
 			movie: { folderPath: MOVIE.folderPath },
-			movieFile: { path: MOVIE_FILE.path }
+			movieFile: { id: expect.any(Number), path: MOVIE_FILE.path }
 		});
+		expect(payloads()[0].movieFile).not.toHaveProperty('fileId');
 	});
 
 	it('sends a movie upgrade only to On Upgrade connections, flagged isUpgrade', async () => {
@@ -91,13 +92,21 @@ describe('arr-compat import notifications', () => {
 		expect(payloads().every((p) => p.isUpgrade === true)).toBe(true);
 	});
 
+	it('assigns no file id when nobody listens', async () => {
+		testDb.db.delete(arrNotificationConfigs).run();
+		testDb.db.delete(arrIdMappings).run();
+		await notifyMovieDownload(MOVIE, MOVIE_FILE);
+		expect(testDb.db.select().from(arrIdMappings).all()).toEqual([]);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	it('splits episode imports and upgrades the same way', async () => {
 		const series = { title: 'Show', tvdbId: 1, path: '/tv/Show' };
 		const episodes = [
 			{ episodeNumber: 1, seasonNumber: 1, title: 'Pilot', overview: null, airDate: null }
 		];
 		const file = {
-			id: 7,
+			fileId: 'episode-file',
 			relativePath: 'S01E01.mkv',
 			path: '/tv/Show/S01E01.mkv',
 			quality: '1080p',
