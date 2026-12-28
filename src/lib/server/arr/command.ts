@@ -25,10 +25,11 @@ import {
 } from '#lib/server/metadata/metadata-refresh.js';
 import { RenamePreviewService } from '#lib/server/library/naming/RenamePreviewService.js';
 import { db } from '#lib/server/db/index.js';
-import { movies, series, blocklist } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
+import { movies, series, episodes, blocklist } from '#lib/server/db/schema.js';
+import { and, eq } from 'drizzle-orm';
 import { getEntityIdForArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import { searchOnAdd } from '#lib/server/library/searchOnAdd/index.js';
+import { todayDateString } from '#lib/utils/format.js';
 import type { ArrAppName } from './systemStatus.js';
 
 const logger = createChildLogger({ module: 'ArrCompatCommand', logDomain: 'system' });
@@ -236,6 +237,39 @@ async function searchMissingEpisodesOfSeries(seriesArrIds: number[]): Promise<vo
 	}
 }
 
+/**
+ * SeasonSearch: the monitored, aired episodes of one season, as in real Sonarr
+ * (`missingOnly` is off there): request apps send it for each season they want
+ * of a series that is already in the library. What is missing takes the
+ * pack-first search, which may bring a pack that also holds wanted episodes with
+ * a file. It searches neither those nor specials, so they follow one by one: the
+ * upgrade check decides what may replace a file, and no episode takes a pack,
+ * or a season could end up with as many packs as episodes. Upgrades by a pack
+ * are left to the scheduled upgrade search, which weighs it for all episodes.
+ */
+async function searchSeason(seriesArrId: number, seasonNumber: number): Promise<void> {
+	const seriesId = await getEntityIdForArrId('series', seriesArrId);
+	if (!seriesId) return;
+	const today = todayDateString();
+	const wanted = (
+		await db
+			.select()
+			.from(episodes)
+			.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)))
+	).filter(({ monitored, airDate }) => monitored && airDate && airDate <= today);
+
+	const missing = seasonNumber === 0 ? [] : wanted.filter((episode) => !episode.hasFile);
+	if (missing.length > 0) {
+		await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, {
+			episodeIds: new Set(wanted.map((episode) => episode.id))
+		});
+	}
+	for (const episode of wanted) {
+		if (missing.includes(episode)) continue;
+		await searchOnAdd.searchForEpisode({ episodeId: episode.id, withoutPacks: true });
+	}
+}
+
 async function searchTargetedEpisodes(episodeArrIds: number[]): Promise<void> {
 	for (const arrId of episodeArrIds) {
 		const entityId = await getEntityIdForArrId('episode', arrId);
@@ -302,6 +336,14 @@ export function handleCommand(
 				);
 			} else {
 				fireAndForget(name, () => monitoringSearchService.searchMissingEpisodes(), record);
+			}
+			break;
+		}
+		case 'SeasonSearch': {
+			const seriesId = toArrId(body.seriesId);
+			const seasonNumber = toArrId(body.seasonNumber);
+			if (seriesId !== null && seasonNumber !== null) {
+				fireAndForget(name, () => searchSeason(seriesId, seasonNumber), record);
 			}
 			break;
 		}

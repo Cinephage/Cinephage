@@ -1101,6 +1101,11 @@ export const seasons = sqliteTable(
 		seasonNumber: integer('season_number').notNull(),
 		// Whether to monitor this season
 		monitored: integer('monitored', { mode: 'boolean' }).default(true),
+		// Only on for single episodes a Radarr/Sonarr API client asked for. Sonarr
+		// leaves the season off then, and the API reports it that way.
+		monitoredByEpisode: integer('monitored_by_episode', { mode: 'boolean' })
+			.notNull()
+			.default(false),
 		// TMDB metadata
 		name: text('name'),
 		overview: text('overview'),

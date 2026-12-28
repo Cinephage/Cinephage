@@ -8,7 +8,7 @@
 
 import { and, eq, isNotNull, isNull, not, inArray, or, type SQL } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { downloadQueue, downloadClients } from '#lib/server/db/schema.js';
+import { arrIdMappings, downloadQueue, downloadClients, episodes } from '#lib/server/db/schema.js';
 import { isAutoSearchGloballyPaused } from '#lib/server/monitoring/global-search-pause.js';
 import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import type { ArrAppName } from './systemStatus.js';
@@ -201,6 +201,41 @@ export async function buildQueue(appName: ArrAppName, options: QueueQueryOptions
 }
 
 /**
+ * One record per episode of a download, each with the size of the whole, as
+ * Sonarr v3 lists a pack. A client picks the records of the seasons and
+ * episodes it wants, or asks for just those. A single record would name
+ * only the first episode, and no season when the pack holds several.
+ */
+async function listPerEpisode(
+	records: Record<string, unknown>[]
+): Promise<Record<string, unknown>[]> {
+	const rows = await db
+		.select({ id: arrIdMappings.id, seasonNumber: episodes.seasonNumber })
+		.from(arrIdMappings)
+		.innerJoin(episodes, eq(arrIdMappings.entityId, episodes.id))
+		.where(
+			and(
+				eq(arrIdMappings.entityType, 'episode'),
+				inArray(
+					arrIdMappings.id,
+					records.flatMap((record) => record.episodeIds as number[])
+				)
+			)
+		);
+	const seasonNumbers = new Map(rows.map((row) => [row.id, row.seasonNumber]));
+
+	return records.flatMap((record) => {
+		const known = (record.episodeIds as number[]).filter((id) => seasonNumbers.has(id));
+		if (known.length === 0) return [record];
+		return known.map((episodeId) => ({
+			...record,
+			episodeId,
+			seasonNumber: seasonNumbers.get(episodeId)
+		}));
+	});
+}
+
+/**
  * `/queue/details` - the same records as `/queue`, unpaginated, optionally
  * filtered to a single movie (Radarr: `movieId`) or series/episode set
  * (Sonarr: `seriesId`/`episodeIds`), matching the real endpoint's contract.
@@ -218,11 +253,12 @@ export async function buildQueueDetails(
 	}
 	if (appName === 'Sonarr') {
 		if (filter.seriesId !== undefined) {
-			return records.filter((record) => record.seriesId === filter.seriesId);
+			return listPerEpisode(records.filter((record) => record.seriesId === filter.seriesId));
 		}
 		if (filter.episodeIds?.length) {
-			return records.filter((record) =>
-				(record.episodeIds as number[]).some((id) => filter.episodeIds!.includes(id))
+			const wanted = new Set(filter.episodeIds);
+			return (await listPerEpisode(records)).filter((record) =>
+				wanted.has(record.episodeId as number)
 			);
 		}
 	}

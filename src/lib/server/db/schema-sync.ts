@@ -315,8 +315,10 @@ import {
  *   true_peak_dbfs, loudness_range_lu, analyzed_at), music_lyrics, music_play_state,
  *   music_playlists, music_playlist_items.
  * Version 240: download_history.imported_files - source and library path of every imported file.
+ * Version 241: seasons.monitored_by_episode - the season is only on for single episodes a
+ *   Radarr/Sonarr API client asked for.
  */
-export const CURRENT_SCHEMA_VERSION = 240;
+export const CURRENT_SCHEMA_VERSION = 241;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

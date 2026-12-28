@@ -18,6 +18,7 @@ import {
 	getDownloadClientManager,
 	usesPasswordAsApiKey
 } from '#lib/server/downloadClients/DownloadClientManager.js';
+import { isAutoSearchGloballyPaused } from '#lib/server/monitoring/global-search-pause.js';
 import { getEntityIdForArrId, getOrAssignArrId } from './ArrIdMappingService.js';
 import type { ArrAppName } from './systemStatus.js';
 
@@ -185,4 +186,27 @@ export async function testDownloadClientFromArr(
 	return result.success
 		? { status: 200, body: {} }
 		: failure(result.error ?? 'Unable to connect to the download client');
+}
+
+/**
+ * `config/downloadclient` - how downloads are handled once the client is done
+ * with them. Clients read `autoRedownloadFailed` to tell whether a request whose
+ * download failed is still being worked on. Field set of
+ * DownloadClientConfigResource; Cinephage has no such settings, so these are
+ * the values of what it does.
+ */
+export async function buildDownloadClientConfig(
+	appName: ArrAppName
+): Promise<Record<string, unknown>> {
+	return {
+		id: 1,
+		downloadClientWorkingFolders: '',
+		enableCompletedDownloadHandling: true,
+		// In minutes, and 1 is the least Radarr knows; Sonarr has no such field.
+		...(appName === 'Radarr' ? { checkForFinishedDownloadInterval: 1 } : {}),
+		// A failed automatic grab is searched again, one the user picked is not
+		// (DownloadMonitorService.researchAfterFailure).
+		autoRedownloadFailed: !(await isAutoSearchGloballyPaused()),
+		autoRedownloadFailedFromInteractiveSearch: false
+	};
 }

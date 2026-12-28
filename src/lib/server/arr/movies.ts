@@ -233,8 +233,15 @@ async function buildMovieResources(rows: MovieRow[]): Promise<Record<string, unk
 	);
 }
 
-export async function buildMovies(): Promise<Record<string, unknown>[]> {
-	return buildMovieResources(await db.select().from(movies).orderBy(desc(movies.added)));
+/** GET /movie, or only the movie with this TMDB id (`?tmdbId=`). */
+export async function buildMovies(tmdbId?: number): Promise<Record<string, unknown>[]> {
+	return buildMovieResources(
+		await db
+			.select()
+			.from(movies)
+			.where(tmdbId === undefined ? undefined : eq(movies.tmdbId, tmdbId))
+			.orderBy(desc(movies.added))
+	);
 }
 
 export async function buildMovieByArrId(

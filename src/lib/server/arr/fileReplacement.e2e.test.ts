@@ -399,7 +399,9 @@ describe('replacing a broken file of a season pack through the Sonarr API', () =
 
 		// It grabbed another pack: every episode of it finds it in the queue.
 		addQueued({ id: 'q', seriesId: 'show', episodeIds: ['e3', 'e2', 'e1'], isAutomatic: true });
-		expect(await get(details)).toMatchObject([{ downloadId: 'new-job' }]);
+		expect(await get(details)).toMatchObject(
+			[...ids].reverse().map((episodeId) => ({ downloadId: 'new-job', episodeId }))
+		);
 
 		// 7. That one fails too: it is off the queue, its failure follows its grab.
 		testDb.db.update(downloadQueue).set({ status: 'failed' }).run();

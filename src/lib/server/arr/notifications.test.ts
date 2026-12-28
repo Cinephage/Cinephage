@@ -92,6 +92,17 @@ describe('arr-compat import notifications', () => {
 		expect(payloads().every((p) => p.isUpgrade === true)).toBe(true);
 	});
 
+	it('sends the air date of an episode as a full timestamp', async () => {
+		const episode = { episodeNumber: 1, seasonNumber: 1, title: 'Pilot', overview: null };
+		const file = { ...MOVIE_FILE, fileId: 'episode-file' };
+		await notifySeriesDownload(
+			{ title: 'Show', tvdbId: 1, path: '/tv/Show' },
+			[{ ...episode, airDate: '2020-01-01' }],
+			file
+		);
+		expect(payloads()[0].episodes).toMatchObject([{ airDateUtc: '2020-01-01T00:00:00.000Z' }]);
+	});
+
 	it('assigns no file id when nobody listens', async () => {
 		testDb.db.delete(arrNotificationConfigs).run();
 		testDb.db.delete(arrIdMappings).run();
