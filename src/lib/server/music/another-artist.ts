@@ -43,7 +43,7 @@ export interface WantedMusic {
 const FRONT = /^\p{Script=Latin}[\p{Script=Latin}\s_]{2,}\p{Script=Latin}$/u;
 /** No bracket or comma, which set a name apart, and no space at the hyphens. */
 const TITLE_AND_ARTIST = /^(?!\s)[\p{Script=Latin}\p{N}\s_'&]+(?<!\s)$/u;
-const NO_ACT = /\b(various|unknown|soundtrack)\b/;
+export const NO_ACT = /\b(various|unknown|soundtrack)\b/;
 
 /**
  * What stands in the artist's place of a release name when it is another act,
@@ -68,7 +68,7 @@ export function anotherArtistInFront(releaseTitle: string, wanted: WantedMusic):
 }
 
 /** The artist and the names on the record; null when sources differ on them. */
-function creditedNames({ albumId, artist }: WantedMusic): string[] | null {
+export function creditedNames({ albumId, artist }: Omit<WantedMusic, 'titles'>): string[] | null {
 	const rows = db
 		.selectDistinct({
 			artistGenres: artists.genres,

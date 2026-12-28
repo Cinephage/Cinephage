@@ -55,8 +55,12 @@ import { musicProfileService } from './MusicProfileService.js';
 import { musicFileTier } from './album-quality.js';
 import { recordMusicImportFailure, resolveMusicImportFailures } from './music-reports.js';
 import { removeUsenetSource, type ImportedCopy } from './usenet-source.js';
+import { otherArtistInTags, refusesOtherArtistImports } from './tagged-other-artist.js';
 
 const logger = createChildLogger({ module: 'MusicImportService', logDomain: 'imports' });
+
+/** A tag can hold thousands of characters. */
+const shortName = (name: string) => (name.length > 80 ? `${name.slice(0, 80)}...` : name);
 
 export interface MusicImportedFile {
 	relativePath: string;
@@ -287,7 +291,8 @@ export class MusicImportService {
 					.get()
 			: undefined;
 		if (!isFile || client?.implementation === 'aria2') {
-			return this.importFolder(albumId, source, options);
+			// One file is too little to judge by its tags, so only a folder is asked
+			return this.importFolder(albumId, source, { ...options, refuseOtherArtist: true });
 		}
 		// The same files are left out as in a walk of a folder
 		if ((await albumAudioSize(source)) === null) {
@@ -331,6 +336,9 @@ export class MusicImportService {
 			 *  seeding; only the manual importer asks for anything else. */
 			importMode?: 'move' | 'copy' | 'symlink';
 			preferHardlink?: boolean;
+			/** A finished download is checked against its tags, when that is switched
+			 *  on. Unset where a person names the files. */
+			refuseOtherArtist?: boolean;
 		} = {}
 	): Promise<MusicImportResult> {
 		// The monitor can ask twice in one cycle, and a person can click import on
@@ -402,6 +410,18 @@ export class MusicImportService {
 			? await this.readPickedFile(source, path.resolve(options.onlyFilePath))
 			: await collectAudioFiles(source);
 		if (files.length === 0) throw new ValidationError(`No audio files found under ${sourceFolder}`);
+		if (options.refuseOtherArtist && refusesOtherArtistImports()) {
+			const other = await otherArtistInTags(albumId, row.artist, files);
+			// Not an app error: the release is at fault and goes on the blocklist
+			if (other) {
+				throw new Error(
+					`The files are tagged as another artist: "${shortName(other)}", ` +
+						`expected "${shortName(row.artist.name)}". ` +
+						// "import" in the text makes a retry import these files again
+						'If this is wrong, set refuseOtherArtistImports to false (PATCH /api/music/settings) and retry the import.'
+				);
+			}
+		}
 
 		// Anchor the album at its own folder, never at the root the caller walked in
 		// at. A scene release nests its tracks one folder down ("Artist - Album
