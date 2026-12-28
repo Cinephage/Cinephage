@@ -80,6 +80,7 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 			device,
 			lowPower: false,
 			bFrames: false,
+			qsv: false,
 			decode: true,
 			tonemap: false
 		});
@@ -103,6 +104,7 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 			device,
 			lowPower: true,
 			bFrames: true,
+			qsv: false,
 			decode: true,
 			tonemap: true
 		};
@@ -116,6 +118,20 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 			...found,
 			decode: false,
 			tonemap: false
+		});
+	});
+
+	it('uses Quick Sync only when it is asked for', async () => {
+		vendor.id = '0x8086';
+		const ffmpeg = fakeFfmpeg('quick-sync', '*h264_qsv*-low_power*) exit 0;;');
+		const settings = { gpuIndex: 0, vaapiDevice: device } as const;
+		expect(await resolveTranscodeAcceleration(ffmpeg, { ...settings, mode: 'auto' })).toBeNull();
+		expect(called().join('\n')).not.toContain('qsv');
+		expect(await resolveTranscodeAcceleration(ffmpeg, { ...settings, mode: 'qsv' })).toMatchObject({
+			encoder: 'vaapi',
+			qsv: true,
+			lowPower: true,
+			bFrames: false
 		});
 	});
 

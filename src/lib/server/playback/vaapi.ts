@@ -14,6 +14,8 @@ export interface VaapiAcceleration {
 	lowPower: boolean;
 	/** Use B-frames: a better picture for the same bitrate. */
 	bFrames: boolean;
+	/** Encode through Quick Sync, which works on top of VA-API on recent Intel chips. */
+	qsv?: boolean;
 	/** Decode on the card too, whatever it knows. */
 	decode: boolean;
 	/** The driver converts HDR10 to SDR itself (Intel), for a job: this film too. */
@@ -66,18 +68,19 @@ export function vaapiBitrate(
 }
 
 export function vaapiEncoderArgs(
-	{ lowPower, bFrames }: Pick<VaapiAcceleration, 'lowPower' | 'bFrames'>,
+	{ lowPower, bFrames, qsv }: Pick<VaapiAcceleration, 'lowPower' | 'bFrames' | 'qsv'>,
 	gop: number,
 	{ target, max }: { target: number; max: number }
 ): string[] {
+	// A second level of B-frames, under the name that each encoder has for it.
+	const pyramid = qsv ? ['-b_strategy', '1'] : ['-b_depth', '2'];
 	return [
 		'-c:v',
-		'h264_vaapi',
+		qsv ? 'h264_qsv' : 'h264_vaapi',
 		...(lowPower ? ['-low_power', '1'] : []),
 		'-profile:v',
 		'high',
-		'-rc_mode',
-		'VBR',
+		...(qsv ? [] : ['-rc_mode', 'VBR']),
 		'-b:v',
 		String(target),
 		'-maxrate',
@@ -88,7 +91,7 @@ export function vaapiEncoderArgs(
 		'-g',
 		String(gop),
 		// ffmpeg leaves them out when the driver says that it has none.
-		...(bFrames ? ['-bf', '3', '-b_depth', '2'] : ['-bf', '0'])
+		...(bFrames ? ['-bf', '3', ...pyramid] : ['-bf', '0'])
 	];
 }
 
@@ -98,16 +101,21 @@ export function vaapiEncoderArgs(
  */
 export const VAAPI_TONEMAP = 'procamp_vaapi=b=16,tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709';
 
+/** Hands pictures of VA-API to Quick Sync without a copy. */
+export const TO_QSV = 'hwmap=derive_device=qsv,format=qsv';
+
 export interface VaapiFilterSteps {
 	scale: { width: number; height: number } | null;
 	/** `card`, or the filters that convert HDR to SDR on the processor. */
 	tonemap: 'card' | { software: string } | null;
 	/** Hand the picture back to the processor, to draw subtitles on it. */
 	download: boolean;
+	/** Quick Sync encodes the pictures. */
+	qsv?: boolean;
 }
 
 /** From decoded frames, on the card or not, to 8-bit ones ready to encode. */
-export function vaapiFilters({ scale, tonemap, download }: VaapiFilterSteps): string[] {
+export function vaapiFilters({ scale, tonemap, download, qsv }: VaapiFilterSteps): string[] {
 	const size = scale ? `w=${scale.width}:h=${scale.height}:` : '';
 	// The card makes the picture smaller first: less left to convert.
 	const filters = [UPLOAD, `scale_vaapi=${size}format=${tonemap ? 'p010' : 'nv12'}`];
@@ -115,9 +123,10 @@ export function vaapiFilters({ scale, tonemap, download }: VaapiFilterSteps): st
 		filters.push(VAAPI_TONEMAP);
 	} else if (tonemap) {
 		filters.push('hwdownload', 'format=p010le', tonemap.software);
-		if (!download) filters.push('format=nv12', 'hwupload');
-		return filters;
+		if (download) return filters;
+		filters.push('format=nv12', 'hwupload');
 	}
 	if (download) filters.push('hwdownload', 'format=nv12');
+	else if (qsv) filters.push(TO_QSV);
 	return filters;
 }

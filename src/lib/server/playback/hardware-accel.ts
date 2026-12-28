@@ -16,7 +16,7 @@ import { basename } from 'node:path';
 import type { PlaybackSettings } from '#lib/validation/schemas.js';
 import { getFfmpegPath } from './ffmpeg.js';
 import type { VideoAcceleration } from './recipe.js';
-import { VAAPI_TONEMAP, vaapiBitrate, vaapiDeviceArgs, vaapiEncoderArgs } from './vaapi.js';
+import { TO_QSV, VAAPI_TONEMAP, vaapiBitrate, vaapiDeviceArgs, vaapiEncoderArgs } from './vaapi.js';
 
 export const PROBE_TIMEOUT_MS = 10_000;
 const PROBE_TTL_MS = 5 * 60 * 1000;
@@ -25,7 +25,7 @@ export const INTEL_VENDOR = '0x8086';
 
 export interface TranscodeAccelerationSettings {
 	/** `auto` takes the first that works: NVENC, then VA-API. */
-	mode: 'auto' | 'nvenc' | 'vaapi' | 'off';
+	mode: 'auto' | 'nvenc' | 'vaapi' | 'qsv' | 'off';
 	gpuIndex: number;
 	/** Render node for VA-API; empty = the first one that works. */
 	vaapiDevice?: string;
@@ -93,7 +93,10 @@ export function nvencProbeArgs(gpuIndex: number): string[] {
 const PROBE_SIZE = { width: 320, height: 240 };
 
 /** The same small encode through VA-API. */
-export function vaapiProbeArgs(device: string, lowPower: boolean, bFrames: boolean): string[] {
+export function vaapiProbeArgs(
+	device: string,
+	encoder: { lowPower: boolean; bFrames: boolean; qsv: boolean }
+): string[] {
 	return [
 		'-nostdin',
 		'-hide_banner',
@@ -105,10 +108,10 @@ export function vaapiProbeArgs(device: string, lowPower: boolean, bFrames: boole
 		'-i',
 		`color=c=black:s=${PROBE_SIZE.width}x${PROBE_SIZE.height}:r=24:d=0.4`,
 		'-vf',
-		'format=nv12,hwupload,scale_vaapi=format=nv12',
+		`format=nv12,hwupload,scale_vaapi=format=nv12${encoder.qsv ? `,${TO_QSV}` : ''}`,
 		'-frames:v',
 		'5',
-		...vaapiEncoderArgs({ lowPower, bFrames }, 24, vaapiBitrate(PROBE_SIZE, 24, 'balanced')),
+		...vaapiEncoderArgs(encoder, 24, vaapiBitrate(PROBE_SIZE, 24, 'balanced')),
 		'-f',
 		'null',
 		'-'
@@ -218,14 +221,17 @@ export function probeNvenc(
 export function probeVaapi(
 	ffmpegPath: string,
 	device: string,
+	qsv = false,
 	now: () => number = Date.now
 ): Promise<CardProbe> {
-	return cachedProbe(`${ffmpegPath}|vaapi|${device}`, now, async () => {
+	return cachedProbe(`${ffmpegPath}|${qsv ? 'qsv' : 'vaapi'}|${device}`, now, async () => {
 		let error: string | null = null;
 		// Older AMD cards have no B-frames, and nobody measured them on recent ones.
-		const bFrames = (await cardVendor(device)) === INTEL_VENDOR;
+		const intel = (await cardVendor(device)) === INTEL_VENDOR;
 		for (const lowPower of [false, true]) {
-			const encode = await runProbe(ffmpegPath, vaapiProbeArgs(device, lowPower, bFrames));
+			// Quick Sync refuses what VA-API leaves out: the low-power encoder has none.
+			const bFrames = intel && !(qsv && lowPower);
+			const encode = await runProbe(ffmpegPath, vaapiProbeArgs(device, { lowPower, bFrames, qsv }));
 			if (!encode.available) {
 				error ??= lastLine(encode.stderr);
 				continue;
@@ -276,12 +282,14 @@ export async function resolveTranscodeAcceleration(
 		const { works } = await probeNvenc(ffmpegPath, gpuIndex, now);
 		if (works) return { encoder: 'nvenc', gpuIndex, decode };
 	}
-	if (mode === 'auto' || mode === 'vaapi') {
+	if (mode === 'auto' || mode === 'vaapi' || mode === 'qsv') {
+		const qsv = mode === 'qsv';
 		for (const device of vaapiDevice ? [vaapiDevice] : await renderNodes()) {
-			const { works, lowPower, bFrames, tonemap } = await probeVaapi(ffmpegPath, device, now);
+			const { works, lowPower, bFrames, tonemap } = await probeVaapi(ffmpegPath, device, qsv, now);
 			if (!works) continue;
 			const convertsHdr = tonemap && (settings.tonemap ?? true);
-			return { encoder: 'vaapi', device, lowPower, bFrames, decode, tonemap: convertsHdr };
+			const card = { device, lowPower, bFrames, qsv, decode, tonemap: convertsHdr };
+			return { encoder: 'vaapi', ...card };
 		}
 	}
 	return null;

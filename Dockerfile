@@ -118,6 +118,7 @@ RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	liblzma-dev \
 	libssl-dev \
 	libva-dev \
+	$([ "$(dpkg --print-architecture)" = amd64 ] && echo libvpl-dev) \
 	libx264-dev \
 	libxml2-dev \
 	libzimg-dev \
@@ -142,6 +143,7 @@ RUN cd ffmpeg-*/ \
 		--enable-chromaprint --enable-libass --enable-libdav1d --enable-libfontconfig \
 		--enable-libfreetype --enable-libx264 --enable-libzimg --enable-libzvbi \
 		--enable-libdrm --enable-vaapi \
+		$([ "$(dpkg --print-architecture)" = amd64 ] && echo --enable-libvpl) \
 		--enable-ffnvcodec --enable-cuvid --enable-nvdec --enable-nvenc \
 	&& make -j"$(nproc)" \
 	&& make install DESTDIR=/out \
@@ -256,7 +258,7 @@ RUN --mount=type=bind,from=mesa,source=/cinephage-mesa.deb,target=/tmp/cinephage
 	libzimg2 \
 	libzvbi0t64 \
 	/tmp/cinephage-mesa.deb \
-	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver-non-free) \
+	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver-non-free libvpl2 libmfx-gen1.2) \
 	tesseract-ocr \
 	tesseract-ocr-eng \
 	tesseract-ocr-fra \

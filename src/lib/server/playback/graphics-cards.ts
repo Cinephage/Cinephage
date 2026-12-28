@@ -46,7 +46,11 @@ async function nvidiaCards(ffmpegPath: string, configured: number): Promise<Grap
 	return listed ? cards : cards.filter((card) => card.works);
 }
 
-async function vaapiCard(ffmpegPath: string, device: string): Promise<GraphicsCard | null> {
+async function vaapiCard(
+	ffmpegPath: string,
+	device: string,
+	mode: PlaybackSettings['transcodeAcceleration']
+): Promise<GraphicsCard | null> {
 	const vendor = await cardVendor(device);
 	// NVIDIA cards do not encode through VA-API.
 	if (vendor === NVIDIA) return null;
@@ -56,7 +60,11 @@ async function vaapiCard(ffmpegPath: string, device: string): Promise<GraphicsCa
 		() => false
 	);
 	if (!allowed) return { ...card, works: false, tonemap: false, problem: 'access', error: null };
-	const { works, tonemap, error } = await probeVaapi(ffmpegPath, device);
+	const { works, tonemap, error } = await probeVaapi(
+		ffmpegPath,
+		device,
+		mode === 'qsv' && vendor === INTEL_VENDOR
+	);
 	return { ...card, works, tonemap, problem: works ? null : 'encode', error };
 }
 
@@ -64,7 +72,9 @@ export async function listGraphicsCards(settings: PlaybackSettings): Promise<Gra
 	const ffmpegPath = getFfmpegPath();
 	const [nvidia, others] = await Promise.all([
 		nvidiaCards(ffmpegPath, settings.transcodeGpuIndex ?? 0),
-		renderNodes().then((nodes) => Promise.all(nodes.map((node) => vaapiCard(ffmpegPath, node))))
+		renderNodes().then((nodes) =>
+			Promise.all(nodes.map((node) => vaapiCard(ffmpegPath, node, settings.transcodeAcceleration)))
+		)
 	]);
 	return [...nvidia, ...others.filter((card) => card !== null)];
 }
