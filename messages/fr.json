@@ -7124,5 +7124,10 @@
 	"settings_ia_downloadHandlingDesc": "Téléchargements bloqués, torrents morts et remplacement automatique des téléchargements défectueux.",
 	"settings_ia_statusTabMedia": "Médias",
 	"settings_ia_statusTabInsights": "Analyses",
-	"nav_administration": "Administration"
+	"nav_administration": "Administration",
+	"music_importSavePlaylist": "Enregistrer comme playlist",
+	"music_importSavingPlaylist": "Enregistrement de la playlist…",
+	"music_importSavedPlaylist": "Enregistrée dans Playlists · {added} morceaux sur {total}",
+	"music_importSavedPlaylistMissed": "{missed} laissés de côté",
+	"music_importSavePlaylistEmpty": "Aucun morceau de cette playlist ne correspond encore à un titre de la bibliothèque."
 }
