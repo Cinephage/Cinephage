@@ -158,7 +158,9 @@
 						<span class="flex-1 font-medium">{FORMAT_CATEGORY_LABELS[category]}</span>
 
 						{#if requiredCount > 0}
-							<span class="badge badge-sm badge-warning">{requiredCount} required</span>
+							<span class="badge badge-sm badge-warning">
+								{m.profiles_requiredCount({ count: requiredCount })}
+							</span>
 						{/if}
 						{#if nonZeroCount > 0}
 							<span class="badge badge-sm badge-primary">
@@ -183,7 +185,9 @@
 										</span>
 
 										{#if isRequired}
-											<span class="badge shrink-0 badge-xs badge-warning">required</span>
+											<span class="badge shrink-0 badge-xs badge-warning">
+												{m.profiles_required()}
+											</span>
 										{/if}
 
 										<!-- Score input -->

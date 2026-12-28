@@ -36,6 +36,8 @@ export type ArrEntityType =
 	| 'notification'
 	| 'blockedMedia';
 
+const LOOKUP_BATCH = 10_000;
+
 /**
  * Get (or assign, on first use) the surrogate integer ID for a single entity.
  */
@@ -51,7 +53,8 @@ export async function getOrAssignArrId(
 /**
  * Get (or assign) surrogate integer IDs for a batch of entities in one
  * round trip - the list endpoints (rootfolder, qualityprofile, ...) map a
- * whole result set at once rather than doing one lookup per row.
+ * whole result set at once rather than doing one lookup per row. New ids are
+ * assigned in the order given, each larger than every one before.
  */
 export async function getOrAssignArrIds(
 	entityType: ArrEntityType,
@@ -61,15 +64,17 @@ export async function getOrAssignArrIds(
 	const uniqueIds = [...new Set(entityIds)];
 	if (uniqueIds.length === 0) return result;
 
-	const existing = await db
-		.select({ id: arrIdMappings.id, entityId: arrIdMappings.entityId })
-		.from(arrIdMappings)
-		.where(
-			and(eq(arrIdMappings.entityType, entityType), inArray(arrIdMappings.entityId, uniqueIds))
-		);
+	// In parts: a long history has more ids than one statement takes parameters.
+	for (let start = 0; start < uniqueIds.length; start += LOOKUP_BATCH) {
+		const batch = uniqueIds.slice(start, start + LOOKUP_BATCH);
+		const existing = await db
+			.select({ id: arrIdMappings.id, entityId: arrIdMappings.entityId })
+			.from(arrIdMappings)
+			.where(and(eq(arrIdMappings.entityType, entityType), inArray(arrIdMappings.entityId, batch)));
 
-	for (const row of existing) {
-		result.set(row.entityId, row.id);
+		for (const row of existing) {
+			result.set(row.entityId, row.id);
+		}
 	}
 
 	const missing = uniqueIds.filter((id) => !result.has(id));

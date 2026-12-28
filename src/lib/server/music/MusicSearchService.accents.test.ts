@@ -168,6 +168,34 @@ describe('relevance with special letters', () => {
 	});
 });
 
+// Another spelling is one more reading: each still leaves out the words in a
+// script the other name lacks, and takes two Han characters for a name.
+describe('relevance of names in other scripts', () => {
+	it.each(['残夢 Zanmu', '青空'])('finds %s as the single and as the album', (name) => {
+		const release = `Example Artist - ${name === '青空' ? name : 'Zanmu'} FLAC`;
+
+		expect(albumRelevance(release, name)).toBe(1);
+		expect(trackRelevance(release, name, 'Unrelated')).toBe(1);
+		expect(trackRelevance(release, 'Unrelated', name)).toBe(0.9);
+	});
+
+	it('scores a near title the same with a word of another script around it', () => {
+		const near = 'Example Artist - Glass Harbor';
+		const marked = `${near} Издание`;
+
+		expect(albumRelevance(marked, 'Glass Harbour')).toBe(albumRelevance(near, 'Glass Harbour'));
+		expect(trackRelevance(marked, 'Glass Harbour', 'Unrelated')).toBe(
+			trackRelevance(near, 'Glass Harbour', 'Unrelated')
+		);
+	});
+
+	it('finds the album of a track across a word of another script', () => {
+		const release = 'Example Artist - Glass Издание Harbour';
+
+		expect(trackRelevance(release, 'Unrelated', 'Glass Harbour')).toBe(0.9);
+	});
+});
+
 describe('lists for a name with special letters', () => {
 	it('lists a single of the song in the track search', async () => {
 		const album = addAlbum('Example Artist', 'Été');

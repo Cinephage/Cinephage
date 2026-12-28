@@ -29,8 +29,6 @@ export const MAC_PREFIXES = [
 	'1A:00:FB'
 ] as const;
 
-export type MacPrefix = (typeof MAC_PREFIXES)[number];
-
 /**
  * Regular expression for validating MAC addresses.
  * Accepts formats: XX:XX:XX:XX:XX:XX or XX-XX-XX-XX-XX-XX

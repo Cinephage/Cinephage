@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyMediaFileMode, ensureMediaDirectory } from './mkdir-helpers.js';
 
-describe('ensureMediaDirectory', () => {
+// Windows has no POSIX modes: chmod only sets read-only there and every file reads 0666.
+const noModes = process.platform === 'win32';
+
+describe.skipIf(noModes)('ensureMediaDirectory', () => {
 	let tmpDir: string;
 	let originalUmask: number;
 
@@ -87,17 +90,20 @@ describe('applyMediaFileMode', () => {
 		await rm(tmpDir, { recursive: true, force: true });
 	});
 
-	it('lands a freshly written file at 0644 despite a restrictive umask', async () => {
-		const target = join(tmpDir, 'file.mkv');
-		await writeFile(target, 'x');
-		expect((await stat(target)).mode & 0o777).toBe(0o600);
+	it.skipIf(noModes)(
+		'lands a freshly written file at 0644 despite a restrictive umask',
+		async () => {
+			const target = join(tmpDir, 'file.mkv');
+			await writeFile(target, 'x');
+			expect((await stat(target)).mode & 0o777).toBe(0o600);
 
-		await applyMediaFileMode(target);
+			await applyMediaFileMode(target);
 
-		expect((await stat(target)).mode & 0o777).toBe(0o644);
-	});
+			expect((await stat(target)).mode & 0o777).toBe(0o644);
+		}
+	);
 
-	it('applies an explicit mode when one is given', async () => {
+	it.skipIf(noModes)('applies an explicit mode when one is given', async () => {
 		const target = join(tmpDir, 'explicit.mkv');
 		await writeFile(target, 'x');
 

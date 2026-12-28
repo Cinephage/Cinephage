@@ -5,24 +5,6 @@
  */
 
 /**
- * XML-RPC method response wrapper
- */
-export interface XmlRpcResponse<T> {
-	status: string;
-	data: T;
-	seconds?: number;
-}
-
-/**
- * Login response
- */
-export interface LoginResponse {
-	token: string;
-	status: string;
-	seconds: number;
-}
-
-/**
  * Subtitle search result from XML-RPC
  */
 export interface OrgSubtitleResult {
@@ -76,17 +58,6 @@ export interface OrgSearchParams {
 export interface OrgDownloadDataItem {
 	idsubtitlefile: string;
 	data: string; // Base64 + gzip encoded subtitle content
-}
-
-/**
- * Provider configuration
- */
-export interface OpenSubtitlesOrgConfig {
-	username: string;
-	password: string;
-	vip: boolean;
-	ssl: boolean;
-	skipWrongFps: boolean;
 }
 
 /**

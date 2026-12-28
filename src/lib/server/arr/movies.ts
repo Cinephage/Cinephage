@@ -10,7 +10,8 @@
  * honest neutral defaults (null/[]/0) rather than fabricated data.
  */
 
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { join } from 'node:path';
 import { db } from '#lib/server/db/index.js';
 import { movies, movieFiles, alternateTitles, rootFolders } from '#lib/server/db/schema.js';
 import { getEntityIdForArrId, getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
@@ -22,6 +23,7 @@ import {
 	buildMovieImages,
 	tmdbPosterUrl
 } from './movieShape.js';
+import { absoluteFilePath } from './mediaFolders.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -64,7 +66,8 @@ async function loadAlternateTitles(movieIds: string[]) {
 function buildMovieFileResource(
 	file: MovieFileRow,
 	fileArrId: number,
-	movieArrId: number
+	movieArrId: number,
+	movieFolder: string
 ): Record<string, unknown> {
 	const resolution = file.quality?.resolution
 		? Number.parseInt(file.quality.resolution, 10) || 0
@@ -73,7 +76,7 @@ function buildMovieFileResource(
 		id: fileArrId,
 		movieId: movieArrId,
 		relativePath: file.relativePath,
-		path: file.relativePath,
+		path: absoluteFilePath(movieFolder, file.relativePath),
 		size: file.size ?? 0,
 		dateAdded: file.dateAdded,
 		sceneName: file.sceneName,
@@ -165,7 +168,16 @@ async function movieToResource(
 		tags: [],
 		added: row.added,
 		ratings: {},
-		...(file ? { movieFile: buildMovieFileResource(file, fileArrId!, movieArrId) } : {}),
+		...(file
+			? {
+					movieFile: buildMovieFileResource(
+						file,
+						fileArrId!,
+						movieArrId,
+						join(rootFolderPath ?? '', row.path)
+					)
+				}
+			: {}),
 		...(row.tmdbCollectionId
 			? { collection: { title: row.collectionName ?? '', tmdbId: row.tmdbCollectionId } }
 			: {}),
@@ -221,8 +233,15 @@ async function buildMovieResources(rows: MovieRow[]): Promise<Record<string, unk
 	);
 }
 
-export async function buildMovies(): Promise<Record<string, unknown>[]> {
-	return buildMovieResources(await db.select().from(movies).orderBy(desc(movies.added)));
+/** GET /movie, or only the movie with this TMDB id (`?tmdbId=`). */
+export async function buildMovies(tmdbId?: number): Promise<Record<string, unknown>[]> {
+	return buildMovieResources(
+		await db
+			.select()
+			.from(movies)
+			.where(tmdbId === undefined ? undefined : eq(movies.tmdbId, tmdbId))
+			.orderBy(desc(movies.added))
+	);
 }
 
 export async function buildMovieByArrId(
@@ -235,6 +254,50 @@ export async function buildMovieByArrId(
 	const rows = await db.select().from(movies).where(eq(movies.id, movieId));
 	const [movie] = await buildMovieResources(rows);
 	return movie ?? null;
+}
+
+async function buildMovieFiles(where: SQL): Promise<Record<string, unknown>[]> {
+	const rows = await db
+		.select({ file: movieFiles, moviePath: movies.path, rootFolderPath: rootFolders.path })
+		.from(movieFiles)
+		.innerJoin(movies, eq(movieFiles.movieId, movies.id))
+		.leftJoin(rootFolders, eq(movies.rootFolderId, rootFolders.id))
+		.where(where);
+	const movieArrIds = await getOrAssignArrIds(
+		'movie',
+		rows.map(({ file }) => file.movieId)
+	);
+	const fileArrIds = await getOrAssignArrIds(
+		'movieFile',
+		rows.map(({ file }) => file.id)
+	);
+	return rows.map(({ file, moviePath, rootFolderPath }) =>
+		buildMovieFileResource(
+			file,
+			fileArrIds.get(file.id)!,
+			movieArrIds.get(file.movieId)!,
+			join(rootFolderPath ?? '', moviePath)
+		)
+	);
+}
+
+/** GET /moviefile?movieId=...&movieId=... - every file of the movies, not only the first. */
+export async function buildMovieFilesForMovies(
+	movieArrIds: number[]
+): Promise<Record<string, unknown>[]> {
+	const movieIds = (
+		await Promise.all(movieArrIds.map((id) => getEntityIdForArrId('movie', id)))
+	).filter((id): id is string => !!id);
+	return movieIds.length > 0 ? buildMovieFiles(inArray(movieFiles.movieId, movieIds)) : [];
+}
+
+/** GET /moviefile/{id} */
+export async function buildMovieFileByArrId(
+	fileArrId: number
+): Promise<Record<string, unknown> | null> {
+	const fileId = await getEntityIdForArrId('movieFile', fileArrId);
+	if (!fileId) return null;
+	return (await buildMovieFiles(eq(movieFiles.id, fileId)))[0] ?? null;
 }
 
 /**

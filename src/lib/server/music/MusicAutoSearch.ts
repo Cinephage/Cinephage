@@ -17,6 +17,12 @@ import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
 import { compareSpellings, foldLetters } from '#lib/server/music/name-spellings.js';
 import { isMusicUpgrade } from '#lib/server/music/album-quality.js';
 import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
+import { titleWords } from '#lib/utils/title-words.js';
+import {
+	DENSE_SCRIPT,
+	inSharedScripts,
+	isWrittenInOtherScript
+} from '#lib/utils/shared-scripts.js';
 
 const logger = createChildLogger({ module: 'MusicAutoSearch', logDomain: 'system' });
 
@@ -33,30 +39,27 @@ export interface AlbumAutoSearchResult {
 	errorKind?: 'no-results' | 'error';
 }
 
-/** Letters and digits only, lowercased - release titles are punctuation soup. */
-function normalize(text: string): string {
-	return text
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+/** The words long enough to tell a name; release titles are punctuation soup. */
+function nameWords(text: string, minLength: number): string[] {
+	return titleWords(text).filter((word) => word.length >= minLength || DENSE_SCRIPT.test(word));
 }
 
 /**
  * The check on both titles as written: every meaningful album-title token, and
- * one longer word of the artist's name if it has any.
+ * one longer word of the artist's name if it has any. A script that only one
+ * side uses is left out.
  */
 function matchesAsWritten(albumTitle: string, releaseTitle: string, artistName?: string): boolean {
-	const tokens = normalize(albumTitle)
-		.split(' ')
-		.filter((token) => token.length >= 2);
+	const [album, release] = inSharedScripts(albumTitle, releaseTitle);
+	const tokens = nameWords(album, 2);
 	if (tokens.length === 0) return false;
-	const haystack = new Set(normalize(releaseTitle).split(' '));
-	if (!tokens.every((token) => haystack.has(token))) return false;
-	if (artistName) {
-		const artistTokens = normalize(artistName)
-			.split(' ')
-			.filter((token) => token.length >= 3);
-		if (artistTokens.length > 0 && !artistTokens.some((token) => haystack.has(token))) return false;
+	const albumWords = new Set(titleWords(release));
+	if (!tokens.every((token) => albumWords.has(token))) return false;
+	if (artistName && !isWrittenInOtherScript(artistName, releaseTitle)) {
+		const [artist, credits] = inSharedScripts(artistName, releaseTitle);
+		const artistTokens = nameWords(artist, 3);
+		const words = new Set(titleWords(credits));
+		if (artistTokens.length > 0 && !artistTokens.some((token) => words.has(token))) return false;
 	}
 	return true;
 }
@@ -70,9 +73,9 @@ function wholeWords(text: string): string[] {
 	);
 }
 
-/** The words the check as written would read in the text without its accents. */
+/** The words of Latin letters and digits in the text without its accents. */
 function latinWords(text: string): string[] {
-	return normalize(foldLetters(text)).split(' ').filter(Boolean);
+	return foldLetters(text).match(/[a-z0-9]+/g) ?? [];
 }
 
 /**

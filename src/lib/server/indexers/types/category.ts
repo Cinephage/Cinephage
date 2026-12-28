@@ -180,41 +180,6 @@ export const BOOK_CATEGORIES = [
 ] as const;
 
 /**
- * All PC/software categories
- */
-export const PC_CATEGORIES = [
-	Category.PC,
-	Category.PC_0DAY,
-	Category.PC_ISO,
-	Category.PC_MAC,
-	Category.PC_MOBILE_OTHER,
-	Category.PC_GAMES,
-	Category.PC_MOBILE_IOS,
-	Category.PC_MOBILE_ANDROID
-] as const;
-
-/**
- * All console/gaming categories
- */
-export const CONSOLE_CATEGORIES = [
-	Category.CONSOLE,
-	Category.CONSOLE_NDS,
-	Category.CONSOLE_PSP,
-	Category.CONSOLE_WII,
-	Category.CONSOLE_XBOX,
-	Category.CONSOLE_XBOX360,
-	Category.CONSOLE_WIIWARE,
-	Category.CONSOLE_XBOX360_DLC,
-	Category.CONSOLE_PS3,
-	Category.CONSOLE_OTHER,
-	Category.CONSOLE_3DS,
-	Category.CONSOLE_PS_VITA,
-	Category.CONSOLE_WIIU,
-	Category.CONSOLE_XBOXONE,
-	Category.CONSOLE_PS4
-] as const;
-
-/**
  * All XXX/adult categories
  */
 export const XXX_CATEGORIES = [
@@ -302,28 +267,6 @@ export function getCategoryContentType(category: number): ContentType {
 }
 
 /**
- * Get default categories for a content type
- */
-export function getCategoriesForContentType(contentType: ContentType): Category[] {
-	switch (contentType) {
-		case 'movie':
-			return [...MOVIE_CATEGORIES];
-		case 'tv':
-			return [...TV_CATEGORIES];
-		case 'music':
-			return [...AUDIO_CATEGORIES];
-		case 'book':
-			return [...BOOK_CATEGORIES];
-		case 'software':
-			return [...PC_CATEGORIES, ...CONSOLE_CATEGORIES];
-		case 'xxx':
-			return [...XXX_CATEGORIES];
-		default:
-			return [];
-	}
-}
-
-/**
  * Expand a base category list based on content classification flags.
  * - isAnime: ensures Category.TV_ANIME (5070) is present when the base contains any TV category
  * - isAdult: appends all XXX categories (6xxx)
@@ -348,13 +291,6 @@ export function expandCategoriesForClassification(
 }
 
 /**
- * Get a display name for a category
- */
-export function getCategoryName(category: Category): string {
-	return Category[category]?.replace(/_/g, ' ') ?? `Unknown (${category})`;
-}
-
-/**
  * Category mapping entry (indexer-specific ID to standard category)
  */
 export interface CategoryMapping {
@@ -364,32 +300,6 @@ export interface CategoryMapping {
 	category: Category;
 	/** Indexer's name for this category */
 	name?: string;
-}
-
-/**
- * Build a category map from mappings
- */
-export function buildCategoryMap(mappings: CategoryMapping[]): Map<number, string> {
-	const map = new Map<number, string>();
-	for (const mapping of mappings) {
-		map.set(mapping.category, mapping.name ?? getCategoryName(mapping.category));
-	}
-	return map;
-}
-
-/**
- * Check if an indexer's categories include any matching a content type
- */
-export function hasCategoriesForContentType(
-	indexerCategories: Map<number, string> | number[],
-	contentType: ContentType
-): boolean {
-	const categoryIds = Array.isArray(indexerCategories)
-		? indexerCategories
-		: Array.from(indexerCategories.keys());
-
-	const targetCategories = getCategoriesForContentType(contentType);
-	return categoryIds.some((cat) => targetCategories.includes(cat as Category));
 }
 
 // =============================================================================

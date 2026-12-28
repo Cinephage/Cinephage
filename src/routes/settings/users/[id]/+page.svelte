@@ -995,7 +995,7 @@
 	onConfirm={handleDelete}
 	loading={deletingUser}
 	title={m.users_deleteTitle({ username: data.profile.username ?? '' })}
-	message={m.users_deleteMessage({ username: data.profile.username ?? '' })}
+	message={m.users_deleteMessage()}
 	confirmLabel={m.action_delete()}
 	confirmVariant="error"
 />

@@ -179,10 +179,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 				},
 				'Blocked unsafe URL'
 			);
-			return new Response(
-				JSON.stringify({ error: 'URL not allowed', reason: safetyCheck.reason }),
-				{ status: 403, headers: { 'Content-Type': 'application/json' } }
-			);
+			return new Response(JSON.stringify({ error: 'URL not allowed' }), {
+				status: 403,
+				headers: { 'Content-Type': 'application/json' }
+			});
 		}
 
 		// Note: Don't send Origin header - some CDNs reject it. A Referer is only
@@ -273,13 +273,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 							},
 							'Blocked unsafe redirect'
 						);
-						return new Response(
-							JSON.stringify({
-								error: 'Redirect target not allowed',
-								reason: redirectSafetyCheck.reason
-							}),
-							{ status: 403, headers: { 'Content-Type': 'application/json' } }
-						);
+						return new Response(JSON.stringify({ error: 'Redirect target not allowed' }), {
+							status: 403,
+							headers: { 'Content-Type': 'application/json' }
+						});
 					}
 
 					currentUrl = redirectUrl;
@@ -466,13 +463,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		});
 	} catch (error) {
 		logger.error({ err: error, ...{ url: targetUrl, logDomain: 'streams' } }, 'Proxy error');
-		return new Response(
-			JSON.stringify({
-				error: 'Proxy error',
-				details: error instanceof Error ? error.message : String(error)
-			}),
-			{ status: 500, headers: { 'Content-Type': 'application/json' } }
-		);
+		return new Response(JSON.stringify({ error: 'Proxy error' }), {
+			status: 500,
+			headers: { 'Content-Type': 'application/json' }
+		});
 	}
 };
 

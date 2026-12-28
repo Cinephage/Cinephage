@@ -51,14 +51,14 @@
 			<div class="flex justify-between">
 				<span class="text-base-content/50">
 					{m.livetv_channelEditModal_originalNumber({
-						number: channelNumber ?? 'None'
+						number: channelNumber ?? m.common_none()
 					})}
 				</span>
-				<span class="font-medium">{channelNumber || 'None'}</span>
+				<span class="font-medium">{channelNumber || m.common_none()}</span>
 			</div>
 			<div class="flex justify-between gap-4">
 				<span class="text-base-content/50">{m.livetv_channelEditModal_providerCategory()}</span>
-				<span class="truncate font-medium">{providerCategory || 'None'}</span>
+				<span class="truncate font-medium">{providerCategory || m.common_none()}</span>
 			</div>
 			<div class="flex justify-between">
 				<span class="text-base-content/50">{m.livetv_channelEditModal_archive()}</span>

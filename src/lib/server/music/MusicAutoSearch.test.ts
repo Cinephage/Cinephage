@@ -233,8 +233,7 @@ describe('releaseMatchesAlbum with special letters', () => {
 
 	it.each([
 		['Vélmar', 'Vélmar', 'Other Ensemble - Velmar'],
-		['Vérin', 'Glass Vérin', 'Other Ensemble - Glass Verin'],
-		['Берег', 'Тихий Берег', 'Другой Ансамбль - Тихий Берег']
+		['Vérin', 'Glass Vérin', 'Other Ensemble - Glass Verin']
 	])('does not read the album %2$s as naming the artist %1$s: "%3$s"', (artist, album, release) => {
 		expect(releaseMatchesAlbum(album, release, artist)).toBe(false);
 	});
@@ -265,12 +264,24 @@ describe('releaseMatchesAlbum with special letters', () => {
 	it.each([
 		['Берег', 'Rúna', 'Берег - Runa'],
 		['青い海', 'Rúna', '青い海 - Runa'],
-		['Nyöra', 'Тихий Берег', 'Nyora - Тихий Берег'],
-		['Nyöra', 'Край света', 'Nyora - Краи света'],
-		['Nyöra', 'Тихий Берег 2', 'Nyora - Тихий Берег 2']
+		['Bärquill', 'Тихий Берег', 'Baerquill - Тихий Берег'],
+		['Bärquill', 'Край света', 'Baerquill - Краи света'],
+		['Bärquill', 'Тихий Берег 2', 'Baerquill - Тихий Берег 2']
 	])('gives %s and the album %s no other spelling: "%s"', (artist, album, release) => {
 		// Without Latin letters or digits there is only the check as written.
 		expect(releaseMatchesAlbum(album, release, artist)).toBe(false);
+	});
+
+	// One word of the artist's name is enough as written, wherever it stands, and
+	// a name whose pieces are all short is not asked for.
+	it.each([
+		['Берег', 'Тихий Берег', 'Другой Ансамбль - Тихий Берег'],
+		['Nyöra', 'Тихий Берег', 'Nyora - Тихий Берег'],
+		['Nyöra', 'Край света', 'Nyora - Краи света'],
+		['Nyöra', 'Тихий Берег 2', 'Nyora - Тихий Берег 2'],
+		['Берег XY', 'Runa', 'Other Ensemble - Runa']
+	])('takes for %s the album %s as written: "%s"', (artist, album, release) => {
+		expect(releaseMatchesAlbum(album, release, artist)).toBe(true);
 	});
 
 	it('asks every word of a title or name that mixes scripts', () => {
@@ -283,6 +294,10 @@ describe('releaseMatchesAlbum with special letters', () => {
 		expect(releaseMatchesAlbum('Rúna', 'कीमत Band - Runa', 'कीमत Band')).toBe(true);
 	});
 
+	it('takes another spelling of an album named by a number', () => {
+		expect(releaseMatchesAlbum('25', 'Baerquill - 25', 'Bärquill')).toBe(true);
+	});
+
 	it('asks another spelling for the album words the check as written asks for', () => {
 		expect(releaseMatchesAlbum('A Rúna', 'Nyora - Runa', 'Nyöra')).toBe(true);
 		expect(releaseMatchesAlbum('Rúna Søl', 'Nyora - Runa', 'Nyöra')).toBe(false);
@@ -290,7 +305,7 @@ describe('releaseMatchesAlbum with special letters', () => {
 		expect(releaseMatchesAlbum('É', 'Nyora - E', 'Nyöra')).toBe(false);
 	});
 
-	it('does not match an album title in a non-Latin script', () => {
-		expect(releaseMatchesAlbum('Тихий Берег', 'Example Artist - Тихий Берег')).toBe(false);
+	it('matches an album title in a non-Latin script', () => {
+		expect(releaseMatchesAlbum('Тихий Берег', 'Example Artist - Тихий Берег')).toBe(true);
 	});
 });

@@ -66,7 +66,7 @@
 			{#if subtitle}
 				<p class="truncate text-sm text-base-content/70">{subtitle}</p>
 			{/if}
-			<span class="mt-1 badge badge-sm badge-accent"> Music </span>
+			<span class="mt-1 badge badge-sm badge-accent"> {m.nav_music()} </span>
 		</div>
 	</div>
 

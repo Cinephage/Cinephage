@@ -10,7 +10,7 @@
 
 import { EventEmitter } from 'events';
 import { stat } from 'fs/promises';
-import { join, basename, dirname, extname, relative, resolve, sep } from 'path';
+import { join, basename, dirname, extname, parse, relative, resolve, sep } from 'path';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
 import { eventBuffer } from '#lib/server/sse/EventBuffer.js';
@@ -78,6 +78,7 @@ import {
 	recalculateShortfallForEpisode,
 	type AudioLoss
 } from '#lib/server/languages/language-shortfall.js';
+import { isSamePath } from '#lib/server/filesystem/path-within.js';
 import { getLanguageName } from '#lib/shared/languages.js';
 import {
 	NamingService,
@@ -117,11 +118,11 @@ import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { notifyMovieDownload, notifySeriesDownload } from '#lib/server/arr/notifications.js';
 import { publishImport } from '#lib/server/notifications/core/app-events.js';
-import { getOrAssignArrId } from '#lib/server/arr/ArrIdMappingService.js';
 import { getSidecarSettings } from '#lib/server/library/sidecar/sidecarSettings.js';
 import {
 	buildMovieNfo,
@@ -176,6 +177,17 @@ function warnIfHardlinkFellBackToCopy(
 			destDir: dirname(destPath),
 			sizeBytes: transferResult.sizeBytes
 		}
+	);
+}
+
+/**
+ * The path as the library already records it, when a row names the same file
+ * with other separators or, on Windows, another case. Compared as plain text the
+ * two would differ, and replacing the "old" row would delete the new file.
+ */
+function recordedSpelling(files: { relativePath: string }[], relativePath: string): string {
+	return (
+		files.find((file) => isSamePath(file.relativePath, relativePath))?.relativePath ?? relativePath
 	);
 }
 
@@ -1953,14 +1965,17 @@ export class ImportService extends EventEmitter {
 			await downloadMonitor.markFailed(queueItem.id, probeFailure.error!);
 			return result;
 		}
-		const destFileName = await this.buildMovieFileName(movie, mainFile.path, queueItem, mediaInfo);
-		let destPath = join(movieFolder, destFileName);
-
 		// Check for existing file (upgrade scenario)
 		const existingFiles = await db
 			.select()
 			.from(movieFiles)
 			.where(eq(movieFiles.movieId, movie.id));
+
+		const destFileName = recordedSpelling(
+			existingFiles,
+			await this.buildMovieFileName(movie, mainFile.path, queueItem, mediaInfo)
+		);
+		let destPath = join(movieFolder, destFileName);
 
 		// Content-identity guard (#598): the library may already have this
 		// exact content under a different path/name (e.g. a re-grab, or an
@@ -2347,6 +2362,7 @@ export class ImportService extends EventEmitter {
 			releaseGroup: fileData.releaseGroup,
 			quality: fileData.quality,
 			transferMode: transferResult.mode,
+			importedFiles: result.importedFiles,
 			statusReason
 		});
 
@@ -2391,7 +2407,19 @@ export class ImportService extends EventEmitter {
 		// Tell any arr-compat clients (Pulsarr, Notifiarr, ...) that registered
 		// a webhook - never let a slow/unreachable third-party endpoint delay
 		// the import response.
-		notifyMovieDownload({ title: movie.title, tmdbId: movie.tmdbId }, wasUpgrade).catch((err) => {
+		notifyMovieDownload(
+			{ title: movie.title, tmdbId: movie.tmdbId, folderPath: dirname(destPath) },
+			{
+				fileId,
+				relativePath,
+				path: destPath,
+				quality:
+					[fileData.quality?.resolution, fileData.quality?.source].filter(Boolean).join(' ') ||
+					'Unknown',
+				size: transferResult.sizeBytes ?? 0
+			},
+			wasUpgrade
+		).catch((err) => {
 			logger.warn(
 				{ movieId: movie.id, err: err instanceof Error ? err.message : String(err) },
 				'Failed to notify arr-compat webhooks'
@@ -2578,7 +2606,7 @@ export class ImportService extends EventEmitter {
 
 	/**
 	 * Look for another release after a proven mislabel, through the same gates
-	 * and limits as after a download that the client failed.
+	 * as after a download that the client failed, at most once a day.
 	 */
 	private async planRetry(
 		queueItem: typeof downloadQueue.$inferSelect,
@@ -2589,7 +2617,9 @@ export class ImportService extends EventEmitter {
 		try {
 			const plan = await downloadMonitor.planResearchAfterMislabel(
 				{
+					id: queueItem.id,
 					title: queueItem.title,
+					protocol: queueItem.protocol,
 					movieId: queueItem.movieId,
 					seriesId: queueItem.seriesId,
 					episodeIds: queueItem.episodeIds?.length
@@ -3393,6 +3423,7 @@ export class ImportService extends EventEmitter {
 				releaseGroup: representativeImport?.releaseGroup,
 				quality: representativeImport?.quality,
 				transferMode: representativeImport?.transferMode,
+				importedFiles: result.importedFiles,
 				// The note about a partial import is not part of the notification: it
 				// names a folder on the server.
 				statusReason: this.joinReasons(statusReason, partialImportMessage)
@@ -3657,11 +3688,9 @@ export class ImportService extends EventEmitter {
 			mediaInfo,
 			seasonYear
 		);
-		let relativePath = this.buildEpisodeRelativePath(
-			seriesData.seasonFolder ?? true,
-			seasonNum,
-			destFileName,
-			{
+		let relativePath = recordedSpelling(
+			existingFiles,
+			this.buildEpisodeRelativePath(seriesData.seasonFolder ?? true, seasonNum, destFileName, {
 				title: seriesData.title,
 				originalTitle: seriesData.originalTitle ?? undefined,
 				year: seriesData.year ?? undefined,
@@ -3670,7 +3699,7 @@ export class ImportService extends EventEmitter {
 				imdbId: seriesData.imdbId ?? undefined,
 				seasonNumber: seasonNum,
 				seasonYear
-			}
+			})
 		);
 		let destPath = join(seriesFolder, relativePath);
 
@@ -3972,9 +4001,8 @@ export class ImportService extends EventEmitter {
 		);
 
 		// See the movie import path above for why this exists.
-		const episodeFileArrId = await getOrAssignArrId('episodeFile', fileId);
 		notifySeriesDownload(
-			{ title: seriesData.title, tvdbId: seriesData.tvdbId },
+			{ title: seriesData.title, tvdbId: seriesData.tvdbId, path: seriesFolder },
 			matchingEpisodes.map((ep) => ({
 				episodeNumber: ep.episodeNumber,
 				seasonNumber: ep.seasonNumber,
@@ -3983,8 +4011,9 @@ export class ImportService extends EventEmitter {
 				airDate: ep.airDate
 			})),
 			{
-				id: episodeFileArrId,
+				fileId,
 				relativePath,
+				path: destPath,
 				quality:
 					[fileData.quality?.resolution, fileData.quality?.source].filter(Boolean).join(' ') ||
 					'Unknown',
@@ -5081,6 +5110,13 @@ export class ImportService extends EventEmitter {
 				);
 			}
 
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { movieId }
+			});
+
 			// Delete database record
 			await db.delete(movieFiles).where(eq(movieFiles.id, fileId));
 
@@ -5189,6 +5225,13 @@ export class ImportService extends EventEmitter {
 					'Failed to delete/recycle .nfo sidecar (non-fatal)'
 				);
 			}
+
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { episodeIds: fileRecord.episodeIds ?? [] }
+			});
 
 			// Delete database record
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, fileId));
@@ -5351,6 +5394,7 @@ export class ImportService extends EventEmitter {
 			releaseGroup?: string;
 			quality?: typeof downloadQueue.$inferSelect.quality;
 			transferMode?: TransferMode;
+			importedFiles?: ImportResult[];
 		} = {}
 	): Promise<void> {
 		// Get download client name
@@ -5394,6 +5438,10 @@ export class ImportService extends EventEmitter {
 			movieFileId: extras.movieFileId,
 			episodeFileIds: extras.episodeFileIds,
 			transferMode: extras.transferMode,
+			importedFiles: extras.importedFiles?.flatMap(
+				({ sourcePath, destPath, fileId, episodeIds }) =>
+					destPath && fileId ? [{ sourcePath, destPath, fileId, episodeIds }] : []
+			),
 			grabbedAt: queueItem.addedAt,
 			completedAt: queueItem.completedAt,
 			releaseGroup: extras.releaseGroup ?? queueItem.releaseGroup,
@@ -5489,7 +5537,12 @@ export class ImportService extends EventEmitter {
 		try {
 			// Safety check: Don't delete paths that are too short or look like base directories
 			// A valid usenet download path should have the download name as a subfolder
-			const pathParts = sourcePath.split('/').filter((p) => p.length > 0);
+			// A drive letter or share name is no folder level
+			const resolvedSource = resolve(sourcePath);
+			const pathParts = resolvedSource
+				.slice(parse(resolvedSource).root.length)
+				.split(sep)
+				.filter((p) => p.length > 0);
 			if (pathParts.length < 4) {
 				logger.warn(
 					{
@@ -5540,11 +5593,6 @@ export class ImportService extends EventEmitter {
 // Singleton getter - preferred way to access the service
 export function getImportService(): ImportService {
 	return ImportService.getInstance();
-}
-
-// Reset singleton (for testing)
-export function resetImportService(): void {
-	ImportService.resetInstance();
 }
 
 // Backward-compatible export (prefer getImportService())

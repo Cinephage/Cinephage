@@ -1,7 +1,7 @@
 import type { DecisionStage, StageResult } from '../../types.js';
 import type { GrabDecisionContext } from './types.js';
 import { parseRelease } from '#lib/server/indexers/parser/index.js';
-import { matchReleaseToTarget } from '#lib/server/releases/release-identity.js';
+import { hasReleaseEvidence, matchReleaseToTarget } from '#lib/server/releases/release-identity.js';
 
 /**
  * HARD stage: verifies the release actually refers to the target media.
@@ -42,7 +42,8 @@ export class IdentityStage implements DecisionStage<GrabDecisionContext> {
 			targetYear: info.year,
 			// TV releases legitimately carry air years far past the series'
 			// first-air year (long-running shows); movies must agree ±1.
-			yearMode: info.mediaType === 'tv' ? 'forward-drift' : 'strict'
+			yearMode: info.mediaType === 'tv' ? 'forward-drift' : 'strict',
+			hasEvidence: hasReleaseEvidence(parsed, info.mediaType)
 		});
 
 		// ID-asserted releases (the indexer/search resolved an external id) are

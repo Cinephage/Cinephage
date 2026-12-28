@@ -1,3 +1,4 @@
+import { titleWords } from '#lib/utils/title-words.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import type { ParsedRelease } from '#lib/server/indexers/parser/types.js';
 
@@ -26,10 +27,7 @@ function hasMeaningfulVideoMetadata(parsed: ParsedRelease): number {
 }
 
 function normalizeText(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+	return titleWords(value).join(' ');
 }
 
 function titleMatches(parsedTitle: string, actualTitle: string): boolean {

@@ -205,6 +205,22 @@ describe('searchForEpisode - grab payload', () => {
 				expect(await search()).toMatchObject({ success: true, releaseName: '1080p.Pack' });
 			});
 
+			it.each([
+				['missing', []],
+				['with a file', [{ id: 'file-1', episodeIds: ['episode-1'] }]]
+			])('takes no pack for an episode %s when told so', async (_name, files) => {
+				mocks.episodeFilesFindMany.mockResolvedValue(files);
+				const withoutPacks = () =>
+					searchForEpisode({ episodeId: 'episode-1', withoutPacks: true }, altTitles as never);
+				grabs(taken);
+
+				offer(pack(), release('1080p'));
+				expect(await withoutPacks()).toMatchObject({ success: true, releaseName: '1080p' });
+				offer(pack());
+				expect(await withoutPacks()).toMatchObject({ success: false });
+				expect(tried()).toEqual(['1080p']);
+			});
+
 			it('offers a pointer to the one episode in it', async () => {
 				offer(release('2160p'), pack('pack::episode-pointer::s01e02'));
 				grabs(taken);

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { withBase } from '#lib/paths.js';
 	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { Plus, Search } from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -18,6 +19,8 @@
 	} from '#lib/components/downloadClients/index.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
+	import { SettingsTabs } from '#lib/components/settings/index.js';
+	import DownloadHandlingSettings from '#lib/components/settings/DownloadHandlingSettings.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { isBlankOrRedacted } from '#lib/shared/sensitiveSettings.js';
 	import {
@@ -26,7 +29,6 @@
 		deleteDownloadClient,
 		testDownloadClient,
 		testNewDownloadClient,
-		updateMonitoringSettings,
 		ApiError
 	} from '#lib/api/index.js';
 	import type {
@@ -36,8 +38,6 @@
 	} from '#lib/validation/schemas.js';
 
 	let { data }: { data: PageData } = $props();
-	// Assigned after a save, so that the modal does not reopen with the old value.
-	let importRecoveryEnabled = $derived(data.importRecoveryEnabled);
 
 	let modalOpen = $state(false);
 	let modalMode = $state<'add' | 'edit'>('add');
@@ -51,6 +51,18 @@
 	let bulkLoading = $state(false);
 	let defaultAcquisitionProtocol = $state<'torrent' | 'debrid'>('torrent');
 	let selectedIds = new SvelteSet<string>();
+
+	type DownloadClientTab = 'clients' | 'handling';
+	let activeTab = $state<DownloadClientTab>(
+		page.url.searchParams.get('tab') === 'handling' ? 'handling' : 'clients'
+	);
+	const tabs = $derived([
+		{ id: 'clients', label: m.nav_downloadClients() },
+		{ id: 'handling', label: m.settings_ia_tabHandling() }
+	]);
+	function selectTab(id: string) {
+		activeTab = id === 'handling' ? 'handling' : 'clients';
+	}
 
 	interface DownloadClientPageFilters {
 		protocol: 'all' | 'torrent' | 'usenet' | 'debrid';
@@ -295,7 +307,7 @@
 		if (isNntp) {
 			return {
 				success: false,
-				error: 'NNTP servers are managed on the NNTP Servers page.'
+				error: m.downloadClients_nntpElsewhere()
 			};
 		}
 
@@ -325,9 +337,9 @@
 				success: false,
 				error:
 					e instanceof ApiError
-						? toDownloadClientErrorMessage(e.response, 'Connection test failed')
+						? toDownloadClientErrorMessage(e.response, m.errors_connectionTest())
 						: toFriendlyDownloadClientError(
-								e instanceof Error ? e.message : 'Connection test failed'
+								e instanceof Error ? e.message : m.errors_connectionTest()
 							)
 			};
 		}
@@ -338,7 +350,7 @@
 		isNntp: boolean
 	) {
 		if (isNntp) {
-			saveError = 'NNTP servers are managed on the NNTP Servers page.';
+			saveError = m.downloadClients_nntpElsewhere();
 			return;
 		}
 
@@ -356,10 +368,10 @@
 			closeModal();
 		} catch (error) {
 			if (error instanceof ApiError) {
-				saveError = toDownloadClientErrorMessage(error.response, 'Failed to save download client');
+				saveError = toDownloadClientErrorMessage(error.response, m.errors_saveClient());
 			} else {
 				saveError = toFriendlyDownloadClientError(
-					error instanceof Error ? error.message : 'An unexpected error occurred'
+					error instanceof Error ? error.message : m.login_unexpectedError()
 				);
 			}
 		} finally {
@@ -381,7 +393,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete download client'
+					m.errors_deleteClient()
 				)
 			);
 		}
@@ -407,7 +419,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete download client'
+					m.errors_deleteClient()
 				)
 			);
 		}
@@ -425,7 +437,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to update client state'
+					m.errors_clientState()
 				)
 			);
 		}
@@ -436,7 +448,7 @@
 		try {
 			const result = await testDownloadClient(client.id);
 			if (!result || !result.success) {
-				toasts.error(toDownloadClientErrorMessage(result, 'Connection test failed'));
+				toasts.error(toDownloadClientErrorMessage(result, m.errors_connectionTest()));
 				return;
 			}
 
@@ -444,7 +456,7 @@
 		} catch (error) {
 			toasts.error(
 				toFriendlyDownloadClientError(
-					error instanceof Error ? error.message : 'Connection test failed'
+					error instanceof Error ? error.message : m.errors_connectionTest()
 				)
 			);
 		} finally {
@@ -471,7 +483,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to enable selected clients'
+					m.errors_enableClients()
 				)
 			);
 		} finally {
@@ -497,7 +509,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to disable selected clients'
+					m.errors_disableClients()
 				)
 			);
 		} finally {
@@ -533,7 +545,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete selected clients'
+					m.errors_deleteClients()
 				)
 			);
 		} finally {
@@ -570,7 +582,7 @@
 				})
 			);
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to test selected clients');
+			toasts.error(error instanceof Error ? error.message : m.errors_testClients());
 		} finally {
 			bulkLoading = false;
 		}
@@ -586,144 +598,159 @@
 	subtitle={m.settings_integrations_downloadClients_subtitle()}
 >
 	{#snippet actions()}
-		<button
-			class="btn w-full gap-2 btn-primary btn-sm sm:w-auto"
-			onclick={openAddDownloadClientModal}
-		>
-			<Plus class="h-4 w-4" />
-			{m.settings_integrations_downloadClients_addButton()}
-		</button>
+		{#if activeTab === 'clients'}
+			<button
+				class="btn w-full gap-2 btn-primary btn-sm sm:w-auto"
+				onclick={openAddDownloadClientModal}
+			>
+				<Plus class="h-4 w-4" />
+				{m.settings_integrations_downloadClients_addButton()}
+			</button>
+		{/if}
 	{/snippet}
 
-	<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-		<div class="form-control relative w-full sm:w-56">
-			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+	<SettingsTabs {tabs} active={activeTab} onSelect={selectTab} />
+
+	{#if activeTab === 'clients'}
+		<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+			<div class="form-control relative w-full sm:w-56">
+				<Search
+					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+				/>
+				<input
+					type="text"
+					placeholder={m.settings_integrations_downloadClients_searchPlaceholder()}
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					value={filters.search}
+					oninput={(e) => updateFilter('search', e.currentTarget.value)}
+				/>
+			</div>
+
+			<div class="join w-full sm:w-auto">
+				<button
+					class={[
+						'btn join-item flex-1 btn-sm sm:flex-none',
+						{ 'btn-active': filters.protocol === 'all' }
+					]}
+					onclick={() => updateFilter('protocol', 'all')}
+				>
+					{m.common_all()}
+				</button>
+				<button
+					class={[
+						'btn join-item flex-1 btn-sm sm:flex-none',
+						{ 'btn-active': filters.protocol === 'torrent' }
+					]}
+					onclick={() => updateFilter('protocol', 'torrent')}
+				>
+					{m.settings_integrations_downloadClients_torrent()}
+				</button>
+				<button
+					class={[
+						'btn join-item flex-1 btn-sm sm:flex-none',
+						{ 'btn-active': filters.protocol === 'usenet' }
+					]}
+					onclick={() => updateFilter('protocol', 'usenet')}
+				>
+					{m.settings_integrations_downloadClients_usenet()}
+				</button>
+				<button
+					class={[
+						'btn join-item flex-1 btn-sm sm:flex-none',
+						{ 'btn-active': filters.protocol === 'debrid' }
+					]}
+					onclick={() => updateFilter('protocol', 'debrid')}
+				>
+					{m.settings_integrations_downloadClients_debrid()}
+				</button>
+			</div>
+
+			<div class="join w-full sm:w-auto">
+				<button
+					class={[
+						'btn join-item flex-1 btn-sm sm:flex-none',
+						{ 'btn-active': filters.status === 'all' }
+					]}
+					onclick={() => updateFilter('status', 'all')}
+				>
+					{m.common_all()}
+				</button>
+				<button
+					class={[
+						'btn join-item flex-1 btn-sm sm:flex-none',
+						{ 'btn-active': filters.status === 'enabled' }
+					]}
+					onclick={() => updateFilter('status', 'enabled')}
+				>
+					{m.common_enabled()}
+				</button>
+				<button
+					class={[
+						'btn join-item flex-1 btn-sm sm:flex-none',
+						{ 'btn-active': filters.status === 'disabled' }
+					]}
+					onclick={() => updateFilter('status', 'disabled')}
+				>
+					{m.common_disabled()}
+				</button>
+			</div>
+		</div>
+
+		{#if selectedIds.size > 0}
+			<DownloadClientBulkActions
+				selectedCount={selectedIds.size}
+				loading={bulkLoading}
+				onEnable={handleBulkEnable}
+				onDisable={handleBulkDisable}
+				onDelete={handleBulkDelete}
+				onTestAll={handleBulkTest}
 			/>
-			<input
-				type="text"
-				placeholder={m.settings_integrations_downloadClients_searchPlaceholder()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
-				value={filters.search}
-				oninput={(e) => updateFilter('search', e.currentTarget.value)}
-			/>
-		</div>
+		{/if}
 
-		<div class="join w-full sm:w-auto">
-			<button
-				class={[
-					'btn join-item flex-1 btn-sm sm:flex-none',
-					{ 'btn-active': filters.protocol === 'all' }
-				]}
-				onclick={() => updateFilter('protocol', 'all')}
-			>
-				{m.common_all()}
-			</button>
-			<button
-				class={[
-					'btn join-item flex-1 btn-sm sm:flex-none',
-					{ 'btn-active': filters.protocol === 'torrent' }
-				]}
-				onclick={() => updateFilter('protocol', 'torrent')}
-			>
-				{m.settings_integrations_downloadClients_torrent()}
-			</button>
-			<button
-				class={[
-					'btn join-item flex-1 btn-sm sm:flex-none',
-					{ 'btn-active': filters.protocol === 'usenet' }
-				]}
-				onclick={() => updateFilter('protocol', 'usenet')}
-			>
-				{m.settings_integrations_downloadClients_usenet()}
-			</button>
-			<button
-				class={[
-					'btn join-item flex-1 btn-sm sm:flex-none',
-					{ 'btn-active': filters.protocol === 'debrid' }
-				]}
-				onclick={() => updateFilter('protocol', 'debrid')}
-			>
-				{m.settings_integrations_downloadClients_debrid()}
-			</button>
+		<div class="card bg-base-200/40 shadow-none sm:bg-base-100 sm:shadow-xl">
+			<div class="card-body p-2 sm:p-0">
+				<DownloadClientTable
+					clients={sortedDownloadClientRows}
+					{selectedIds}
+					onSelect={handleSelect}
+					onSelectAll={handleSelectAll}
+					{sort}
+					onSort={updateSort}
+					onEdit={openEditModal}
+					onDelete={confirmDelete}
+					onToggle={handleToggle}
+					onTest={handleRowTest}
+					{testingId}
+				/>
+			</div>
 		</div>
+	{:else}
+		{#if debridAvailable}
+			<div class="mb-4 rounded-lg border border-base-300 bg-base-100 p-4">
+				<label class="label py-1" for="defaultAcquisitionProtocol">
+					<span class="label-text font-medium">{m.acquisition_defaultPreference()}</span>
+				</label>
+				<select
+					id="defaultAcquisitionProtocol"
+					class="select-bordered select select-sm"
+					bind:value={defaultAcquisitionProtocol}
+					onchange={saveDefaultAcquisitionProtocol}
+				>
+					<option value="torrent">{m.acquisition_torrentClient()}</option>
+					<option value="debrid">{m.acquisition_debrid()}</option>
+				</select>
+			</div>
+		{/if}
 
-		<div class="join w-full sm:w-auto">
-			<button
-				class={[
-					'btn join-item flex-1 btn-sm sm:flex-none',
-					{ 'btn-active': filters.status === 'all' }
-				]}
-				onclick={() => updateFilter('status', 'all')}
-			>
-				{m.common_all()}
-			</button>
-			<button
-				class={[
-					'btn join-item flex-1 btn-sm sm:flex-none',
-					{ 'btn-active': filters.status === 'enabled' }
-				]}
-				onclick={() => updateFilter('status', 'enabled')}
-			>
-				{m.common_enabled()}
-			</button>
-			<button
-				class={[
-					'btn join-item flex-1 btn-sm sm:flex-none',
-					{ 'btn-active': filters.status === 'disabled' }
-				]}
-				onclick={() => updateFilter('status', 'disabled')}
-			>
-				{m.common_disabled()}
-			</button>
-		</div>
-	</div>
-
-	{#if debridAvailable}
-		<div class="mb-4 rounded-lg border border-base-300 bg-base-100 p-4">
-			<label class="label py-1" for="defaultAcquisitionProtocol">
-				<span class="label-text font-medium">{m.acquisition_defaultPreference()}</span>
-			</label>
-			<select
-				id="defaultAcquisitionProtocol"
-				class="select-bordered select select-sm"
-				bind:value={defaultAcquisitionProtocol}
-				onchange={saveDefaultAcquisitionProtocol}
-			>
-				<option value="torrent">{m.acquisition_torrentClient()}</option>
-				<option value="debrid">{m.acquisition_debrid()}</option>
-			</select>
-		</div>
-	{/if}
-
-	{#if selectedIds.size > 0}
-		<DownloadClientBulkActions
-			selectedCount={selectedIds.size}
-			loading={bulkLoading}
-			onEnable={handleBulkEnable}
-			onDisable={handleBulkDisable}
-			onDelete={handleBulkDelete}
-			onTestAll={handleBulkTest}
+		<DownloadHandlingSettings
+			stalledTimeoutMinutes={data.stalledDownloadTimeoutMinutes}
+			stalledProgressTimeoutMinutes={data.stalledDownloadProgressTimeoutMinutes}
+			stalledProgressThreshold={data.stalledDownloadProgressThreshold}
+			stalledBlocklistHours={data.stalledDownloadBlocklistHours}
+			deadTorrentSettings={data.deadTorrentSettings}
+			importRecoveryEnabled={data.importRecoveryEnabled}
 		/>
 	{/if}
-
-	<div class="card bg-base-200/40 shadow-none sm:bg-base-100 sm:shadow-xl">
-		<div class="card-body p-2 sm:p-0">
-			<DownloadClientTable
-				clients={sortedDownloadClientRows}
-				{selectedIds}
-				onSelect={handleSelect}
-				onSelectAll={handleSelectAll}
-				{sort}
-				onSort={updateSort}
-				onEdit={openEditModal}
-				onDelete={confirmDelete}
-				onToggle={handleToggle}
-				onTest={handleRowTest}
-				{testingId}
-			/>
-		</div>
-	</div>
 </SettingsPage>
 
 <DownloadClientModal
@@ -732,55 +759,6 @@
 	client={editingClient as unknown as import('#lib/types/downloadClient.js').DownloadClient | null}
 	{saving}
 	error={saveError}
-	stalledTimeoutMinutes={data.stalledDownloadTimeoutMinutes}
-	stalledProgressTimeoutMinutes={data.stalledDownloadProgressTimeoutMinutes}
-	stalledProgressThreshold={data.stalledDownloadProgressThreshold}
-	stalledBlocklistHours={data.stalledDownloadBlocklistHours}
-	deadTorrentSettings={data.deadTorrentSettings}
-	onSaveDeadTorrentSettings={async (values) => {
-		try {
-			await updateMonitoringSettings(values);
-			toasts.success(m.toast_settings_stalledSettingsUpdated());
-		} catch (e) {
-			const err = e instanceof ApiError ? e.response : undefined;
-			throw new Error(
-				(err && typeof err === 'object' && 'error' in (err as Record<string, unknown>)
-					? (err as Record<string, unknown>).error
-					: m.common_failedToSave()) as string,
-				{ cause: e }
-			);
-		}
-	}}
-	{importRecoveryEnabled}
-	onSaveImportRecovery={async (enabled) => {
-		try {
-			await updateMonitoringSettings({ importRecoveryEnabled: enabled });
-			importRecoveryEnabled = enabled;
-			toasts.success(m.toast_settings_importRecoveryUpdated());
-		} catch (e) {
-			toasts.error(m.common_failedToSave());
-			throw e;
-		}
-	}}
-	onSaveStalledBehavior={async (timeout, progressTimeout, threshold, blocklistHours) => {
-		try {
-			await updateMonitoringSettings({
-				stalledDownloadTimeoutMinutes: timeout,
-				stalledDownloadProgressTimeoutMinutes: progressTimeout,
-				stalledDownloadProgressThreshold: threshold,
-				stalledDownloadBlocklistHours: blocklistHours
-			});
-			toasts.success(m.toast_settings_stalledSettingsUpdated());
-		} catch (e) {
-			const err = e instanceof ApiError ? e.response : undefined;
-			throw new Error(
-				(err && typeof err === 'object' && 'error' in (err as Record<string, unknown>)
-					? (err as Record<string, unknown>).error
-					: m.common_failedToSave()) as string,
-				{ cause: e }
-			);
-		}
-	}}
 	onClose={closeModal}
 	onSave={handleSave}
 	onDelete={handleDelete}

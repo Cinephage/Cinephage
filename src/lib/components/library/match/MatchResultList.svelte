@@ -37,7 +37,7 @@
 				{#if result.poster_path}
 					<TmdbImage
 						path={result.poster_path}
-						alt={result.title ?? result.name ?? 'Poster'}
+						alt={result.title ?? result.name ?? m.library_libraryMediaTable_posterColumn()}
 						size="w92"
 						class="h-full w-full object-cover"
 					/>

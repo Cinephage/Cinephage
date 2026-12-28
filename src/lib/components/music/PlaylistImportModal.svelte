@@ -46,6 +46,13 @@
 		rows: JobRow[];
 		unmatched: Array<{ title: string; artist: string | null; reason: string }>;
 		summary: { added: number; existing: number; failed: number } | null;
+		mirror?: {
+			playlistId: string | null;
+			name: string;
+			added: number;
+			total: number;
+			missed: Array<{ title: string; artist: string | null; reason: string }>;
+		} | null;
 		error: string | null;
 		url: string;
 		createdAt: string;
@@ -58,6 +65,8 @@
 	let job = $state<Job | null>(null);
 	let error = $state<string | null>(null);
 	let submitting = $state(false);
+	let savingPlaylist = $state(false);
+	let mirrorError = $state<string | null>(null);
 	/** Selected release-group mbids; a Set so re-resolving never keeps a stale id. */
 	let selected = $state<Set<string>>(new Set());
 	let hideInLibrary = $state(true);
@@ -165,6 +174,7 @@
 		stopPolling();
 		submitting = true;
 		error = null;
+		mirrorError = null;
 		job = null;
 		selected = new Set();
 		try {
@@ -363,6 +373,32 @@
 		}
 	}
 
+	/**
+	 * Save the imported playlist as one of the user's server playlists, in its
+	 * original order. Entries the server could not map to a library track are
+	 * reported, never guessed at.
+	 */
+	async function savePlaylist() {
+		if (!job || job.phase !== 'done' || savingPlaylist) return;
+		savingPlaylist = true;
+		mirrorError = null;
+		try {
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${job.id}/mirror`), {
+				method: 'POST'
+			});
+			const body = (await response.json()) as { mirror?: Job['mirror']; error?: string };
+			if (!response.ok || !body.mirror) {
+				mirrorError = body.error ?? m.music_importFailedTitle();
+				return;
+			}
+			job = { ...job, mirror: body.mirror };
+		} catch (err) {
+			mirrorError = err instanceof Error ? err.message : String(err);
+		} finally {
+			savingPlaylist = false;
+		}
+	}
+
 	function toggle(id: string) {
 		const next = new SvelteSet(selected);
 		if (next.has(id)) next.delete(id);
@@ -382,6 +418,8 @@
 			stopRecentPolling();
 			job = null;
 			error = null;
+			mirrorError = null;
+			savingPlaylist = false;
 			url = '';
 			selected = new Set();
 		}
@@ -787,12 +825,29 @@
 			{/if}
 
 			{#if job.phase === 'done' && job.summary}
-				<div class="mt-4 alert shrink-0 py-2 text-sm alert-success">
-					{m.music_importSummary({
-						added: job.summary.added,
-						existing: job.summary.existing,
-						failed: job.summary.failed
-					})}
+				<div class="mt-4 space-y-2">
+					<div class="alert shrink-0 py-2 text-sm alert-success">
+						{m.music_importSummary({
+							added: job.summary.added,
+							existing: job.summary.existing,
+							failed: job.summary.failed
+						})}
+					</div>
+					{#if job.mirror?.playlistId}
+						<p class="text-sm text-base-content/70" role="status">
+							{m.music_importSavedPlaylist({
+								added: job.mirror.added,
+								total: job.mirror.total
+							})}{#if job.mirror.missed.length > 0}
+								· {m.music_importSavedPlaylistMissed({ missed: job.mirror.missed.length })}{/if}
+						</p>
+					{:else if job.mirror}
+						<p class="text-sm text-base-content/70" role="status">
+							{m.music_importSavePlaylistEmpty()}
+						</p>
+					{:else if mirrorError}
+						<p class="text-sm text-error" role="alert">{mirrorError}</p>
+					{/if}
 				</div>
 			{/if}
 		</div>
@@ -801,6 +856,15 @@
 			<button class="btn btn-ghost btn-sm" onclick={onClose}>
 				{job.phase === 'done' || busy ? m.action_close() : m.action_cancel()}
 			</button>
+			{#if job.phase === 'done' && !job.mirror?.playlistId}
+				<button
+					class="btn btn-primary btn-sm"
+					disabled={savingPlaylist}
+					onclick={() => void savePlaylist()}
+				>
+					{savingPlaylist ? m.music_importSavingPlaylist() : m.music_importSavePlaylist()}
+				</button>
+			{/if}
 			{#if job.phase === 'ready'}
 				<button
 					class="btn btn-primary btn-sm"

@@ -45,7 +45,7 @@
 					{/if}
 				</div>
 				{#if actions}
-					<div class="flex shrink-0 items-center gap-2">
+					<div class="flex shrink-0 flex-wrap items-center gap-2">
 						{@render actions()}
 					</div>
 				{/if}
@@ -68,7 +68,7 @@
 				{/if}
 			</div>
 			{#if actions}
-				<div class="flex shrink-0 items-center gap-2">
+				<div class="flex shrink-0 flex-wrap items-center gap-2">
 					{@render actions()}
 				</div>
 			{/if}

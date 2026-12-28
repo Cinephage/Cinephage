@@ -703,20 +703,3 @@ export function getPersistentStatusTracker(config?: StatusTrackerConfig): Persis
 	}
 	return persistentTrackerInstance;
 }
-
-/**
- * Reset the singleton (for testing).
- */
-export function resetPersistentStatusTracker(): void {
-	if (persistentTrackerInstance) {
-		persistentTrackerInstance.shutdown().catch((error) => {
-			logger.warn(
-				{
-					err: error
-				},
-				'Error during status tracker shutdown'
-			);
-		});
-	}
-	persistentTrackerInstance = null;
-}

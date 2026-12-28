@@ -4,8 +4,9 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/svelte';
 import FiltersPage from '../../../routes/settings/library/filters/+page.svelte';
 import type { PageData } from '../../../routes/settings/library/filters/$types';
 
-const { updateTmdbFilters } = vi.hoisted(() => ({
-	updateTmdbFilters: vi.fn().mockResolvedValue({})
+const { updateTmdbFilters, updateLanguageSettings } = vi.hoisted(() => ({
+	updateTmdbFilters: vi.fn().mockResolvedValue({}),
+	updateLanguageSettings: vi.fn().mockResolvedValue({})
 }));
 
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
@@ -19,6 +20,10 @@ vi.mock('$app/state', () => ({
 
 vi.mock('#lib/api/settings.js', () => ({
 	updateTmdbFilters
+}));
+
+vi.mock('#lib/api/index.js', () => ({
+	updateLanguageSettings
 }));
 
 vi.mock('#lib/stores/toast.svelte.js', () => ({
@@ -39,7 +44,8 @@ function renderPage() {
 			{ id: 28, name: 'Action' },
 			{ id: 35, name: 'Comedy' }
 		],
-		tmdbConfigured: true
+		tmdbConfigured: true,
+		discoverOriginalFilter: null
 	} as unknown as PageData;
 	return render(FiltersPage, { props: { data } });
 }
@@ -58,7 +64,23 @@ describe('discovery filters page after the language/region fold', () => {
 
 		expect(container.querySelector('#language')).toBeNull();
 		expect(container.querySelector('#region')).toBeNull();
-		expect(container.querySelectorAll('select')).toHaveLength(0);
+		// The original-language filter moved here from the language settings form.
+		const selects = container.querySelectorAll('select');
+		expect(selects).toHaveLength(1);
+		expect(container.querySelector('#discover-original-filter')).toBe(selects[0]);
+	});
+
+	it('saves the original-language filter with the page', async () => {
+		renderPage();
+
+		const originalFilter = screen.getByLabelText(
+			/discover original-language filter/i
+		) as HTMLSelectElement;
+		await fireEvent.change(originalFilter, { target: { value: 'fr' } });
+		await fireEvent.click(screen.getByRole('button', { name: /save global filters/i }));
+
+		expect(updateLanguageSettings).toHaveBeenCalledWith({ discoverOriginalFilter: 'fr' });
+		expect(updateTmdbFilters).toHaveBeenCalledTimes(1);
 	});
 
 	it('keeps the adult, quality and genre filters editable', () => {

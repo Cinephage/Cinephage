@@ -72,7 +72,8 @@
 
 			const maybeError = 'error' in entry ? entry.error : undefined;
 			const maybePath = 'path' in entry ? entry.path : undefined;
-			const error = typeof maybeError === 'string' ? maybeError : 'Unknown error';
+			const error =
+				typeof maybeError === 'string' ? maybeError : m.activity_importJobsCardUnknownError();
 			const path = typeof maybePath === 'string' ? maybePath : undefined;
 			items.push({ error, path });
 		}

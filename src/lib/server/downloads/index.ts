@@ -11,7 +11,6 @@ export {
 
 export {
 	getCascadingSearchStrategy,
-	resetCascadingSearchStrategy,
 	CascadingSearchStrategy,
 	type EpisodeToSearch,
 	type SeriesData,

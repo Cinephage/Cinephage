@@ -6,14 +6,18 @@
 	import type { SetupCheck, SetupStep } from '#lib/setup/types.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import SetupStepHeader from './SetupStepHeader.svelte';
+	import SetupTelemetryQuestion from './SetupTelemetryQuestion.svelte';
 
 	interface Props {
+		/** No administrator has said yes or no to telemetry yet. */
+		askTelemetry: boolean;
+		onTelemetryAnswered: () => Promise<void>;
 		onBack: () => void;
 		onGoTo: (step: SetupStep) => void;
 		onFinish: (path?: string) => void;
 	}
 
-	let { onBack, onGoTo, onFinish }: Props = $props();
+	let { askTelemetry, onTelemetryAnswered, onBack, onGoTo, onFinish }: Props = $props();
 
 	const INDEXER_SETTINGS = '/settings/integrations/indexers';
 
@@ -114,6 +118,10 @@
 			</li>
 		{/each}
 	</ul>
+{/if}
+
+{#if askTelemetry}
+	<SetupTelemetryQuestion onAnswered={onTelemetryAnswered} />
 {/if}
 
 <footer class="flex flex-wrap items-center gap-2 border-t border-base-300 pt-4">

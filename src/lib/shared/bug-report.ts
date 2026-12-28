@@ -31,23 +31,6 @@ export const BUG_REPORT_AREAS = [
 export type BugReportArea = (typeof BUG_REPORT_AREAS)[number];
 
 /**
- * Labels as they appear on the GitHub issue form (bug_report.yml "Affected
- * Area" dropdown). The report is filed in English, so these are not localized.
- */
-export const BUG_REPORT_AREA_GITHUB_LABELS: Record<BugReportArea, string> = {
-	ui: 'UI/Frontend',
-	api: 'API/Backend',
-	indexers: 'Indexers/Search',
-	downloads: 'Download Clients',
-	library: 'Library Management',
-	subtitles: 'Subtitles',
-	monitoring: 'Monitoring/Scheduler',
-	database: 'Database',
-	deployment: 'Docker/Deployment',
-	other: 'Other'
-};
-
-/**
  * Log domains queried for each area when the user picks the "relevant" log
  * scope. `other` has no natural domain and falls back to recent errors.
  */

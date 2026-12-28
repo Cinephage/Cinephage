@@ -213,7 +213,11 @@
 							<p class="mt-1 text-xs text-warning">
 								{m.smartlists_settings_noWritableRootFolders({
 									mediaType:
-										mediaType === 'movie' ? 'movie' : mediaType === 'music' ? 'Music' : 'TV'
+										mediaType === 'movie'
+											? m.common_movie()
+											: mediaType === 'music'
+												? m.nav_music()
+												: m.settings_general_tv()
 								})}
 							</p>
 						{/if}

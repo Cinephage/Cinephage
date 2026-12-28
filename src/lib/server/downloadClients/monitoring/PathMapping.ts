@@ -16,16 +16,6 @@ import { createChildLogger } from '#lib/logging/index.js';
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
 /**
- * Path mapping configuration for a download client
- */
-export interface PathMappingConfig {
-	/** The local path where files actually exist (what Cinephage sees) */
-	localPath: string;
-	/** The path reported by the client (optional, auto-detected if not set) */
-	remotePath?: string;
-}
-
-/**
  * Result of path mapping operation
  */
 export interface PathMappingResult {

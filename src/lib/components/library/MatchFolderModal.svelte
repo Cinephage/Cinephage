@@ -164,7 +164,7 @@
 		<p class="truncate font-medium" title={folder.folderPath}>{folder.folderName}</p>
 		<p class="text-sm text-base-content/70">
 			{folder.fileCount === 1
-				? m.library_matchFolder_fileCount_one({ count: folder.fileCount })
+				? m.library_matchFolder_fileCount_one()
 				: m.library_matchFolder_fileCount_other({ count: folder.fileCount })} • {folder.mediaType ===
 			'movie'
 				? m.common_movie()
@@ -180,7 +180,7 @@
 					<TmdbImage
 						path={selectedMedia.poster_path}
 						size="w92"
-						alt={selectedMedia.title || selectedMedia.name || 'Media poster'}
+						alt={selectedMedia.title || selectedMedia.name || m.common_mediaPoster()}
 						class="h-16 w-12 rounded object-cover"
 					/>
 				{:else}
@@ -332,12 +332,7 @@
 			</div>
 		{:else if !search.searching}
 			<p class="mt-4 py-8 text-center text-base-content/50">
-				{m.library_matchFolder_searchHint({
-					type:
-						searchType === 'movie'
-							? m.common_movie().toLowerCase()
-							: m.common_tvShow().toLowerCase()
-				})}
+				{m.library_matchFolder_searchHint()}
 			</p>
 		{/if}
 	{/if}
