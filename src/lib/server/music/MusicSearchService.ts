@@ -254,10 +254,14 @@ export function trackRelevance(
 	trackTitle: string,
 	albumTitle: string
 ): number {
-	// The two names share a line so that both are spelled the same way.
+	// The two names are spelled as one text so that both are spelled the same way.
+	// A title may hold any character, so they are cut apart by counting the NULs.
+	const trackParts = trackTitle.split('\0').length;
 	return Math.max(
-		...compareSpellings(`${trackTitle}\n${albumTitle}`, releaseTitle).map(([names, release]) => {
-			const [track, album] = names.split('\n');
+		...compareSpellings(`${trackTitle}\0${albumTitle}`, releaseTitle).map(([names, release]) => {
+			const parts = names.split('\0');
+			const track = parts.slice(0, trackParts).join('\0');
+			const album = parts.slice(trackParts).join('\0');
 			return trackRelevanceAsWritten(release, track, album);
 		})
 	);

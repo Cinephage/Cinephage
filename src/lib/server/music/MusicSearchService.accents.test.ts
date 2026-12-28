@@ -147,6 +147,25 @@ describe('relevance with special letters', () => {
 		expect(albumRelevance('Zoe - Harbour', 'Götterlaterne')).toBeLessThan(0.5);
 		expect(trackRelevance('Zoe - Harbour', 'Götterlaterne', 'Été')).toBeLessThan(0.5);
 	});
+
+	it.each(['First\nLight', 'First\0Light'])(
+		'keeps the track title %j apart from the album name',
+		(track) => {
+			const release = 'Example Artist - Glass Harbour';
+
+			expect(trackRelevance(release, track, 'Glass Harbour')).toBe(0.9);
+		}
+	);
+
+	it('reads a track title and an album name that hold a NUL whole', () => {
+		const release = 'Example Artist - First Light';
+
+		expect(trackRelevance(release, 'First\0Light', 'Unrelated')).toBe(1);
+		expect(trackRelevance(release, 'Unrelated', 'First\0Light')).toBe(0.9);
+		// Half of either name is not the name.
+		expect(trackRelevance('Example Artist - First', 'First\0Light', 'Unrelated')).toBeLessThan(0.5);
+		expect(trackRelevance('Example Artist - First', 'Unrelated', 'First\0Light')).toBeLessThan(0.5);
+	});
 });
 
 describe('lists for a name with special letters', () => {

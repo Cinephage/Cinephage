@@ -100,6 +100,23 @@ describe('searchAddedAlbums', () => {
 	});
 });
 
+describe('autoSearchAlbum for a short accented artist name', () => {
+	// Every piece of the name as written is shorter than a word to look for.
+	const album = { id: 'album-2', title: 'Rúna', artistName: 'Nyöra' };
+
+	it('leaves another act with the plain album name and takes the named artist', async () => {
+		searchForAlbum.mockResolvedValue({
+			candidates: [candidate('Other Ensemble - Runa FLAC'), candidate('Nyöra - Rúna MP3')]
+		});
+
+		await autoSearchAlbum(album);
+
+		expect(grabAlbum.mock.calls.map((call) => call[1])).toEqual([
+			expect.objectContaining({ candidate: candidate('Nyöra - Rúna MP3') })
+		]);
+	});
+});
+
 describe('releaseMatchesAlbum with special letters', () => {
 	it.each([
 		['the accented release', 'Café Lanterne', 'Zoé Quillmoor - Café Lanterne 2020'],
@@ -163,6 +180,114 @@ describe('releaseMatchesAlbum with special letters', () => {
 		expect(releaseMatchesAlbum('Glass Harbour', 'Example Artist - Glass Harbour', 'Zyë')).toBe(
 			true
 		);
+	});
+
+	it.each([
+		['Nyöra', 'Glass Harbour', 'Glass Harbour FLAC'],
+		['Nyöra', 'Rúna', 'Other Ensemble - Rúna'],
+		['The Paper Lanterns', 'Rúna', 'The Others - Rúna']
+	])(
+		'keeps taking for %s and the album %s the release "%s", as written',
+		(artist, album, release) => {
+			expect(releaseMatchesAlbum(album, release, artist)).toBe(true);
+		}
+	);
+
+	it.each([
+		['Nyöra', 'Nyora - Runa'],
+		['Nyöra', 'Nyoera - Runa'],
+		['Paper Lanterns', 'Paper Lanterns - Runa'],
+		['The Paper Lanterns', 'Paper Lanterns - Runa'],
+		['Salt and Cedar', 'Salt & Cedar - Runa'],
+		['Zyë', 'Zye - Runa'],
+		// Every letter of the name is one with an accent.
+		['Éöü', 'Eou - Runa']
+	])('takes another spelling of the album when %s is named whole: "%s"', (artist, release) => {
+		expect(releaseMatchesAlbum('Rúna', release, artist)).toBe(true);
+	});
+
+	it.each([
+		['Nyöra', 'Other Ensemble - Runa'],
+		['Nyöra', 'Ny.ra - Runa'],
+		['Paper Lanterns', 'Paper Tigers - Runa'],
+		['The Paper Lanterns', 'The Others - Runa'],
+		['Salt and Cedar', 'Salt and Others - Runa'],
+		// Nothing is left of the name without "the".
+		['The The', 'The The - Runa'],
+		// A name of one or two letters is a common word somewhere in a release.
+		['Bo', 'Bo - Runa'],
+		['Tø', 'To - Runa'],
+		['Éé', 'Ee - Runa'],
+		// A syllable is one letter, though Unicode can take it apart into several.
+		['Q 별', 'Q 별 - Runa'],
+		['Dé', 'Autre Ensemble - Runa de Mer'],
+		['The Wé', 'Other Ensemble - Runa We Are'],
+		['Nyöra', 'Bonfire - Runa'],
+		['Zo', 'Zoë - Runa'],
+		['É', 'É - Runa'],
+		['Éé', 'Other Ensemble - Runa'],
+		['Берег', 'Other Ensemble - Runa']
+	])('refuses another spelling of the album for %s: "%s"', (artist, release) => {
+		expect(releaseMatchesAlbum('Rúna', release, artist)).toBe(false);
+	});
+
+	it.each([
+		['Vélmar', 'Vélmar', 'Other Ensemble - Velmar'],
+		['Vérin', 'Glass Vérin', 'Other Ensemble - Glass Verin'],
+		['Берег', 'Тихий Берег', 'Другой Ансамбль - Тихий Берег']
+	])('does not read the album %2$s as naming the artist %1$s: "%3$s"', (artist, album, release) => {
+		expect(releaseMatchesAlbum(album, release, artist)).toBe(false);
+	});
+
+	it.each([
+		['Vélmar', 'Vélmar', 'Velmar - Velmar'],
+		['Vérin', 'Glass Vérin', 'Verin - Glass Verin']
+	])(
+		'takes %3$s for %1$s, which names the artist apart from the album',
+		(artist, album, release) => {
+			expect(releaseMatchesAlbum(album, release, artist)).toBe(true);
+		}
+	);
+
+	it.each([
+		['Rúna Vol. 1', 'Nyora - Runa Vol. 3'],
+		['Rúna 2', 'Nyora - Runa 3'],
+		['Rúna 2000', 'Nyora - Runa 1999']
+	])('asks another spelling for every number of %s: "%s"', (album, release) => {
+		expect(releaseMatchesAlbum(album, release, 'Nyöra')).toBe(false);
+		expect(releaseMatchesAlbum(album, `Nyora - ${album.replace('ú', 'u')}`, 'Nyöra')).toBe(true);
+	});
+
+	it('asks the check as written for no single letter of the album', () => {
+		expect(releaseMatchesAlbum('A Harbour', 'Lanterns - Harbour', 'Paper Lanterns')).toBe(true);
+	});
+
+	it.each([
+		['Берег', 'Rúna', 'Берег - Runa'],
+		['青い海', 'Rúna', '青い海 - Runa'],
+		['Nyöra', 'Тихий Берег', 'Nyora - Тихий Берег'],
+		['Nyöra', 'Край света', 'Nyora - Краи света'],
+		['Nyöra', 'Тихий Берег 2', 'Nyora - Тихий Берег 2']
+	])('gives %s and the album %s no other spelling: "%s"', (artist, album, release) => {
+		// Without Latin letters or digits there is only the check as written.
+		expect(releaseMatchesAlbum(album, release, artist)).toBe(false);
+	});
+
+	it('asks every word of a title or name that mixes scripts', () => {
+		const album = 'Тихий Берег Live';
+
+		expect(releaseMatchesAlbum(album, `Baerquill - ${album}`, 'Bärquill')).toBe(true);
+		expect(releaseMatchesAlbum(album, 'Baerquill - Live', 'Bärquill')).toBe(false);
+		// Split at its vowel signs the name would be found in two separate letters.
+		expect(releaseMatchesAlbum('Rúna', 'क मत Band - Runa', 'कीमत Band')).toBe(false);
+		expect(releaseMatchesAlbum('Rúna', 'कीमत Band - Runa', 'कीमत Band')).toBe(true);
+	});
+
+	it('asks another spelling for the album words the check as written asks for', () => {
+		expect(releaseMatchesAlbum('A Rúna', 'Nyora - Runa', 'Nyöra')).toBe(true);
+		expect(releaseMatchesAlbum('Rúna Søl', 'Nyora - Runa', 'Nyöra')).toBe(false);
+		// No word is left of this album to look for.
+		expect(releaseMatchesAlbum('É', 'Nyora - E', 'Nyöra')).toBe(false);
 	});
 
 	it('does not match an album title in a non-Latin script', () => {

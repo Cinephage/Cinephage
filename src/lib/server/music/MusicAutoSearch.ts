@@ -14,7 +14,7 @@ import type { AlbumSummary } from '#lib/server/music/MusicAlbumService.js';
 import { recordRejectedMusicReleases } from './music-reports.js';
 import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
-import { compareSpellings } from '#lib/server/music/name-spellings.js';
+import { compareSpellings, foldLetters } from '#lib/server/music/name-spellings.js';
 import { isMusicUpgrade } from '#lib/server/music/album-quality.js';
 import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
 
@@ -41,27 +41,83 @@ function normalize(text: string): string {
 		.trim();
 }
 
-/** True when every meaningful album-title token appears in the release title. */
+/**
+ * The check on both titles as written: every meaningful album-title token, and
+ * one longer word of the artist's name if it has any.
+ */
+function matchesAsWritten(albumTitle: string, releaseTitle: string, artistName?: string): boolean {
+	const tokens = normalize(albumTitle)
+		.split(' ')
+		.filter((token) => token.length >= 2);
+	if (tokens.length === 0) return false;
+	const haystack = new Set(normalize(releaseTitle).split(' '));
+	if (!tokens.every((token) => haystack.has(token))) return false;
+	if (artistName) {
+		const artistTokens = normalize(artistName)
+			.split(' ')
+			.filter((token) => token.length >= 3);
+		if (artistTokens.length > 0 && !artistTokens.some((token) => haystack.has(token))) return false;
+	}
+	return true;
+}
+
+/** Whole words in any script, accents aside, so that no name is cut at its special letters. */
+function wholeWords(text: string): string[] {
+	return (
+		foldLetters(text)
+			.normalize('NFC')
+			.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+	);
+}
+
+/** The words the check as written would read in the text without its accents. */
+function latinWords(text: string): string[] {
+	return normalize(foldLetters(text)).split(' ').filter(Boolean);
+}
+
+/**
+ * The check in the other spellings. A new spelling can make another act's
+ * release look right, so it takes every word of the artist's name.
+ */
+function matchesOtherSpelling(
+	albumTitle: string,
+	releaseTitle: string,
+	artistName: string
+): boolean {
+	// The other spellings are of Latin letters: a name or title without any has none.
+	if (latinWords(artistName).length === 0) return false;
+	const artists = compareSpellings(artistName, releaseTitle).map(([spelling]) =>
+		wholeWords(spelling).filter((word) => word !== 'the' && word !== 'and')
+	);
+	// One or two letters are a common word somewhere, so finding them proves nothing.
+	// The first spelling is the name without its accents.
+	if (artists[0].join('').length < 3) return false;
+
+	const release = wholeWords(releaseTitle);
+	return compareSpellings(albumTitle, releaseTitle).some(([spelling]) => {
+		if (!latinWords(spelling).some((word) => word.length >= 2)) return false;
+		// A single digit tells one volume from another.
+		const album = wholeWords(spelling).filter((word) => word.length >= 2 || /\p{N}/u.test(word));
+		if (!album.every((word) => release.includes(word))) return false;
+		// A word that names the album does not also name the artist.
+		const rest = [...release];
+		for (const word of album) {
+			const at = rest.indexOf(word);
+			if (at >= 0) rest.splice(at, 1);
+		}
+		return artists.some((words) => words.every((word) => rest.includes(word)));
+	});
+}
+
+/** True when the release title carries this album, as written or in another spelling. */
 export function releaseMatchesAlbum(
 	albumTitle: string,
 	releaseTitle: string,
 	artistName?: string
 ): boolean {
-	const albumFound = compareSpellings(albumTitle, releaseTitle).some(([album, release]) => {
-		const tokens = normalize(album)
-			.split(' ')
-			.filter((token) => token.length >= 2);
-		const haystack = new Set(normalize(release).split(' '));
-		return tokens.length > 0 && tokens.every((token) => haystack.has(token));
-	});
-	if (!albumFound || !artistName) return albumFound;
-	return compareSpellings(artistName, releaseTitle).some(([artist, release]) => {
-		const artistTokens = normalize(artist)
-			.split(' ')
-			.filter((token) => token.length >= 3);
-		const haystack = new Set(normalize(release).split(' '));
-		return artistTokens.length === 0 || artistTokens.some((token) => haystack.has(token));
-	});
+	if (matchesAsWritten(albumTitle, releaseTitle, artistName)) return true;
+	if (!artistName) return false;
+	return matchesOtherSpelling(albumTitle, releaseTitle, artistName);
 }
 
 /**
