@@ -14,7 +14,12 @@ import {
 	series,
 	user
 } from '#lib/server/db/schema.js';
-import { getPlaybackProgress, playbackFileExists, savePlaybackProgress } from './progress.js';
+import {
+	clearPlaybackProgress,
+	getPlaybackProgress,
+	playbackFileExists,
+	savePlaybackProgress
+} from './progress.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -184,6 +189,31 @@ describe('playback progress store', () => {
 		expect(await playbackFileExists('episode', EPISODE_FILE_ID)).toBe(true);
 		expect(await playbackFileExists('movie', EPISODE_FILE_ID)).toBe(false);
 		expect(await playbackFileExists('episode', 'nope')).toBe(false);
+	});
+
+	it('clears only the requested user, kind and file', async () => {
+		await testDb.db.insert(user).values({
+			id: 'someone-else',
+			email: 'other@example.com',
+			username: 'other',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString()
+		});
+		await savePlaybackProgress(USER_ID, {
+			kind: 'movie',
+			fileId: MOVIE_FILE_ID,
+			positionSec: 300,
+			durationSec: 3600
+		});
+		await savePlaybackProgress('someone-else', {
+			kind: 'movie',
+			fileId: MOVIE_FILE_ID,
+			positionSec: 300,
+			durationSec: 3600
+		});
+		await clearPlaybackProgress(USER_ID, 'movie', MOVIE_FILE_ID);
+		expect(await getPlaybackProgress(USER_ID, 'movie', MOVIE_FILE_ID)).toBeNull();
+		expect(await getPlaybackProgress('someone-else', 'movie', MOVIE_FILE_ID)).not.toBeNull();
 	});
 });
 

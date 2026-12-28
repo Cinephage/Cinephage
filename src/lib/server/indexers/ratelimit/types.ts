@@ -24,16 +24,3 @@ export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
 	periodMs: 60_000,
 	burst: 2
 };
-
-/** Convert from YAML format (seconds) to internal format (ms) */
-export function fromYamlRateLimit(yaml: {
-	requests: number;
-	period: number;
-	burst?: number;
-}): RateLimitConfig {
-	return {
-		requests: yaml.requests,
-		periodMs: yaml.period * 1000,
-		burst: yaml.burst
-	};
-}

@@ -180,7 +180,7 @@
 							e.preventDefault();
 							movieExpanded = true;
 						}}
-						aria-label="Show full stats"
+						aria-label={m.dashboard_showFullStats()}
 					>
 						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
 					</button>
@@ -191,7 +191,7 @@
 							e.preventDefault();
 							movieExpanded = false;
 						}}
-						aria-label="Collapse stats"
+						aria-label={m.dashboard_collapseStats()}
 					>
 						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
 					</button>
@@ -237,7 +237,7 @@
 							e.preventDefault();
 							episodeExpanded = true;
 						}}
-						aria-label="Show full stats"
+						aria-label={m.dashboard_showFullStats()}
 					>
 						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
 					</button>
@@ -248,7 +248,7 @@
 							e.preventDefault();
 							episodeExpanded = false;
 						}}
-						aria-label="Collapse stats"
+						aria-label={m.dashboard_collapseStats()}
 					>
 						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
 					</button>
@@ -415,7 +415,7 @@
 				<span class="text-xl font-bold whitespace-nowrap">
 					{formatBytes(stats.storage.totalBytes)}
 				</span>
-				<span class="text-sm text-base-content/60">Storage</span>
+				<span class="text-sm text-base-content/60">{m.dashboard_stats_storage()}</span>
 			</div>
 			<div class="relative flex min-w-0 items-start">
 				<span
@@ -466,7 +466,7 @@
 							e.preventDefault();
 							storageExpanded = true;
 						}}
-						aria-label="Show full storage breakdown"
+						aria-label={m.dashboard_showStorage()}
 					>
 						<ChevronDown class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
 					</button>
@@ -477,7 +477,7 @@
 							e.preventDefault();
 							storageExpanded = false;
 						}}
-						aria-label="Collapse storage breakdown"
+						aria-label={m.dashboard_collapseStorage()}
 					>
 						<ChevronUp class="h-3.5 w-3.5 sm:h-3 sm:w-3" />
 					</button>

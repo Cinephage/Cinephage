@@ -230,11 +230,6 @@ interface HandshakeResponse {
 	random?: string;
 }
 
-interface _ProfileAuthResponse {
-	id?: string;
-	fname?: string;
-}
-
 interface GenresResponse {
 	id: string;
 	title: string;
@@ -289,69 +284,10 @@ interface EpgProgramData {
 }
 
 /**
- * Retry configuration
- */
-interface RetryConfig {
-	maxRetries: number;
-	baseDelay: number;
-	maxDelay: number;
-}
-
-const DEFAULT_RETRY_CONFIG: RetryConfig = {
-	maxRetries: 3,
-	baseDelay: 1000,
-	maxDelay: 10000
-};
-
-/**
  * Generate a random 32-character hex token
  */
 function generateToken(): string {
 	return randomBytes(16).toString('hex').toUpperCase();
-}
-
-/**
- * Retry with exponential backoff.
- * Automatically skips retries for non-retryable StalkerProtocolError instances.
- * An optional `shouldRetry` predicate can further control retry behavior.
- */
-async function _retryWithBackoff<T>(
-	fn: () => Promise<T>,
-	config: RetryConfig = DEFAULT_RETRY_CONFIG,
-	shouldRetry?: (error: Error) => boolean
-): Promise<T> {
-	let lastError: Error | null = null;
-
-	for (let attempt = 0; attempt < config.maxRetries; attempt++) {
-		try {
-			return await fn();
-		} catch (error) {
-			lastError = error instanceof Error ? error : new Error(String(error));
-
-			// Non-retryable Stalker protocol errors (458 blocked, 462 token used, etc.)
-			if (lastError instanceof StalkerProtocolError && !lastError.retryable) {
-				throw lastError;
-			}
-
-			// Custom retry predicate
-			if (shouldRetry && !shouldRetry(lastError)) {
-				throw lastError;
-			}
-
-			if (attempt < config.maxRetries - 1) {
-				const delay = Math.min(config.baseDelay * Math.pow(2, attempt), config.maxDelay);
-				logger.debug(
-					{
-						error: lastError.message
-					},
-					`[StalkerPortal] Attempt ${attempt + 1} failed, retrying in ${delay}ms`
-				);
-				await new Promise((resolve) => setTimeout(resolve, delay));
-			}
-		}
-	}
-
-	throw lastError;
 }
 
 export class StalkerPortalClient {
@@ -1383,11 +1319,4 @@ export class StalkerPortalClient {
 			return { success: false, error: message };
 		}
 	}
-}
-
-/**
- * Create a new Stalker Portal client instance
- */
-export function createStalkerClient(config: StalkerPortalConfig): StalkerPortalClient {
-	return new StalkerPortalClient(config);
 }

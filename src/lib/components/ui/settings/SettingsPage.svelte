@@ -1,9 +1,11 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowLeft } from '@lucide/svelte';
+	import { ArrowLeft, ChevronRight } from '@lucide/svelte';
+	import { page } from '$app/state';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
+	import { adminCrumbs } from '#lib/components/settings/admin-ia.js';
 
 	interface Props {
 		/** Page title */
@@ -31,10 +33,27 @@
 		showNotificationBell = false,
 		children
 	}: Props = $props();
+
+	const crumbs = $derived(adminCrumbs(page.url.pathname));
 </script>
 
 <div class="w-full p-3 sm:p-4">
-	{#if backHref}
+	{#if crumbs.length > 0}
+		<nav class="mb-2 flex flex-wrap items-center gap-1 text-sm text-base-content/60">
+			{#each crumbs as crumb, index (index)}
+				{#if index > 0}
+					<ChevronRight class="h-3.5 w-3.5 text-base-content/30" />
+				{/if}
+				{#if crumb.href && index < crumbs.length - 1}
+					<a class="link link-hover" href={resolvePath(crumb.href)}>{crumb.label}</a>
+				{:else}
+					<span class={index === crumbs.length - 1 ? 'font-medium text-base-content/80' : ''}>
+						{crumb.label}
+					</span>
+				{/if}
+			{/each}
+		</nav>
+	{:else if backHref}
 		<a href={resolvePath(backHref)} class="btn mb-2 gap-1.5 btn-ghost text-base-content/60 btn-sm">
 			<ArrowLeft class="h-4 w-4" />
 			{m.library_backTo({ name: backLabel ?? title })}

@@ -332,7 +332,7 @@
 			<div class="mb-4 alert alert-error">
 				<AlertCircle class="h-5 w-5" />
 				<div>
-					<div class="font-medium">Failed to save</div>
+					<div class="font-medium">{m.common_failedToSave()}</div>
 					<div class="text-sm opacity-80">{error}</div>
 				</div>
 			</div>
@@ -459,7 +459,7 @@
 					bind:value={epgId}
 					placeholder={m.livetv_channelEditModal_epgIdPlaceholder()}
 				/>
-				<p class="mt-1 text-xs text-base-content/50">Match with external EPG guide data</p>
+				<p class="mt-1 text-xs text-base-content/50">{m.livetv_channelEditModal_matchHint()}</p>
 			</div>
 
 			<div>
@@ -487,7 +487,7 @@
 							type="button"
 							class="btn btn-ghost text-error btn-xs"
 							onclick={clearEpgSource}
-							title="Remove"
+							title={m.action_remove()}
 						>
 							<X class="h-4 w-4" />
 						</button>
@@ -504,7 +504,7 @@
 							type="button"
 							class="btn btn-ghost text-error btn-xs"
 							onclick={clearEpgSource}
-							title="Remove"
+							title={m.action_remove()}
 						>
 							<X class="h-4 w-4" />
 						</button>
@@ -519,7 +519,9 @@
 						{m.livetv_channelEditModal_selectEpgSource()}
 					</button>
 				{/if}
-				<p class="mt-1 text-xs text-base-content/50">Use EPG from another channel</p>
+				<p class="mt-1 text-xs text-base-content/50">
+					{m.livetv_channelEditModal_otherChannelHint()}
+				</p>
 			</div>
 		</div>
 
@@ -558,7 +560,7 @@
 		<div class="modal-action mt-4">
 			{#if onDelete}
 				<button class="btn mr-auto btn-outline btn-error btn-sm" onclick={onDelete}>
-					Delete
+					{m.common_delete()}
 				</button>
 			{/if}
 

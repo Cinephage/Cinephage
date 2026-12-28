@@ -295,7 +295,3 @@ export function getCinephageSettingsService(): CinephageSettingsService {
 	}
 	return _instance;
 }
-
-export function resetCinephageSettingsService(): void {
-	_instance = null;
-}

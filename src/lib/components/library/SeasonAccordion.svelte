@@ -223,7 +223,7 @@
 
 	function getSeasonName(): string {
 		if (season.seasonNumber === 0) return m.library_seasonAccordion_specials();
-		return season.name || m.common_season({ number: season.seasonNumber });
+		return season.name || m.library_import_seasonNumber({ number: season.seasonNumber });
 	}
 
 	function handleSeasonMonitorToggle() {

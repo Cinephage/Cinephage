@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import * as m from '#lib/paraglide/messages.js';
 	import { updateTmdbFilters } from '#lib/api/settings.js';
+	import { updateLanguageSettings } from '#lib/api/index.js';
+	import { ALL_LANGUAGE_OPTIONS, getLanguageName } from '#lib/shared/languages.js';
 	import TmdbConfigRequired from '#lib/components/ui/TmdbConfigRequired.svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
@@ -22,6 +25,25 @@
 	// Comma-separated in the UI, an array in storage; kept as text so a half-typed
 	// entry is not rewritten while the user is still typing.
 	let titleLanguagesText = $state('');
+	let discoverOriginalFilter = $state('');
+
+	const discoverFilterOptions = $derived.by(() => {
+		const seen = new SvelteSet<string>();
+		const options: { value: string; label: string }[] = [];
+		for (const lang of ALL_LANGUAGE_OPTIONS) {
+			const base = lang.code.split('-')[0];
+			if (seen.has(base)) continue;
+			seen.add(base);
+			options.push({ value: base, label: lang.name });
+		}
+		if (discoverOriginalFilter && !options.some((o) => o.value === discoverOriginalFilter)) {
+			options.unshift({
+				value: discoverOriginalFilter,
+				label: getLanguageName(discoverOriginalFilter)
+			});
+		}
+		return [{ value: '', label: m.settings_languages_noOriginalFilter() }, ...options];
+	});
 
 	function toggleExcludedGenre(genreId: number, checked: boolean) {
 		if (checked) {
@@ -43,6 +65,9 @@
 				.split(',')
 				.map((value) => value.trim().toLowerCase())
 				.filter((value) => value !== '');
+			if ((discoverOriginalFilter || null) !== (data.discoverOriginalFilter ?? null)) {
+				await updateLanguageSettings({ discoverOriginalFilter: discoverOriginalFilter || null });
+			}
 			await updateTmdbFilters({ ...filtersState, search_title_languages: languages });
 			toasts.success(m.settings_filters_updated());
 		} catch (error) {
@@ -55,6 +80,7 @@
 	$effect(() => {
 		filtersState = { ...data.filters };
 		titleLanguagesText = (data.filters.search_title_languages ?? []).join(', ');
+		discoverOriginalFilter = data.discoverOriginalFilter ?? '';
 	});
 </script>
 
@@ -82,6 +108,23 @@
 			</label>
 			<p class="pl-10 text-xs text-base-content/60">
 				{m.settings_filters_includeAdultHint()}
+			</p>
+		</div>
+		<div class="form-control mt-4 max-w-md">
+			<label class="label" for="discover-original-filter">
+				<span class="label-text">{m.settings_languages_discoverOriginalFilter()}</span>
+			</label>
+			<select
+				id="discover-original-filter"
+				class="select-bordered select w-full select-sm"
+				bind:value={discoverOriginalFilter}
+			>
+				{#each discoverFilterOptions as option (option.value)}
+					<option value={option.value}>{option.label}</option>
+				{/each}
+			</select>
+			<p class="mt-1 text-xs text-base-content/60">
+				{m.settings_languages_discoverOriginalFilterHint()}
 			</p>
 		</div>
 	</SettingsSection>

@@ -265,10 +265,10 @@
 				success: false,
 				error:
 					e instanceof ApiError
-						? getServerErrorMessage(e.response, 'Connection test failed')
+						? getServerErrorMessage(e.response, m.errors_connectionTest())
 						: e instanceof Error
 							? e.message
-							: 'Unknown error'
+							: m.activity_importJobsCardUnknownError()
 			};
 		}
 	}
@@ -295,9 +295,9 @@
 			closeModal();
 		} catch (error) {
 			if (error instanceof ApiError) {
-				saveError = getServerErrorMessage(error.response, 'Failed to save server');
+				saveError = getServerErrorMessage(error.response, m.errors_saveServer());
 			} else {
-				saveError = error instanceof Error ? error.message : 'An unexpected error occurred';
+				saveError = error instanceof Error ? error.message : m.login_unexpectedError();
 			}
 		} finally {
 			saving = false;
@@ -318,7 +318,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete server'
+					m.errors_deleteServer()
 				)
 			);
 		}
@@ -381,7 +381,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete server'
+					m.errors_deleteServer()
 				)
 			);
 		}
@@ -399,7 +399,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to update server state'
+					m.errors_serverState()
 				)
 			);
 		}
@@ -410,7 +410,7 @@
 		try {
 			const result = await testMediaBrowserNotification(server.id);
 			if (!result || !result.success) {
-				toasts.error(getServerErrorMessage(result, 'Connection test failed'));
+				toasts.error(getServerErrorMessage(result, m.errors_connectionTest()));
 			} else {
 				toasts.success(m.settings_integrations_connectionSuccessful());
 			}
@@ -422,7 +422,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Connection test failed'
+					m.errors_connectionTest()
 				)
 			);
 		} finally {
@@ -444,10 +444,10 @@
 		} catch (error) {
 			toasts.error(
 				error instanceof ApiError
-					? getServerErrorMessage(error.response, 'Failed to enable selected servers')
+					? getServerErrorMessage(error.response, m.errors_enableServers())
 					: error instanceof Error
 						? error.message
-						: 'Failed to enable selected servers'
+						: m.errors_enableServers()
 			);
 		} finally {
 			bulkLoading = false;
@@ -467,10 +467,10 @@
 		} catch (error) {
 			toasts.error(
 				error instanceof ApiError
-					? getServerErrorMessage(error.response, 'Failed to disable selected servers')
+					? getServerErrorMessage(error.response, m.errors_disableServers())
 					: error instanceof Error
 						? error.message
-						: 'Failed to disable selected servers'
+						: m.errors_disableServers()
 			);
 		} finally {
 			bulkLoading = false;
@@ -500,10 +500,10 @@
 		} catch (error) {
 			toasts.error(
 				error instanceof ApiError
-					? getServerErrorMessage(error.response, 'Failed to delete selected servers')
+					? getServerErrorMessage(error.response, m.errors_deleteServers())
 					: error instanceof Error
 						? error.message
-						: 'Failed to delete selected servers'
+						: m.errors_deleteServers()
 			);
 		} finally {
 			bulkLoading = false;
@@ -537,7 +537,7 @@
 				})
 			);
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to test selected servers');
+			toasts.error(error instanceof Error ? error.message : m.errors_testServers());
 		} finally {
 			bulkLoading = false;
 		}

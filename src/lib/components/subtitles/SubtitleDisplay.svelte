@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import SubtitleBadge from './SubtitleBadge.svelte';
 	import SubtitleSyncBadge from './SubtitleSyncBadge.svelte';
@@ -90,5 +91,5 @@
 		{/if}
 	</div>
 {:else}
-	<span class="text-xs text-base-content/40">No subtitles</span>
+	<span class="text-xs text-base-content/40">{m.settings_subtitles_noSubtitles()}</span>
 {/if}

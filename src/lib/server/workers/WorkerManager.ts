@@ -378,13 +378,5 @@ export function getWorkerManager(): WorkerManagerImpl {
 	return workerManagerInstance;
 }
 
-// Reset singleton (for testing)
-export function resetWorkerManager(): void {
-	if (workerManagerInstance) {
-		workerManagerInstance.shutdown();
-		workerManagerInstance = null;
-	}
-}
-
 // Backward-compatible export (prefer getWorkerManager())
 export const workerManager = getWorkerManager();

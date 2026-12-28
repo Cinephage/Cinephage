@@ -572,27 +572,6 @@ export function mapDeltasToCues(
 }
 
 /**
- * Quick constant-offset sync (convenience function).
- *
- * Parses, aligns with nosplit, applies offset, and returns the result.
- * Useful for simple cases where you just need a single offset.
- */
-export async function quickOffsetSync(
-	subtitlePath: string,
-	referencePath: string,
-	referenceType: 'video' | 'subtitle' = 'subtitle',
-	outputPath?: string
-): Promise<SyncResult> {
-	return syncSubtitles({
-		referenceType,
-		referencePath,
-		subtitlePath,
-		outputPath,
-		noSplits: true
-	});
-}
-
-/**
  * Downsample a span array by progressively merging close segments.
  *
  * Increases the merge gap until the span count is at or below `maxCount`.

@@ -107,12 +107,12 @@
 					results?: Array<ArtistHit | AlbumHit>;
 					error?: string;
 				};
-				if (!response.ok) throw new Error(body.error ?? 'Search failed');
+				if (!response.ok) throw new Error(body.error ?? m.discover_searchFailed());
 				if (id !== requestId) return;
 				results = body.results ?? [];
 			} catch (err) {
 				if (id !== requestId) return;
-				error = err instanceof Error ? err.message : 'Search failed';
+				error = err instanceof Error ? err.message : m.discover_searchFailed();
 				results = [];
 			} finally {
 				if (id === requestId) searching = false;
@@ -174,7 +174,7 @@
 			const body = (await response.json().catch(() => ({}))) as {
 				error?: string;
 			};
-			if (!response.ok) throw new Error(body.error ?? 'Could not change the match');
+			if (!response.ok) throw new Error(body.error ?? m.errors_changeMatch());
 
 			toasts.success(
 				kind === 'artist'
@@ -184,7 +184,7 @@
 			onSuccess();
 			onClose();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not change the match';
+			error = err instanceof Error ? err.message : m.errors_changeMatch();
 		} finally {
 			submitting = false;
 		}

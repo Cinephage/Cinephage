@@ -50,6 +50,8 @@ export interface MusicLibraryFilter {
 	release?: AlbumReleaseType;
 	/** Libraries whose albums are left out. */
 	hidden?: HiddenLibraries;
+	/** One artist's albums (the player's artist page). */
+	artistId?: string | null;
 }
 
 /**
@@ -98,6 +100,7 @@ export function albumFilter(
 ): SQL | undefined {
 	const conditions = [
 		options.libraryId ? inMusicLibrary(options.libraryId) : undefined,
+		options.artistId ? eq(albums.artistId, options.artistId) : undefined,
 		options.quality ? eq(effectiveProfileSql(defaultProfileId), options.quality) : undefined,
 		options.monitor === 'monitored'
 			? eq(albums.monitored, true)

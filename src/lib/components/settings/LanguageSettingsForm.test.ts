@@ -25,7 +25,6 @@ interface FormSettings {
 	defaultProfileId: string | null;
 	metadataLocale: string;
 	region: string;
-	discoverOriginalFilter: string | null;
 	unknownSubtitlePolicy: 'und' | 'assume-language';
 	assumedLanguage: string | null;
 	autoSyncSubtitles: boolean;
@@ -40,7 +39,6 @@ const baseSettings: FormSettings = {
 	defaultProfileId: 'p1',
 	metadataLocale: 'en-US',
 	region: 'US',
-	discoverOriginalFilter: null,
 	unknownSubtitlePolicy: 'und',
 	assumedLanguage: null,
 	autoSyncSubtitles: true,
@@ -96,11 +94,6 @@ describe('language settings form', () => {
 
 		const region = screen.getByRole('combobox', { name: /^region$/i }) as HTMLSelectElement;
 		expect(region.value).toBe('US');
-
-		const discoverFilter = screen.getByRole('combobox', {
-			name: /original-language filter/i
-		}) as HTMLSelectElement;
-		expect(discoverFilter.value).toBe('');
 
 		const preferOriginal = screen.getByRole('checkbox', {
 			name: /show original titles by default/i
@@ -253,7 +246,7 @@ describe('language settings form', () => {
 		renderForm();
 
 		expect(screen.getByRole('link', { name: /subtitle providers/i }).getAttribute('href')).toBe(
-			'/settings/integrations/subtitle-providers'
+			'/settings/library/languages?tab=providers'
 		);
 		expect(screen.queryByRole('link', { name: /language profiles/i })).toBeNull();
 		expect(screen.queryByRole('link', { name: /^naming$/i })).toBeNull();

@@ -58,13 +58,5 @@ export interface AssrtConfig {
 /** Supported languages */
 export const ASSRT_LANGUAGES = ['zh', 'zh-cn', 'zh-tw', 'en'];
 
-/** Language code mapping to Assrt codes */
-export const ASSRT_LANGUAGE_MAP: Record<string, string> = {
-	zh: 'chs',
-	'zh-cn': 'chs',
-	'zh-tw': 'cht',
-	en: 'eng'
-};
-
 /** API base URL */
 export const ASSRT_API_URL = 'https://api.assrt.net/v1';

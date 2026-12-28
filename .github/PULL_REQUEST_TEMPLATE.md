@@ -52,6 +52,7 @@
 - [ ] Svelte 5 runes used correctly (`$state`, `$derived`, `$effect`, `$props`)
 - [ ] No new warnings in console or build output
 - [ ] Documentation updated (if applicable)
+- [ ] If an AI agent helped: it followed [AGENTS.md](https://github.com/Cinephage/Cinephage/blob/dev/AGENTS.md), I read the whole diff, and the tool is: <!-- name -->
 
 ## Screenshots
 

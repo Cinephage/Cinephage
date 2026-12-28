@@ -27,7 +27,7 @@ export * from './url';
 export * from './settings';
 
 // Shared HTTP utilities (also available via ./utils)
-export { fetchWithTimeout, checkStreamAvailability, checkHlsAvailability } from './utils';
+export { fetchWithTimeout } from './utils';
 
 // Cinephage API playback services
 // Note: the legacy `streaming/cinephage-api/CinephageApiService` was moved to

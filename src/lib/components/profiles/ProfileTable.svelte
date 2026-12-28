@@ -25,7 +25,7 @@
 
 	// Format size limit display
 	function formatMovieSize(profile: ScoringProfile): string {
-		if (profile.id === 'streamer') return 'Auto';
+		if (profile.id === 'streamer') return m.activity_resolutionAuto();
 		const min = toNullableNumber(profile.movieMinSizeGb);
 		const max = toNullableNumber(profile.movieMaxSizeGb);
 		const formatValue = (value: number) => {
@@ -68,7 +68,7 @@
 	}
 
 	function formatEpisodeSize(profile: ScoringProfile): string {
-		if (profile.id === 'streamer') return 'Auto';
+		if (profile.id === 'streamer') return m.activity_resolutionAuto();
 		const min = toNullableNumber(profile.episodeMinSizeMb);
 		const max = toNullableNumber(profile.episodeMaxSizeMb);
 		const formatValue = (value: number) => {
@@ -126,8 +126,8 @@
 {#if profiles.length === 0}
 	<div class="py-12 text-center text-base-content/60">
 		<Sliders class="mx-auto mb-4 h-12 w-12 opacity-40" />
-		<p class="text-lg font-medium">No profiles configured</p>
-		<p class="mt-1 text-sm">Add a profile to manage quality preferences</p>
+		<p class="text-lg font-medium">{m.settings_integrations_profiles_emptyTitle()}</p>
+		<p class="mt-1 text-sm">{m.settings_integrations_profiles_emptyDescription()}</p>
 	</div>
 {:else}
 	<div class="space-y-3 sm:hidden">
@@ -157,7 +157,7 @@
 								<button
 									class="btn h-8 w-8 min-w-8 btn-ghost p-0 btn-xs"
 									onclick={() => onEdit(profile)}
-									title="Edit"
+									title={m.action_edit()}
 								>
 									<Settings class="h-4 w-4 flex-none" />
 								</button>
@@ -166,7 +166,7 @@
 								<button
 									class="btn h-8 w-8 min-w-8 btn-ghost p-0 text-error btn-xs"
 									onclick={() => onDelete(profile)}
-									title="Delete"
+									title={m.common_delete()}
 								>
 									<Trash2 class="h-4 w-4 flex-none" />
 								</button>
@@ -176,7 +176,7 @@
 
 					<div class="flex flex-wrap items-center gap-2">
 						<span class="badge {profile.isBuiltIn ? 'badge-ghost' : 'badge-outline badge-primary'}">
-							{profile.isBuiltIn ? 'Built-in' : 'Custom'}
+							{profile.isBuiltIn ? m.common_builtIn() : m.common_custom()}
 						</span>
 						{#if profile.allowedIndexerIds?.length}
 							<span class="badge gap-1 badge-outline">
@@ -187,7 +187,7 @@
 						{#if profile.isDefault}
 							<span class="badge gap-1 badge-success">
 								<Check class="h-3 w-3" />
-								Default
+								{m.common_default()}
 							</span>
 						{/if}
 					</div>
@@ -195,7 +195,7 @@
 					<div class="grid grid-cols-2 gap-3 text-sm">
 						<div>
 							<div class="text-xs tracking-wide text-base-content/50 uppercase">
-								{isMusic ? 'Tiers' : 'Movie Size'}
+								{isMusic ? m.profiles_tiers() : m.common_movieSize()}
 							</div>
 							<div class="font-mono">
 								{isMusic ? formatTierSummary(profile) : formatMovieSize(profile)}
@@ -203,7 +203,7 @@
 						</div>
 						<div>
 							<div class="text-xs tracking-wide text-base-content/50 uppercase">
-								{isMusic ? 'Album Size' : 'Episode Size'}
+								{isMusic ? m.profiles_albumSize() : m.common_episodeSize()}
 							</div>
 							<div class="font-mono">
 								{isMusic ? formatMusicSize(profile) : formatEpisodeSize(profile)}
@@ -215,10 +215,10 @@
 						<button
 							class="btn w-fit btn-ghost btn-xs"
 							onclick={() => onSetDefault(profile)}
-							title="Set as default"
+							title={m.settings_languages_setAsDefault()}
 						>
 							<Star class="h-3.5 w-3.5" />
-							Set as default
+							{m.settings_languages_setAsDefault()}
 						</button>
 					{/if}
 				</div>
@@ -230,30 +230,30 @@
 		<table class="table">
 			<thead>
 				<tr>
-					<th class="w-[40%]">Name</th>
-					<th>Type</th>
+					<th class="w-[40%]">{m.common_name()}</th>
+					<th>{m.common_type()}</th>
 					<th>
 						<div class="flex items-center gap-1">
 							{#if isMusic}
-								Tiers
+								{m.profiles_tiers()}
 							{:else}
 								<Film class="h-3.5 w-3.5" />
-								Movie Size
+								{m.common_movieSize()}
 							{/if}
 						</div>
 					</th>
 					<th>
 						<div class="flex items-center gap-1">
 							{#if isMusic}
-								Album Size
+								{m.profiles_albumSize()}
 							{:else}
 								<Tv class="h-3.5 w-3.5" />
-								Episode Size
+								{m.common_episodeSize()}
 							{/if}
 						</div>
 					</th>
-					<th>Default</th>
-					<th class="text-right">Actions</th>
+					<th>{m.common_default()}</th>
+					<th class="text-right">{m.common_actions()}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -288,7 +288,7 @@
 							<span
 								class="badge {profile.isBuiltIn ? 'badge-ghost' : 'badge-outline badge-primary'}"
 							>
-								{profile.isBuiltIn ? 'Built-in' : 'Custom'}
+								{profile.isBuiltIn ? m.common_builtIn() : m.common_custom()}
 							</span>
 						</td>
 						<td>
@@ -305,13 +305,13 @@
 							{#if profile.isDefault}
 								<span class="badge gap-1 badge-success">
 									<Check class="h-3 w-3" />
-									Yes
+									{m.common_yes()}
 								</span>
 							{:else}
 								<button
 									class="btn btn-ghost btn-xs"
 									onclick={() => onSetDefault(profile)}
-									title="Set as default"
+									title={m.settings_languages_setAsDefault()}
 								>
 									<Star class="h-3.5 w-3.5" />
 								</button>
@@ -320,7 +320,11 @@
 						<td>
 							<div class="flex justify-end gap-1">
 								{#if profile.id !== 'streamer'}
-									<button class="btn btn-ghost btn-sm" onclick={() => onEdit(profile)} title="Edit">
+									<button
+										class="btn btn-ghost btn-sm"
+										onclick={() => onEdit(profile)}
+										title={m.action_edit()}
+									>
 										<Settings class="h-4 w-4" />
 									</button>
 								{/if}
@@ -328,7 +332,7 @@
 									<button
 										class="btn btn-ghost text-error btn-sm"
 										onclick={() => onDelete(profile)}
-										title="Delete"
+										title={m.common_delete()}
 									>
 										<Trash2 class="h-4 w-4" />
 									</button>

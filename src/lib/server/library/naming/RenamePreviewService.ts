@@ -89,6 +89,7 @@ import type {
 	RenamePreviewResult,
 	RenameExecuteResult
 } from '#lib/library/naming/types.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 /**
  * Create an empty preview result
@@ -1208,9 +1209,7 @@ export class RenamePreviewService {
 			// touches the root folder itself. tryRemoveEmptyDir is a no-op on
 			// non-empty directories, so siblings in the same bucket are safe.
 			const oldParent = dirname(actualOldFolder);
-			const resolvedRoot = resolve(rootFolderPath);
-			const resolvedOldParent = resolve(oldParent);
-			if (resolvedOldParent !== resolvedRoot && resolvedOldParent.startsWith(resolvedRoot + '/')) {
+			if (relativeWithin(rootFolderPath, oldParent) !== null) {
 				await this.tryRemoveEmptyDir(oldParent);
 			}
 

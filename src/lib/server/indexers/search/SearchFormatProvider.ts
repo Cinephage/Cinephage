@@ -9,8 +9,7 @@
  * indexer capabilities or requested format types.
  */
 
-import type { TvSearchCriteria, SearchCriteria } from '../types';
-import { isTvSearch, isMovieSearch } from '../types';
+import type { TvSearchCriteria } from '../types';
 
 // =============================================================================
 // FORMAT TYPES
@@ -44,14 +43,6 @@ export interface SearchFormats {
 	/** Movie format preferences */
 	movie?: MovieFormatType[];
 }
-
-/**
- * Default search formats when indexer doesn't specify.
- */
-export const DEFAULT_SEARCH_FORMATS: Required<SearchFormats> = {
-	episode: ['standard'],
-	movie: ['standard']
-};
 
 /**
  * All episode formats for comprehensive search (fallback).
@@ -183,191 +174,9 @@ export function getEpisodeFormats(
 	return formats;
 }
 
-/**
- * Get the primary (first/preferred) episode format string.
- *
- * @param criteria - TV search criteria
- * @param formatTypes - Format types in order of preference
- * @returns The formatted string, or null if no format could be generated
- */
-export function getPrimaryEpisodeFormat(
-	criteria: TvSearchCriteria,
-	formatTypes: EpisodeFormatType[] = ['standard']
-): string | null {
-	const formats = getEpisodeFormats(criteria, formatTypes);
-	return formats.length > 0 ? formats[0].value : null;
-}
-
-// =============================================================================
-// MOVIE FORMAT GENERATION
-// =============================================================================
-
-/**
- * Movie format result.
- */
-export interface MovieFormat {
-	/** The formatted movie string */
-	value: string;
-	/** The format type used */
-	type: MovieFormatType;
-	/** The year (if applicable) */
-	year?: number;
-}
-
-/**
- * Generate movie format strings for the given criteria.
- *
- * @param title - Movie title
- * @param year - Release year (optional)
- * @param formatTypes - Format types to generate
- * @returns Array of movie format objects
- */
-export function getMovieFormats(
-	title: string,
-	year: number | undefined,
-	formatTypes: MovieFormatType[] = ['standard']
-): MovieFormat[] {
-	const formats: MovieFormat[] = [];
-
-	for (const type of formatTypes) {
-		switch (type) {
-			case 'standard':
-				if (year) {
-					formats.push({
-						value: `${title} ${year}`,
-						type,
-						year
-					});
-				} else {
-					formats.push({
-						value: title,
-						type
-					});
-				}
-				break;
-
-			case 'yearOnly':
-				if (year) {
-					formats.push({
-						value: String(year),
-						type,
-						year
-					});
-				}
-				break;
-
-			case 'noYear':
-				formats.push({
-					value: title,
-					type
-				});
-				break;
-		}
-	}
-
-	return formats;
-}
-
-// =============================================================================
-// COMBINED SEARCH STRING GENERATION
-// =============================================================================
-
-/**
- * Build a complete search query string from title and episode format.
- * This is the single source of truth for combining title + episode tokens.
- *
- * @param title - The show/movie title (clean, no episode tokens)
- * @param episodeFormat - The episode format string (e.g., "S01E05")
- * @returns Combined search string
- */
-export function buildSearchQuery(title: string, episodeFormat?: string | null): string {
-	if (episodeFormat) {
-		return `${title} ${episodeFormat}`;
-	}
-	return title;
-}
-
-/**
- * Build all search query variants for a TV search.
- * Combines each title with each episode format.
- *
- * @param titles - Array of title variants to search
- * @param criteria - TV search criteria
- * @param formatTypes - Episode format types to use
- * @param maxTitles - Maximum number of titles to use (default 3)
- * @returns Array of complete search query strings
- */
-export function buildTvSearchQueries(
-	titles: string[],
-	criteria: TvSearchCriteria,
-	formatTypes: EpisodeFormatType[] = ['standard'],
-	maxTitles: number = 3
-): string[] {
-	const queries: string[] = [];
-	const episodeFormats = getEpisodeFormats(criteria, formatTypes);
-	const limitedTitles = titles.slice(0, maxTitles);
-
-	for (const title of limitedTitles) {
-		if (episodeFormats.length > 0) {
-			for (const format of episodeFormats) {
-				queries.push(buildSearchQuery(title, format.value));
-			}
-		} else {
-			// No episode info, just use title
-			queries.push(title);
-		}
-	}
-
-	return queries;
-}
-
-/**
- * Build all search query variants for a movie search.
- *
- * @param titles - Array of title variants to search
- * @param year - Release year (optional)
- * @param formatTypes - Movie format types to use
- * @param maxTitles - Maximum number of titles to use (default 3)
- * @returns Array of complete search query strings
- */
-export function buildMovieSearchQueries(
-	titles: string[],
-	year: number | undefined,
-	formatTypes: MovieFormatType[] = ['standard'],
-	maxTitles: number = 3
-): string[] {
-	const queries: string[] = [];
-	const limitedTitles = titles.slice(0, maxTitles);
-
-	for (const title of limitedTitles) {
-		const movieFormats = getMovieFormats(title, year, formatTypes);
-		for (const format of movieFormats) {
-			if (!queries.includes(format.value)) {
-				queries.push(format.value);
-			}
-		}
-	}
-
-	return queries;
-}
-
 // =============================================================================
 // UTILITY FUNCTIONS
 // =============================================================================
-
-/**
- * Parse search formats from indexer capabilities or settings.
- * Falls back to defaults if not specified.
- *
- * @param formats - Optional search formats from indexer config
- * @returns Normalized search formats with defaults applied
- */
-export function normalizeSearchFormats(formats?: Partial<SearchFormats>): Required<SearchFormats> {
-	return {
-		episode: formats?.episode ?? DEFAULT_SEARCH_FORMATS.episode,
-		movie: formats?.movie ?? DEFAULT_SEARCH_FORMATS.movie
-	};
-}
 
 /**
  * Get the effective episode formats to use for an indexer.
@@ -392,32 +201,4 @@ export function getEffectiveEpisodeFormats(
 	}
 	// Fallback to all common formats for backwards compatibility
 	return useAllFormats ? ALL_EPISODE_FORMATS : ['standard'];
-}
-
-/**
- * Extract episode format information from search criteria.
- * Utility for components that need to work with episode data.
- */
-export function extractEpisodeInfo(
-	criteria: SearchCriteria
-): { season?: number; episode?: number } | null {
-	if (isTvSearch(criteria)) {
-		return {
-			season: criteria.season,
-			episode: criteria.episode
-		};
-	}
-	return null;
-}
-
-/**
- * Extract movie format information from search criteria.
- */
-export function extractMovieInfo(criteria: SearchCriteria): { year?: number } | null {
-	if (isMovieSearch(criteria)) {
-		return {
-			year: criteria.year
-		};
-	}
-	return null;
 }

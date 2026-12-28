@@ -90,7 +90,7 @@
 {#if rows.length === 0}
 	<div class="py-12 text-center text-base-content/60">
 		<EmptyIcon class="mx-auto mb-4 h-12 w-12 opacity-40" />
-		<p class="text-lg font-medium">No items found</p>
+		<p class="text-lg font-medium">{m.library_table_noItems()}</p>
 	</div>
 {:else}
 	<div class="space-y-3 lg:hidden">

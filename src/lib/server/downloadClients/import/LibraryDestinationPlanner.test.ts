@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { dirname } from 'node:path';
 import { NamingService } from '#lib/server/library/naming/NamingService.js';
 import { LibraryDestinationPlanner } from './LibraryDestinationPlanner';
 
@@ -63,11 +64,11 @@ describe('LibraryDestinationPlanner', () => {
 			releaseTitle: 'Show.S03E03.1080p.WEB.h264'
 		};
 
-		expect((await planner.planEpisode({ ...input, useSeasonFolders: true })).relativePath).toMatch(
-			/^Series 3\//
-		);
 		expect(
-			(await planner.planEpisode({ ...input, useSeasonFolders: false })).relativePath
-		).not.toContain('/');
+			dirname((await planner.planEpisode({ ...input, useSeasonFolders: true })).relativePath)
+		).toBe('Series 3');
+		expect(
+			dirname((await planner.planEpisode({ ...input, useSeasonFolders: false })).relativePath)
+		).toBe('.');
 	});
 });
