@@ -26,19 +26,7 @@ import {
 	stalledOrphanTracking,
 	deadDownloadSearches
 } from '#lib/server/db/schema.js';
-import {
-	eq,
-	and,
-	or,
-	inArray,
-	like,
-	not,
-	notInArray,
-	isNull,
-	isNotNull,
-	desc,
-	sql
-} from 'drizzle-orm';
+import { eq, and, or, inArray, not, notInArray, isNull, isNotNull, desc, sql } from 'drizzle-orm';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import type { DownloadClientProtocol } from '../DownloadClientManager';
 import { maxAttemptsMessage } from './import-attempts.js';
@@ -3971,18 +3959,14 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		// The search for another audio language (replaceFile) keeps to one a day:
 		// its download did not fail.
 		const isCounted = item.protocol === 'usenet' && !options.manual && !options.replaceFile;
-		if (!options.manual) {
-			const keys = targets.map((target) => target.key);
-			const recent = isCounted
-				? await this.usenetSearchesSpent(keys, item.id)
-				: await this.recentlySearched(keys);
-			targets = targets.filter((target) => !recent.has(target.key));
+		const keys = targets.map((target) => target.key);
+		if (options.manual) {
+			await this.rememberSearches(keys);
+		} else {
+			const reserved = this.reserveSearches(keys, isCounted ? item.id : null);
+			targets = targets.filter((target) => reserved.has(target.key));
 			if (targets.length === 0) return { blockedBy: RECENTLY_SEARCHED };
 		}
-		// The plain key as well: every other kind of search still sees this one.
-		await this.rememberSearches(
-			targets.flatMap(({ key }) => (isCounted ? [key, usenetSearchKey(key, item.id)] : [key]))
-		);
 		return { search: () => this.searchTargets(item.title, targets, options) };
 	}
 
@@ -4232,45 +4216,51 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		return new Date(Date.now() - DEAD_TORRENT_RESEARCH_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
 	}
 
-	/** Which of the keys were searched within the search window. */
-	private async recentlySearched(keys: string[]): Promise<Set<string>> {
-		if (keys.length === 0) return new Set();
-		const rows = await db
-			.select({ key: deadDownloadSearches.targetKey })
-			.from(deadDownloadSearches)
-			.where(
-				and(
-					inArray(deadDownloadSearches.targetKey, keys),
-					sql`${deadDownloadSearches.searchedAt} > ${this.researchWindowStart()}`
-				)
-			);
-		return new Set(rows.map((r) => r.key));
-	}
-
 	/**
-	 * Which of the keys may not be searched for this failed usenet download: the
-	 * budget of the search window is used up, or this queue item (a job the
-	 * client ran again) has had its search.
+	 * Take a search for each of the keys that may still be searched in the search
+	 * window, and return those keys. Reading what is left and taking it is one
+	 * transaction, without an await in between: several downloads can fail at the
+	 * same moment, and each must see what the others took.
+	 *
+	 * Usually a key has one search. For a failed usenet download (`queueItemId`)
+	 * it has USENET_RESEARCH_MAX_PER_ITEM, and that queue item, a job the client
+	 * ran again, never gets a second one.
 	 */
-	private async usenetSearchesSpent(keys: string[], queueItemId: string): Promise<Set<string>> {
-		const rows = await db
-			.select({ key: deadDownloadSearches.targetKey })
-			.from(deadDownloadSearches)
-			.where(
-				and(
-					like(deadDownloadSearches.targetKey, usenetSearchKey('%', '%')),
-					sql`${deadDownloadSearches.searchedAt} > ${this.researchWindowStart()}`
+	private reserveSearches(keys: string[], queueItemId: string | null): Set<string> {
+		return db.transaction((tx) => {
+			const searched = tx
+				.select({ key: deadDownloadSearches.targetKey })
+				.from(deadDownloadSearches)
+				.where(sql`${deadDownloadSearches.searchedAt} > ${this.researchWindowStart()}`)
+				.all()
+				.map((row) => row.key);
+			const free = new Set(
+				keys.filter((key) =>
+					queueItemId === null
+						? !searched.includes(key)
+						: !searched.includes(usenetSearchKey(key, queueItemId)) &&
+							searched.filter((row) => row.startsWith(usenetSearchKey(key, ''))).length <
+								USENET_RESEARCH_MAX_PER_ITEM
 				)
 			);
-		const searched = rows.map((row) => row.key);
-		return new Set(
-			keys.filter(
-				(key) =>
-					searched.includes(usenetSearchKey(key, queueItemId)) ||
-					searched.filter((row) => row.startsWith(usenetSearchKey(key, ''))).length >=
-						USENET_RESEARCH_MAX_PER_ITEM
-			)
-		);
+			const searchedAt = new Date().toISOString();
+			for (const key of free) {
+				// The plain key as well: every other kind of search still sees this one.
+				const taken = queueItemId === null ? [key] : [key, usenetSearchKey(key, queueItemId)];
+				for (const targetKey of taken) {
+					tx.insert(deadDownloadSearches)
+						.values({ targetKey, searchedAt })
+						.onConflictDoUpdate({ target: deadDownloadSearches.targetKey, set: { searchedAt } })
+						.run();
+				}
+			}
+			// Keep the table bounded: rows older than the search window are never
+			// read again.
+			tx.delete(deadDownloadSearches)
+				.where(sql`${deadDownloadSearches.searchedAt} < ${this.researchWindowStart()}`)
+				.run();
+			return free;
+		});
 	}
 
 	private async rememberSearches(keys: string[]): Promise<void> {

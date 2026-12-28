@@ -661,6 +661,26 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 		expect(searchForMovie).toHaveBeenCalledTimes(5);
 	});
 
+	it.each([
+		['usenet', 2, 3],
+		['torrent', 0, 1]
+	] as const)(
+		'keeps to the limit when several %s downloads fail at once',
+		async (protocol, earlier, limit) => {
+			const movieId = await insertMovie();
+			await failInARow(movieId, earlier, protocol);
+			await testDb.db.update(movies).set({ consecutiveFailureCount: 0 });
+
+			const jobs = [];
+			for (let i = 0; i < 3; i++) {
+				jobs.push(await insertQueueRow({ protocol, movieId, isAutomatic: true }));
+			}
+			const monitor = getDownloadMonitor();
+			await Promise.all(jobs.map((job) => monitor.researchAfterFailure(job, { manual: false })));
+			expect(searchForMovie).toHaveBeenCalledTimes(limit);
+		}
+	);
+
 	it('counts a usenet search as the one search of a dead torrent', async () => {
 		const movieId = await insertMovie();
 		await failInARow(movieId, 1, 'usenet');
