@@ -9,7 +9,11 @@ import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-he
 import * as schema from '#lib/server/db/schema.js';
 
 const testDb = createTestDb();
-const adapter = vi.hoisted(() => ({ inspect: vi.fn(), resolveFreshLink: vi.fn() }));
+const adapter = vi.hoisted(() => ({
+	provider: 'realdebrid',
+	inspect: vi.fn(),
+	resolveFreshLink: vi.fn()
+}));
 const clients = vi.hoisted(() => ({ select: vi.fn() }));
 const searchOnAdd = vi.hoisted(() => ({
 	searchForMovie: vi.fn(),
@@ -68,7 +72,8 @@ await import('#lib/server/library/searchOnAdd/index.js');
 const HASH = '0123456789abcdef0123456789abcdef01234567';
 /** What every adapter gives as its reason. */
 const REASON = 'Provider reported a terminal state.';
-const MESSAGE = `Provider item is in a terminal state: ${REASON}`;
+const inState = (detail: string) => `Provider item is in a terminal state: ${detail}`;
+const MESSAGE = inState('dead');
 
 /** The monitor's search runs in the background. */
 const researchDone = () =>
@@ -81,6 +86,7 @@ async function poll(service = new DebridPollService()) {
 
 const terminalItem = {
 	providerItemId: 'provider-1',
+	providerState: 'dead',
 	readiness: 'terminal',
 	terminalReason: REASON,
 	releaseFault: true,
@@ -201,6 +207,7 @@ beforeEach(() => {
 	// Not among the tables clearTestDb() empties
 	testDb.db.delete(schema.monitoringSettings).run();
 	vi.clearAllMocks();
+	adapter.provider = 'realdebrid';
 	clients.select.mockResolvedValue({ client: { id: 'client-1', name: 'Debrid' }, adapter });
 	searchOnAdd.searchForMovie.mockResolvedValue({ success: true });
 	searchOnAdd.searchBulkEpisodes.mockResolvedValue({ results: [], summary: { grabbed: 0 } });
@@ -821,6 +828,66 @@ describe('entry that is there before the provider gives up', () => {
 	});
 });
 
+describe('text of a debrid transfer the provider gave up on', () => {
+	async function failWith(provider: string, providerState: string) {
+		adapter.provider = provider;
+		addMovie();
+		addRow({ movieId: 'mo' });
+		adapter.inspect.mockResolvedValue({ ...terminalItem, providerState });
+
+		await poll();
+	}
+
+	it.each([
+		['realdebrid', 'magnet_error'],
+		['realdebrid', 'virus'],
+		['premiumize', 'error'],
+		['alldebrid', 'No peer after 30 minutes'],
+		['alldebrid', '7'],
+		['alldebrid', 'x'.repeat(50)]
+	])('names the state %s reported: %s', async (provider, state) => {
+		await failWith(provider, state);
+
+		expect(queueRow().errorMessage).toBe(inState(state));
+		expect(entries()).toMatchObject([{ message: inState(state) }]);
+	});
+
+	it.each([
+		// Debrid-Link has no state names, even where its text looks like one
+		['debridlink', 'No space left'],
+		['debridlink', 'downloading'],
+		['alldebrid', 'See https://debrid.invalid/f/abc123'],
+		['alldebrid', 'Example.Release.1080p.mkv'],
+		['alldebrid', '/downloads/Example Release'],
+		['alldebrid', 'x'.repeat(51)],
+		['alldebrid', ''],
+		['alldebrid', 'error:virus'],
+		['alldebrid', 'error-virus'],
+		['alldebrid', 'Upload\tfail'],
+		['alldebrid', 'Upload\nfail'],
+		['alldebrid', 'Upload fail\nSee https://debrid.invalid/f/abc123']
+	])('keeps the general reason for %s reporting "%s"', async (provider, state) => {
+		await failWith(provider, state);
+
+		expect(queueRow().errorMessage).toBe(inState(REASON));
+		expect(entries()).toMatchObject([{ message: inState(REASON) }]);
+	});
+
+	it('says unknown when there is neither a fitting state nor a reason', async () => {
+		addMovie();
+		addRow({ movieId: 'mo' });
+		adapter.inspect.mockResolvedValue({
+			...terminalItem,
+			providerState: '',
+			terminalReason: undefined
+		});
+
+		await poll();
+
+		expect(queueRow().errorMessage).toBe(inState('unknown'));
+	});
+});
+
 describe('debrid failure or wait that is not the fault of the release (controls)', () => {
 	const expectNothingListed = () => {
 		expect(entries()).toEqual([]);
@@ -834,7 +901,7 @@ describe('debrid failure or wait that is not the fault of the release (controls)
 
 		await poll();
 
-		expect(queueRow().errorMessage).toContain('Provider item is missing');
+		expect(queueRow().errorMessage).toBe('Provider item is missing: Item not found');
 		expect(queueRow().status).toBe('failed');
 		expectNothingListed();
 	});
@@ -900,16 +967,16 @@ describe('debrid failure or wait that is not the fault of the release (controls)
 	});
 
 	it.each([
-		['pending', 'downloading'],
-		['awaiting_selection', 'downloading']
-	])('does not blocklist a %s item', async (readiness, status) => {
+		['pending', 'downloading', 'Provider item is downloading'],
+		['awaiting_selection', 'downloading', 'Provider item awaiting selection']
+	])('does not blocklist a %s item', async (readiness, status, text) => {
 		addMovie();
 		addRow({ movieId: 'mo' });
 		adapter.inspect.mockResolvedValue({ providerItemId: 'provider-1', readiness, files: [] });
 
 		await poll();
 
-		expect(queueRow().status).toBe(status);
+		expect(queueRow()).toMatchObject({ status, errorMessage: text });
 		expectNothingListed();
 	});
 
@@ -940,7 +1007,10 @@ describe('debrid failure or wait that is not the fault of the release (controls)
 
 		await poll();
 
-		expect(queueRow().status).toBe('downloading');
+		expect(queueRow()).toMatchObject({
+			status: 'downloading',
+			errorMessage: 'Provider inspect failed: rate limited'
+		});
 		expectNothingListed();
 	});
 
