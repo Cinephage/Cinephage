@@ -2595,7 +2595,7 @@ export class ImportService extends EventEmitter {
 
 	/**
 	 * Look for another release after a proven mislabel, through the same gates
-	 * and limits as after a download that the client failed.
+	 * as after a download that the client failed, at most once a day.
 	 */
 	private async planRetry(
 		queueItem: typeof downloadQueue.$inferSelect,
@@ -2606,7 +2606,9 @@ export class ImportService extends EventEmitter {
 		try {
 			const plan = await downloadMonitor.planResearchAfterMislabel(
 				{
+					id: queueItem.id,
 					title: queueItem.title,
+					protocol: queueItem.protocol,
 					movieId: queueItem.movieId,
 					seriesId: queueItem.seriesId,
 					episodeIds: queueItem.episodeIds?.length

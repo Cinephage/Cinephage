@@ -74,6 +74,7 @@ import { activityStreamEvents } from '#lib/server/activity/ActivityStreamEvents.
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import {
 	DEAD_TORRENT_RESEARCH_WINDOW_HOURS,
+	USENET_RESEARCH_MAX_PER_ITEM,
 	STALLED_DOWNLOAD_DEFAULTS,
 	parseDeadTorrentSettings
 } from './stalledDownloadDefaults.js';
@@ -243,7 +244,7 @@ const TERMINAL_STATUSES: QueueStatus[] = [...TERMINAL_QUEUE_STATUSES];
 
 type ResearchItem = Pick<
 	typeof downloadQueue.$inferSelect,
-	'title' | 'movieId' | 'seriesId' | 'episodeIds'
+	'id' | 'title' | 'protocol' | 'movieId' | 'seriesId' | 'episodeIds'
 >;
 
 interface ResearchOptions {
@@ -257,6 +258,12 @@ type ResearchPlan = { blockedBy: string } | { search: () => Promise<void> };
 
 const RECENTLY_SEARCHED = `already searched again in the last ${DEAD_TORRENT_RESEARCH_WINDOW_HOURS} hours`;
 const AT_FAILURE_CAP = 'too many failed downloads in a row';
+
+/**
+ * The row in dead_download_searches that counts one search after a failed
+ * usenet download. Not the `#` of importRecoveryKey(): those are counted apart.
+ */
+const usenetSearchKey = (targetKey: string, queueItemId: string) => `${targetKey}@${queueItemId}`;
 
 /**
  * Post-import statuses - items that are imported but still visible in queue (seeding)
@@ -3872,7 +3879,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * Automatic (manual = false): at most once per movie/episode per
 	 * DEAD_TORRENT_RESEARCH_WINDOW_HOURS, only for monitored items that are not
 	 * auto-search paused and not at the failure cap, and not while automatic
-	 * search is paused globally.
+	 * search is paused globally. A usenet download has a budget of
+	 * USENET_RESEARCH_MAX_PER_ITEM searches in that window instead of one, and
+	 * the same queue item never uses it twice.
 	 * Manual (the queue's "Mark failed, blocklist and search"): always searches.
 	 *
 	 * Runs in the background: an indexer search can take a minute and must not
@@ -3942,12 +3951,17 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		const selection = await this.selectResearchTargets(item, options);
 		if ('blockedBy' in selection) return selection;
 		let { targets } = selection;
-		if (!options.manual) {
-			const recent = await this.recentlySearched(targets.map((target) => target.key));
-			targets = targets.filter((target) => !recent.has(target.key));
+		// The search for another audio language (replaceFile) keeps to one a day:
+		// its download did not fail.
+		const isCounted = item.protocol === 'usenet' && !options.manual && !options.replaceFile;
+		const keys = targets.map((target) => target.key);
+		if (options.manual) {
+			await this.rememberSearches(keys);
+		} else {
+			const reserved = this.reserveSearches(keys, isCounted ? item.id : null);
+			targets = targets.filter((target) => reserved.has(target.key));
 			if (targets.length === 0) return { blockedBy: RECENTLY_SEARCHED };
 		}
-		await this.rememberSearches(targets.map((target) => target.key));
 		return { search: () => this.searchTargets(item.title, targets, options) };
 	}
 
@@ -4197,19 +4211,51 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		return new Date(Date.now() - DEAD_TORRENT_RESEARCH_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
 	}
 
-	/** Which of the keys were searched within the search window. */
-	private async recentlySearched(keys: string[]): Promise<Set<string>> {
-		if (keys.length === 0) return new Set();
-		const rows = await db
-			.select({ key: deadDownloadSearches.targetKey })
-			.from(deadDownloadSearches)
-			.where(
-				and(
-					inArray(deadDownloadSearches.targetKey, keys),
-					sql`${deadDownloadSearches.searchedAt} > ${this.researchWindowStart()}`
+	/**
+	 * Take a search for each of the keys that may still be searched in the search
+	 * window, and return those keys. Reading what is left and taking it is one
+	 * transaction, without an await in between: several downloads can fail at the
+	 * same moment, and each must see what the others took.
+	 *
+	 * Usually a key has one search. For a failed usenet download (`queueItemId`)
+	 * it has USENET_RESEARCH_MAX_PER_ITEM, and that queue item, a job the client
+	 * ran again, never gets a second one.
+	 */
+	private reserveSearches(keys: string[], queueItemId: string | null): Set<string> {
+		return db.transaction((tx) => {
+			const searched = tx
+				.select({ key: deadDownloadSearches.targetKey })
+				.from(deadDownloadSearches)
+				.where(sql`${deadDownloadSearches.searchedAt} > ${this.researchWindowStart()}`)
+				.all()
+				.map((row) => row.key);
+			const free = new Set(
+				keys.filter((key) =>
+					queueItemId === null
+						? !searched.includes(key)
+						: !searched.includes(usenetSearchKey(key, queueItemId)) &&
+							searched.filter((row) => row.startsWith(usenetSearchKey(key, ''))).length <
+								USENET_RESEARCH_MAX_PER_ITEM
 				)
 			);
-		return new Set(rows.map((r) => r.key));
+			const searchedAt = new Date().toISOString();
+			for (const key of free) {
+				// The plain key as well: every other kind of search still sees this one.
+				const taken = queueItemId === null ? [key] : [key, usenetSearchKey(key, queueItemId)];
+				for (const targetKey of taken) {
+					tx.insert(deadDownloadSearches)
+						.values({ targetKey, searchedAt })
+						.onConflictDoUpdate({ target: deadDownloadSearches.targetKey, set: { searchedAt } })
+						.run();
+				}
+			}
+			// Keep the table bounded: rows older than the search window are never
+			// read again.
+			tx.delete(deadDownloadSearches)
+				.where(sql`${deadDownloadSearches.searchedAt} < ${this.researchWindowStart()}`)
+				.run();
+			return free;
+		});
 	}
 
 	private async rememberSearches(keys: string[]): Promise<void> {
