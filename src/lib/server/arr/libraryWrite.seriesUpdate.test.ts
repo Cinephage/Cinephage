@@ -388,3 +388,96 @@ describe('updateSeriesFromArr season selection', () => {
 		expect(monitoredSeasons()).toEqual({ 1: true, 2: false, 3: false });
 	});
 });
+
+describe('monitorEpisodesFromArr', () => {
+	const episodeFlags = () =>
+		Object.fromEntries(
+			testDb.db
+				.select()
+				.from(episodes)
+				.where(eq(episodes.seasonId, 'season-2'))
+				.all()
+				.map((row) => [row.id, !!row.monitored])
+		);
+
+	async function setMonitored(monitored: boolean, episodeNumber = 1, fetchFn = internalFetch) {
+		const list = await buildEpisodesForSeries({ seriesId: SERIES_ID, seasonNumber: 2 });
+		const { id } = list.find((episode) => episode.episodeNumber === episodeNumber)!;
+		return monitorEpisodesFromArr(fetchFn, [id as number], monitored);
+	}
+
+	it('turns the unmonitored season on with the episode, and nothing else in it', async () => {
+		expect((await setMonitored(true)).status).toBe(200);
+
+		expect(await isSearchedAutomatically('ep-2-1')).toBe(true);
+		expect(episodeFlags()).toEqual({ 'ep-2-1': true, 'ep-2-2': false });
+		expect(monitoredSeasons()).toEqual({ 1: true, 2: true, 3: false });
+	});
+
+	it('does not wake another episode that still has its flag', async () => {
+		testDb.db.update(episodes).set({ monitored: true }).where(eq(episodes.id, 'ep-2-2')).run();
+		expect(await isSearchedAutomatically('ep-2-2')).toBe(false);
+
+		expect((await setMonitored(true)).status).toBe(200);
+
+		expect(await isSearchedAutomatically('ep-2-1')).toBe(true);
+		expect(await isSearchedAutomatically('ep-2-2')).toBe(false);
+	});
+
+	it('keeps the flags of a season that is on already', async () => {
+		testDb.db.update(seasons).set({ monitored: true }).where(eq(seasons.id, 'season-2')).run();
+		testDb.db.update(episodes).set({ monitored: true }).where(eq(episodes.id, 'ep-2-2')).run();
+		await setMonitored(true);
+		expect(episodeFlags()).toEqual({ 'ep-2-1': true, 'ep-2-2': true });
+	});
+
+	it('leaves the season alone when an episode is unmonitored', async () => {
+		await setMonitored(false);
+
+		expect(internalRequests).toEqual(['PATCH /api/library/episodes/batch']);
+		expect(monitoredSeasons()).toEqual({ 1: true, 2: false, 3: false });
+	});
+
+	const reportedSeason2 = async () =>
+		(await lookupExistingSeries()).seasons.find((season) => season.seasonNumber === 2)!.monitored;
+
+	it.each([1, 2])('lets a later request for the season add to episode %i of it', async (number) => {
+		await setMonitored(true, number);
+		expect(await reportedSeason2()).toBe(false);
+
+		// A client that only changes something else sends the flags back as they are.
+		const found = await lookupExistingSeries();
+		await updateSeriesFromArr(internalFetch, found.id, { ...found });
+		expect(Object.values(episodeFlags()).filter(Boolean)).toHaveLength(1);
+		expect(await isSearchedAutomatically(`ep-2-${number}`)).toBe(true);
+
+		await updateSeriesFromArr(internalFetch, found.id, {
+			seasons: [{ seasonNumber: 2, monitored: true }]
+		});
+		expect(await isSearchedAutomatically('ep-2-1')).toBe(true);
+		expect(await isSearchedAutomatically('ep-2-2')).toBe(true);
+		expect(await reportedSeason2()).toBe(true);
+
+		// From here on it is a season like any other: a single episode turned
+		// off by hand does not count as a season that is off.
+		await setMonitored(false, number);
+		expect(await reportedSeason2()).toBe(true);
+	});
+
+	it('reports the season as on once every episode was asked for', async () => {
+		await setMonitored(true, 1);
+		await setMonitored(true, 2);
+		expect(await reportedSeason2()).toBe(true);
+	});
+
+	it('keeps both episodes of two requests at the same moment', async () => {
+		await Promise.all([setMonitored(true, 1), setMonitored(true, 2)]);
+		expect(episodeFlags()).toEqual({ 'ep-2-1': true, 'ep-2-2': true });
+		expect(monitoredSeasons()).toEqual({ 1: true, 2: true, 3: false });
+	});
+
+	it('reports episodes that could not be unmonitored', async () => {
+		const failing = failingFetch('/api/library/episodes/', 500, 'Failed to batch update episodes');
+		expect(await setMonitored(false, 1, failing)).toMatchObject({ ok: false, status: 500 });
+	});
+});

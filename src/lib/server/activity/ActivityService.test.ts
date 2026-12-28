@@ -66,6 +66,7 @@ function createHistoryRecord(
 		grabReason: null,
 		movieFileId: null,
 		episodeFileIds: null,
+		importedFiles: null,
 		grabbedAt: '2026-02-09T00:00:00.000Z',
 		completedAt: null,
 		importedAt: null,

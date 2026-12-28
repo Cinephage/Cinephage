@@ -994,6 +994,12 @@ export async function getSystemStatus() {
 	return apiGet<SystemStatusResponse>('/api/system/status');
 }
 
+export async function getInstallCountStatus(): Promise<InstallCountStatus> {
+	const response = await apiGet<{ status?: InstallCountStatus }>('/api/system/install-count');
+	if (!response.status) throw new Error('No telemetry status returned');
+	return response.status;
+}
+
 export async function updateInstallCount(enabled: boolean): Promise<InstallCountStatus> {
 	const response = await apiPut<{ status?: InstallCountStatus }>('/api/system/install-count', {
 		enabled
