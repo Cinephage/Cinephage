@@ -6,7 +6,7 @@
  * in Radarr/Sonarr's actual openapi.json.
  */
 
-import { and, eq, isNotNull, isNull, not, inArray } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, not, inArray, or, type SQL } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { arrIdMappings, downloadQueue, downloadClients, episodes } from '#lib/server/db/schema.js';
 import { isAutoSearchGloballyPaused } from '#lib/server/monitoring/global-search-pause.js';
@@ -59,14 +59,15 @@ const PROTOCOL_MAP: Record<string, string> = {
 };
 
 /**
- * Statuses /queue/details leaves out. A client asks it whether a download for
- * the media is still on its way: an imported torrent that seeds is done, and a
- * failed download gives way to the search that follows it. While automatic
- * search is paused none follows, so the failure is all there is to tell.
+ * What /queue/details leaves out. A client asks it whether a download for the
+ * media is still on its way: an imported torrent that seeds is done, and a
+ * failed download gives way to the search that follows it. None follows for a
+ * manual grab or while automatic search is paused, so then the failure stays.
  */
-async function settledStatuses(): Promise<string[]> {
-	const paused = await isAutoSearchGloballyPaused();
-	return [...TERMINAL_STATUSES, 'seeding-imported', ...(paused ? [] : ['failed'])];
+async function settledDownloads(): Promise<SQL | undefined> {
+	const seeding = eq(downloadQueue.status, 'seeding-imported');
+	if (await isAutoSearchGloballyPaused()) return seeding;
+	return or(seeding, and(eq(downloadQueue.status, 'failed'), eq(downloadQueue.isAutomatic, true)));
 }
 
 interface QueueQueryOptions {
@@ -83,7 +84,7 @@ interface QueueQueryOptions {
  */
 async function getQueueRecords(
 	appName: ArrAppName,
-	excludedStatuses = TERMINAL_STATUSES
+	leftOut?: SQL
 ): Promise<Record<string, unknown>[]> {
 	const mediaFilter =
 		appName === 'Radarr'
@@ -93,7 +94,13 @@ async function getQueueRecords(
 	const rows = await db
 		.select()
 		.from(downloadQueue)
-		.where(and(mediaFilter, not(inArray(downloadQueue.status, excludedStatuses))));
+		.where(
+			and(
+				mediaFilter,
+				not(inArray(downloadQueue.status, TERMINAL_STATUSES)),
+				leftOut && not(leftOut)
+			)
+		);
 
 	const clientIds = [...new Set(rows.map((row) => row.downloadClientId))];
 	const clientsData = clientIds.length
@@ -239,7 +246,7 @@ export async function buildQueueDetails(
 	appName: ArrAppName,
 	filter: { movieId?: number; seriesId?: number; episodeIds?: number[] }
 ): Promise<Record<string, unknown>[]> {
-	const records = await getQueueRecords(appName, await settledStatuses());
+	const records = await getQueueRecords(appName, await settledDownloads());
 
 	if (appName === 'Radarr' && filter.movieId !== undefined) {
 		return records.filter((record) => record.movieId === filter.movieId);

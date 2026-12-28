@@ -654,7 +654,7 @@ describe('a new movie', () => {
 	it('stays queued while a failed download is searched again, and is gone once deleted', async () => {
 		const id = await submitMovie();
 		const [movie] = testDb.db.select().from(movies).all();
-		addQueued({ movieId: movie.id, status: 'failed' });
+		addQueued({ movieId: movie.id, status: 'failed', isAutomatic: true });
 		expect(await checkMovie(id)).toMatchObject({ status: 'queued' });
 		testDb.db.delete(downloadQueue).run();
 		testDb.db.delete(movies).run();
@@ -726,7 +726,9 @@ describe('another season of a series in the library', () => {
 		await submitSeries([{ number: 0 }]);
 		expect(monitoredSeasons()).toEqual([0, 1]);
 		const [aired] = idsOf(0);
-		await vi.waitFor(() => expect(searchForEpisode.mock.calls).toEqual([[{ episodeId: aired }]]));
+		await vi.waitFor(() =>
+			expect(searchForEpisode.mock.calls).toEqual([[{ episodeId: aired, withoutPacks: true }]])
+		);
 		expect(searchForMissingEpisodes).not.toHaveBeenCalled();
 	});
 

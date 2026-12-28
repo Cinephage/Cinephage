@@ -221,9 +221,11 @@ async function searchMissingEpisodesOfSeries(seriesArrIds: number[]): Promise<vo
  * SeasonSearch: the monitored, aired episodes of one season, as in real Sonarr
  * (`missingOnly` is off there): request apps send it for each season they want
  * of a series that is already in the library. What is missing takes the
- * pack-first search. That one leaves specials and episodes with a file out, so
- * those are searched one by one, and the upgrade check decides what may replace
- * a file.
+ * pack-first search, which may bring a pack that also holds wanted episodes with
+ * a file. It searches neither those nor specials, so they follow one by one: the
+ * upgrade check decides what may replace a file, and no episode takes a pack,
+ * or a season could end up with as many packs as episodes. Upgrades by a pack
+ * are left to the scheduled upgrade search, which weighs it for all episodes.
  */
 async function searchSeason(seriesArrId: number, seasonNumber: number): Promise<void> {
 	const seriesId = await getEntityIdForArrId('series', seriesArrId);
@@ -236,14 +238,15 @@ async function searchSeason(seriesArrId: number, seasonNumber: number): Promise<
 			.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)))
 	).filter(({ monitored, airDate }) => monitored && airDate && airDate <= today);
 
-	const inPacks = seasonNumber === 0 ? [] : wanted.filter((episode) => !episode.hasFile);
-	if (inPacks.length > 0) {
+	const missing = seasonNumber === 0 ? [] : wanted.filter((episode) => !episode.hasFile);
+	if (missing.length > 0) {
 		await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, {
-			episodeIds: new Set(inPacks.map((episode) => episode.id))
+			episodeIds: new Set(wanted.map((episode) => episode.id))
 		});
 	}
 	for (const episode of wanted) {
-		if (!inPacks.includes(episode)) await searchOnAdd.searchForEpisode({ episodeId: episode.id });
+		if (missing.includes(episode)) continue;
+		await searchOnAdd.searchForEpisode({ episodeId: episode.id, withoutPacks: true });
 	}
 }
 

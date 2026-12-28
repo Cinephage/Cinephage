@@ -400,10 +400,10 @@ describe('monitorEpisodesFromArr', () => {
 				.map((row) => [row.id, !!row.monitored])
 		);
 
-	async function setMonitored(monitored: boolean, fetchFn = internalFetch) {
+	async function setMonitored(monitored: boolean, episodeNumber = 1, fetchFn = internalFetch) {
 		const list = await buildEpisodesForSeries({ seriesId: SERIES_ID, seasonNumber: 2 });
-		const first = list.find((episode) => episode.episodeNumber === 1)!;
-		return monitorEpisodesFromArr(fetchFn, [first.id as number], monitored);
+		const { id } = list.find((episode) => episode.episodeNumber === episodeNumber)!;
+		return monitorEpisodesFromArr(fetchFn, [id as number], monitored);
 	}
 
 	it('turns the unmonitored season on with the episode, and nothing else in it', async () => {
@@ -438,9 +438,14 @@ describe('monitorEpisodesFromArr', () => {
 		expect(monitoredSeasons()).toEqual({ 1: true, 2: false, 3: false });
 	});
 
-	it('reports a season that could not be turned on', async () => {
-		const failing = failingFetch('/api/library/seasons/', 500, 'Failed to update season');
+	it('keeps both episodes of two requests at the same moment', async () => {
+		await Promise.all([setMonitored(true, 1), setMonitored(true, 2)]);
+		expect(episodeFlags()).toEqual({ 'ep-2-1': true, 'ep-2-2': true });
+		expect(monitoredSeasons()).toEqual({ 1: true, 2: true, 3: false });
+	});
 
-		expect(await setMonitored(true, failing)).toMatchObject({ ok: false, status: 500 });
+	it('reports episodes that could not be unmonitored', async () => {
+		const failing = failingFetch('/api/library/episodes/', 500, 'Failed to batch update episodes');
+		expect(await setMonitored(false, 1, failing)).toMatchObject({ ok: false, status: 500 });
 	});
 });

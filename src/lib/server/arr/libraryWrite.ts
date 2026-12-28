@@ -14,9 +14,10 @@
  * SeriesResource/AddSeriesOptions in Radarr/Sonarr's actual openapi.json.
  */
 
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { episodes, rootFolders, seasons } from '#lib/server/db/schema.js';
+import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { getEntityIdForArrId, getOrAssignArrId } from './ArrIdMappingService.js';
 import { buildMovieByArrId } from './movies.js';
 import { buildSeriesByArrId } from './series.js';
@@ -456,23 +457,50 @@ export async function deleteSeriesFromArr(
 	return { ok: true, status: 200, body: {} };
 }
 
+/**
+ * Monitor episodes, and the seasons of them that are off. Another episode of
+ * such a season can still carry the flag from before; it was not searched while
+ * the season was off, and nobody asked for it, so it loses the flag first.
+ *
+ * Not through the internal routes: it has to be one transaction. Of two
+ * requests for the same season at the same moment, each would otherwise take
+ * the episode of the other for such a leftover.
+ */
+function monitorWithSeasons(episodeIds: string[]): void {
+	const switchedOn = db.transaction((tx) => {
+		const off = tx
+			.selectDistinct({ id: seasons.id, seriesId: seasons.seriesId })
+			.from(seasons)
+			.innerJoin(episodes, eq(episodes.seasonId, seasons.id))
+			.where(and(inArray(episodes.id, episodeIds), eq(seasons.monitored, false)))
+			.all();
+		const offIds = off.map((season) => season.id);
+		tx.update(episodes).set({ monitored: false }).where(inArray(episodes.seasonId, offIds)).run();
+		tx.update(seasons).set({ monitored: true }).where(inArray(seasons.id, offIds)).run();
+		tx.update(episodes).set({ monitored: true }).where(inArray(episodes.id, episodeIds)).run();
+		return off;
+	});
+	for (const seriesId of new Set(switchedOn.map((season) => season.seriesId))) {
+		libraryMediaEvents.emitSeriesUpdated(seriesId);
+	}
+}
+
 /** Returns the failure to answer with, or null when the episodes are updated. */
-async function setEpisodesMonitored(
+async function setEpisodesUnmonitored(
 	fetchFn: FetchFn,
-	episodeIds: string[],
-	monitored: boolean
+	episodeIds: string[]
 ): Promise<WriteResult | null> {
 	const response = await fetchFn('/api/library/episodes/batch', {
 		method: 'PATCH',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ episodeIds, monitored })
+		body: JSON.stringify({ episodeIds, monitored: false })
 	});
 	if (response.ok) return null;
 	const responseBody = await response.json().catch(() => ({}));
 	return {
 		ok: false,
 		status: response.status,
-		body: { message: responseBody.error ?? 'Failed to monitor episodes' }
+		body: { message: responseBody.error ?? 'Failed to unmonitor episodes' }
 	};
 }
 
@@ -487,9 +515,7 @@ async function setEpisodesMonitored(
  * Some clients also request part of a season with this call alone. Sonarr then goes
  * by the flag of the episode, but here an episode only counts as monitored
  * while its season is (EpisodeMonitoredSpecification), so an unmonitored
- * season is turned on with it. Another episode of it can still carry the flag
- * from before; it was not searched while the season was off, and nobody asked
- * for it, so it loses the flag first.
+ * season is turned on with it.
  */
 export async function monitorEpisodesFromArr(
 	fetchFn: FetchFn,
@@ -503,42 +529,11 @@ export async function monitorEpisodesFromArr(
 		return { ok: false, status: 404, body: { message: 'No matching episodes found' } };
 	}
 
-	const failure = await setEpisodesMonitored(fetchFn, episodeIds, monitored);
-	if (failure) return failure;
-
 	if (monitored) {
-		const offSeasons = await db
-			.selectDistinct({ id: seasons.id })
-			.from(seasons)
-			.innerJoin(episodes, eq(episodes.seasonId, seasons.id))
-			.where(and(inArray(episodes.id, episodeIds), eq(seasons.monitored, false)));
-		const others = offSeasons.length
-			? await db
-					.select({ id: episodes.id })
-					.from(episodes)
-					.where(
-						and(
-							inArray(
-								episodes.seasonId,
-								offSeasons.map((season) => season.id)
-							),
-							eq(episodes.monitored, true),
-							notInArray(episodes.id, episodeIds)
-						)
-					)
-			: [];
-		if (others.length > 0) {
-			const failure = await setEpisodesMonitored(
-				fetchFn,
-				others.map((episode) => episode.id),
-				false
-			);
-			if (failure) return failure;
-		}
-		for (const season of offSeasons) {
-			const seasonFailure = await updateSeason(fetchFn, season.id, { monitored: true });
-			if (seasonFailure) return seasonFailure;
-		}
+		monitorWithSeasons(episodeIds);
+	} else {
+		const failure = await setEpisodesUnmonitored(fetchFn, episodeIds);
+		if (failure) return failure;
 	}
 
 	return { ok: true, status: 200, body: {} };

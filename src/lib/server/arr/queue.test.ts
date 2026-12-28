@@ -173,7 +173,7 @@ describe('buildQueueDetails of a series', () => {
 	});
 
 	it('keeps a failed download while no search for another release follows', async () => {
-		addDownload({ status: 'failed', downloadId: 'failed' });
+		addDownload({ status: 'failed', downloadId: 'failed', isAutomatic: true });
 		await setAutoSearchGloballyPaused(true);
 		try {
 			expect(await detailsOfSeries()).toMatchObject([
@@ -183,6 +183,10 @@ describe('buildQueueDetails of a series', () => {
 			await setAutoSearchGloballyPaused(false);
 		}
 		expect(await buildQueueDetails('Sonarr', {})).toEqual([]);
+
+		// Nothing searches again for a release the user picked.
+		addDownload({ status: 'failed', downloadId: 'manual' });
+		expect(await buildQueueDetails('Sonarr', {})).toMatchObject([{ downloadId: 'manual' }]);
 	});
 
 	it('keeps a download whose episodes are not known', async () => {
@@ -191,7 +195,7 @@ describe('buildQueueDetails of a series', () => {
 	});
 
 	it('leaves out what failed and what only seeds on after its import', async () => {
-		addDownload({ status: 'failed', downloadId: 'failed' });
+		addDownload({ status: 'failed', downloadId: 'failed', isAutomatic: true });
 		addDownload({ status: 'seeding-imported', downloadId: 'seeding' });
 		addDownload({ status: 'seeding', downloadId: 'to-import' });
 		expect(await detailsOfSeries()).toMatchObject([{ downloadId: 'to-import' }]);

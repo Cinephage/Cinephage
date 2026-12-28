@@ -69,6 +69,11 @@ export interface GrabResult {
 /** Parameters for searching a specific episode */
 export interface SearchForEpisodeParams {
 	episodeId: string;
+	/**
+	 * Take no season pack, for a caller that searches the episodes of a season
+	 * one after the other: each of them could bring a pack of its own.
+	 */
+	withoutPacks?: boolean;
 	/** Bypass monitoring checks for manual user-triggered searches */
 	bypassMonitoring?: boolean;
 	/** Recorded as the reason of the grab; derived from the grab when absent */

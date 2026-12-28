@@ -222,9 +222,10 @@ describe('handleCommand', () => {
 			await flush();
 
 			expect(searchForMissingEpisodes.mock.calls).toEqual([
-				['uuid-7', undefined, { episodeIds: new Set(['missing']) }]
+				// A pack may hold the wanted episode with a file as well.
+				['uuid-7', undefined, { episodeIds: new Set(['missing', 'on-disk']) }]
 			]);
-			expect(searchForEpisode.mock.calls).toEqual([[{ episodeId: 'on-disk' }]]);
+			expect(searchForEpisode.mock.calls).toEqual([[{ episodeId: 'on-disk', withoutPacks: true }]]);
 		});
 
 		it('takes season 0 for a season and searches its specials one by one', async () => {
@@ -239,8 +240,8 @@ describe('handleCommand', () => {
 			await flush();
 
 			expect(searchForEpisode.mock.calls).toEqual([
-				[{ episodeId: 'wanted' }],
-				[{ episodeId: 'on-disk' }]
+				[{ episodeId: 'wanted', withoutPacks: true }],
+				[{ episodeId: 'on-disk', withoutPacks: true }]
 			]);
 			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
 		});
