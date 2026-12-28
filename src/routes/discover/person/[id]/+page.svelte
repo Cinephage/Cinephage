@@ -243,13 +243,13 @@
 
 		<!-- Grid -->
 		{#if loading}
-			<div class="grid grid-cols-3 gap-3 sm:gap-4 lg:grid-cols-9">
+			<div class="grid grid-cols-3 gap-3 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 				{#each Array(14) as _, i (i)}
 					<div class="aspect-2/3 animate-pulse rounded-lg bg-base-300"></div>
 				{/each}
 			</div>
 		{:else if activeCredits.length > 0}
-			<div class="grid grid-cols-3 gap-3 sm:gap-4 lg:grid-cols-9">
+			<div class="grid grid-cols-3 gap-3 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 				{#each activeCredits as credit (credit.id)}
 					<FilmographyCard {credit} showRole={activeTab === 'crew'} />
 				{/each}
@@ -260,7 +260,7 @@
 				{#if loadingMore}
 					<span class="loading loading-md loading-spinner text-primary"></span>
 				{:else if !hasMore}
-					<span class="text-sm text-base-content/50">
+					<span class="text-sm text-base-content/60">
 						{m.discover_person_showingAll({
 							count: activeCredits.length,
 							type:
@@ -274,7 +274,7 @@
 				{/if}
 			</div>
 		{:else}
-			<div class="flex items-center justify-center py-12 text-base-content/50">
+			<div class="flex items-center justify-center py-12 text-base-content/60">
 				{activeTab === 'movies'
 					? m.discover_person_noMoviesFound()
 					: activeTab === 'tv'
