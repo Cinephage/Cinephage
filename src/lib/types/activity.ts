@@ -56,6 +56,7 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
 	missingSubtitles: 'Subtitle Search',
 	subtitleUpgrade: 'Subtitle Upgrade',
 	new_episode: 'New Episode Search',
+	releaseFeedSync: 'Release Feed',
 	pendingRelease: 'Pending Release',
 	smartListRefresh: 'Smart List Refresh',
 	media_move: 'File Move',
