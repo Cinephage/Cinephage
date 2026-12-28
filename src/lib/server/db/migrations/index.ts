@@ -237,6 +237,7 @@ import { migration_v236 } from './236-grab-reason.js';
 import { migration_v237 } from './237-user-hidden-libraries.js';
 import { migration_v238 } from './238-accepted-format-scores.js';
 import { migration_v239 } from './239-music-listening.js';
+import { migration_v240 } from './240-download-history-imported-files.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -474,5 +475,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v236,
 	migration_v237,
 	migration_v238,
-	migration_v239
+	migration_v239,
+	migration_v240
 ];

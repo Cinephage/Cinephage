@@ -1913,6 +1913,18 @@ export const stalledOrphanTracking = sqliteTable(
 	(table) => [primaryKey({ columns: [table.downloadClientId, table.infoHash] })]
 );
 
+/** One file of a completed import, as download_history.imported_files stores it. */
+export interface DownloadHistoryFile {
+	/** Absolute path in the download folder. */
+	sourcePath: string;
+	/** Absolute path in the library. */
+	destPath: string;
+	/** The movie_files or episode_files row. */
+	fileId: string;
+	/** Episodes the file covers; absent for a movie. */
+	episodeIds?: string[];
+}
+
 /**
  * Download History - Permanent record of completed/failed downloads
  * Created when a download is imported or permanently fails
@@ -1977,6 +1989,9 @@ export const downloadHistory = sqliteTable('download_history', {
 	// Created file IDs (for tracking what was imported)
 	movieFileId: text('movie_file_id').references(() => movieFiles.id, { onDelete: 'set null' }),
 	episodeFileIds: text('episode_file_ids', { mode: 'json' }).$type<string[]>(),
+	// Where each imported file came from and went to. NULL on rows from before
+	// this was recorded, and on imports that do not go through ImportService.
+	importedFiles: text('imported_files', { mode: 'json' }).$type<DownloadHistoryFile[]>(),
 
 	// Timestamps
 	grabbedAt: text('grabbed_at'),

@@ -314,8 +314,9 @@ import {
  * Version 239: music listening - track_files loudness columns (integrated_lufs,
  *   true_peak_dbfs, loudness_range_lu, analyzed_at), music_lyrics, music_play_state,
  *   music_playlists, music_playlist_items.
+ * Version 240: download_history.imported_files - source and library path of every imported file.
  */
-export const CURRENT_SCHEMA_VERSION = 239;
+export const CURRENT_SCHEMA_VERSION = 240;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
