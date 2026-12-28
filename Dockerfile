@@ -151,6 +151,75 @@ RUN for package in ffmpeg chromaprint; do \
 	done
 
 # ==========================================
+# Mesa Stage
+# ==========================================
+# Mesa draws WebGL for the captcha browser and converts video on AMD cards.
+# Debian's needs LLVM, 195 MB with it. This is the same source package with the
+# simple software renderer (softpipe) and AMD's own shader compiler instead,
+# as one package that stands for Debian's, so apt installs none of them.
+FROM debian:trixie-slim AS mesa
+WORKDIR /src
+ARG APT_REFRESH=
+RUN echo "APT_REFRESH=${APT_REFRESH}" \
+	&& sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
+	&& apt-get update && apt-get install -y --no-install-recommends \
+	bison \
+	build-essential \
+	dpkg-dev \
+	flex \
+	glslang-tools \
+	libdrm-dev \
+	libelf-dev \
+	libexpat1-dev \
+	libglvnd-dev \
+	libva-dev \
+	libx11-dev \
+	libx11-xcb-dev \
+	libxcb-dri3-dev \
+	libxcb-glx0-dev \
+	libxcb-present-dev \
+	libxcb-randr0-dev \
+	libxcb-shm0-dev \
+	libxcb-sync-dev \
+	libxcb-xfixes0-dev \
+	libxext-dev \
+	libxfixes-dev \
+	libxrandr-dev \
+	libxshmfence-dev \
+	libxxf86vm-dev \
+	libzstd-dev \
+	meson \
+	pkg-config \
+	python3-mako \
+	python3-packaging \
+	python3-yaml \
+	zlib1g-dev \
+	&& apt-get source mesa \
+	&& rm -rf /var/lib/apt/lists/*
+RUN cd mesa-*/ \
+	&& meson setup out --prefix=/usr --libdir="lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
+		-Dbuildtype=release -Dplatforms=x11 -Dglvnd=enabled -Dglx=dri -Degl=enabled -Dgbm=enabled \
+		-Dgles1=disabled -Dgles2=enabled -Dvulkan-drivers= -Dgallium-drivers=softpipe,radeonsi \
+		-Dllvm=disabled -Damd-use-llvm=false -Dgallium-va=enabled -Dvideo-codecs=all \
+		-Dlibunwind=disabled -Dlmsensors=disabled -Dvalgrind=disabled \
+	&& ninja -C out && DESTDIR=/out meson install -C out --strip \
+	&& rm -rf /out/usr/include /out/usr/lib/*/pkgconfig
+RUN cd mesa-*/ && version="$(dpkg-parsechangelog -S Version)" && mkdir -p debian /out/DEBIAN \
+	&& stands_for='libegl-mesa0 libgbm1 libgl1-mesa-dri libglx-mesa0 mesa-libgallium mesa-va-drivers' \
+	&& depends="$(dpkg-shlibdeps -O --ignore-missing-info -xmesa-libgallium -xlibgbm1 $(find /out -name '*.so*' -type f -printf '-e%p ') | sed 's/^shlibs:Depends=//')" \
+	&& printf '%s\n' \
+		'Package: cinephage-mesa' \
+		"Version: ${version}" \
+		"Architecture: $(dpkg --print-architecture)" \
+		'Maintainer: Cinephage' \
+		"Depends: ${depends}" \
+		"Provides: $(for name in $stands_for; do printf '%s (= %s), ' "$name" "$version"; done | sed 's/, $//')" \
+		"Conflicts: $(echo $stands_for | sed 's/ /, /g')" \
+		'Description: Mesa without LLVM' > /out/DEBIAN/control \
+	&& mkdir -p /out/usr/share/doc/cinephage-mesa && cp debian/copyright /out/usr/share/doc/cinephage-mesa/ \
+	&& cat /out/DEBIAN/control && dpkg-deb --root-owner-group --build /out /cinephage-mesa.deb
+
+# ==========================================
 # Node Stage
 # ==========================================
 # The node binary without its symbol table, 20 MB lighter; the official image
@@ -170,7 +239,8 @@ WORKDIR /app
 # GTK is only there for the captcha browser, which never shows the Adwaita icons.
 # It wants a D-Bus package: without dbus-x11, apt picks one that brings systemd.
 ARG APT_REFRESH=
-RUN echo "APT_REFRESH=${APT_REFRESH}" \
+RUN --mount=type=bind,from=mesa,source=/cinephage-mesa.deb,target=/tmp/cinephage-mesa.deb \
+	echo "APT_REFRESH=${APT_REFRESH}" \
 	&& sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
 	&& apt-get update && apt-get install -y --no-install-recommends \
 	libass9 \
@@ -185,7 +255,7 @@ RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	libxml2 \
 	libzimg2 \
 	libzvbi0t64 \
-	mesa-va-drivers \
+	/tmp/cinephage-mesa.deb \
 	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver-non-free) \
 	tesseract-ocr \
 	tesseract-ocr-eng \
@@ -201,7 +271,8 @@ RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	xvfb \
 	curl \
 	ca-certificates \
-	&& rm -rf /var/lib/apt/lists/* /usr/share/icons/Adwaita
+	&& rm -rf /var/lib/apt/lists/* /usr/share/icons/Adwaita \
+	&& ! dpkg-query -W 'libllvm*' 2>/dev/null
 
 # The links keep an FFPROBE_PATH or FFMPEG_PATH set to Debian's location working.
 # The last line fails the build, not a film, if a library is missing.
