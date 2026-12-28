@@ -18,6 +18,7 @@ import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.j
 import { createChildLogger } from '#lib/logging/index.js';
 import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { matchesImportError } from '#lib/types/activity.js';
+import { albumSavePath } from '#lib/server/music/save-path.js';
 import {
 	isHeldDownload,
 	rearmHeldDownload
@@ -600,9 +601,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					);
 				}
 				category = musicCategory;
-				const remoteRoot = clientConfig?.downloadPathRemote?.replace(/\/+$/, '');
-				if (queueItem.protocol === 'torrent' && remoteRoot) {
-					savePath = [remoteRoot, category].filter(Boolean).join('/');
+				if (queueItem.protocol === 'torrent') {
+					savePath = albumSavePath(clientConfig?.downloadPathRemote, category);
 				}
 			}
 

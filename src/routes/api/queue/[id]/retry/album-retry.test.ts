@@ -436,6 +436,20 @@ describe('download retry', () => {
 		},
 		{ stored: 'no category and no remote path', categoryMap: null, remote: null, category: '' },
 		{
+			stored: 'no category and the root "/"',
+			categoryMap: null,
+			remote: '/',
+			category: '',
+			savePath: '/'
+		},
+		{
+			stored: 'no category and a drive root',
+			categoryMap: null,
+			remote: 'D:/',
+			category: '',
+			savePath: 'D:/'
+		},
+		{
 			stored: 'a music category',
 			categoryMap: { music: 'music' },
 			remote: '/remote/',

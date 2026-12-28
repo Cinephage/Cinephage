@@ -20,6 +20,7 @@ import { currentAlbumTier, isMusicUpgrade } from './album-quality.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { getDefaultAcquisitionProtocol } from '#lib/server/settings/acquisition.js';
+import { albumSavePath } from './save-path.js';
 
 const logger = createChildLogger({ module: 'MusicGrabService', logDomain: 'system' });
 
@@ -395,8 +396,7 @@ export class MusicGrabService {
 		// the files land where the importer cannot see them - the first live grab
 		// did exactly that. One subdirectory per kind keeps them together. A
 		// client without categories may have none, and then saves into the root.
-		const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
-		const savePath = remoteRoot ? [remoteRoot, category].filter(Boolean).join('/') : undefined;
+		const savePath = albumSavePath(clientConfig.downloadPathRemote, category);
 
 		const downloadId = await instance.addDownload({
 			magnetUri: resolved.magnetUrl,

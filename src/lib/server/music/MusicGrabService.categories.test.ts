@@ -110,6 +110,24 @@ describe('album grab through aria2', () => {
 		expect(addOptions()).toEqual({ dir: '/downloads' });
 	});
 
+	it.each([
+		{ remote: '/', dir: '/' },
+		{ remote: 'D:/', dir: 'D:/' },
+		{ remote: 'D:\\', dir: 'D:\\' },
+		{ remote: 'D:', dir: 'D:' },
+		{ remote: '/downloads', dir: '/downloads' },
+		{ remote: 'D:/Downloads/', dir: 'D:/Downloads' },
+		{ remote: 'D:\\Downloads', dir: 'D:\\Downloads' },
+		{ remote: '//server/share', dir: '//server/share' },
+		{ remote: '\\\\server\\share\\', dir: '\\\\server\\share\\' }
+	])('saves into $dir for a client path of $remote', async ({ remote, dir }) => {
+		addClient({ categoryMap: null, downloadPathRemote: remote });
+
+		await grab();
+
+		expect(addOptions()).toEqual({ dir });
+	});
+
 	it("leaves the folder to aria2 when the client's path is not set", async () => {
 		addClient({ categoryMap: null });
 

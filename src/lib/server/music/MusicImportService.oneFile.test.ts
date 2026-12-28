@@ -573,3 +573,183 @@ describe('Retry import on the reports page', () => {
 		expect(testDb.db.select().from(importFailures).get()?.status).toBe('resolved');
 	});
 });
+
+/**
+ * aria2 can have stored the first file of a torrent with more files as the path
+ * of a download, on Windows with "/" behind a directory with "\\".
+ */
+describe('Retry import of an aria2 download stored by one of its files', () => {
+	const aria2Row = {
+		protocol: 'torrent',
+		downloadId: ARIA2_HASH,
+		infoHash: ARIA2_HASH
+	} as const;
+
+	beforeEach(() => {
+		testDb.db
+			.update(downloadClients)
+			.set({ implementation: 'aria2', port: 6800, categoryMap: {} })
+			.run();
+		// aria2 no longer has the download
+		vi.stubGlobal('fetch', vi.fn(fakeAria2([]).fetch));
+	});
+
+	/** A first attempt that leaves a report, then Retry on that report. */
+	async function failThenRetry() {
+		testDb.db.update(albums).set({ rootFolderId: null }).run();
+		await expect(musicImportService.importFromQueue(QUEUE_ID)).rejects.toThrow('no root folder');
+		testDb.db.update(albums).set({ rootFolderId: 'root-1' }).run();
+		const failure = testDb.db.select().from(importFailures).get()!;
+		return callHandler(reportsRetry.POST, 'POST', undefined, {
+			auth: 'admin',
+			params: { id: failure.id }
+		});
+	}
+
+	it.each([
+		{ stored: 'as the local path', folder: [JOB], separator: undefined },
+		{ stored: 'as a Windows client path', folder: [JOB], separator: '/' },
+		{ stored: 'as a Windows client path with "\\" alone', folder: [JOB], separator: '\\' },
+		{ stored: 'inside a disc folder', folder: [JOB, 'CD1'], separator: undefined }
+	])('is refused, stored $stored', async ({ folder, separator }) => {
+		const first = await write(join(complete, ...folder, '01 - One.wav'));
+		await write(join(complete, JOB, '02 - Two.wav'));
+		if (separator) {
+			testDb.db.update(downloadClients).set({ downloadPathRemote: 'C:\\Downloads' }).run();
+			const rest = [...folder, '01 - One.wav'].join(separator);
+			insertRow({ ...aria2Row, clientDownloadPath: `C:\\Downloads${separator}${rest}` });
+		} else {
+			insertRow({ ...aria2Row, outputPath: first });
+		}
+
+		const { status, data } = await failThenRetry();
+
+		expect(status).toBe(500);
+		expect(data).toMatchObject({ success: false, error: `Not a folder: ${first}` });
+		expect(readRow().status).toBe('failed');
+		expect(indexed()).toEqual([]);
+		expect(testDb.db.select().from(blocklist).all()).toEqual([]);
+	});
+
+	it.each([
+		{ aria2: 'still has the torrent', answer: true },
+		{ aria2: 'cannot be reached', answer: false }
+	])('is refused when aria2 $aria2', async ({ answer }) => {
+		testDb.db.update(downloadClients).set({ downloadPathLocal: null }).run();
+		const first = await write(join(complete, JOB, '01 - One.wav'));
+		const entry = torrentEntry({ dir: complete });
+		vi.stubGlobal(
+			'fetch',
+			answer
+				? vi.fn(fakeAria2([entry]).fetch)
+				: vi.fn().mockRejectedValue(new Error('ECONNREFUSED'))
+		);
+		insertRow({ ...aria2Row, outputPath: first });
+
+		const { status, data } = await failThenRetry();
+
+		expect(status).toBe(500);
+		expect(data).toMatchObject({ error: `Not a folder: ${first}` });
+		expect(indexed()).toEqual([]);
+	});
+
+	it.each([
+		{ where: 'in the download root', folder: [] as string[], category: undefined },
+		{ where: 'in the music category folder', folder: ['music'], category: 'music' }
+	])('imports a single that lies $where', async ({ folder, category }) => {
+		if (category) {
+			testDb.db
+				.update(downloadClients)
+				.set({ categoryMap: { music: category } })
+				.run();
+		}
+		const file = await write(join(complete, ...folder, '01 - One.wav'));
+		insertRow({ ...aria2Row, outputPath: file });
+
+		const { status, data } = await failThenRetry();
+
+		expect(status).toBe(200);
+		expect(data).toMatchObject({ importStatus: 'imported' });
+		expect(indexed()).toEqual([['01 - One.wav', 'track-1']]);
+	});
+
+	it.each(['/', '\\'])(
+		'imports a single stored as a Windows client path with "%s"',
+		async (separator) => {
+			testDb.db.update(downloadClients).set({ downloadPathRemote: 'C:\\Downloads' }).run();
+			await write(join(complete, '01 - One.wav'));
+			insertRow({ ...aria2Row, clientDownloadPath: `C:\\Downloads${separator}01 - One.wav` });
+
+			const { status } = await failThenRetry();
+
+			expect(status).toBe(200);
+			expect(indexed()).toEqual([['01 - One.wav', 'track-1']]);
+		}
+	);
+
+	it('imports a single in the folder aria2 names for it, without a client path', async () => {
+		testDb.db.update(downloadClients).set({ downloadPathLocal: null }).run();
+		const file = await write(join(complete, 'own', '01 - One.wav'));
+		vi.stubGlobal('fetch', vi.fn(fakeAria2([singleEntry(dirname(file), file)]).fetch));
+		insertRow({ ...aria2Row, outputPath: file });
+
+		const { status } = await failThenRetry();
+
+		expect(status).toBe(200);
+		expect(indexed()).toEqual([['01 - One.wav', 'track-1']]);
+	});
+
+	/** What aria2 answers for a torrent of one file that it saved into `dir`. */
+	function singleEntry(dir: string | undefined, path: string) {
+		return torrentEntry({
+			bittorrent: { info: { name: '01 - One.wav' }, mode: 'single' },
+			dir,
+			files: [{ index: '1', path, length: '1', completedLength: '1', selected: 'true' }]
+		});
+	}
+
+	it.each([
+		{
+			row: 'with the info hash, under a download id aria2 has forgotten',
+			ids: { downloadId: '00000000000000aa', infoHash: ARIA2_HASH }
+		},
+		{ row: 'without an info hash', ids: { downloadId: ARIA2_HASH, infoHash: null } }
+	])('imports a single in the folder aria2 names for it, for a row $row', async ({ ids }) => {
+		testDb.db.update(downloadClients).set({ downloadPathLocal: null }).run();
+		const file = await write(join(complete, 'own', '01 - One.wav'));
+		vi.stubGlobal('fetch', vi.fn(fakeAria2([singleEntry(dirname(file), file)]).fetch));
+		insertRow({ ...aria2Row, ...ids, outputPath: file });
+
+		const { status } = await failThenRetry();
+
+		expect(status).toBe(200);
+		expect(indexed()).toEqual([['01 - One.wav', 'track-1']]);
+	});
+
+	it('imports a single in the folder aria2 names by its Windows client path', async () => {
+		testDb.db.update(downloadClients).set({ downloadPathRemote: 'C:\\Downloads' }).run();
+		await write(join(complete, 'own', '01 - One.wav'));
+		const clientPath = 'C:\\Downloads\\own/01 - One.wav';
+		const entry = singleEntry('C:\\Downloads\\own', clientPath);
+		vi.stubGlobal('fetch', vi.fn(fakeAria2([entry]).fetch));
+		insertRow({ ...aria2Row, clientDownloadPath: clientPath });
+
+		const { status } = await failThenRetry();
+
+		expect(status).toBe(200);
+		expect(indexed()).toEqual([['01 - One.wav', 'track-1']]);
+	});
+
+	it('is refused by its path when aria2 names no folder for the download', async () => {
+		testDb.db.update(downloadClients).set({ downloadPathLocal: null }).run();
+		const file = await write(join(complete, 'own', '01 - One.wav'));
+		vi.stubGlobal('fetch', vi.fn(fakeAria2([singleEntry(undefined, file)]).fetch));
+		insertRow({ ...aria2Row, outputPath: file });
+
+		const { status, data } = await failThenRetry();
+
+		expect(status).toBe(500);
+		expect(data).toMatchObject({ error: `Not a folder: ${file}` });
+		expect(indexed()).toEqual([]);
+	});
+});

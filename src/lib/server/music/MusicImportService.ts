@@ -14,6 +14,7 @@ import {
 	trackFiles,
 	tracks
 } from '#lib/server/db/schema.js';
+import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { mapClientPathToLocal } from '#lib/server/downloadClients/monitoring/PathMapping.js';
 import {
 	getUnsafeRecoveryRoots,
@@ -278,7 +279,22 @@ export class MusicImportService {
 		options: Parameters<MusicImportService['importFolder']>[2]
 	): Promise<MusicImportResult> {
 		const isFile = (await fs.stat(source).catch(() => null))?.isFile();
-		if (!isFile) return this.importFolder(albumId, source, options);
+		const client = queueRow.downloadClientId
+			? db
+					.select()
+					.from(downloadClients)
+					.where(eq(downloadClients.id, queueRow.downloadClientId))
+					.get()
+			: undefined;
+		// The stored path can be the first file of an aria2 torrent with more files.
+		// Importing that alone would pass for the whole album.
+		if (
+			!isFile ||
+			(client?.implementation === 'aria2' &&
+				!(await this.liesInDownloadFolder(queueRow, client, source)))
+		) {
+			return this.importFolder(albumId, source, options);
+		}
 		// The same files are left out as in a walk of a folder
 		if ((await albumAudioSize(source)) === null) {
 			throw new ValidationError(`No audio files found under ${source}`);
@@ -291,6 +307,25 @@ export class MusicImportService {
 			onlyFilePath: source,
 			releaseNamed
 		});
+	}
+
+	/**
+	 * The one file of an aria2 torrent lies directly in the folder aria2 was to
+	 * download into: the client's download or category folder, or the one aria2
+	 * names for this download. A torrent with more files has a folder of its own.
+	 */
+	private async liesInDownloadFolder(
+		queueRow: typeof downloadQueue.$inferSelect,
+		client: typeof downloadClients.$inferSelect,
+		file: string
+	): Promise<boolean> {
+		const isParent = (folder: string) => path.relative(folder, path.dirname(file)) === '';
+		if (getUnsafeRecoveryRoots(client).some(isParent)) return true;
+		const instance = await getDownloadClientManager().getClientInstance(client.id);
+		const download = await instance
+			?.getDownload(queueRow.infoHash ?? queueRow.downloadId)
+			.catch(() => null);
+		return !!download?.savePath && isParent(this.mapClientPath(download.savePath, client));
 	}
 
 	/**
