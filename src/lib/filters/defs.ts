@@ -116,6 +116,7 @@ const RELEASE_STATUS: FacetDef = {
 	group: 'release',
 	control: 'multi',
 	kinds: ['movie'],
+	hideKindHint: true,
 	ops: ANY_ONLY,
 	codec: idsParam('release_status', { ops: ANY_ONLY })
 };

@@ -31,6 +31,14 @@ describe('buildFacetGroups', () => {
 		);
 	});
 
+	it('shows no kind hint on the release status, on the All tab either', () => {
+		const facets = buildFacetGroups('all', {}, EMPTY_FACET_OPTIONS).flatMap(
+			(group) => group.facets
+		);
+		expect(facets.find((entry) => entry.id === 'release_status')?.hint).toBeUndefined();
+		expect(facets.find((entry) => entry.id === 'certification')?.hint).toBe('Movies only');
+	});
+
 	it('marks only the language facet with the instance default', () => {
 		const facets = buildFacetGroups('movie', {}, EMPTY_FACET_OPTIONS, { language: 'ja' }).flatMap(
 			(group) => group.facets
