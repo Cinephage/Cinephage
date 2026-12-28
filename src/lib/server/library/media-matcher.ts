@@ -55,6 +55,7 @@ import {
 	computeEpisodeReplacement
 } from '#lib/server/downloadClients/import/replacement.js';
 import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import {
@@ -1399,6 +1400,12 @@ export class MediaMatcherService {
 					'[MediaMatcher] Failed to delete displaced movie .nfo sidecar (non-fatal)'
 				);
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled,
+				owner: { movieId }
+			});
 			await db.delete(movieFiles).where(eq(movieFiles.id, oldFile.id));
 			logger.info(
 				{ movieId, fileId: oldFile.id, relativePath: oldFile.relativePath },
@@ -1466,6 +1473,12 @@ export class MediaMatcherService {
 					'[MediaMatcher] Failed to delete displaced episode .nfo sidecar (non-fatal)'
 				);
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled,
+				owner: { episodeIds: oldFile.episodeIds ?? [] }
+			});
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, oldFile.id));
 			logger.info(
 				{ seriesId, fileId: oldFile.id, relativePath: oldFile.relativePath },

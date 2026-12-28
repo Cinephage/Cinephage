@@ -651,7 +651,8 @@ export class DownloadClientManager {
 	 */
 	async testClientWithCredentialFallback(
 		id: string,
-		overrides: Partial<DownloadClientConfig>
+		overrides: Partial<DownloadClientConfig>,
+		{ recordHealth = true }: { recordHealth?: boolean } = {}
 	): Promise<ConnectionTestResult> {
 		const clientConfig = await this.getClientWithPassword(id);
 		if (!clientConfig) {
@@ -689,6 +690,8 @@ export class DownloadClientManager {
 			apiKey: usesPasswordAsApiKey(implementation) ? effectivePassword : undefined,
 			apiToken: effectiveApiToken
 		});
+
+		if (!recordHealth) return result;
 
 		if (result.success) {
 			await this.recordHealthSuccess(id);
