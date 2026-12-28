@@ -7,16 +7,19 @@
  * "Ended" nor (missing) "Cancelled" filter.
  */
 
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import {
+	formatMovieStatus,
 	formatSeriesStatus,
+	formatShowType,
+	formatVideoType,
 	matchesSeriesStatusFilter,
 	seriesStatusFilterOptions
 } from './format-status.js';
 
-afterAll(() => {
+afterEach(() => {
 	overwriteGetLocale(() => 'en');
 });
 
@@ -53,7 +56,7 @@ describe('formatSeriesStatus', () => {
 	});
 
 	it('passes through unknown statuses unchanged', () => {
-		expect(formatSeriesStatus('Planned')).toBe('Planned');
+		expect(formatSeriesStatus('On Ice')).toBe('On Ice');
 	});
 });
 
@@ -91,6 +94,20 @@ describe('matchesSeriesStatusFilter', () => {
 	it('matches everything for unknown filter keys (all)', () => {
 		expect(matchesSeriesStatusFilter('Planned', 'all')).toBe(true);
 		expect(matchesSeriesStatusFilter('Ended', 'all')).toBe(true);
+	});
+});
+
+describe('what TMDB writes in English', () => {
+	it('is translated', () => {
+		overwriteGetLocale(() => 'fr');
+		expect(formatMovieStatus('Post Production')).toBe('En postproduction');
+		expect(formatSeriesStatus('Planned')).toBe('Prévue');
+		expect(formatShowType('Talk Show')).toBe('Talk-show');
+		expect(formatVideoType('Behind the Scenes')).toBe('Coulisses');
+	});
+
+	it('stays as it is when it is not known', () => {
+		expect(formatMovieStatus('On Ice')).toBe('On Ice');
 	});
 });
 

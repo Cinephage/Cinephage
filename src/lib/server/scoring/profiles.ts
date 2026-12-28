@@ -896,13 +896,6 @@ export function getProfile(id: string): ScoringProfile | undefined {
 }
 
 /**
- * Get all built-in profile IDs
- */
-export function getBuiltInProfileIds(): string[] {
-	return DEFAULT_PROFILES.map((p) => p.id);
-}
-
-/**
  * Check if a profile ID is a built-in profile
  */
 export function isBuiltInProfile(id: string): boolean {

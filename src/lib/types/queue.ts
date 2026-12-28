@@ -1,5 +1,4 @@
 import type { GrabReason } from '#lib/types/grab-reason.js';
-import type { KindFilter } from '#lib/media-kinds/registry.js';
 /**
  * Types for download queue and history management
  */
@@ -239,26 +238,6 @@ export interface HistoryItem {
 }
 
 /**
- * Extended history item with related media info for UI display
- */
-export interface HistoryItemWithMedia extends HistoryItem {
-	movie?: {
-		id: string;
-		tmdbId: number;
-		title: string;
-		year?: number | null;
-		posterPath?: string | null;
-	} | null;
-	series?: {
-		id: string;
-		tmdbId: number;
-		title: string;
-		year?: number | null;
-		posterPath?: string | null;
-	} | null;
-}
-
-/**
  * Request payload for grabbing a release
  */
 export interface GrabRequest {
@@ -392,27 +371,6 @@ export interface QueueEvent {
 	type: QueueEventType;
 	data: QueueItem | QueueStats | { id: string };
 	timestamp: string;
-}
-
-/**
- * Filter options for queue listing
- */
-export interface QueueFilters {
-	status?: QueueStatus | 'all';
-	mediaType?: KindFilter;
-	downloadClientId?: string;
-}
-
-/**
- * Filter options for history listing
- */
-export interface HistoryFilters {
-	status?: HistoryStatus | 'all';
-	mediaType?: KindFilter;
-	movieId?: string;
-	seriesId?: string;
-	startDate?: string;
-	endDate?: string;
 }
 
 /**

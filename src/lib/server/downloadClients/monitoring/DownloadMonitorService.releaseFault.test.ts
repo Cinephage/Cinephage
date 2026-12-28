@@ -11,6 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
+import { asMappedPath } from '../../../../test/path-helper';
 import {
 	albums,
 	artists,
@@ -151,7 +152,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	await rm(baseDir, { recursive: true, force: true });
+	// Windows refuses for a moment to remove a folder whose files were just deleted.
+	await rm(baseDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 afterAll(() => destroyTestDb(testDb));
@@ -263,7 +265,7 @@ async function insertFinishedDownload(options: {
 		canMoveFiles: true,
 		canBeRemoved: true
 	});
-	return { id, dir };
+	return { id, dir: asMappedPath(dir) };
 }
 
 async function getRow(id: string) {
@@ -1245,7 +1247,7 @@ describe('recovery (import_recovery_enabled)', () => {
 
 		it('is kept when it has another name than the job', async () => {
 			const folder = join(baseDir, 'complete/other-category');
-			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), folder);
+			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), asMappedPath(folder));
 		});
 
 		it('is kept when no download folder is configured', async () => {

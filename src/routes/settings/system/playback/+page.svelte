@@ -51,7 +51,11 @@
 	}
 
 	function methodLabel(method: PlaybackSessionSummary['method']): string {
-		return method === 'transcode' ? 'Transcode' : method === 'remux' ? 'Remux' : 'Direct';
+		return method === 'transcode'
+			? m.settings_playback_methodTranscode()
+			: method === 'remux'
+				? m.settings_playback_methodRemux()
+				: m.settings_playback_methodDirect();
 	}
 
 	async function loadSessions() {
@@ -410,6 +414,7 @@
 							<option value="auto">{m.settings_playback_transcodeAccelerationAuto()}</option>
 							<option value="nvenc">{m.settings_playback_transcodeAccelerationNvenc()}</option>
 							<option value="vaapi">{m.settings_playback_transcodeAccelerationVaapi()}</option>
+							<option value="qsv">{m.settings_playback_transcodeAccelerationQsv()}</option>
 							<option value="off">{m.settings_playback_transcodeAccelerationOff()}</option>
 						</select>
 					</div>
@@ -438,7 +443,7 @@
 						</div>
 					{/if}
 
-					{#if (vaapiCards.length > 0 || settings.transcodeVaapiDevice) && ['auto', 'vaapi'].includes(settings.transcodeAcceleration)}
+					{#if (vaapiCards.length > 0 || settings.transcodeVaapiDevice) && ['auto', 'vaapi', 'qsv'].includes(settings.transcodeAcceleration)}
 						<div class="form-control min-w-0">
 							<label
 								class="label flex-wrap items-start gap-2 whitespace-normal"

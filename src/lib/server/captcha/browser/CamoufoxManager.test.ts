@@ -12,6 +12,9 @@ vi.mock('camoucat', () => ({
 	Camoucat: vi.fn()
 }));
 
+const missingBrowserReason = vi.hoisted(() => vi.fn<() => string | null>(() => null));
+vi.mock('./browserProvisioning.js', () => ({ missingBrowserReason }));
+
 // Mock logger to prevent console output
 const mockLogger = {
 	info: vi.fn(),
@@ -110,11 +113,51 @@ describe('CamoufoxManager', () => {
 			expect(manager.getAvailabilityError()).toBe('Browser not found');
 		});
 
+		it('does not start a browser that is not installed, and starts it once it is', async () => {
+			missingBrowserReason.mockReturnValue('not installed');
+			const manager = new CamoufoxManager();
+			await manager.waitForAvailabilityCheck();
+			await manager.browserInstalled();
+
+			expect(Camoucat).not.toHaveBeenCalled();
+			expect(manager.browserAvailable()).toBe(false);
+			expect(manager.availabilityDetermined()).toBe(true);
+			await expect(manager.createBrowser({ headless: true })).rejects.toThrow('not installed');
+			expect(Camoucat).not.toHaveBeenCalled();
+
+			// The reason follows the install that has started since.
+			missingBrowserReason.mockReturnValue('being installed');
+			expect(manager.getAvailabilityError()).toBe('being installed');
+
+			missingBrowserReason.mockReturnValue(null);
+			await manager.browserInstalled();
+			expect(manager.browserAvailable()).toBe(true);
+			expect(manager.getAvailabilityError()).toBeUndefined();
+			expect(Camoucat).toHaveBeenCalledTimes(1);
+
+			await manager.browserInstalled();
+			expect(Camoucat).toHaveBeenCalledTimes(1);
+		});
+
 		it('should close test browser after availability check', async () => {
 			const manager = new CamoufoxManager();
 			await manager.waitForAvailabilityCheck();
 
 			expect(mockBrowser.close).toHaveBeenCalled();
+		});
+	});
+
+	describe('Window size', () => {
+		it('hands over a browser that never confirms its size', async () => {
+			// What a fake screen zoomed to 125% does: the page is 1366.4 px wide, never 1366.
+			mockPage.setViewportSize = vi.fn(() => new Promise<void>(() => {}));
+			const manager = new CamoufoxManager({ maxBrowsers: 1, viewportTimeoutMs: 20 });
+
+			const managed = await manager.createBrowser({ headless: true });
+			expect(managed.page).toBe(mockPage);
+
+			await manager.closeBrowser(managed);
+			expect(manager.getAcquiredSlotCount()).toBe(0);
 		});
 	});
 

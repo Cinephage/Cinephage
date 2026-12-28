@@ -48,7 +48,7 @@
 		>
 			<span class="shrink-0 text-sm font-medium whitespace-nowrap">
 				{selectedCount}
-				<span class="hidden sm:inline">{itemLabel}</span> selected
+				<span class="hidden sm:inline">{m.library_bulk_itemsSelected({ label: itemLabel })}</span>
 			</span>
 
 			<div class="h-4 w-px bg-base-content/20"></div>
@@ -118,7 +118,7 @@
 						class="btn gap-1.5 btn-ghost px-2 btn-sm sm:px-3"
 						onclick={onLanguage}
 						disabled={loading}
-						title="{m.library_subtitleProfile_label()} (bulk)"
+						title={m.library_bulk_subtitleProfile({ label: m.library_subtitleProfile_label() })}
 					>
 						{#if loading && currentAction === 'language'}
 							<Loader2 size={16} class="animate-spin" />

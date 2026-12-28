@@ -141,7 +141,6 @@
 <BulkDeleteModal
 	open={deleteOpen && pendingItem === null}
 	selectedCount={deleteModalCount}
-	{mediaType}
 	hasActiveDownloads={bulkActiveDownloadCount > 0}
 	activeDownloadCount={bulkActiveDownloadCount}
 	loading={loading && currentAction === 'delete'}

@@ -50,10 +50,11 @@ vite.config.ts.timestamp-*
 /data/trickplay/
 /logs/
 
-# Claude Code local settings
+# Claude Code local settings (CLAUDE.md is shared: personal rules go in CLAUDE.local.md)
 .claude/
-claude.md
 CLAUDE.md
+!/CLAUDE.md
+CLAUDE.local.md
 .mcp.json
 
 # Codex local settings
@@ -69,7 +70,11 @@ opencode.json
 opencode
 opencode.md
 OPENCODE.md
+
+# Personal agent rules (AGENTS.md is shared)
 AGENTS.md
+!/AGENTS.md
+AGENTS.override.md
 HANDOVER.md
 
 # Qwen local settings

@@ -13,6 +13,7 @@
  */
 
 import { Camoucat, type NewBrowserOptions } from 'camoucat';
+import { missingBrowserReason } from './browserProvisioning.js';
 import type { Browser, BrowserContext, Page, Cookie } from 'playwright-core';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -135,6 +136,9 @@ function resolveLaunchTimeoutMs(): number {
 	return Number.isFinite(raw) && raw >= 5000 ? raw : 45000;
 }
 
+/** The browser confirms a window size in well under 100 ms, when it does. */
+const VIEWPORT_TIMEOUT_MS = 2000;
+
 /**
  * Camoufox Browser Manager for anti-detect browsing
  */
@@ -143,6 +147,7 @@ export class CamoufoxManager {
 	private isAvailable = false;
 	private availabilityError: string | undefined;
 	private availabilityChecked = false;
+	private browserMissing = false;
 	private availabilityPromise: Promise<void> | null = null;
 
 	// Global concurrency semaphore. `acquiredSlots` is the number of slots
@@ -150,6 +155,7 @@ export class CamoufoxManager {
 	private readonly maxBrowsers: number;
 	private readonly maxBrowserAgeMs: number;
 	private readonly launchTimeoutMs: number;
+	private readonly viewportTimeoutMs: number;
 	private acquiredSlots = 0;
 	private waiters: SlotWaiter[] = [];
 	private reaperInterval: ReturnType<typeof setInterval> | null = null;
@@ -158,10 +164,12 @@ export class CamoufoxManager {
 		maxBrowsers?: number;
 		maxBrowserAgeMs?: number;
 		launchTimeoutMs?: number;
+		viewportTimeoutMs?: number;
 	}) {
 		this.maxBrowsers = options?.maxBrowsers ?? resolveMaxBrowsers();
 		this.maxBrowserAgeMs = options?.maxBrowserAgeMs ?? resolveBrowserMaxAgeMs();
 		this.launchTimeoutMs = options?.launchTimeoutMs ?? resolveLaunchTimeoutMs();
+		this.viewportTimeoutMs = options?.viewportTimeoutMs ?? VIEWPORT_TIMEOUT_MS;
 		// Start async availability check
 		this.availabilityPromise = this.checkAvailability();
 	}
@@ -170,6 +178,12 @@ export class CamoufoxManager {
 	 * Check if Camoufox is available
 	 */
 	private async checkAvailability(): Promise<void> {
+		this.browserMissing = missingBrowserReason() !== null;
+		if (this.browserMissing) {
+			this.isAvailable = false;
+			this.availabilityChecked = true;
+			return;
+		}
 		try {
 			// Try to launch a quick browser to verify availability
 			// Use "virtual" headless mode which spawns an internal Xvfb display
@@ -193,6 +207,14 @@ export class CamoufoxManager {
 		} finally {
 			this.availabilityChecked = true;
 		}
+	}
+
+	/** Check again once the browser has been installed. */
+	async browserInstalled(): Promise<void> {
+		await this.waitForAvailabilityCheck();
+		if (!this.browserMissing) return;
+		this.availabilityPromise = this.checkAvailability();
+		await this.availabilityPromise;
 	}
 
 	/**
@@ -222,6 +244,8 @@ export class CamoufoxManager {
 	 * Get availability error message
 	 */
 	getAvailabilityError(): string | undefined {
+		// Asked now, not at the check: an install may have started since.
+		if (this.browserMissing) return missingBrowserReason() ?? undefined;
 		return this.availabilityError;
 	}
 
@@ -252,7 +276,7 @@ export class CamoufoxManager {
 		await this.waitForAvailabilityCheck();
 
 		if (!this.isAvailable) {
-			throw new Error(`Camoufox not available: ${this.availabilityError || 'unknown error'}`);
+			throw new Error(`Camoufox not available: ${this.getAvailabilityError() || 'unknown error'}`);
 		}
 
 		// Gate on the global semaphore before launching anything.
@@ -341,7 +365,7 @@ export class CamoufoxManager {
 			// with the patched real-resolution display this guarantees the window
 			// is a normal size consistent with the spoofed screen fingerprint.
 			if (typeof page.setViewportSize === 'function') {
-				await page.setViewportSize({ width: 1366, height: 768 }).catch(() => {});
+				await this.setViewport(page);
 			}
 
 			const managed: ManagedBrowser = {
@@ -521,6 +545,25 @@ export class CamoufoxManager {
 		} finally {
 			if (timer) clearTimeout(timer);
 		}
+	}
+
+	/**
+	 * Set the window size, without waiting forever for the browser to confirm it.
+	 *
+	 * Camoufox draws a fake screen for each launch. On one zoomed to 125% or so the
+	 * page is 1366.4 px wide, and Playwright, which has no timeout here, keeps
+	 * waiting for exactly 1366. The window has the right size by then.
+	 */
+	private async setViewport(page: Page): Promise<void> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const limit = new Promise<void>((resolve) => {
+			timer = setTimeout(() => {
+				logger.debug('[CamoufoxManager] Window size not confirmed; going on');
+				resolve();
+			}, this.viewportTimeoutMs);
+		});
+		await Promise.race([page.setViewportSize({ width: 1366, height: 768 }).catch(() => {}), limit]);
+		clearTimeout(timer);
 	}
 
 	// ---------------------------------------------------------------------------

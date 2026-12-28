@@ -174,25 +174,30 @@ describe('music search limit', () => {
 		expect(grabAlbum.mock.calls[0][1].candidate.title).toBe('Example Band - Paper Harbor MP3 192');
 	});
 
-	it('cuts a track search after grading and relevance', async () => {
+	it('cuts a track search after grading, blocklist and relevance', async () => {
 		const result = await musicSearchService.searchForTrack('track-1', {
 			limit: 1,
 			profile: PROFILE
 		});
 
-		// The track search does not consult the blocklist.
-		expect(titles(result)).toEqual(['Example Band - Paper Harbor MP3 320 BLOCKED']);
+		expect(titles(result)).toEqual(['Example Band - Paper Harbor MP3 320']);
+		// Counted as in the album search: all found, matching the title, offered.
+		expect(result.meta).toMatchObject({ afterDedup: 5, afterFiltering: 4, afterEnrichment: 1 });
 	});
 
-	it('cuts an artist search after filing and grading', async () => {
+	it('cuts an artist search after filing, grading and blocklist', async () => {
 		const result = await musicSearchService.searchForArtist('artist-1', {
 			limit: 2,
 			profile: PROFILE
 		});
 
 		expect(titles(result)).toEqual([
-			'Example Band - Paper Harbor MP3 320 BLOCKED',
-			'Example Band - Paper Harbor MP3 320'
+			'Example Band - Paper Harbor MP3 320',
+			'Example Band - Paper Harbor MP3 192'
 		]);
+		expect(result.meta).toMatchObject({ afterDedup: 5, afterFiltering: 4, afterEnrichment: 2 });
+		// Four releases are filed under the one album: its blocklist is read once.
+		expect(getBlockedIdentifiers).toHaveBeenCalledTimes(1);
+		expect(getBlockedIdentifiers).toHaveBeenCalledWith(undefined, undefined, 'album-1');
 	});
 });

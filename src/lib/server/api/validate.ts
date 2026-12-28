@@ -95,15 +95,3 @@ export function parseParams<T>(searchParams: URLSearchParams, schema: z.ZodSchem
 
 	return result.data;
 }
-
-/**
- * Assert a condition, throwing ValidationError if false.
- *
- * @example
- * assertValid(data.title?.length > 0, 'Title is required');
- */
-export function assertValid(condition: boolean, message: string): asserts condition {
-	if (!condition) {
-		throw new ValidationError(message);
-	}
-}

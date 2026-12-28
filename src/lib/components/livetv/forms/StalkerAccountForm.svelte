@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CheckCircle2, XCircle } from '@lucide/svelte';
 	import { SectionHeader } from '#lib/components/ui/modal/index.js';
-	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+	import { localLanguageOptions } from '#lib/utils/language-names.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -259,7 +259,7 @@
 				value={language}
 				onchange={(e) => onLanguageChange(e.currentTarget.value)}
 			>
-				{#each ALL_LANGUAGE_OPTIONS as option (option.code)}
+				{#each localLanguageOptions() as option (option.code)}
 					<option value={option.code}>{option.name}</option>
 				{/each}
 			</select>

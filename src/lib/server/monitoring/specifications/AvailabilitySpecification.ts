@@ -183,23 +183,3 @@ export class MovieAvailabilitySpecification implements IMonitoringSpecification<
 		}
 	}
 }
-
-/**
- * Convenience function to check if a movie is available
- */
-export async function isMovieAvailable(
-	context: MovieContext,
-	minimumAvailability?: AvailabilityLevel
-): Promise<boolean> {
-	// Override the context's minimum availability if specified
-	const contextWithOverride = minimumAvailability
-		? {
-				...context,
-				movie: { ...context.movie, minimumAvailability }
-			}
-		: context;
-
-	const spec = new MovieAvailabilitySpecification();
-	const result = await spec.isSatisfied(contextWithOverride);
-	return result.accepted;
-}

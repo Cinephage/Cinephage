@@ -37,7 +37,8 @@ const OUTPUT = JSON.stringify({
 	format: { format_name: 'matroska,webm', duration: '60' }
 });
 
-describe('probeLibraryFile', () => {
+// Windows cannot run the shell script that takes the place of ffprobe.
+describe.skipIf(process.platform === 'win32')('probeLibraryFile', () => {
 	let dir: string;
 	let probe: typeof import('./probe-library-file.js').probeLibraryFile;
 	const probeLibraryFile = async (...args: Parameters<typeof probe>) =>

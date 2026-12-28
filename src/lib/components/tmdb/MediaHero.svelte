@@ -28,7 +28,13 @@
 	} from '@lucide/svelte';
 	import { fade } from 'svelte/transition';
 	import type { Video } from '#lib/types/tmdb.js';
-	import { formatCurrency, formatLanguage, formatDisplayDateShort } from '#lib/utils/format.js';
+	import { formatCurrency, formatDisplayDateShort } from '#lib/utils/format.js';
+	import {
+		formatMovieStatus,
+		formatSeriesStatus,
+		formatVideoType
+	} from '#lib/utils/format-status.js';
+	import { localLanguageName } from '#lib/utils/language-names.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
@@ -132,6 +138,9 @@
 	}
 
 	const mediaType = $derived(isMovieDetails(item) ? 'movie' : 'tv');
+	const statusLabel = $derived(
+		isMovieDetails(item) ? formatMovieStatus(item.status) : formatSeriesStatus(item.status)
+	);
 	const title = $derived(getTitle(item));
 	const date = $derived(getDate(item));
 	const year = $derived(date ? new Date(date).getFullYear() : undefined);
@@ -155,7 +164,7 @@
 			toasts.success(m.blockedMedia_blocked({ title }));
 			window.location.href = withBase('/settings/blocklist/blocked-media');
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to block media');
+			toasts.error(err instanceof Error ? err.message : m.errors_blockMedia());
 		}
 	}
 
@@ -249,6 +258,11 @@
 	}
 
 	const TYPE_ORDER = ['Trailer', 'Teaser', 'Clip'];
+	const VIDEO_TYPE_LABELS: Record<string, () => string> = {
+		Trailer: m.tmdb_videoType_trailer,
+		Teaser: m.tmdb_videoType_teaser,
+		Clip: m.tmdb_videoType_clip
+	};
 	const youtubeVideos = $derived(
 		[...(item.videos?.results ?? [])]
 			.filter((v) => v.site === 'YouTube' && TYPE_ORDER.includes(v.type))
@@ -386,7 +400,7 @@
 						{formatReleaseLine(smartRelease)}
 					</div>
 				{:else if item.status}
-					<div class="mt-1 text-sm text-base-content/60 md:hidden">{item.status}</div>
+					<div class="mt-1 text-sm text-base-content/60 md:hidden">{statusLabel}</div>
 				{/if}
 			</div>
 
@@ -412,7 +426,7 @@
 							class="mt-1 text-sm text-primary sm:hidden"
 							onclick={() => (overviewExpanded = !overviewExpanded)}
 						>
-							{overviewExpanded ? 'Read less' : 'Read more'}
+							{overviewExpanded ? m.common_readLess() : m.common_readMore()}
 						</button>
 					{/if}
 				</div>
@@ -476,7 +490,9 @@
 										</div>
 									</div>
 									<div class="mt-1 truncate text-xs text-base-content/70">{item.data.name}</div>
-									<div class="text-xs text-base-content/40">{item.data.type}</div>
+									<div class="text-xs text-base-content/40">
+										{VIDEO_TYPE_LABELS[item.data.type]?.() ?? item.data.type}
+									</div>
 								</button>
 							{:else}
 								<button
@@ -487,7 +503,7 @@
 										<TmdbImage
 											path={item.data.file_path}
 											size="w300"
-											alt="Backdrop"
+											alt={m.common_backdrop()}
 											class="h-full w-full object-cover transition-opacity group-hover:opacity-75"
 										/>
 										<div
@@ -518,7 +534,7 @@
 									<TmdbImage
 										path={backdrop.file_path}
 										size="w300"
-										alt="Backdrop"
+										alt={m.common_backdrop()}
 										class="h-full w-full object-cover transition-opacity group-hover:opacity-75"
 									/>
 									<div
@@ -740,13 +756,15 @@
 				{:else}
 					<div>
 						<div class="text-sm text-base-content/50">{m.hero_metadata_status()}</div>
-						<div class="font-medium">{item.status}</div>
+						<div class="font-medium">{statusLabel}</div>
 					</div>
 				{/if}
 
 				<div>
 					<div class="text-sm text-base-content/50">{m.hero_metadata_language()}</div>
-					<div class="font-medium">{formatLanguage(item.original_language)}</div>
+					<div class="font-medium">
+						{item.original_language ? localLanguageName(item.original_language) : ''}
+					</div>
 				</div>
 
 				{#if isMovieDetails(item)}
@@ -874,7 +892,7 @@
 			<div class="mb-3 flex items-center justify-between gap-4">
 				<div>
 					<p class="font-semibold text-white">{activeVideo.name}</p>
-					<p class="text-sm text-white/50">{activeVideo.type}</p>
+					<p class="text-sm text-white/50">{formatVideoType(activeVideo.type)}</p>
 				</div>
 				<button
 					class="btn btn-circle btn-ghost text-white/70 btn-sm hover:text-white"
@@ -902,7 +920,7 @@
 	<div
 		role="dialog"
 		aria-modal="true"
-		aria-label="Backdrop image"
+		aria-label={m.common_backdropImage()}
 		tabindex="-1"
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
 		{@attach fromAction(dismissable, () => ({
@@ -924,7 +942,7 @@
 			<TmdbImage
 				path={activeBackdrop}
 				size="original"
-				alt="Backdrop"
+				alt={m.common_backdrop()}
 				class="max-h-[90vh] max-w-[90vw] rounded-xl object-contain shadow-2xl"
 			/>
 		</div>

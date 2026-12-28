@@ -10,7 +10,7 @@
  */
 
 // High-level API
-export { syncSubtitles, quickOffsetSync } from './subtitle-sync.js';
+export { syncSubtitles } from './subtitle-sync.js';
 
 // VAD (for use by SubtitleSyncService and other consumers)
 export { extractSpeechSegments } from './vad.js';

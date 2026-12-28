@@ -419,27 +419,3 @@ export const ALL_BANNED_FORMATS: CustomFormat[] = [
 	...BANNED_GAMES,
 	...BANNED_SOURCES
 ];
-
-/**
- * List of truly banned group names for quick lookup
- * Only includes deceptive groups (retagging, fake HDR)
- */
-export const BANNED_GROUP_NAMES = [
-	// Retagging groups (deceptive - claim to be other groups)
-	'AROMA',
-	'Telly',
-	'VD0N',
-	// Fake HDR groups (deceptive - inject fake HDR metadata)
-	'BiTOR',
-	'VisionXpert',
-	'SasukeducK',
-	'jennaortegaUHD'
-];
-
-/**
- * Check if a release group is truly banned (deceptive)
- */
-export function isBannedGroup(group: string | undefined): boolean {
-	if (!group) return false;
-	return BANNED_GROUP_NAMES.some((banned) => group.toLowerCase() === banned.toLowerCase());
-}

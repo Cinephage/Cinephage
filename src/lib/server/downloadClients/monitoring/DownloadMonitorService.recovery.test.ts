@@ -17,7 +17,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdir, writeFile, rm, stat } from 'fs/promises';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { join, normalize } from 'path';
 import { randomUUID } from 'node:crypto';
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ describe('handleMissingDownload torrent recovery - filesystem integration', () =
 			category: 'tv'
 		});
 
-		expect(recoveryPath).toBe(completedPath);
+		expect(normalize(recoveryPath)).toBe(completedPath);
 	});
 
 	it('the recovery path exists on disk (files are reachable via recovery)', async () => {
@@ -356,6 +356,6 @@ describe('buildTorrentRecoveryPath - export check (currently FAILING)', () => {
 		if (!fn) return; // Type guard
 
 		const result = fn('/data/downloads/.incomplete/Show.S01E01.1080p', '/data/downloads', 'tv');
-		expect(result).toBe('/data/downloads/tv/Show.S01E01.1080p');
+		expect(result).toBe(normalize('/data/downloads/tv/Show.S01E01.1080p'));
 	});
 });

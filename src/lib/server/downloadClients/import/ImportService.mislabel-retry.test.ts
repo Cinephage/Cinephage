@@ -255,7 +255,10 @@ async function importMislabelled(
 	method: 'importMovie' | 'importSeries',
 	target: Partial<typeof downloadQueue.$inferInsert> & { title: string }
 ) {
-	const source = join(downloadDir, `${target.title}.mkv`);
+	// Its own folder, as from a real client: a finished import removes it
+	const outputPath = join(downloadDir, target.title);
+	await mkdir(outputPath);
+	const source = join(outputPath, `${target.title}.mkv`);
 	await writeFile(source, 'new');
 	await truncate(source, 60 * 1024 * 1024);
 	const id = randomUUID();
@@ -267,7 +270,7 @@ async function importMislabelled(
 		protocol: 'usenet',
 		status: 'importing',
 		isAutomatic: true,
-		outputPath: downloadDir,
+		outputPath,
 		...target
 	});
 	const [queueItem] = await testDb.db.select().from(downloadQueue).where(eq(downloadQueue.id, id));

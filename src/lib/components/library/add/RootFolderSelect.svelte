@@ -40,9 +40,9 @@
 		<div class="alert text-sm alert-warning">
 			<span>
 				{#if requiredMediaSubType === 'anime'}
-					No Anime root folders are available for this media type.
+					{m.library_add_noAnimeFolders()}
 				{:else if requiredMediaSubType === 'standard'}
-					No Standard root folders are available for this media type.
+					{m.library_add_noStandardFolders()}
 				{:else}
 					{m.library_add_noRootFoldersConfigured()}
 				{/if}

@@ -3,7 +3,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { Plus, Trash2, Pencil, Star, Globe, Copy, Loader2 } from '@lucide/svelte';
 	import { getResponseErrorMessage } from '#lib/utils/http.js';
-	import { getLanguageName } from '#lib/shared/languages.js';
+	import { localLanguageName } from '#lib/utils/language-names.js';
 	import { requirementKey } from '#lib/shared/language-profile.js';
 	import type { LanguageProfileV2 } from '#lib/shared/language-profile.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -185,7 +185,7 @@
 												: m.settings_languages_profiles_cardAudioNoPreference()}
 											{#if profile.audio.languages?.length}
 												&middot;
-												{profile.audio.languages.map((code) => getLanguageName(code)).join(', ')}
+												{profile.audio.languages.map((code) => localLanguageName(code)).join(', ')}
 											{/if}
 										</span>
 										{#if profile.audio?.mode === 'require'}
@@ -205,7 +205,7 @@
 												? 'border-warning/60'
 												: ''}"
 										>
-											{getLanguageName(requirement.tag)}
+											{localLanguageName(requirement.tag)}
 											{#if requirement.variant !== 'regular'}
 												<span class="text-xs">({variantLabel(requirement.variant)})</span>
 											{/if}

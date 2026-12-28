@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
+import { asMappedPath } from '../../../../test/path-helper';
 import {
 	blocklist,
 	deadDownloadSearches,
@@ -523,7 +524,7 @@ describe('a download that is a language case and looks like a release fault', ()
 		expect(searchedEpisodes()).toEqual([[episodeIds[2]]]);
 		expect(await recordedSearches()).toEqual([`episode:${episodeIds[2]}#`]);
 		// The refused file exists nowhere else.
-		expect(reason).toContain(`download folder kept: ${dir}`);
+		expect(reason).toContain(`download folder kept: ${asMappedPath(dir)}`);
 		expect(existsSync(join(dir, 'Example.Show.S01E01.mkv'))).toBe(true);
 		expect(removeDownload).not.toHaveBeenCalled();
 	});
@@ -537,7 +538,7 @@ describe('a download that is a language case and looks like a release fault', ()
 		);
 
 		expect(row).toMatchObject({ status: 'imported', importFailed: false });
-		expect(reason).toContain(`download folder kept: ${dir}`);
+		expect(reason).toContain(`download folder kept: ${asMappedPath(dir)}`);
 		expect(existsSync(join(dir, 'Example.Show.S01E01.mkv'))).toBe(true);
 		expect(removeDownload).not.toHaveBeenCalled();
 		// The language retry searches; the recovery neither searches nor counts.

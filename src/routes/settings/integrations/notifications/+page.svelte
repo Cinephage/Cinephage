@@ -14,6 +14,7 @@
 	} from '@lucide/svelte';
 	import type { PageData } from './$types';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
+	import MailServerSection from '#lib/components/settings/MailServerSection.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import NotificationConnectionModal from '#lib/components/notifications/NotificationConnectionModal.svelte';
 	import { eventLabel, formatTime, statusOf } from '#lib/components/notifications/labels.js';
@@ -168,6 +169,12 @@
 			{m.notifications_addConnection()}
 		</button>
 	{/snippet}
+
+	<MailServerSection
+		mailServer={data.mailServer}
+		resetLinkReady={data.resetLinkReady}
+		adminEmail={data.adminEmail}
+	/>
 
 	<div class="card border border-base-300 bg-base-100">
 		<div class="card-body p-0">

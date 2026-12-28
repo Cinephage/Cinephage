@@ -824,8 +824,3 @@ export async function getIndexerManager(): Promise<IndexerManager> {
 	}
 	return managerInstance;
 }
-
-/** Reset the singleton (for testing) */
-export function resetIndexerManager(): void {
-	managerInstance = null;
-}

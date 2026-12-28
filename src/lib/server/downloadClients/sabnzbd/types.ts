@@ -49,23 +49,6 @@ export enum SabnzbdPriority {
 }
 
 /**
- * SABnzbd post-processing options.
- * Controls what actions are taken after download completes.
- */
-export enum SabnzbdPostProcessing {
-	/** Use category default */
-	Default = -1,
-	/** No post-processing */
-	None = 0,
-	/** Repair only */
-	Repair = 1,
-	/** Repair and unpack */
-	RepairUnpack = 2,
-	/** Repair, unpack, and delete archives */
-	RepairUnpackDelete = 3
-}
-
-/**
  * Queue item from SABnzbd's queue API response.
  */
 export interface SabnzbdQueueItem {

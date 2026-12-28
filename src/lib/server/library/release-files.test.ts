@@ -1,4 +1,5 @@
 import { describe, it, expect, afterAll, vi } from 'vitest';
+import { join } from 'node:path';
 import * as schema from '#lib/server/db/schema.js';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db-helper.js';
 
@@ -52,12 +53,12 @@ describe('unmatching video files', () => {
 		expect(rows).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
-					path: '/movies/Film/Film.mkv',
+					path: join('/movies', 'Film', 'Film.mkv'),
 					mediaType: 'movie',
 					reason: 'released'
 				}),
 				expect.objectContaining({
-					path: '/tv/Show/S01E04.mkv',
+					path: join('/tv', 'Show', 'S01E04.mkv'),
 					mediaType: 'tv',
 					reason: 'released',
 					parsedSeason: 1,

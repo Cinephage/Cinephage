@@ -41,7 +41,7 @@
 			<FactRow label={m.library_movieDetail_originalTitle()} value={movie.originalTitle} />
 		{/if}
 		{#if showsStudios && movie.studios && movie.studios.length > 0}
-			<FactRow label="Studios" value={movie.studios.join(', ')} />
+			<FactRow label={m.library_movieDetail_studiosLabel()} value={movie.studios.join(', ')} />
 		{/if}
 		<FactRow
 			label={m.library_movieHeader_qualityProfileLabel()}
