@@ -21,6 +21,7 @@ import {
 } from '#lib/server/downloadClients/monitoring/DownloadMonitorService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { isAppError, NotFoundError, ValidationError } from '#lib/errors/index.js';
+import { HELD_BACK_FILES_PHRASE } from '#lib/types/activity.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { isAnotherSong, isPlaceholderTitle, matchFilesToTracks } from './track-matching.js';
 import {
@@ -463,8 +464,9 @@ export class MusicImportService {
 		await fs.mkdir(destinationFolder, { recursive: true });
 
 		const copies: ImportedCopy[] = [];
+		let placed = planned;
 		if (replaces) {
-			const placed = await this.replaceFiles(
+			placed = await this.replaceFiles(
 				albumId,
 				destinationFolder,
 				planned,
@@ -520,7 +522,7 @@ export class MusicImportService {
 			filesImported: copies.length,
 			tracksMatched: matches.length,
 			unmatchedFiles: unmatched.map((file) => file.fileName),
-			importedFiles: this.toImportedFiles(planned, trackIdByPath)
+			importedFiles: this.toImportedFiles(placed, trackIdByPath)
 		};
 	}
 
@@ -624,9 +626,10 @@ export class MusicImportService {
 	 *
 	 * Decided per track from what the files contain, not from the release name: a
 	 * track is replaced only by a file on a better rung, and one the release does
-	 * not have keeps its file, as does one the release has another song for. A
-	 * release that improves nothing is an import failure, so it lands on the
-	 * blocklist instead of being grabbed again.
+	 * not have keeps its file, as does one the release has another song for. The
+	 * rung of a file that cannot be read comes from its name alone, so it replaces
+	 * nothing. A release that improves nothing is an import failure, so it lands on
+	 * the blocklist instead of being grabbed again.
 	 *
 	 * Everything is copied beside the album first. A full disk or a lost network
 	 * share then costs the download, never the files that were there.
@@ -643,19 +646,31 @@ export class MusicImportService {
 
 		const replacements: Array<PlannedFile & { replaced: typeof present; staged: string }> = [];
 		let otherSongs = 0;
+		let unreadable = 0;
 		for (const { file, relativePath } of planned) {
 			const trackId = trackIdByPath.get(file.relativePath);
 			if (!trackId) continue;
 			const replaced = present.filter((row) => row.trackId === trackId);
 			const best = Math.min(...replaced.map((row) => musicFileTier(profile, row)));
 			if (musicFileTier(profile, file) >= best) continue;
-			if (await this.replacesAnotherSong(file, trackId, folder, replaced)) otherSongs++;
+			// A stream shortcut holds no audio of the user's to keep.
+			if (file.unreadable && replaced.some((row) => !isShortcut(row.relativePath))) {
+				logger.warn(
+					{ albumId, trackId, file: file.fileName },
+					'[MusicImport] kept a library file, the better one could not be read'
+				);
+				unreadable++;
+			} else if (await this.replacesAnotherSong(file, trackId, folder, replaced)) otherSongs++;
 			else replacements.push({ file, relativePath, replaced, staged: '' });
 		}
 		if (replacements.length === 0) {
+			const heldBack = [
+				...(otherSongs > 0 ? ['are other songs than the files they would replace'] : []),
+				...(unreadable > 0 ? ['could not be read'] : [])
+			];
 			throw new Error(
-				otherSongs > 0
-					? 'The better files of this release are other songs than the files they would replace'
+				heldBack.length > 0
+					? `The ${HELD_BACK_FILES_PHRASE} ${heldBack.join(' or ')}`
 					: 'The release is not better than the files the album already has'
 			);
 		}

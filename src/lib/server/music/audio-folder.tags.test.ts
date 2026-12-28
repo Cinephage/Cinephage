@@ -2,7 +2,12 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { collectAudioFiles, MIN_AUDIO_BYTES, readAudioTags } from './audio-folder.js';
+import {
+	AUDIO_EXTENSIONS,
+	collectAudioFiles,
+	MIN_AUDIO_BYTES,
+	readAudioTags
+} from './audio-folder.js';
 
 /** A RIFF sub-chunk, padded to an even length as the format requires. */
 function chunk(id: string, body: Buffer): Buffer {
@@ -43,6 +48,27 @@ function taggedWav(tags: Record<string, string>, seconds: number): Buffer {
 	riff.write('RIFF', 0, 'ascii');
 	riff.writeUInt32LE(body.length, 4);
 	return Buffer.concat([riff, body]);
+}
+
+/** A FLAC file whose header states 16 bit, 44.1 kHz and a length, with `data` after it. */
+function flac(seconds: number, data: Buffer): Buffer {
+	const info = Buffer.alloc(34);
+	info.writeUInt16BE(4096, 0);
+	info.writeUInt16BE(4096, 2);
+	const samples = BigInt(44100 * seconds);
+	info.writeBigUInt64BE((44100n << 44n) | (1n << 41n) | (15n << 36n) | samples, 10);
+	return Buffer.concat([Buffer.from('fLaC'), Buffer.from([0x80, 0, 0, 34]), info, data]);
+}
+
+/** Bytes that are no audio, the same ones every time. */
+function junk(): Buffer {
+	const bytes = Buffer.alloc(100 * 1024);
+	let value = 7;
+	for (let index = 0; index < bytes.length; index++) {
+		value = (value * 1_103_515_245 + 12_345) & 0x7fffffff;
+		bytes[index] = value >> 16;
+	}
+	return bytes;
 }
 
 describe('reading tags from audio files on disk', () => {
@@ -93,6 +119,36 @@ describe('reading tags from audio files on disk', () => {
 		expect(tags.title).toBeNull();
 		expect(tags.album).toBeNull();
 		expect(tags.durationSeconds).toBeNull();
+	});
+
+	const read = async (name: string, content: Buffer) => {
+		const folder = await mkdtemp(path.join(root, '.'));
+		await writeFile(path.join(folder, name), content);
+		return readAudioTags(path.join(folder, name), name, name, content.length);
+	};
+
+	it.each([...AUDIO_EXTENSIONS])('marks a %s that holds no audio as unreadable', async (type) => {
+		const tags = await read(`damaged${type}`, Buffer.alloc(MIN_AUDIO_BYTES, 1));
+
+		expect(tags).toMatchObject({ unreadable: true, title: null, format: null });
+	});
+
+	it.each([
+		{ what: 'without a title', name: 'untitled.wav', content: taggedWav({}, 1) },
+		{ what: 'without a length', name: 'streamed.flac', content: flac(0, Buffer.alloc(100 * 1024)) }
+	])('does not mark audio $what', async ({ name, content }) => {
+		const tags = await read(name, content);
+
+		expect(tags).toMatchObject({ title: null, sampleRateHz: 44100 });
+		expect(tags.unreadable).toBeUndefined();
+	});
+
+	// To find these the audio itself would have to be decoded.
+	it.each([
+		{ what: 'after an intact header', name: 'header.flac', content: flac(180, junk()) },
+		{ what: 'that looks like one frame by chance', name: 'chance.mp3', content: junk() }
+	])('does not notice damage $what', async ({ name, content }) => {
+		expect((await read(name, content)).unreadable).toBeUndefined();
 	});
 
 	it('walks a folder, tagging audio and skipping stubs', async () => {

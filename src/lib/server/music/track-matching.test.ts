@@ -69,7 +69,18 @@ describe('isAnotherSong', () => {
 		['Bonus Edition', 'Glass Harbour'],
 		['Стеклянная гавань', 'Бумажные лодки'],
 		['ガラスの港', '紙の船'],
-		['Стеклянная гавань 2', 'Бумажные лодки 2']
+		['Стеклянная гавань 2', 'Бумажные лодки 2'],
+		['Glass Harbour (Part 1)', 'Glass Harbour, Part 2 (2015 Remaster)'],
+		['Glass Harbour (Pt. 1)', 'Glass Harbour, Part 2'],
+		['Glass Harbour', 'Glass Harbour, Part 1'],
+		['Glass Harbour, Part 12', 'Glass Harbour, Part 1 (2) [Remastered]'],
+		['Glass Harbour (Part 1)', 'Glass Harbour, Part 1 (Live)'],
+		['Glass Harbour (1999)', 'Glass Harbour (2015)'],
+		['Sixty Ft. Wave (Part 1)', 'Sixty, Part 1'],
+		['Happy Anniversary (Part 1)', 'Happy, Part 1'],
+		['Remaster (Part 1)', 'Part 1'],
+		['PT Boat', 'Part Boat'],
+		['★ - Remastered', '☆ - 2015 Remaster']
 	])('tells "%s" from "%s"', (a, b) => {
 		expect(isAnotherSong(a, b)).toBe(true);
 		expect(isAnotherSong(b, a)).toBe(true);
@@ -82,6 +93,17 @@ describe('isAnotherSong', () => {
 		['(Out On) The Quay', 'Out On The Quay'],
 		["Don't Look (Back)", 'Dont Look Back'],
 		['Glass Harbour (Part 1)', 'Glass Harbour, Part 1'],
+		['Glass Harbour (Part 1)', 'Glass Harbour, Part 1 (2015 Remaster)'],
+		['Glass Harbour (Part 1)', 'Glass Harbour - Part 1 - Remastered 2015'],
+		['Glass Harbour, Part 1', 'Glass Harbour (Part 1) [Remastered]'],
+		['Glass Harbour, Pt. 1', 'Glass Harbour, Part 1'],
+		['Glass Harbour (Pt.1)', 'Glass Harbour, Part 1 - 2015 Remaster'],
+		['Glass Harbour (Part 1)', 'Glass Harbour, Part 1 – 2015 Remaster'],
+		['Glass Harbour, Pt. II', 'Glass Harbour (Part II)'],
+		['Glass Harbour (Pts. 1 & 2)', 'Glass Harbour, Parts 1 & 2'],
+		['Glass Harbour (No. 2)', 'Glass Harbour No. 2 (2015 Remaster)'],
+		['Glass Harbour (Live)', 'Glass Harbour - Live (2015 Remaster)'],
+		['Стеклянная гавань (Часть 1)', 'Стеклянная гавань, часть 1 (Remastered)'],
 		['Glass Harbour (Live)', 'Glass Harbour - Live'],
 		['Glass Harbour (Live)', 'Glass Harbour (Live'],
 		['Anniversary (Live)', 'Anniversary'],
@@ -109,7 +131,10 @@ describe('isAnotherSong', () => {
 
 	// The same song, spelled in a way that is not worth a rule: the file stays.
 	it.each([
-		['Glass Harbour, Pt. 1', 'Glass Harbour, Part 1'],
+		['Glass Harbour, Part I', 'Glass Harbour, Part 1'],
+		['Glass Harbour (Part 1)', 'Glass Harbour, Part 1 (Album Version)'],
+		['Glass Harbour (Part 1)', 'Glass Harbour, Part 1 (feat. Copper Finch)'],
+		['Glass Harbour (Part 1)', 'Glass Harbour, Part 1 (2015)'],
 		['Bell & Boat', 'Bell and Boat'],
 		['Glass Harbour', 'Glas Harbour'],
 		['Colour of Glass', 'Color of Glass'],

@@ -91,6 +91,10 @@ export function coreTitle(text: string): string {
 const BRACKETED = /\([^)]*\)|\[[^\]]*\]/g;
 const FEATURED = /\b(?:feat|ft|featuring)\b.*/;
 const REMASTER = /\b(?:(?:19|20)\d{2} )?remaster(?:ed)?(?: (?:19|20)\d{2})?\b/g;
+/** What can be a note beside the title: a bracket, or the end after a dash. */
+const NOTE = /\([^)]*\)|\[[^\]]*\]|\s[-\u2010-\u2015]\s[^-\u2010-\u2015([]*$/g;
+/** The "pt" of "Pt. 1" and "Pt. II". */
+const SHORT_PART = /\bpt(s?) ?(?=\d|[ivx]+\b)/g;
 
 /** A title down to its letters and digits. */
 const letters = (text: string) => normalizeMusicName(text).replaceAll(' ', '');
@@ -105,6 +109,17 @@ function bareTitle(text: string): string {
 }
 
 /**
+ * The words of a title in their order, in brackets or not, without a remaster
+ * note. Every other note stays: it can name another recording.
+ */
+function titleWords(text: string): string {
+	const song = text.replace(NOTE, (note) =>
+		normalizeMusicName(note).replace(REMASTER, '') === '' ? ' ' : note
+	);
+	return normalizeMusicName(song).replace(SHORT_PART, 'part$1 ');
+}
+
+/**
  * Whether two titles say that they are different songs. A file is deleted or
  * kept on the answer, so it has to hold for titles in any script, which
  * `normalizeForMatch` empties, and for two parts told apart in brackets, which
@@ -114,6 +129,9 @@ function bareTitle(text: string): string {
 export function isAnotherSong(a: string, b: string): boolean {
 	// One tagger writes "(Part 1)" and the next ", Part 1".
 	if (letters(a) === letters(b)) return false;
+	// And the next one ", Pt. 1 (2015 Remaster)".
+	const words = titleWords(a);
+	if (words && words === titleWords(b)) return false;
 
 	const [first, second] = [a, b].map((title) => {
 		const outside = title.replace(BRACKETED, ' ');

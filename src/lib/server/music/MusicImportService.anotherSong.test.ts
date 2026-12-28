@@ -11,6 +11,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as schema from '#lib/server/db/schema.js';
+import { callHandler } from '../../../test/api-helper.js';
 import { clearTestDb, createTestDb, destroyTestDb } from '../../../test/db-helper.js';
 
 const testDb = createTestDb();
@@ -51,21 +52,27 @@ vi.mock('#lib/server/indexers/IndexerManager.js', () => ({
 		})
 	})
 }));
-vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => ({
-	getDownloadClientManager: () => ({
-		getClientForProtocol: async () => ({
-			client: { id: 'client-1', name: 'Client', categoryMap: { music: 'music' } },
-			instance: { addDownload: async () => 'download-1' }
+const addDownload = vi.hoisted(() => vi.fn(async () => 'download-1'));
+vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => {
+	const client = { id: 'client-1', name: 'Client', categoryMap: { music: 'music' } };
+	const instance = { addDownload, getDownloads: async () => [] };
+	return {
+		getDownloadClientManager: () => ({
+			getClientForProtocol: async () => ({ client, instance }),
+			getClientInstance: async () => instance,
+			getClient: async () => client
 		})
-	})
-}));
+	};
+});
 
 const { musicGrabService } = await import('./MusicGrabService.js');
 const { musicImportService } = await import('./MusicImportService.js');
 const { searchMusicUpgrades } = await import('./MusicUpgradeSearch.js');
+const { POST: retryRoute } = await import('../../../routes/api/queue/[id]/retry/+server.js');
 
 const OTHER_SONGS =
 	'The better files of this release are other songs than the files they would replace';
+const UNREADABLE = 'The better files of this release could not be read';
 const NOT_BETTER = 'The release is not better than the files the album already has';
 
 interface Song {
@@ -76,6 +83,8 @@ interface Song {
 	/** The title tag, when it is not the song's name; null for none. */
 	title?: string | null;
 	name?: string;
+	/** What the file holds, when it is not the WAV audio of the song. */
+	bytes?: Buffer;
 }
 
 const written: Array<{ content: string; bytes: Buffer }> = [];
@@ -115,6 +124,13 @@ function audio({ song, track, bits = 16, title = song }: Song): Buffer {
 	return file;
 }
 
+/** Five seconds of silence as MP3 frames, without any tag. */
+function mp3(): Buffer {
+	const frame = Buffer.alloc(417);
+	frame.writeUInt32BE(0xfffb9000);
+	return Buffer.concat(Array(200).fill(frame));
+}
+
 const TRACKS = ['Opening Bell', 'Paper Boats', 'Glass Harbour'];
 
 let base: string;
@@ -123,6 +139,7 @@ let job: string;
 
 beforeEach(async () => {
 	written.length = 0;
+	addDownload.mockClear();
 	clearTestDb(testDb);
 	testDb.db.delete(schema.blocklist).run();
 	base = await mkdtemp(join(tmpdir(), 'cinephage-another-song-'));
@@ -194,7 +211,8 @@ async function write(folder: string, songs: Song[]) {
 	await mkdir(folder, { recursive: true });
 	for (const song of songs) {
 		const name = song.name ?? `0${song.track} - ${song.song}.wav`;
-		await writeFile(join(folder, name), audio(song));
+		if (song.bytes) written.push({ content: `${song.song}, ${name}`, bytes: song.bytes });
+		await writeFile(join(folder, name), song.bytes ?? audio(song));
 	}
 }
 
@@ -202,6 +220,22 @@ async function write(folder: string, songs: Song[]) {
 async function libraryHolds(songs: Song[]) {
 	await write(albumFolder, songs);
 	await musicImportService.adoptFolder('album-1', albumFolder);
+}
+
+/** An album of stream shortcuts, one of them left, as after the others were deleted by hand. */
+async function holdsShortcut() {
+	await mkdir(albumFolder, { recursive: true });
+	await writeFile(join(albumFolder, '01 Opening Bell.strm'), 'http://localhost/stream');
+	testDb.db
+		.insert(schema.trackFiles)
+		.values({
+			albumId: 'album-1',
+			trackId: 'track-1',
+			relativePath: '01 Opening Bell.strm',
+			sizeBytes: 23
+		})
+		.run();
+	testDb.db.update(schema.albums).set({ path: albumFolder, hasFile: true }).run();
 }
 
 const FULL_ALBUM: Song[] = TRACKS.map((song, index) => ({ song, track: index + 1 }));
@@ -350,6 +384,18 @@ describe('an upgrade whose file is another song than the one in the library', ()
 		expect(result).toBe(OTHER_SONGS);
 	});
 
+	it('keeps a part of a song when the release has the other part', async () => {
+		await libraryHolds([{ song: 'Opening Bell (Part 1)', track: 1 }]);
+		const files = await heard();
+
+		const result = await outcome(
+			upgradeWith([{ song: 'Opening Bell, Pt. 2 (2015 Remaster)', track: 1, bits: 24 }])
+		);
+
+		expect(await heard()).toEqual(files);
+		expect(result).toBe(OTHER_SONGS);
+	});
+
 	it('leaves a track alone when one of its files is another song', async () => {
 		await libraryHolds([
 			{ song: 'Opening Bell', track: 1 },
@@ -370,7 +416,9 @@ describe('an upgrade, as before', () => {
 		{ library: 'Opening Bell', download: 'Opening Bell' },
 		{ library: 'Opening Bell', download: 'OPENING BÉLL!' },
 		{ library: 'Opening Bell', download: 'Opening Bell (Remastered 2015)' },
-		{ library: 'Opening Bell (Album Version)', download: 'Opening Bell' }
+		{ library: 'Opening Bell (Album Version)', download: 'Opening Bell' },
+		{ library: 'Opening Bell (Part 1)', download: 'Opening Bell, Part 1 (2015 Remaster)' },
+		{ library: 'Opening Bell, Pt. 1', download: 'Opening Bell, Part 1' }
 	])('replaces "$library" with a better "$download"', async ({ library, download }) => {
 		await libraryHolds([{ song: 'Opening Bell', track: 1, title: library }]);
 
@@ -415,19 +463,7 @@ describe('an upgrade, as before', () => {
 	);
 
 	it('puts the real file in place of a stream shortcut, whatever its title', async () => {
-		await mkdir(albumFolder, { recursive: true });
-		await writeFile(join(albumFolder, '01 Opening Bell.strm'), 'http://localhost/stream');
-		testDb.db
-			.insert(schema.trackFiles)
-			.values({
-				albumId: 'album-1',
-				trackId: 'track-1',
-				relativePath: '01 Opening Bell.strm',
-				sizeBytes: 23
-			})
-			.run();
-		// As after one of the album's shortcuts was deleted by hand.
-		testDb.db.update(schema.albums).set({ path: albumFolder, hasFile: true }).run();
+		await holdsShortcut();
 
 		await upgradeWith([{ song: 'Opening Bell', track: 1, bits: 24, title: 'Opening Bell, Pt. 1' }]);
 
@@ -457,4 +493,185 @@ describe('an upgrade, as before', () => {
 			expect(result).toBe(NOT_BETTER);
 		}
 	);
+});
+
+describe('an upgrade whose file cannot be read', () => {
+	/** As large as a short song, and no audio in it. */
+	const damaged = (fill = 1) => Buffer.alloc(100 * 1024, fill);
+	const inLibrary: Song = { song: 'Opening Bell', name: '01 - Opening Bell.mp3', bytes: mp3() };
+
+	// The tag reader fails on the first and finds nothing in the second.
+	it.each(['01 - Opening Bell.flac', '01 - Opening Bell.wav'])(
+		'keeps the library file, whatever the name of the other promises: %s',
+		async (name) => {
+			await libraryHolds([inLibrary]);
+			const [files, rows] = [await heard(), fileRows()];
+
+			const result = await outcome(upgradeWith([{ song: 'Opening Bell', name, bytes: damaged() }]));
+
+			expect(await heard()).toEqual(files);
+			expect(files['01 - Opening Bell.mp3']).toBeDefined();
+			expect(result).toBe(UNREADABLE);
+			expect(fileRows()).toEqual(rows);
+			expect(queueRow()).toMatchObject({ status: 'failed', errorMessage: UNREADABLE });
+			expect(testDb.db.select().from(schema.blocklist).all()).toMatchObject([
+				{ title: RELEASE, albumId: 'album-1', reason: 'import_failed' }
+			]);
+		}
+	);
+
+	it('still takes the files of the release that can be read', async () => {
+		await libraryHolds([inLibrary, { song: 'Paper Boats', track: 2 }]);
+
+		const result = await upgradeWith([
+			{ song: 'Opening Bell', name: '01 - Opening Bell.flac', bytes: damaged() },
+			{ song: 'Paper Boats', track: 2, bits: 24 }
+		]);
+
+		expect(result).toMatchObject({ status: 'imported', filesImported: 1 });
+		expect(await heard()).toEqual({
+			'01 - Opening Bell.mp3': 'Opening Bell, 01 - Opening Bell.mp3',
+			'02 - Paper Boats.wav': 'Paper Boats, 24 bit'
+		});
+	});
+
+	it('says so when the other files of the release are other songs', async () => {
+		await libraryHolds([inLibrary, { song: 'Paper Boats', track: 2 }]);
+		const files = await heard();
+
+		const result = await outcome(
+			upgradeWith([
+				{ song: 'Opening Bell', name: '01 - Opening Bell.flac', bytes: damaged() },
+				{ song: 'Harbour Demo', track: 2, bits: 24 }
+			])
+		);
+
+		expect(await heard()).toEqual(files);
+		expect(result).toBe(`${OTHER_SONGS} or could not be read`);
+	});
+
+	it('is taken as before for a track without a file', async () => {
+		await libraryHolds([{ song: 'Paper Boats', track: 2 }]);
+
+		await upgradeWith([{ song: 'Opening Bell', name: '01 - Opening Bell.flac', bytes: damaged() }]);
+
+		expect(await heard()).toEqual({
+			'01 - Opening Bell.flac': 'Opening Bell, 01 - Opening Bell.flac',
+			'02 - Paper Boats.wav': 'Paper Boats, 16 bit'
+		});
+	});
+
+	it('is taken as before in place of a stream shortcut', async () => {
+		await holdsShortcut();
+
+		await upgradeWith([{ song: 'Opening Bell', name: '01 - Opening Bell.flac', bytes: damaged() }]);
+
+		expect(Object.keys(await heard())).toEqual(['01 - Opening Bell.flac']);
+	});
+
+	// The header says all there is to ask without decoding the audio.
+	it('is not noticed when only the audio behind an intact header is damaged', async () => {
+		await libraryHolds([inLibrary]);
+		const header = Buffer.from('fLaC\x80\0\0\x22\x10\0\x10\0\0\0\0\0\0\0', 'latin1');
+		// 44.1 kHz, 16 bit, 180 seconds
+		const stream = Buffer.alloc(24);
+		stream.writeBigUInt64BE((44100n << 44n) | (1n << 41n) | (15n << 36n) | 7_938_000n);
+
+		await upgradeWith([
+			{
+				song: 'Opening Bell',
+				name: '01 - Opening Bell.flac',
+				bytes: Buffer.concat([header, stream, damaged()])
+			}
+		]);
+
+		expect(Object.keys(await heard())).toEqual(['01 - Opening Bell.flac']);
+	});
+
+	it('is replaced by a readable file of the same track, as before', async () => {
+		await libraryHolds([
+			{ song: 'Opening Bell', name: '01 - Opening Bell.flac', bytes: damaged() }
+		]);
+
+		await upgradeWith([{ song: 'Opening Bell', track: 1, bits: 24 }]);
+
+		expect(await heard()).toEqual({ '01 - Opening Bell.wav': 'Opening Bell, 24 bit' });
+	});
+});
+
+describe('what an upgrade reports', () => {
+	it.each([
+		{ held: 'another song', other: { ...SINGLE } },
+		{ held: 'a file that is not better', other: { song: 'Opening Bell', track: 1 } }
+	])('names only the files it placed, beside $held', async ({ other }) => {
+		await libraryHolds(FULL_ALBUM);
+
+		const result = await upgradeWith([other, { song: 'Paper Boats', track: 2, bits: 24 }]);
+
+		expect(result).toMatchObject({
+			filesImported: 1,
+			importedFiles: [{ relativePath: '02 - Paper Boats.wav', trackId: 'track-2' }]
+		});
+		expect(result.importedFiles).toHaveLength(1);
+	});
+});
+
+describe('Retry on a refused upgrade', () => {
+	const retry = () =>
+		callHandler<Record<string, unknown>>(retryRoute, 'POST', undefined, {
+			params: { id: queueRow().id },
+			auth: 'admin'
+		});
+	/** The indexer's size is not that of the files; the client's is. */
+	const refused = async (songs: Song[], downloadUrl: string | null = 'http://indexer.test/1') => {
+		const reason = await outcome(upgradeWith(songs));
+		testDb.db
+			.update(schema.downloadQueue)
+			.set({ downloadUrl, size: 100 * 1024 })
+			.run();
+		return reason;
+	};
+	const unreadable: Song = {
+		song: 'Opening Bell',
+		name: '01 - Opening Bell.flac',
+		bytes: Buffer.alloc(100 * 1024, 1)
+	};
+
+	it.each([
+		{ refusal: OTHER_SONGS, download: SINGLE, url: 'http://indexer.test/1' },
+		{ refusal: OTHER_SONGS, download: SINGLE, url: null },
+		{ refusal: UNREADABLE, download: unreadable, url: 'http://indexer.test/1' }
+	])(
+		'looks at the files again and does not download them again: $refusal, $url',
+		async ({ refusal, download, url }) => {
+			await libraryHolds([{ song: 'Opening Bell', name: '01 - Opening Bell.mp3', bytes: mp3() }]);
+			const files = await heard();
+			expect(await refused([download], url)).toBe(refusal);
+
+			const { status, data } = await retry();
+
+			expect(data).toEqual({ success: false, error: refusal });
+			expect(status).toBe(400);
+			expect(addDownload).toHaveBeenCalledOnce();
+			expect(queueRow()).toMatchObject({
+				status: 'failed',
+				errorMessage: refusal,
+				outputPath: job
+			});
+			expect(await heard()).toEqual(files);
+		}
+	);
+
+	it('imports them once the wrong title in the library is corrected', async () => {
+		await libraryHolds([{ song: 'Opening Bell', track: 1, title: 'Harbour Demo' }]);
+		expect(await refused([{ song: 'Opening Bell', track: 1, bits: 24 }])).toBe(OTHER_SONGS);
+		await write(albumFolder, [{ song: 'Opening Bell', track: 1 }]);
+
+		const { status, data } = await retry();
+
+		expect(data).toMatchObject({ success: true, retryMode: 'import', importStatus: 'imported' });
+		expect(status).toBe(200);
+		expect(addDownload).toHaveBeenCalledOnce();
+		expect(await heard()).toEqual({ '01 - Opening Bell.wav': 'Opening Bell, 24 bit' });
+	});
 });
