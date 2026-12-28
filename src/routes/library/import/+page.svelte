@@ -18,6 +18,7 @@
 	} from '#lib/components/library/import/index.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { detectedEpisodeEnd } from '#lib/utils/episode-range.js';
+	import { titleWords } from '#lib/utils/title-words.js';
 	import {
 		getRootFolders,
 		getLibraryClassificationSettings,
@@ -1481,11 +1482,7 @@
 	}
 
 	function normalizeGroupingKey(value: string): string {
-		return value
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, ' ')
-			.trim()
-			.replace(/\s+/g, '-');
+		return titleWords(value).join('-');
 	}
 
 	function normalizeTitleForComparison(value: string): string {

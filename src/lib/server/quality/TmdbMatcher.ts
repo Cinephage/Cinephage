@@ -5,6 +5,7 @@
  * and external ID caching
  */
 
+import { titleWords } from '#lib/utils/title-words.js';
 import type { ParsedRelease } from '../indexers/parser/types.js';
 import { extractExternalIds } from '../indexers/parser/ReleaseParser.js';
 import { tmdb } from '../tmdb.js';
@@ -437,11 +438,12 @@ export class TmdbMatcher {
 	 * Normalize a title for comparison
 	 */
 	private normalizeTitle(title: string): string {
+		// Punctuation inside a word goes without splitting it: "Don't" is "dont"
 		return title
-			.toLowerCase()
-			.replace(/[^\w\s]/g, '') // Remove punctuation
-			.replace(/\s+/g, ' ') // Normalize whitespace
-			.trim();
+			.split(/\s+/)
+			.map((word) => titleWords(word).join(''))
+			.filter(Boolean)
+			.join(' ');
 	}
 
 	/**
