@@ -311,6 +311,25 @@ describe('BlocklistService.addToBlocklist', () => {
 
 		expect(entries()).toEqual([expect.objectContaining({ reason: 'manual' })]);
 	});
+
+	it('writes nothing when the earlier entry cannot be removed', () => {
+		insertEntry({ movieId: MOVIE_ID, reason: 'manual' });
+		const before = entries();
+		testDb.sqlite.exec(
+			`CREATE TRIGGER refuse_removal BEFORE DELETE ON blocklist
+			BEGIN SELECT RAISE(ABORT, 'removal refused'); END`
+		);
+
+		try {
+			expect(() => blocklistService.addToBlocklist({ title: RELEASE.title }, OPTIONS)).toThrow(
+				'removal refused'
+			);
+		} finally {
+			testDb.sqlite.exec('DROP TRIGGER refuse_removal');
+		}
+
+		expect(entries()).toEqual(before);
+	});
 });
 
 afterAll(() => {

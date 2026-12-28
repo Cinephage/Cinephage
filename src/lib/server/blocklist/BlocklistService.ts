@@ -192,33 +192,35 @@ class BlocklistService {
 					.get()
 			: undefined;
 
-		// Insert before deleting: an earlier entry must survive when the new one cannot be written
-		const [entry] = db
-			.insert(blocklist)
-			.values({
-				title: release.title,
-				infoHash: release.infoHash ?? null,
-				indexerId: indexer?.id ?? null,
-				movieId: options.movieId ?? null,
-				seriesId: options.seriesId ?? null,
-				albumId: options.albumId ?? null,
-				episodeIds: options.episodeIds ?? null,
-				reason: options.reason,
-				message: options.message ?? null,
-				sourceTitle: release.title,
-				quality: release.quality ?? null,
-				size: release.size ?? null,
-				protocol: release.protocol ?? null,
-				expiresAt
-			})
-			.returning()
-			.all();
+		// Both writes or neither: a failure must not lose the earlier entry or leave it beside the new one
+		return db.transaction((tx) => {
+			const [entry] = tx
+				.insert(blocklist)
+				.values({
+					title: release.title,
+					infoHash: release.infoHash ?? null,
+					indexerId: indexer?.id ?? null,
+					movieId: options.movieId ?? null,
+					seriesId: options.seriesId ?? null,
+					albumId: options.albumId ?? null,
+					episodeIds: options.episodeIds ?? null,
+					reason: options.reason,
+					message: options.message ?? null,
+					sourceTitle: release.title,
+					quality: release.quality ?? null,
+					size: release.size ?? null,
+					protocol: release.protocol ?? null,
+					expiresAt
+				})
+				.returning()
+				.all();
 
-		db.delete(blocklist)
-			.where(and(...dedupConditions, ne(blocklist.id, entry.id)))
-			.run();
+			tx.delete(blocklist)
+				.where(and(...dedupConditions, ne(blocklist.id, entry.id)))
+				.run();
 
-		return entry.id;
+			return entry.id;
+		});
 	}
 
 	async removeFromBlocklist(id: string): Promise<void> {
