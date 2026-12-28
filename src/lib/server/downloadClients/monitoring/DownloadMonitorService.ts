@@ -2348,7 +2348,6 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					// without the blocklist entry the search would only find the release
 					// that just failed again, so that case is left to the scheduled search.
 					if (queueItem.isAutomatic && blocklisted) {
-						await this.resetSearchCooldown(queueItem);
 						this.researchAfterFailure(queueItem, { manual: false });
 					}
 					return;
@@ -3841,13 +3840,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 			);
 		}
 
-		await this.resetSearchCooldown(item);
-
-		return true;
-	}
-
-	/** Reset the search cooldown so scheduled searches pick the media up again. */
-	private async resetSearchCooldown(item: typeof downloadQueue.$inferSelect): Promise<void> {
+		// Reset search cooldown so scheduled searches pick the media up again
 		try {
 			if (item.movieId) {
 				await db
@@ -3872,6 +3865,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				'Failed to reset search cooldown for dead download'
 			);
 		}
+
+		return true;
 	}
 
 	/** Promise of the search started by the last researchAfterFailure (tests await it). */

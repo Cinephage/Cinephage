@@ -60,7 +60,10 @@ export const DEAD_TORRENT_DEFAULTS = {
 /** Minutes between two dead-torrent checks of the same torrent. */
 export const DEAD_TORRENT_CHECK_INTERVAL_MINUTES = 10;
 
-/** At most one automatic search per movie or episode in this window. */
+/**
+ * At most one automatic search per movie or episode in this window, or a few
+ * for failed usenet downloads (USENET_RESEARCH_MAX_PER_ITEM).
+ */
 export const DEAD_TORRENT_RESEARCH_WINDOW_HOURS = 24;
 
 /**

@@ -2594,7 +2594,7 @@ export class ImportService extends EventEmitter {
 
 	/**
 	 * Look for another release after a proven mislabel, through the same gates
-	 * and limits as after a download that the client failed.
+	 * as after a download that the client failed, at most once a day.
 	 */
 	private async planRetry(
 		queueItem: typeof downloadQueue.$inferSelect,

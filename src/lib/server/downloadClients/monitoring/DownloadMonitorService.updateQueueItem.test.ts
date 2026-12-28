@@ -688,12 +688,12 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
 	});
 
-	it('resets the search cooldown, so the scheduled searches go on after the budget', async () => {
+	it('leaves the scheduled searches their backoff', async () => {
 		const lastSearchTime = new Date().toISOString();
 		const movieId = await insertMovie({ lastSearchTime });
 		await failInARow(movieId, 1, 'usenet');
 		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
-		expect(movie.lastSearchTime).toBe(new Date(0).toISOString());
+		expect(movie.lastSearchTime).toBe(lastSearchTime);
 	});
 
 	it('survives a search that fails', async () => {
@@ -722,7 +722,10 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
 	});
 
-	it('searches the same episode at most once a day for torrents', async () => {
+	it.each([
+		['once', 'torrent', 1],
+		['three times', 'usenet', 3]
+	] as const)('searches the same episode at most %s a day for %s', async (_, protocol, limit) => {
 		const { seriesId, seasonId } = await insertShow();
 		const [first, second] = [randomUUID(), randomUUID()];
 		const episode = { seriesId, seasonId, seasonNumber: 1, monitored: true, hasFile: false };
@@ -733,7 +736,7 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 		const failedDownloadOf = async (episodeIds: string[]) =>
 			callUpdateQueueItem(
 				await insertQueueRow({
-					protocol: 'torrent',
+					protocol,
 					seriesId,
 					seasonNumber: 1,
 					episodeIds,
@@ -742,14 +745,18 @@ describe('updateQueueItem searches again after a client-reported failure', () =>
 				clientFailure()
 			);
 
-		await failedDownloadOf([first]);
-		await researchDone();
+		for (let i = 0; i < limit; i++) {
+			await failedDownloadOf([first]);
+			await researchDone();
+		}
 		// A pack with both episodes fails the same day: only the episode that
-		// was not searched yet is searched.
+		// has a search left is searched.
 		await failedDownloadOf([first, second]);
 		await researchDone();
 
-		expect(searchBulkEpisodes).toHaveBeenCalledTimes(2);
-		expect(searchBulkEpisodes.mock.calls.map((call) => call[0])).toEqual([[first], [second]]);
+		expect(searchBulkEpisodes.mock.calls.map((call) => call[0])).toEqual([
+			...Array(limit).fill([first]),
+			[second]
+		]);
 	});
 });
