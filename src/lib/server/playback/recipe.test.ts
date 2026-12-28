@@ -408,6 +408,7 @@ describe('buildFfmpegArgs quality', () => {
 			encoder: 'vaapi',
 			device: '/dev/dri/renderD128',
 			lowPower: false,
+			bFrames: false,
 			decode: true,
 			tonemap: false
 		} as const;
@@ -435,6 +436,7 @@ describe('buildFfmpegArgs VA-API acceleration', () => {
 		encoder: 'vaapi',
 		device: '/dev/dri/renderD129',
 		lowPower: false,
+		bFrames: false,
 		decode: true,
 		tonemap: false
 	} as const;
@@ -464,6 +466,7 @@ describe('buildFfmpegArgs VA-API acceleration', () => {
 		expect(args[args.indexOf('-vf') + 1]).toMatch(/,scale_vaapi=w=1280:h=720:format=nv12$/);
 		expect(args[args.indexOf('-c:v') + 1]).toBe('h264_vaapi');
 		expect(args[args.indexOf('-g') + 1]).toBe('72');
+		expect(args[args.indexOf('-bf') + 1]).toBe('0');
 		expect(args).not.toContain('-low_power');
 		expect(args).not.toContain('-threads');
 	});
@@ -473,8 +476,9 @@ describe('buildFfmpegArgs VA-API acceleration', () => {
 			...baseInput,
 			decision: transcode({ video: { ...video, maxBitrate: 2_000_000 } }),
 			fps: 24,
-			acceleration: { ...acceleration, lowPower: true }
+			acceleration: { ...acceleration, lowPower: true, bFrames: true }
 		});
+		expect(args[args.indexOf('-bf') + 1]).toBe('3');
 		expect(args[args.indexOf('-b:v') + 1]).toBe('2000000');
 		expect(args[args.indexOf('-maxrate') + 1]).toBe('2000000');
 		expect(args[args.indexOf('-low_power') + 1]).toBe('1');

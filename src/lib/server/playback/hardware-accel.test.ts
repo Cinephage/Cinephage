@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,16 @@ import {
 	resolveTranscodeAcceleration
 } from './hardware-accel.js';
 
-afterEach(() => clearAccelerationProbeCache());
+const vendor = vi.hoisted(() => ({ id: '' }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+	const original = await importOriginal<typeof import('node:fs/promises')>();
+	return { ...original, readFile: async () => `${vendor.id}\n` };
+});
+
+afterEach(() => {
+	clearAccelerationProbeCache();
+	vendor.id = '';
+});
 
 describe('nvencProbeArgs', () => {
 	it('targets the requested GPU index with h264_nvenc and no output file', () => {
@@ -70,25 +79,37 @@ describe.skipIf(process.platform === 'win32')('resolveTranscodeAcceleration with
 			encoder: 'vaapi',
 			device,
 			lowPower: false,
+			bFrames: false,
 			decode: true,
 			tonemap: false
 		});
 		expect(called()).toHaveLength(3);
 		expect(called()[1]).toContain(`vaapi=gpu:${device}`);
+		expect(called()[1]).toContain('-bf 0');
 		expect(await resolveTranscodeAcceleration(ffmpeg, settings)).toEqual(found);
 		expect(called()).toHaveLength(3);
 	});
 
 	it('uses the low-power encoder and the HDR conversion of an Intel driver', async () => {
+		vendor.id = '0x8086';
 		const picture = "head -c 115200 /dev/zero | tr '\\0' '\\315'";
 		const ffmpeg = fakeFfmpeg(
 			'intel',
 			`*-low_power*) exit 0;;\n*tonemap_vaapi*) ${picture}; exit 0;;`
 		);
 		const settings = { mode: 'vaapi', gpuIndex: 0, vaapiDevice: device } as const;
-		const found = { encoder: 'vaapi', device, lowPower: true, decode: true, tonemap: true };
+		const found = {
+			encoder: 'vaapi',
+			device,
+			lowPower: true,
+			bFrames: true,
+			decode: true,
+			tonemap: true
+		};
 		expect(await resolveTranscodeAcceleration(ffmpeg, settings)).toEqual(found);
 		expect(called().join('\n')).not.toContain('h264_nvenc');
+		expect(called()[1]).toContain('-low_power 1');
+		expect(called()[1]).toContain('-bf 3');
 
 		const options = { ...settings, decode: false, tonemap: false };
 		expect(await resolveTranscodeAcceleration(ffmpeg, options)).toEqual({
@@ -140,6 +161,7 @@ describe('nextAcceleration', () => {
 			encoder: 'vaapi',
 			device: 'd',
 			lowPower: false,
+			bFrames: true,
 			decode: true,
 			tonemap: true
 		} as const;

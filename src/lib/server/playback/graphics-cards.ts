@@ -2,18 +2,21 @@
 
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { access } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import type { GraphicsCard } from '#lib/types/playback.js';
 import type { PlaybackSettings } from '#lib/validation/schemas.js';
 import { getFfmpegPath } from './ffmpeg.js';
-import { probeNvenc, probeVaapi, renderNodes } from './hardware-accel.js';
+import { cardVendor, INTEL_VENDOR, probeNvenc, probeVaapi, renderNodes } from './hardware-accel.js';
 
 const run = promisify(execFile);
 
 const NVIDIA = '0x10de';
-const MAKES: Record<string, string> = { '0x8086': 'Intel', '0x1002': 'AMD', [NVIDIA]: 'NVIDIA' };
+const MAKES: Record<string, string> = {
+	[INTEL_VENDOR]: 'Intel',
+	'0x1002': 'AMD',
+	[NVIDIA]: 'NVIDIA'
+};
 
 /** `index, name` lines of nvidia-smi. */
 export function parseNvidiaCards(csv: string): Array<{ index: number; name: string }> {
@@ -44,10 +47,7 @@ async function nvidiaCards(ffmpegPath: string, configured: number): Promise<Grap
 }
 
 async function vaapiCard(ffmpegPath: string, device: string): Promise<GraphicsCard | null> {
-	const vendor = await readFile(`/sys/class/drm/${basename(device)}/device/vendor`, 'utf8').then(
-		(text) => text.trim(),
-		() => ''
-	);
+	const vendor = await cardVendor(device);
 	// NVIDIA cards do not encode through VA-API.
 	if (vendor === NVIDIA) return null;
 	const card = { encoder: 'vaapi', id: device, name: MAKES[vendor] ?? 'VA-API' } as const;

@@ -11,7 +11,8 @@
  */
 
 import { spawn } from 'node:child_process';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { PlaybackSettings } from '#lib/validation/schemas.js';
 import { getFfmpegPath } from './ffmpeg.js';
 import type { VideoAcceleration } from './recipe.js';
@@ -20,6 +21,7 @@ import { VAAPI_TONEMAP, vaapiBitrate, vaapiDeviceArgs, vaapiEncoderArgs } from '
 export const PROBE_TIMEOUT_MS = 10_000;
 const PROBE_TTL_MS = 5 * 60 * 1000;
 const RENDER_NODE_DIR = '/dev/dri';
+export const INTEL_VENDOR = '0x8086';
 
 export interface TranscodeAccelerationSettings {
 	/** `auto` takes the first that works: NVENC, then VA-API. */
@@ -37,6 +39,8 @@ export interface CardProbe {
 	works: boolean;
 	/** VA-API: only the low-power encoder works. */
 	lowPower: boolean;
+	/** VA-API: encode with B-frames. */
+	bFrames: boolean;
 	/** VA-API: the driver converts HDR10 to SDR. */
 	tonemap: boolean;
 	/** What ffmpeg said last when it does not work. */
@@ -89,7 +93,7 @@ export function nvencProbeArgs(gpuIndex: number): string[] {
 const PROBE_SIZE = { width: 320, height: 240 };
 
 /** The same small encode through VA-API. */
-export function vaapiProbeArgs(device: string, lowPower: boolean): string[] {
+export function vaapiProbeArgs(device: string, lowPower: boolean, bFrames: boolean): string[] {
 	return [
 		'-nostdin',
 		'-hide_banner',
@@ -104,7 +108,7 @@ export function vaapiProbeArgs(device: string, lowPower: boolean): string[] {
 		'format=nv12,hwupload,scale_vaapi=format=nv12',
 		'-frames:v',
 		'5',
-		...vaapiEncoderArgs({ lowPower }, 24, vaapiBitrate(PROBE_SIZE, 24, 'balanced')),
+		...vaapiEncoderArgs({ lowPower, bFrames }, 24, vaapiBitrate(PROBE_SIZE, 24, 'balanced')),
 		'-f',
 		'null',
 		'-'
@@ -206,7 +210,7 @@ export function probeNvenc(
 	return cachedProbe(`${ffmpegPath}|nvenc|${gpuIndex}`, now, async () => {
 		const { available, stderr } = await runProbe(ffmpegPath, nvencProbeArgs(gpuIndex));
 		const error = available ? null : lastLine(stderr);
-		return { works: available, lowPower: false, tonemap: false, error };
+		return { works: available, lowPower: false, bFrames: false, tonemap: false, error };
 	});
 }
 
@@ -218,18 +222,28 @@ export function probeVaapi(
 ): Promise<CardProbe> {
 	return cachedProbe(`${ffmpegPath}|vaapi|${device}`, now, async () => {
 		let error: string | null = null;
+		// Older AMD cards have no B-frames, and nobody measured them on recent ones.
+		const bFrames = (await cardVendor(device)) === INTEL_VENDOR;
 		for (const lowPower of [false, true]) {
-			const encode = await runProbe(ffmpegPath, vaapiProbeArgs(device, lowPower));
+			const encode = await runProbe(ffmpegPath, vaapiProbeArgs(device, lowPower, bFrames));
 			if (!encode.available) {
 				error ??= lastLine(encode.stderr);
 				continue;
 			}
 			const hdr = await runProbe(ffmpegPath, vaapiTonemapProbeArgs(device));
 			const tonemap = hdr.available && showsPicture(hdr.stdout);
-			return { works: true, lowPower, tonemap, error: null };
+			return { works: true, lowPower, bFrames, tonemap, error: null };
 		}
-		return { works: false, lowPower: false, tonemap: false, error };
+		return { works: false, lowPower: false, bFrames: false, tonemap: false, error };
 	});
+}
+
+/** PCI vendor of the card behind a render node, such as `0x8086`; empty when unknown. */
+export function cardVendor(device: string): Promise<string> {
+	return readFile(`/sys/class/drm/${basename(device)}/device/vendor`, 'utf8').then(
+		(text) => text.trim(),
+		() => ''
+	);
 }
 
 /** The graphics cards of Linux, whatever their make. */
@@ -264,10 +278,10 @@ export async function resolveTranscodeAcceleration(
 	}
 	if (mode === 'auto' || mode === 'vaapi') {
 		for (const device of vaapiDevice ? [vaapiDevice] : await renderNodes()) {
-			const { works, lowPower, tonemap } = await probeVaapi(ffmpegPath, device, now);
+			const { works, lowPower, bFrames, tonemap } = await probeVaapi(ffmpegPath, device, now);
 			if (!works) continue;
 			const convertsHdr = tonemap && (settings.tonemap ?? true);
-			return { encoder: 'vaapi', device, lowPower, decode, tonemap: convertsHdr };
+			return { encoder: 'vaapi', device, lowPower, bFrames, decode, tonemap: convertsHdr };
 		}
 	}
 	return null;

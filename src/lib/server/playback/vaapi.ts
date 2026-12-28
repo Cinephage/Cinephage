@@ -12,6 +12,8 @@ export interface VaapiAcceleration {
 	device: string;
 	/** Recent Intel chips only encode through their low-power unit. */
 	lowPower: boolean;
+	/** Use B-frames: a better picture for the same bitrate. */
+	bFrames: boolean;
 	/** Decode on the card too, whatever it knows. */
 	decode: boolean;
 	/** The driver converts HDR10 to SDR itself (Intel), for a job: this film too. */
@@ -64,7 +66,7 @@ export function vaapiBitrate(
 }
 
 export function vaapiEncoderArgs(
-	{ lowPower }: Pick<VaapiAcceleration, 'lowPower'>,
+	{ lowPower, bFrames }: Pick<VaapiAcceleration, 'lowPower' | 'bFrames'>,
 	gop: number,
 	{ target, max }: { target: number; max: number }
 ): string[] {
@@ -85,9 +87,8 @@ export function vaapiEncoderArgs(
 		// Every GOP opens with an IDR frame, as the segments of the playlist need.
 		'-g',
 		String(gop),
-		// Older AMD cards have no B-frames.
-		'-bf',
-		'0'
+		// ffmpeg leaves them out when the driver says that it has none.
+		...(bFrames ? ['-bf', '3', '-b_depth', '2'] : ['-bf', '0'])
 	];
 }
 
