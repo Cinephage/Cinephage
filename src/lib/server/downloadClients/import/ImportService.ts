@@ -3030,6 +3030,23 @@ export class ImportService extends EventEmitter {
 		// Process each video file
 		const importedFileIds: string[] = [];
 
+		// What the library had before this download was grabbed, for the check of
+		// what it brought below. A file that came later is what an earlier try of
+		// the same download imported, or it got there while the download ran, and
+		// the download is not judged by it. Without both dates nothing is known.
+		// Read before the first file is tried: a file that is skipped gets today's
+		// date on its row.
+		const grabbedAt = Date.parse(queueItem.addedAt ?? '');
+		const libraryFiles = await db
+			.select({ id: episodeFiles.id, dateAdded: episodeFiles.dateAdded })
+			.from(episodeFiles)
+			.where(eq(episodeFiles.seriesId, seriesData.id));
+		const ownedBeforeGrabIds = new Set(
+			libraryFiles
+				.filter((file) => Date.parse(file.dateAdded ?? '') <= grabbedAt)
+				.map((file) => file.id)
+		);
+
 		for (const videoFile of videoFiles) {
 			try {
 				const resolvedFile = await this.resolveImportFile(videoFile, downloadPath, importOptions);
@@ -3293,6 +3310,63 @@ export class ImportService extends EventEmitter {
 				' the library got a newer file for their episodes since this download was grabbed: ' +
 				heldFiles.map((file) => basename(file.sourcePath)).join(', ');
 			worker.log('warn', heldMessage);
+		}
+
+		// An automatic download has brought nothing when each of its files is a
+		// copy of one the library had before the grab. The upgrade search takes a
+		// pack for every aired episode of the season, so the episodes it cannot
+		// improve are requested as well, and such a pack would be taken each time
+		// it comes again. Asked last: a verdict on the scope or the audio says
+		// more, and a refused or held file, or one that failed for a real reason,
+		// leaves the release to its check.
+		const wasThereBeforeGrab = (file: ImportResult) =>
+			file.transferMode === 'skip-duplicate' && ownedBeforeGrabIds.has(file.fileId ?? '');
+		if (
+			result.success &&
+			queueItem.isAutomatic &&
+			targetedEpisodeIds.length > 0 &&
+			failedOtherwise.length === 0 &&
+			!undeliveredScopeMessage &&
+			!mislabelled &&
+			result.importedFiles.every(wasThereBeforeGrab)
+		) {
+			undeliveredScopeMessage =
+				`Release had nothing new for the ${targetedEpisodeIds.length} requested episodes` +
+				` (${result.importedFiles.length} file(s) mapped to episodes already in the library)` +
+				' - automatic searches will skip this release';
+			worker.log('warn', undeliveredScopeMessage);
+			logger.warn(
+				{
+					queueId: queueItem.id,
+					seriesId: seriesData.id,
+					title: queueItem.title,
+					importedFiles: result.importedFiles.length
+				},
+				'Acquisition brought only files the library already had - blocklisting release'
+			);
+			try {
+				blocklistService.addToBlocklist(
+					{
+						title: queueItem.title,
+						infoHash: queueItem.infoHash ?? undefined,
+						indexerId: queueItem.indexerId ?? undefined,
+						size: queueItem.size ?? undefined,
+						protocol: queueItem.protocol
+					},
+					{
+						seriesId: seriesData.id,
+						episodeIds: targetedEpisodeIds,
+						reason: 'bad_release',
+						message: undeliveredScopeMessage,
+						expiresInHours: ImportService.UNDELIVERED_SCOPE_BLOCKLIST_HOURS
+					}
+				);
+			} catch (blocklistError) {
+				logger.warn(
+					{ queueId: queueItem.id, title: queueItem.title, err: blocklistError },
+					'Failed to blocklist release that brought nothing new'
+				);
+			}
 		}
 
 		if (result.success) {
