@@ -4,6 +4,7 @@
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
 	import { formatBytes } from '#lib/utils/format.js';
+	import { pathWithin } from '#lib/shared/path-within.js';
 	import type { MusicLocation } from '#lib/types/music-location.js';
 	import type { RootFolderWithSpace as RootFolder } from '#lib/types/downloadClient.js';
 
@@ -104,9 +105,7 @@
 					value={selectedRoot?.path ?? '/'}
 					onSelect={(selected) => {
 						const root = selectedRoot?.path ?? '';
-						folderPath = selected.startsWith(`${root}/`)
-							? selected.slice(root.length + 1)
-							: selected;
+						folderPath = pathWithin(root, selected) ?? selected;
 						showFolderPicker = false;
 					}}
 					onCancel={() => (showFolderPicker = false)}

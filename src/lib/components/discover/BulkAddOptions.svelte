@@ -213,9 +213,7 @@
 				{#if movieRootFolders.length === 0}
 					<div class="alert text-sm alert-warning">
 						<span>
-							{m.library_add_noRootFoldersConfigured({
-								mediaType: m.common_movies().toLowerCase()
-							})}
+							{m.library_add_noRootFoldersConfigured()}
 							<a href={resolve('settings/library/libraries')} class="link">
 								{m.library_add_addOneInSettings()}
 							</a>
@@ -324,9 +322,7 @@
 				{#if tvRootFolders.length === 0}
 					<div class="alert text-sm alert-warning">
 						<span>
-							{m.library_add_noRootFoldersConfigured({
-								mediaType: m.common_tvShows().toLowerCase()
-							})}
+							{m.library_add_noRootFoldersConfigured()}
 							<a href={resolve('settings/library/libraries')} class="link">
 								{m.library_add_addOneInSettings()}
 							</a>

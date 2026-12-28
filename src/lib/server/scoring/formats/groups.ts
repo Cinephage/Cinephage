@@ -250,16 +250,3 @@ export const RELEASE_GROUP_FORMATS: CustomFormat[] = [
 	createGroupFormat('ZQ', 'Quality 4K encode group'),
 	createGroupFormat('ZR', 'Anime group', ['Anime'])
 ];
-
-/**
- * Get all group names for quick lookup
- */
-export const RELEASE_GROUP_NAMES = RELEASE_GROUP_FORMATS.map((f) => f.name);
-
-/**
- * Check if a release group is known
- */
-export function isKnownGroup(group: string | undefined): boolean {
-	if (!group) return false;
-	return RELEASE_GROUP_NAMES.some((name) => group.toLowerCase() === name.toLowerCase());
-}

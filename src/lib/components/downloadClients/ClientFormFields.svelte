@@ -65,7 +65,7 @@
 		class="input-bordered input input-sm"
 		bind:value={name}
 		maxlength={maxNameLength}
-		placeholder={selectedDefinitionName || 'My Download Client'}
+		placeholder={selectedDefinitionName || m.downloadClient_namePlaceholder()}
 	/>
 	<div class="label py-1">
 		<span class="label-text-alt text-xs {nameTooLong ? 'text-error' : 'text-base-content/60'}">
@@ -135,7 +135,7 @@
 			placeholder={mode === 'edit' && hasPassword
 				? '********'
 				: isSabnzbd
-					? 'Find in SABnzbd Config > General'
+					? m.downloadClient_sabKeyHint()
 					: '••••••••'}
 		/>
 		<div class="label py-1">

@@ -349,11 +349,4 @@ export function getSegmentCacheService(): SegmentCacheService {
 	return instance;
 }
 
-/**
- * Reset the singleton (for testing).
- */
-export function resetSegmentCacheService(): void {
-	instance = null;
-}
-
 export { SegmentCacheService };

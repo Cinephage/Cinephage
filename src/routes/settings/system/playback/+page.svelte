@@ -51,7 +51,11 @@
 	}
 
 	function methodLabel(method: PlaybackSessionSummary['method']): string {
-		return method === 'transcode' ? 'Transcode' : method === 'remux' ? 'Remux' : 'Direct';
+		return method === 'transcode'
+			? m.settings_playback_methodTranscode()
+			: method === 'remux'
+				? m.settings_playback_methodRemux()
+				: m.settings_playback_methodDirect();
 	}
 
 	async function loadSessions() {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import { BreakdownBar } from '#lib/components/ui/index.js';
@@ -37,14 +38,14 @@
 
 {#if resolutionBreakdown.length > 0 || codecBreakdown.length > 0}
 	<div class="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-		<SettingsSection title="Resolution" variant="card">
+		<SettingsSection title={m.activity_filters_resolution()} variant="card">
 			<BreakdownBar
 				segments={resolutionBreakdown.map((i) => ({ label: i.label, value: i.count }))}
 				totalLabel={totalLabel(resolutionBreakdown)}
 				onSegmentClick={makeSegmentClicker('resolution')}
 			/>
 		</SettingsSection>
-		<SettingsSection title="Video Codec" variant="card">
+		<SettingsSection title={m.library_movies_filterVideoCodec()} variant="card">
 			<BreakdownBar
 				segments={codecBreakdown.map((i) => ({ label: i.label, value: i.count }))}
 				totalLabel={totalLabel(codecBreakdown)}
@@ -58,14 +59,14 @@
 				onSegmentClick={makeSegmentClicker('hdrFormat')}
 			/>
 		</SettingsSection>
-		<SettingsSection title="Audio Codec" variant="card">
+		<SettingsSection title={m.search_labelAudioCodec()} variant="card">
 			<BreakdownBar
 				segments={audioCodecBreakdown.map((i) => ({ label: i.label, value: i.count }))}
 				totalLabel={totalLabel(audioCodecBreakdown)}
 				onSegmentClick={makeSegmentClicker('audioCodec')}
 			/>
 		</SettingsSection>
-		<SettingsSection title="Container" variant="card">
+		<SettingsSection title={m.library_mediaInfo_container()} variant="card">
 			<BreakdownBar
 				segments={containerBreakdown.map((i) => ({ label: i.label, value: i.count }))}
 				totalLabel={totalLabel(containerBreakdown)}

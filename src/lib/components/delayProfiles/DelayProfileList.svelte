@@ -89,7 +89,7 @@
 			dpModalOpen = false;
 			await refreshAll();
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to save');
+			toasts.error(e instanceof Error ? e.message : m.common_failedToSave());
 		} finally {
 			dpSaving = false;
 		}
@@ -105,7 +105,7 @@
 			dpDeleteTarget = null;
 			await refreshAll();
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to delete');
+			toasts.error(e instanceof Error ? e.message : m.toast_library_movies_failedToDelete());
 		} finally {
 			dpDeleting = false;
 		}

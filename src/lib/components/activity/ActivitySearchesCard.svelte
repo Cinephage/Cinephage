@@ -976,7 +976,7 @@
 			<button
 				class="btn ml-auto gap-1.5 btn-ghost btn-sm"
 				onclick={() => (moreFiltersExpanded = !moreFiltersExpanded)}
-				aria-label={moreFiltersExpanded ? 'Collapse filters' : 'Expand filters'}
+				aria-label={moreFiltersExpanded ? m.common_collapseFilters() : m.common_expandFilters()}
 			>
 				<Filter class="h-4 w-4 text-base-content/50" />
 				{#if moreFiltersExpanded}

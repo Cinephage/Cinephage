@@ -385,9 +385,3 @@ export async function prewarmResolverPool(binary: string, count = 2): Promise<vo
 
 	await pool.prewarm(binary, count);
 }
-
-/** Test and shutdown hook. */
-export function closeResolverPool(): void {
-	pool?.close();
-	pool = null;
-}

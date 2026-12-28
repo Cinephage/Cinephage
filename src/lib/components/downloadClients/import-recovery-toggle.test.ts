@@ -1,8 +1,20 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import ClientSpecificOptions from './ClientSpecificOptions.svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { updateMonitoringSettings } from '#lib/api/index.js';
+import DownloadHandlingSettings from '#lib/components/settings/DownloadHandlingSettings.svelte';
+
+vi.mock('#lib/api/index.js', () => ({
+	updateMonitoringSettings: vi.fn()
+}));
+
+const updateMonitoringSettingsMock = vi.mocked(updateMonitoringSettings);
 
 let mounted: ReturnType<typeof mount> | null = null;
+
+beforeEach(() => {
+	updateMonitoringSettingsMock.mockReset();
+	updateMonitoringSettingsMock.mockResolvedValue({} as never);
+});
 
 afterEach(async () => {
 	if (mounted) await unmount(mounted);
@@ -10,32 +22,15 @@ afterEach(async () => {
 	document.body.innerHTML = '';
 });
 
-function renderToggle(enabled: boolean, onSave: (enabled: boolean) => Promise<void>) {
-	mounted = mount(ClientSpecificOptions, {
+function renderToggle(enabled: boolean) {
+	mounted = mount(DownloadHandlingSettings, {
 		target: document.body,
 		props: {
-			maxConnections: 1,
-			priority: 1,
-			movieCategory: 'movies',
-			tvCategory: 'tv',
-			musicCategory: 'music',
-			recentPriority: 'normal',
-			olderPriority: 'normal',
-			initialState: 'start',
-			sequentialDownload: false,
-			removeAfterImport: false,
-			seedRatioLimit: '',
-			seedTimeLimit: '',
-			downloadPathLocal: '',
-			downloadPathRemote: '',
-			tempPathLocal: '',
-			tempPathRemote: '',
-			stalledTimeout: 0,
-			stalledProgressTimeout: 0,
-			stalledThreshold: 0,
-			stalledBlocklist: 0,
-			saveStalledBehaviorSuccess: false,
-			deadTorrent: {
+			stalledTimeoutMinutes: 0,
+			stalledProgressTimeoutMinutes: 0,
+			stalledProgressThreshold: 0,
+			stalledBlocklistHours: 0,
+			deadTorrentSettings: {
 				deadTorrentEnabled: false,
 				deadTorrentGraceMinutes: 60,
 				deadTorrentMetadataMinutes: 60,
@@ -43,14 +38,7 @@ function renderToggle(enabled: boolean, onSave: (enabled: boolean) => Promise<vo
 				deadTorrentStrikes: 3,
 				deadTorrentPrivateAction: 'warn'
 			},
-			saveDeadTorrentSuccess: false,
-			importRecoveryEnabled: enabled,
-			onSaveImportRecovery: onSave,
-			isNntpServer: false,
-			selectedDefinition: null,
-			usesApiKey: false,
-			isMountModeClient: false,
-			onBrowse: () => {}
+			importRecoveryEnabled: enabled
 		}
 	});
 	flushSync();
@@ -63,18 +51,20 @@ function renderToggle(enabled: boolean, onSave: (enabled: boolean) => Promise<vo
 
 describe('the switch that replaces bad downloads', () => {
 	it('shows the stored value and saves a change', async () => {
-		const onSave = vi.fn().mockResolvedValue(undefined);
-		const toggle = renderToggle(false, onSave);
+		const toggle = renderToggle(false);
 		expect(toggle.checked).toBe(false);
 
 		toggle.click();
 		await tick();
 
-		expect(onSave).toHaveBeenCalledExactlyOnceWith(true);
+		expect(updateMonitoringSettingsMock).toHaveBeenCalledExactlyOnceWith({
+			importRecoveryEnabled: true
+		});
 	});
 
 	it('goes back when the change could not be saved', async () => {
-		const toggle = renderToggle(false, vi.fn().mockRejectedValue(new Error('offline')));
+		updateMonitoringSettingsMock.mockRejectedValueOnce(new Error('offline'));
+		const toggle = renderToggle(false);
 
 		toggle.click();
 		expect(toggle.checked).toBe(true);

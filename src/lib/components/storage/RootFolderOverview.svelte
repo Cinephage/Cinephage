@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { HardDrive, Pencil, RefreshCw } from '@lucide/svelte';
 	import { formatBytes } from '#lib/utils/format.js';
 	import { getRootFolderScanLabel, getRootFolderScanBadgeClass } from './utils.js';
@@ -16,11 +17,13 @@
 <div class="card bg-base-200">
 	<div class="flex items-center gap-2 border-b border-base-300 p-4">
 		<HardDrive class="h-4 w-4" />
-		<h3 class="font-semibold">Root Folders</h3>
-		<span class="ml-auto text-sm text-base-content/50">{rootFolders.length} total</span>
+		<h3 class="font-semibold">{m.nav_rootFolders()}</h3>
+		<span class="ml-auto text-sm text-base-content/50">
+			{m.storage_totalCount({ count: rootFolders.length })}
+		</span>
 	</div>
 	{#if rootFolders.length === 0}
-		<div class="p-4 text-sm text-base-content/50">No root folders configured.</div>
+		<div class="p-4 text-sm text-base-content/50">{m.storage_noRootFolders()}</div>
 	{:else}
 		<div class="divide-y divide-base-300">
 			{#each rootFolders as folder (folder.id)}
@@ -31,12 +34,12 @@
 								<span class="font-medium text-base-content">{folder.name}</span>
 								{#if folder.accessible === false}
 									<span class="badge border-error/30 bg-error/10 badge-xs text-error">
-										inaccessible
+										{m.storage_inaccessible()}
 									</span>
 								{/if}
 								{#if folder.readOnly}
 									<span class="badge border-info/30 bg-info/10 badge-xs text-info">
-										read-only
+										{m.storage_readOnly()}
 									</span>
 								{/if}
 								<span class={`badge badge-xs ${getRootFolderScanBadgeClass(folder)}`}>
@@ -51,7 +54,7 @@
 									type="button"
 									class="btn btn-ghost btn-xs"
 									onclick={() => onScanRootFolder(folder.id)}
-									title="Scan folder"
+									title={m.storage_scanFolder()}
 								>
 									<RefreshCw class="h-3.5 w-3.5" />
 								</button>
@@ -61,7 +64,7 @@
 									type="button"
 									class="btn btn-ghost btn-xs"
 									onclick={() => onEditRootFolder(folder.id)}
-									title="Edit folder"
+									title={m.settings_general_editFolder()}
 								>
 									<Pencil class="h-3.5 w-3.5" />
 								</button>
@@ -69,12 +72,18 @@
 						</div>
 					</div>
 					<div class="mt-2 flex items-center gap-3 text-xs">
-						<span class="text-base-content/60">{formatBytes(folder.usedBytes)} used</span>
+						<span class="text-base-content/60">
+							{m.storage_used({ size: formatBytes(folder.usedBytes) })}
+						</span>
 						{#if folder.freeSpaceBytes !== null && folder.freeSpaceBytes !== undefined}
-							<span class="text-base-content/40">{formatBytes(folder.freeSpaceBytes)} free</span>
+							<span class="text-base-content/40">
+								{m.storage_free({ size: formatBytes(folder.freeSpaceBytes) })}
+							</span>
 						{/if}
 						{#if folder.unmatchedCount}
-							<span class="text-warning">{folder.unmatchedCount} unmatched</span>
+							<span class="text-warning">
+								{m.storage_unmatchedCount({ count: folder.unmatchedCount })}
+							</span>
 						{/if}
 					</div>
 				</div>

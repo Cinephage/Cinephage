@@ -12,6 +12,9 @@ vi.mock('camoucat', () => ({
 	Camoucat: vi.fn()
 }));
 
+const missingBrowserReason = vi.hoisted(() => vi.fn<() => string | null>(() => null));
+vi.mock('./browserProvisioning.js', () => ({ missingBrowserReason }));
+
 // Mock logger to prevent console output
 const mockLogger = {
 	info: vi.fn(),
@@ -108,6 +111,32 @@ describe('CamoufoxManager', () => {
 
 			expect(manager.browserAvailable()).toBe(false);
 			expect(manager.getAvailabilityError()).toBe('Browser not found');
+		});
+
+		it('does not start a browser that is not installed, and starts it once it is', async () => {
+			missingBrowserReason.mockReturnValue('not installed');
+			const manager = new CamoufoxManager();
+			await manager.waitForAvailabilityCheck();
+			await manager.browserInstalled();
+
+			expect(Camoucat).not.toHaveBeenCalled();
+			expect(manager.browserAvailable()).toBe(false);
+			expect(manager.availabilityDetermined()).toBe(true);
+			await expect(manager.createBrowser({ headless: true })).rejects.toThrow('not installed');
+			expect(Camoucat).not.toHaveBeenCalled();
+
+			// The reason follows the install that has started since.
+			missingBrowserReason.mockReturnValue('being installed');
+			expect(manager.getAvailabilityError()).toBe('being installed');
+
+			missingBrowserReason.mockReturnValue(null);
+			await manager.browserInstalled();
+			expect(manager.browserAvailable()).toBe(true);
+			expect(manager.getAvailabilityError()).toBeUndefined();
+			expect(Camoucat).toHaveBeenCalledTimes(1);
+
+			await manager.browserInstalled();
+			expect(Camoucat).toHaveBeenCalledTimes(1);
 		});
 
 		it('should close test browser after availability check', async () => {

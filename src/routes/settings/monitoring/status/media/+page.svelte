@@ -12,6 +12,7 @@
 		ChevronDown
 	} from '@lucide/svelte';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
+	import StatusTabs from '#lib/components/settings/StatusTabs.svelte';
 	import { MediaExplorerTable } from '#lib/components/status/index.js';
 	import { createProgressiveRenderer } from '#lib/utils/progressive-render.svelte.ts';
 	import { formatBytes } from '#lib/utils/format.js';
@@ -85,12 +86,8 @@
 	<title>{m.nav_mediaExplorer()}</title>
 </svelte:head>
 
-<SettingsPage
-	title={m.status_media_title()}
-	subtitle={m.status_media_subtitle()}
-	backHref="/settings/monitoring/status"
-	backLabel={m.nav_storageMaintenance()}
->
+<SettingsPage title={m.status_media_title()} subtitle={m.status_media_subtitle()}>
+	<StatusTabs active="media" />
 	{#snippet actions()}
 		<div class="group relative w-56">
 			<Search
@@ -98,7 +95,7 @@
 			/>
 			<input
 				type="text"
-				placeholder="Search media..."
+				placeholder={m.status_media_search()}
 				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={searchQuery}
 			/>
@@ -106,7 +103,7 @@
 				<button
 					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
 					onclick={() => (searchQuery = '')}
-					aria-label="Clear search"
+					aria-label={m.discover_clearSearch()}
 				>
 					<X class="h-3.5 w-3.5" />
 				</button>
@@ -135,7 +132,7 @@
 	<!-- Stats bar -->
 	<div class="flex flex-wrap items-center gap-3 text-sm text-base-content/70">
 		<span class="badge badge-ghost badge-sm">
-			{data.totalCount} item{data.totalCount !== 1 ? 's' : ''}
+			{m.storage_itemsCount({ count: data.totalCount })}
 		</span>
 		{#if data.totalFileSize > 0}
 			<span class="badge badge-ghost badge-sm">
@@ -145,20 +142,20 @@
 		{/if}
 		<span class="badge badge-ghost badge-sm">
 			<Film class="h-3 w-3" />
-			{data.movieCount} Movie{data.movieCount !== 1 ? 's' : ''}
+			{m.status_media_moviesCount({ count: data.movieCount })}
 		</span>
 		<span class="badge badge-ghost badge-sm">
 			<Tv class="h-3 w-3" />
-			{data.seriesCount} Series
+			{m.storage_seriesCount({ count: data.seriesCount })}
 		</span>
 		<span class="badge badge-ghost badge-sm">
 			<EighthNotes class="h-3 w-3" />
-			{data.albumCount} Album{data.albumCount !== 1 ? 's' : ''}
+			{m.storage_albumCount({ count: data.albumCount })}
 		</span>
 		{#if hasActiveFilters}
 			<button class="btn gap-1 btn-ghost text-base-content/50 btn-xs" onclick={handleClearAll}>
 				<X class="h-3 w-3" />
-				Clear filters
+				{m.status_media_clearFilters()}
 			</button>
 		{/if}
 	</div>
@@ -173,28 +170,28 @@
 					class="btn join-item btn-sm {data.filters.type === 'all' ? 'btn-primary' : 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'all')}
 				>
-					All
+					{m.common_all()}
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.type === 'movie' ? 'btn-primary' : 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'movie')}
 				>
 					<Film class="h-3.5 w-3.5" />
-					Movies
+					{m.common_movies()}
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.type === 'tv' ? 'btn-primary' : 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'tv')}
 				>
 					<Tv class="h-3.5 w-3.5" />
-					TV
+					{m.blockedMedia_mediaTypeTV()}
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.type === 'music' ? 'btn-primary' : 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'music')}
 				>
 					<EighthNotes class="h-3.5 w-3.5" />
-					Music
+					{m.nav_music()}
 				</button>
 			</div>
 
@@ -206,7 +203,7 @@
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('monitored', 'all')}
 				>
-					All Status
+					{m.status_media_allStatus()}
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.monitored === 'monitored'
@@ -214,7 +211,7 @@
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('monitored', 'monitored')}
 				>
-					Monitored
+					{m.common_monitored()}
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.monitored === 'unmonitored'
@@ -222,7 +219,7 @@
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('monitored', 'unmonitored')}
 				>
-					Unmonitored
+					{m.common_unmonitored()}
 				</button>
 			</div>
 
@@ -234,7 +231,7 @@
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('hasPlays', 'all')}
 				>
-					All Plays
+					{m.status_media_allPlays()}
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.hasPlays === 'played'
@@ -242,7 +239,7 @@
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('hasPlays', 'played')}
 				>
-					Played
+					{m.status_media_played()}
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.hasPlays === 'neverPlayed'
@@ -250,7 +247,7 @@
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('hasPlays', 'neverPlayed')}
 				>
-					Never Played
+					{m.status_media_neverPlayed()}
 				</button>
 			</div>
 
@@ -260,7 +257,7 @@
 					value={data.filters.library}
 					onchange={(e) => updateUrlParam('library', (e.target as HTMLSelectElement).value)}
 				>
-					<option value="all">All Libraries</option>
+					<option value="all">{m.library_movies_filterAllLibraries()}</option>
 					{#each data.libraries ?? [] as lib (lib.id)}
 						<option value={lib.id}>{lib.name}</option>
 					{/each}
@@ -273,7 +270,7 @@
 				onclick={() => (qualityExpanded = !qualityExpanded)}
 			>
 				<SlidersHorizontal class="h-4 w-4" />
-				Quality &amp; Technical
+				{m.status_media_quality()}
 				{#if qualityActiveCount > 0}
 					<span class="badge badge-xs badge-primary">{qualityActiveCount}</span>
 				{/if}
@@ -291,9 +288,9 @@
 					value={data.filters.classification}
 					onchange={(e) => updateUrlParam('classification', (e.target as HTMLSelectElement).value)}
 				>
-					<option value="all">All Classes</option>
-					<option value="standard">Standard</option>
-					<option value="anime">Anime</option>
+					<option value="all">{m.status_media_allClasses()}</option>
+					<option value="standard">{m.library_movies_filterStandardLibrary()}</option>
+					<option value="anime">{m.library_movies_filterAnimeLibrary()}</option>
 				</select>
 
 				{#if data.filterOptions.resolutions.length > 0}
@@ -302,7 +299,7 @@
 						value={data.filters.resolution}
 						onchange={(e) => updateUrlParam('resolution', (e.target as HTMLSelectElement).value)}
 					>
-						<option value="all">All Resolutions</option>
+						<option value="all">{m.activity_filters_allResolutions()}</option>
 						{#each data.filterOptions.resolutions as opt (opt)}
 							<option value={opt}>{opt}</option>
 						{/each}
@@ -315,7 +312,7 @@
 						value={data.filters.videoCodec}
 						onchange={(e) => updateUrlParam('videoCodec', (e.target as HTMLSelectElement).value)}
 					>
-						<option value="all">All Codecs</option>
+						<option value="all">{m.status_media_allCodecs()}</option>
 						{#each data.filterOptions.videoCodecs as opt (opt)}
 							<option value={opt}>{opt}</option>
 						{/each}
@@ -328,7 +325,7 @@
 						value={data.filters.hdrFormat}
 						onchange={(e) => updateUrlParam('hdrFormat', (e.target as HTMLSelectElement).value)}
 					>
-						<option value="all">All HDR</option>
+						<option value="all">{m.status_media_allHdr()}</option>
 						{#each data.filterOptions.hdrFormats as opt (opt)}
 							<option value={opt}>{opt}</option>
 						{/each}
@@ -341,7 +338,7 @@
 						value={data.filters.audioCodec}
 						onchange={(e) => updateUrlParam('audioCodec', (e.target as HTMLSelectElement).value)}
 					>
-						<option value="all">All Audio</option>
+						<option value="all">{m.status_media_allAudio()}</option>
 						{#each data.filterOptions.audioCodecs as opt (opt)}
 							<option value={opt}>{opt}</option>
 						{/each}
@@ -354,7 +351,7 @@
 						value={data.filters.container}
 						onchange={(e) => updateUrlParam('container', (e.target as HTMLSelectElement).value)}
 					>
-						<option value="all">All Containers</option>
+						<option value="all">{m.status_media_allContainers()}</option>
 						{#each data.filterOptions.containers as opt (opt)}
 							<option value={opt}>{opt}</option>
 						{/each}
@@ -367,7 +364,7 @@
 						value={data.filters.rootFolder}
 						onchange={(e) => updateUrlParam('rootFolder', (e.target as HTMLSelectElement).value)}
 					>
-						<option value="all">All Folders</option>
+						<option value="all">{m.status_media_allFolders()}</option>
 						{#each data.rootFolders ?? [] as rf (rf.id)}
 							<option value={rf.id}>{rf.name || rf.path}</option>
 						{/each}
@@ -383,16 +380,16 @@
 			<HardDrive class="mx-auto mb-4 h-12 w-12 opacity-40" />
 			<p class="text-lg font-medium">
 				{#if searchQuery.trim()}
-					No media matches "{searchQuery}"
+					{m.status_media_noMatch({ query: searchQuery })}
 				{:else if hasActiveFilters}
-					No media matches the current filters
+					{m.status_media_noMatchFilters()}
 				{:else}
-					No media in your library yet
+					{m.status_media_empty()}
 				{/if}
 			</p>
 			{#if searchQuery.trim() || hasActiveFilters}
 				<button class="btn mt-4 btn-ghost btn-sm" onclick={handleClearAll}>
-					Clear all filters
+					{m.status_media_clearAll()}
 				</button>
 			{/if}
 		</div>
@@ -408,7 +405,7 @@
 		{/if}
 
 		<div class="text-center text-xs text-base-content/50">
-			Showing {renderer.visible.length} of {filteredItems.length} items
+			{m.status_media_showing({ count: renderer.visible.length, total: filteredItems.length })}
 		</div>
 	{/if}
 </SettingsPage>

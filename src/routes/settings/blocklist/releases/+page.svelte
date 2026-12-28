@@ -213,7 +213,7 @@
 				onclick={() => (confirmRemoveAllOpen = true)}
 			>
 				<Trash2 class="h-4 w-4" />
-				Remove all
+				{m.blocklist_removeAll()}
 			</button>
 		{/if}
 	{/snippet}
@@ -335,10 +335,8 @@
 	open={confirmRemoveAllOpen}
 	onCancel={() => (confirmRemoveAllOpen = false)}
 	onConfirm={confirmRemoveAll}
-	title="Remove all blocked releases"
-	message="Remove all {entries.length} blocked release{entries.length !== 1
-		? 's'
-		: ''}? They will be retried on the next search."
-	confirmLabel="Remove all"
+	title={m.blocklist_confirmAll()}
+	message={m.blocklist_confirmAllDesc({ count: entries.length })}
+	confirmLabel={m.blocklist_removeAll()}
 	confirmVariant="error"
 />

@@ -10,7 +10,6 @@
 		stopRecording
 	} from '#lib/api/recordings.js';
 	import RecordChannelModal from '#lib/components/livetv/RecordChannelModal.svelte';
-	import RecordingSettingsForm from '#lib/components/livetv/RecordingSettingsForm.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { recordings } from '#lib/stores/recordings.svelte.js';
@@ -241,8 +240,6 @@
 				</ul>
 			</SettingsSection>
 		{/if}
-
-		<RecordingSettingsForm settings={overview.settings} onSaved={() => recordings.load()} />
 	{/if}
 </SettingsPage>
 

@@ -20,7 +20,7 @@
 		getStoredEpgDisplayLanguage,
 		storeEpgDisplayLanguage
 	} from '#lib/api/livetv.js';
-	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+	import { localLanguageOptions } from '#lib/utils/language-names.js';
 	import { getEpgConfig } from './epgConfig';
 	import RecordProgram from './RecordProgram.svelte';
 	import { recordings } from '#lib/stores/recordings.svelte.js';
@@ -373,7 +373,7 @@
 					aria-label={m.livetv_epg_displayLanguage()}
 				>
 					<option value="">{m.livetv_epg_displayLanguageAuto()}</option>
-					{#each ALL_LANGUAGE_OPTIONS as option (option.code)}
+					{#each localLanguageOptions() as option (option.code)}
 						<option value={option.code}>{option.name}</option>
 					{/each}
 				</select>

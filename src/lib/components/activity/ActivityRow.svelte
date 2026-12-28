@@ -137,7 +137,7 @@
 				class="checkbox checkbox-sm checkbox-primary sm:checkbox-xs"
 				checked={isSelected}
 				disabled={!isSelectable}
-				aria-label={`Select ${activity.mediaTitle}`}
+				aria-label={m.activity_selectRow({ title: activity.mediaTitle })}
 				onclick={handleCheckboxClick}
 			/>
 		</label>
