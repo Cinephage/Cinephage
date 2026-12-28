@@ -5687,6 +5687,7 @@
 	"settings_playback_transcodeAccelerationAuto": "Automático (placa de vídeo quando funcionar, senão software)",
 	"settings_playback_transcodeAccelerationNvenc": "NVIDIA (NVENC)",
 	"settings_playback_transcodeAccelerationVaapi": "Intel ou AMD (VA-API)",
+	"settings_playback_transcodeAccelerationQsv": "Intel (Quick Sync)",
 	"settings_playback_transcodeAccelerationOff": "Somente software (libx264)",
 	"settings_playback_transcodeAccelerationHint": "Uma pequena codificação de teste verifica a placa de vídeo; se nenhuma funcionar, ou não converter um arquivo, o processador faz (libx264).",
 	"settings_playback_hardwareSection": "Aceleração por hardware",
