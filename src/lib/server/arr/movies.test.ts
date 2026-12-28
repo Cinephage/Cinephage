@@ -59,6 +59,20 @@ beforeEach(() => {
 });
 
 describe('buildMovies', () => {
+	it('returns only the movie with the TMDB id asked for', async () => {
+		testDb.db
+			.insert(movies)
+			.values([
+				{ tmdbId: 1, title: 'One', path: '/movies/one' },
+				{ tmdbId: 2, title: 'Two', path: '/movies/two' }
+			])
+			.run();
+
+		expect(await buildMovies(2)).toMatchObject([{ title: 'Two', tmdbId: 2 }]);
+		expect(await buildMovies(3)).toEqual([]);
+		expect(await buildMovies()).toHaveLength(2);
+	});
+
 	it('maps a movie without a file to the expected shape', async () => {
 		testDb.db
 			.insert(movies)

@@ -27,7 +27,7 @@ import {
 	buildMovieImages,
 	tmdbPosterUrl
 } from './movieShape.js';
-import { deriveSeriesStatus } from './seriesShape.js';
+import { deriveSeriesStatus, isSeasonMonitored, toAirDateUtc } from './seriesShape.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -72,6 +72,8 @@ async function buildSeasonResources(
 ): Promise<Record<string, unknown>[]> {
 	const episodeRows = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
 	const fileRows = await db.select().from(episodeFiles).where(eq(episodeFiles.seriesId, seriesId));
+	const now = new Date().toISOString();
+	const hasAired = (airDate: string | null) => (toAirDateUtc(airDate) ?? '9999') <= now;
 
 	return seasonRows.map((season) => {
 		const seasonEpisodes = episodeRows.filter((e) => e.seasonNumber === season.seasonNumber);
@@ -82,7 +84,12 @@ async function buildSeasonResources(
 		// episodes (double episodes, season packs), so counting file rows
 		// would undercount.
 		const totalEpisodeCount = seasonEpisodes.length;
-		const episodeCount = seasonEpisodes.filter((e) => e.monitored).length;
+		// As in real Sonarr, only what could be on disk by now. Clients take a
+		// season for complete when episodeFileCount reaches this, which one that
+		// is still airing never would if its future episodes counted.
+		const episodeCount = seasonEpisodes.filter(
+			(e) => e.hasFile || (e.monitored && hasAired(e.airDate))
+		).length;
 		const episodeFileCount = seasonEpisodes.filter((e) => e.hasFile).length;
 		const sizeOnDisk = fileRows
 			.filter((f) => f.seasonNumber === season.seasonNumber)
@@ -90,7 +97,7 @@ async function buildSeasonResources(
 
 		return {
 			seasonNumber: season.seasonNumber,
-			monitored: !!season.monitored,
+			monitored: isSeasonMonitored(season, seasonEpisodes),
 			statistics: {
 				nextAiring: null,
 				previousAiring: null,
@@ -234,8 +241,15 @@ async function buildSeriesResources(rows: SeriesRow[]): Promise<Record<string, u
 	);
 }
 
-export async function buildSeries(): Promise<Record<string, unknown>[]> {
-	return buildSeriesResources(await db.select().from(series).orderBy(desc(series.added)));
+/** GET /series, or only the series with this TVDB id (`?tvdbId=`). */
+export async function buildSeries(tvdbId?: number): Promise<Record<string, unknown>[]> {
+	return buildSeriesResources(
+		await db
+			.select()
+			.from(series)
+			.where(tvdbId === undefined ? undefined : eq(series.tvdbId, tvdbId))
+			.orderBy(desc(series.added))
+	);
 }
 
 export async function buildSeriesByArrId(

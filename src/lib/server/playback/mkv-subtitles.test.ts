@@ -35,6 +35,8 @@ interface FilmOptions {
 	encodings?: Buffer;
 	/** Leave the exact positions out of the index. */
 	withoutPositions?: boolean;
+	/** Say in the index how long each line lasts. */
+	withDurations?: boolean;
 	startsAt?: number;
 	clusterSizeWidth?: number;
 }
@@ -72,7 +74,8 @@ function film(lines: Line[], options: FilmOptions = {}): Buffer {
 				el(0xb7, [
 					el(0xf7, 2),
 					el(0xf1, position),
-					...(options.withoutPositions ? [] : [el(0xf0, before.length)])
+					...(options.withoutPositions ? [] : [el(0xf0, before.length)]),
+					...(options.withDurations && line.lasts !== undefined ? [el(0xb2, line.lasts)] : [])
 				])
 			])
 		);
@@ -219,6 +222,47 @@ describe('IndexedSubtitleReader', () => {
 	it('does not trust an index without the pictures that clear the screen', async () => {
 		const lines = Array.from({ length: 8 }, (_, i) => ({ at: i * 1000, text: picture(1) }));
 		expect(await read(film(lines, { codec: 'S_HDMV/PGS' }))).toBeNull();
+	});
+
+	describe('readTimings', () => {
+		const timings = async (content: Buffer) => {
+			const path = join(dir, 'film.mkv');
+			await writeFile(path, content);
+			const reader = (await IndexedSubtitleReader.open(path, 1))!;
+			const result = await reader.readTimings();
+			await reader.close();
+			return result;
+		};
+		const lines = [
+			{ at: 1500, lasts: 2000, text: 'Hello' },
+			{ at: 5000, lasts: 1000, text: 'you' }
+		];
+
+		it('takes the times of text from the index alone', async () => {
+			const content = film(lines, { withDurations: true });
+			// Unreadable lines: only the index can give the times.
+			content.fill(0, content.indexOf('Hello') - 40, content.indexOf('Hello') + 5);
+			expect(await timings(content)).toEqual([
+				{ startMs: 1500, endMs: 3500, bytes: null },
+				{ startMs: 5000, endMs: 6000, bytes: null }
+			]);
+		});
+
+		it('reads the lines when the index does not say how long they last', async () => {
+			expect(await timings(film(lines))).toEqual([
+				{ startMs: 1500, endMs: 3500, bytes: 5 },
+				{ startMs: 5000, endMs: 6000, bytes: 3 }
+			]);
+		});
+
+		it('reads pictures for their size even when the index has their durations', async () => {
+			const pictures = [
+				{ at: 1000, lasts: 1500, text: picture(1) },
+				{ at: 2500, lasts: 10, text: picture(0) }
+			];
+			const content = film(pictures, { codec: 'S_HDMV/PGS', withDurations: true });
+			expect((await timings(content))?.map(({ bytes }) => bytes)).toEqual([17, 17]);
+		});
 	});
 
 	it('gives up a passage when the reading stops', async () => {

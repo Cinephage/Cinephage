@@ -1066,7 +1066,15 @@ export class MusicImportService {
 		trackIdByPath: Map<string, string | null>,
 		mediaItemId: string | null
 	): Promise<void> {
+		const previousTrackIds = new Set<string>();
 		for (const { file, relativePath } of files) {
+			// The upsert overwrites the row's track, so it is read first.
+			const previous = db
+				.select({ trackId: trackFiles.trackId })
+				.from(trackFiles)
+				.where(and(eq(trackFiles.albumId, albumId), eq(trackFiles.relativePath, relativePath)))
+				.get();
+			if (previous?.trackId) previousTrackIds.add(previous.trackId);
 			const values = {
 				albumId,
 				trackId: trackIdByPath.get(file.relativePath) ?? null,
@@ -1115,6 +1123,17 @@ export class MusicImportService {
 		// The album is owned now: stream shortcuts left beside the real files
 		// would make the media server show every track twice.
 		await musicStrmService.removeShortcutsInFolder(folder, albumId);
+		// A track whose file row went to another track, or to none, is not
+		// downloaded unless another row still points to it. Read after the
+		// shortcuts above are gone, their rows with them.
+		for (const trackId of previousTrackIds) {
+			const left = db
+				.select({ id: trackFiles.id })
+				.from(trackFiles)
+				.where(eq(trackFiles.trackId, trackId))
+				.get();
+			if (!left) db.update(tracks).set({ hasFile: false }).where(eq(tracks.id, trackId)).run();
+		}
 		if (mediaItemId) {
 			db.update(mediaItems).set({ path: folder }).where(eq(mediaItems.id, mediaItemId)).run();
 		}

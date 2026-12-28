@@ -9,6 +9,7 @@
  * link rather than dropped.
  */
 
+import { foldedTitleWords } from '#lib/utils/title-words.js';
 import { normalizeMusicName } from './audio-folder.js';
 
 export interface TrackRef {
@@ -32,14 +33,9 @@ export interface AudioFileRef {
 	releaseNamed?: boolean;
 }
 
-/** Common normalisation: case, accents-free-ish punctuation, leading zeros gone. */
+/** Common normalisation: case, accents and punctuation gone, in any script. */
 export function normalizeForMatch(value: string): string {
-	return value
-		.toLowerCase()
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+	return foldedTitleWords(value).join(' ');
 }
 
 /**
@@ -121,10 +117,9 @@ function titleWords(text: string): string {
 
 /**
  * Whether two titles say that they are different songs. A file is deleted or
- * kept on the answer, so it has to hold for titles in any script, which
- * `normalizeForMatch` empties, and for two parts told apart in brackets, which
- * `coreTitle` drops. A bracket that only one of them has says nothing: it can
- * be the edition. Nor does a blank title.
+ * kept on the answer, so it has to hold for titles in any script and for two
+ * parts told apart in brackets, which `coreTitle` drops. A bracket that only
+ * one of them has says nothing: it can be the edition. Nor does a blank title.
  */
 export function isAnotherSong(a: string, b: string): boolean {
 	// One tagger writes "(Part 1)" and the next ", Part 1".

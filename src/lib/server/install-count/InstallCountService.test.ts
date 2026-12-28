@@ -73,6 +73,7 @@ vi.mock('#lib/server/playback/graphics-cards.js', () => ({
 
 const {
 	getInstallCountStatus,
+	hasInstallCountAnswer,
 	sendInstallCountIfDue,
 	setInstallCountEnabled,
 	setInstallCountOmitted
@@ -135,6 +136,13 @@ describe('install count', () => {
 		testDb.db.insert(settings).values({ key: 'install_count_enabled', value: 'true' }).run();
 		expect((await getInstallCountStatus()).enabled).toBeNull();
 		expect(await sendInstallCountIfDue(NOW)).toBe(false);
+	});
+
+	it('remembers a no as an answer, so that nobody is asked again', async () => {
+		expect(await hasInstallCountAnswer()).toBe(false);
+		await setInstallCountEnabled(false);
+		expect(await hasInstallCountAnswer()).toBe(true);
+		expect((await getInstallCountStatus()).enabled).toBe(false);
 	});
 
 	it('stops as soon as the answer changes to no', async () => {

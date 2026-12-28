@@ -7,6 +7,9 @@
  * recording, and playing it silently is worse than not playing at all.
  */
 
+import { foldedTitleWords } from '#lib/utils/title-words.js';
+import { inSharedScripts } from '#lib/utils/shared-scripts.js';
+
 export interface YoutubeCandidate {
 	id: string;
 	title: string;
@@ -22,13 +25,7 @@ export interface TrackIdentity {
 
 /** Lowercase, diacritics stripped, bracketed noise removed. */
 export function normalizeTitle(text: string): string {
-	return text
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.toLowerCase()
-		.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+	return foldedTitleWords(text.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')).join(' ');
 }
 
 function tokenSet(text: string): Set<string> {
@@ -51,8 +48,7 @@ export function pickBestCandidate(
 	candidates: YoutubeCandidate[],
 	target: TrackIdentity
 ): YoutubeCandidate | null {
-	const targetTitle = tokenSet(target.title);
-	if (targetTitle.size === 0) return null;
+	if (tokenSet(target.title).size === 0) return null;
 
 	const artistTokens = tokenSet(target.artist);
 	let best: YoutubeCandidate | null = null;
@@ -60,7 +56,8 @@ export function pickBestCandidate(
 
 	for (const candidate of candidates) {
 		const candidateTokens = tokenSet(candidate.title);
-		const titleCoverage = overlap(targetTitle, candidateTokens);
+		const [wantedTitle, offeredTitle] = inSharedScripts(target.title, candidate.title);
+		const titleCoverage = overlap(tokenSet(wantedTitle), tokenSet(offeredTitle));
 		if (titleCoverage < MIN_TITLE_COVERAGE) continue;
 
 		let score = titleCoverage * 10;
