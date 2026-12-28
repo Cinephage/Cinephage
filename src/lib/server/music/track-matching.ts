@@ -9,6 +9,8 @@
  * link rather than dropped.
  */
 
+import { foldedTitleWords } from '#lib/utils/title-words.js';
+
 export interface TrackRef {
 	id: string;
 	/** Null when MusicBrainz had no position; treated as disc 1, position 0. */
@@ -30,14 +32,9 @@ export interface AudioFileRef {
 	releaseNamed?: boolean;
 }
 
-/** Common normalisation: case, accents-free-ish punctuation, leading zeros gone. */
+/** Common normalisation: case, accents and punctuation gone, in any script. */
 export function normalizeForMatch(value: string): string {
-	return value
-		.toLowerCase()
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+	return foldedTitleWords(value).join(' ');
 }
 
 /**

@@ -17,6 +17,7 @@ import { anotherArtistInFront, type WantedMusic } from './another-artist.js';
 import { gradeMusicRelease, type MusicQualityProfile } from './parse-release.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
+import { inSharedScripts, isTelling } from '#lib/utils/shared-scripts.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
@@ -224,10 +225,11 @@ function cutToLimit<T extends MusicReleaseCandidate>(ranked: T[], limit: number)
  * containment, where they would match half the catalogue.
  */
 export function albumRelevance(releaseTitle: string, albumTitle: string): number {
-	const hay = normalizeTitleForMatch(releaseTitle);
-	const needle = normalizeTitleForMatch(albumTitle);
+	const [name, release] = inSharedScripts(albumTitle, releaseTitle);
+	const hay = normalizeTitleForMatch(release);
+	const needle = normalizeTitleForMatch(name);
 	if (!hay || !needle) return 0;
-	if (needle.length >= 3 && hay.includes(needle)) return 1;
+	if (isTelling(needle) && hay.includes(needle)) return 1;
 	return calculateTitleSimilarity(hay, needle);
 }
 
@@ -245,13 +247,15 @@ export function trackRelevance(
 	trackTitle: string,
 	albumTitle: string
 ): number {
-	const hay = normalizeTitleForMatch(releaseTitle);
-	const song = normalizeTitleForMatch(trackTitle);
-	const album = normalizeTitleForMatch(albumTitle);
+	const [name, release] = inSharedScripts(trackTitle, releaseTitle);
+	const hay = normalizeTitleForMatch(release);
+	const song = normalizeTitleForMatch(name);
 	if (!hay || !song) return 0;
 	// A single names the song; an album rip names the album that contains it.
-	if (song.length >= 3 && hay.includes(song)) return 1;
-	if (album.length >= 3 && hay.includes(album)) return 0.9;
+	if (isTelling(song) && hay.includes(song)) return 1;
+	const [albumName, albumRelease] = inSharedScripts(albumTitle, releaseTitle);
+	const album = normalizeTitleForMatch(albumName);
+	if (isTelling(album) && normalizeTitleForMatch(albumRelease).includes(album)) return 0.9;
 	return calculateTitleSimilarity(hay, song);
 }
 
