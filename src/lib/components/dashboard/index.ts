@@ -1,4 +1,8 @@
+export { default as DashboardLayout } from './DashboardLayout.svelte';
 export { default as DashboardStatsGrid } from './DashboardStatsGrid.svelte';
+export { default as AttentionPanel } from './AttentionPanel.svelte';
+export { default as DownloadsPanel } from './DownloadsPanel.svelte';
+export { needsSetup } from './quick-actions.js';
 export { default as QuickActions } from './QuickActions.svelte';
 export { default as RecentlyAddedMovies } from './RecentlyAddedMovies.svelte';
 export { default as RecentlyAddedSeries } from './RecentlyAddedSeries.svelte';
