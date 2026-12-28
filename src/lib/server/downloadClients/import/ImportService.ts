@@ -27,7 +27,7 @@ import {
 	downloadClients,
 	importOperations
 } from '#lib/server/db/schema.js';
-import { eq, and, or, ne, inArray, gte } from 'drizzle-orm';
+import { eq, and, or, ne, inArray, gte, exists, isNotNull } from 'drizzle-orm';
 import { downloadMonitor } from '../monitoring/DownloadMonitorService';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { computeMovieReplacement, computeEpisodeReplacement } from './replacement.js';
@@ -738,6 +738,36 @@ export class ImportService extends EventEmitter {
 	 *   (qBittorrent goes downloading -> seeding -> paused, never 'completed')
 	 */
 	private async checkPendingImports(): Promise<void> {
+		// Older polls could overwrite Imported with the client's Completed status.
+		// Match the exact grab because a later attempt can reuse a download ID.
+		const reconciled = await db
+			.update(downloadQueue)
+			.set({ status: 'imported', errorMessage: null })
+			.where(
+				and(
+					eq(downloadQueue.protocol, 'usenet'),
+					eq(downloadQueue.status, 'completed'),
+					eq(downloadQueue.importFailed, false),
+					isNotNull(downloadQueue.importedAt),
+					exists(
+						db
+							.select({ id: downloadHistory.id })
+							.from(downloadHistory)
+							.where(
+								and(
+									eq(downloadHistory.status, 'imported'),
+									eq(downloadHistory.downloadClientId, downloadQueue.downloadClientId),
+									eq(downloadHistory.downloadId, downloadQueue.downloadId),
+									eq(downloadHistory.grabbedAt, downloadQueue.addedAt)
+								)
+							)
+					)
+				)
+			);
+		if (reconciled.changes > 0) {
+			logger.info({ count: reconciled.changes }, 'Restored imported Usenet queue entries');
+		}
+
 		// Find items that should have been imported:
 		// 1. Status is 'completed' (usenet)
 		// 2. Status is 'paused' or 'seeding' with progress >= 99% (torrents)
