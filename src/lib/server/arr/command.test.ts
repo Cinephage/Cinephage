@@ -212,7 +212,22 @@ describe('handleCommand', () => {
 			expect(searchForSeries).not.toHaveBeenCalled();
 		});
 
-		it('takes season 0 for a season and searches its missing specials one by one', async () => {
+		it('searches the episodes with a file as well, for an upgrade', async () => {
+			dbRows.mockResolvedValueOnce([
+				{ ...episode, id: 'missing' },
+				{ ...episode, id: 'on-disk', hasFile: true },
+				{ ...episode, id: 'unmonitored', hasFile: true, monitored: false }
+			]);
+			handleCommand('Sonarr', { name: 'SeasonSearch', seriesId: 7, seasonNumber: 2 });
+			await flush();
+
+			expect(searchForMissingEpisodes.mock.calls).toEqual([
+				['uuid-7', undefined, { episodeIds: new Set(['missing']) }]
+			]);
+			expect(searchForEpisode.mock.calls).toEqual([[{ episodeId: 'on-disk' }]]);
+		});
+
+		it('takes season 0 for a season and searches its specials one by one', async () => {
 			dbRows.mockResolvedValueOnce([
 				{ ...episode, id: 'wanted' },
 				{ ...episode, id: 'on-disk', hasFile: true },
@@ -223,7 +238,10 @@ describe('handleCommand', () => {
 			handleCommand('Sonarr', { name: 'SeasonSearch', seriesId: 7, seasonNumber: 0 });
 			await flush();
 
-			expect(searchForEpisode.mock.calls).toEqual([[{ episodeId: 'wanted' }]]);
+			expect(searchForEpisode.mock.calls).toEqual([
+				[{ episodeId: 'wanted' }],
+				[{ episodeId: 'on-disk' }]
+			]);
 			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
 		});
 

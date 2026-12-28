@@ -14,7 +14,7 @@
  * SeriesResource/AddSeriesOptions in Radarr/Sonarr's actual openapi.json.
  */
 
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { episodes, rootFolders, seasons } from '#lib/server/db/schema.js';
 import { getEntityIdForArrId, getOrAssignArrId } from './ArrIdMappingService.js';
@@ -456,6 +456,26 @@ export async function deleteSeriesFromArr(
 	return { ok: true, status: 200, body: {} };
 }
 
+/** Returns the failure to answer with, or null when the episodes are updated. */
+async function setEpisodesMonitored(
+	fetchFn: FetchFn,
+	episodeIds: string[],
+	monitored: boolean
+): Promise<WriteResult | null> {
+	const response = await fetchFn('/api/library/episodes/batch', {
+		method: 'PATCH',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ episodeIds, monitored })
+	});
+	if (response.ok) return null;
+	const responseBody = await response.json().catch(() => ({}));
+	return {
+		ok: false,
+		status: response.status,
+		body: { message: responseBody.error ?? 'Failed to monitor episodes' }
+	};
+}
+
 /**
  * PUT /episode/monitor - real Sonarr's bulk episode-monitoring endpoint.
  * Seerr calls this right after updating an already-existing series, to
@@ -467,7 +487,9 @@ export async function deleteSeriesFromArr(
  * Some clients also request part of a season with this call alone. Sonarr then goes
  * by the flag of the episode, but here an episode only counts as monitored
  * while its season is (EpisodeMonitoredSpecification), so an unmonitored
- * season is turned on with it. Its other episodes keep their flags.
+ * season is turned on with it. Another episode of it can still carry the flag
+ * from before; it was not searched while the season was off, and nobody asked
+ * for it, so it loses the flag first.
  */
 export async function monitorEpisodesFromArr(
 	fetchFn: FetchFn,
@@ -481,19 +503,8 @@ export async function monitorEpisodesFromArr(
 		return { ok: false, status: 404, body: { message: 'No matching episodes found' } };
 	}
 
-	const response = await fetchFn('/api/library/episodes/batch', {
-		method: 'PATCH',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ episodeIds, monitored })
-	});
-	const responseBody = await response.json().catch(() => ({}));
-	if (!response.ok) {
-		return {
-			ok: false,
-			status: response.status,
-			body: { message: responseBody.error ?? 'Failed to monitor episodes' }
-		};
-	}
+	const failure = await setEpisodesMonitored(fetchFn, episodeIds, monitored);
+	if (failure) return failure;
 
 	if (monitored) {
 		const offSeasons = await db
@@ -501,6 +512,29 @@ export async function monitorEpisodesFromArr(
 			.from(seasons)
 			.innerJoin(episodes, eq(episodes.seasonId, seasons.id))
 			.where(and(inArray(episodes.id, episodeIds), eq(seasons.monitored, false)));
+		const others = offSeasons.length
+			? await db
+					.select({ id: episodes.id })
+					.from(episodes)
+					.where(
+						and(
+							inArray(
+								episodes.seasonId,
+								offSeasons.map((season) => season.id)
+							),
+							eq(episodes.monitored, true),
+							notInArray(episodes.id, episodeIds)
+						)
+					)
+			: [];
+		if (others.length > 0) {
+			const failure = await setEpisodesMonitored(
+				fetchFn,
+				others.map((episode) => episode.id),
+				false
+			);
+			if (failure) return failure;
+		}
 		for (const season of offSeasons) {
 			const seasonFailure = await updateSeason(fetchFn, season.id, { monitored: true });
 			if (seasonFailure) return seasonFailure;

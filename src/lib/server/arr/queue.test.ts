@@ -26,6 +26,8 @@ vi.mock('#lib/server/db/index.js', () => ({
 }));
 
 const { buildQueue, buildQueueDetails } = await import('./queue.js');
+const { setAutoSearchGloballyPaused } =
+	await import('#lib/server/monitoring/global-search-pause.js');
 
 const CLIENT_ID = 'client-1';
 const MOVIE_ID = 'movie-1';
@@ -150,6 +152,37 @@ describe('buildQueueDetails of a series', () => {
 			{ ...pack, seasonNumber: 2 }
 		]);
 		expect(new Set(records.map((record) => record.episodeId)).size).toBe(2);
+	});
+
+	it('answers for an episode of a pack with the record of that episode', async () => {
+		testDb.db
+			.insert(episodes)
+			.values(
+				[1, 2].map((seasonNumber) => ({
+					id: `e${seasonNumber}`,
+					seriesId: SERIES_ID,
+					seasonNumber,
+					episodeNumber: 1
+				}))
+			)
+			.run();
+		addDownload({ status: 'downloading', episodeIds: ['e1', 'e2'] });
+		const second = (await detailsOfSeries()).find((record) => record.seasonNumber === 2)!;
+		const episodeIds = [second.episodeId as number];
+		expect(await buildQueueDetails('Sonarr', { episodeIds })).toEqual([second]);
+	});
+
+	it('keeps a failed download while no search for another release follows', async () => {
+		addDownload({ status: 'failed', downloadId: 'failed' });
+		await setAutoSearchGloballyPaused(true);
+		try {
+			expect(await detailsOfSeries()).toMatchObject([
+				{ downloadId: 'failed', trackedDownloadState: 'failed' }
+			]);
+		} finally {
+			await setAutoSearchGloballyPaused(false);
+		}
+		expect(await buildQueueDetails('Sonarr', {})).toEqual([]);
 	});
 
 	it('keeps a download whose episodes are not known', async () => {

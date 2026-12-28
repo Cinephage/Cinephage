@@ -414,6 +414,23 @@ describe('monitorEpisodesFromArr', () => {
 		expect(monitoredSeasons()).toEqual({ 1: true, 2: true, 3: false });
 	});
 
+	it('does not wake another episode that still has its flag', async () => {
+		testDb.db.update(episodes).set({ monitored: true }).where(eq(episodes.id, 'ep-2-2')).run();
+		expect(await isSearchedAutomatically('ep-2-2')).toBe(false);
+
+		expect((await setMonitored(true)).status).toBe(200);
+
+		expect(await isSearchedAutomatically('ep-2-1')).toBe(true);
+		expect(await isSearchedAutomatically('ep-2-2')).toBe(false);
+	});
+
+	it('keeps the flags of a season that is on already', async () => {
+		testDb.db.update(seasons).set({ monitored: true }).where(eq(seasons.id, 'season-2')).run();
+		testDb.db.update(episodes).set({ monitored: true }).where(eq(episodes.id, 'ep-2-2')).run();
+		await setMonitored(true);
+		expect(episodeFlags()).toEqual({ 'ep-2-1': true, 'ep-2-2': true });
+	});
+
 	it('leaves the season alone when an episode is unmonitored', async () => {
 		await setMonitored(false);
 

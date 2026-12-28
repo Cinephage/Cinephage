@@ -9,6 +9,7 @@
 import { and, eq, isNotNull, isNull, not, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { arrIdMappings, downloadQueue, downloadClients, episodes } from '#lib/server/db/schema.js';
+import { isAutoSearchGloballyPaused } from '#lib/server/monitoring/global-search-pause.js';
 import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import type { ArrAppName } from './systemStatus.js';
 
@@ -57,10 +58,16 @@ const PROTOCOL_MAP: Record<string, string> = {
 	streaming: 'unknown'
 };
 
-// Rows /queue/details leaves out. A client asks it whether a download for the
-// media is still on its way: a failed one is not, and an imported torrent that
-// seeds is done. Real Radarr/Sonarr stop tracking both.
-const SETTLED_STATUSES = ['failed', 'seeding-imported'];
+/**
+ * Statuses /queue/details leaves out. A client asks it whether a download for
+ * the media is still on its way: an imported torrent that seeds is done, and a
+ * failed download gives way to the search that follows it. While automatic
+ * search is paused none follows, so the failure is all there is to tell.
+ */
+async function settledStatuses(): Promise<string[]> {
+	const paused = await isAutoSearchGloballyPaused();
+	return [...TERMINAL_STATUSES, 'seeding-imported', ...(paused ? [] : ['failed'])];
+}
 
 interface QueueQueryOptions {
 	page: number;
@@ -188,8 +195,8 @@ export async function buildQueue(appName: ArrAppName, options: QueueQueryOptions
 
 /**
  * One record per episode of a download, each with the size of the whole, as
- * Sonarr v3 lists a pack. A client that asks for a series picks the
- * records of the seasons and episodes it wants. A single record would name
+ * Sonarr v3 lists a pack. A client picks the records of the seasons and
+ * episodes it wants, or asks for just those. A single record would name
  * only the first episode, and no season when the pack holds several.
  */
 async function listPerEpisode(
@@ -232,7 +239,7 @@ export async function buildQueueDetails(
 	appName: ArrAppName,
 	filter: { movieId?: number; seriesId?: number; episodeIds?: number[] }
 ): Promise<Record<string, unknown>[]> {
-	const records = await getQueueRecords(appName, [...TERMINAL_STATUSES, ...SETTLED_STATUSES]);
+	const records = await getQueueRecords(appName, await settledStatuses());
 
 	if (appName === 'Radarr' && filter.movieId !== undefined) {
 		return records.filter((record) => record.movieId === filter.movieId);
@@ -242,8 +249,9 @@ export async function buildQueueDetails(
 			return listPerEpisode(records.filter((record) => record.seriesId === filter.seriesId));
 		}
 		if (filter.episodeIds?.length) {
-			return records.filter((record) =>
-				(record.episodeIds as number[]).some((id) => filter.episodeIds!.includes(id))
+			const wanted = new Set(filter.episodeIds);
+			return (await listPerEpisode(records)).filter((record) =>
+				wanted.has(record.episodeId as number)
 			);
 		}
 	}

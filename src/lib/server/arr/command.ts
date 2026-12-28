@@ -218,31 +218,32 @@ async function searchMissingEpisodesOfSeries(seriesArrIds: number[]): Promise<vo
 }
 
 /**
- * SeasonSearch: the monitored, aired episodes of one season that have no file,
- * as in real Sonarr. Request apps send it for each season they want of a series
- * that is already in the library. The missing search leaves specials out, so
- * those of a requested season 0 are searched one by one.
+ * SeasonSearch: the monitored, aired episodes of one season, as in real Sonarr
+ * (`missingOnly` is off there): request apps send it for each season they want
+ * of a series that is already in the library. What is missing takes the
+ * pack-first search. That one leaves specials and episodes with a file out, so
+ * those are searched one by one, and the upgrade check decides what may replace
+ * a file.
  */
-async function searchMissingEpisodesOfSeason(
-	seriesArrId: number,
-	seasonNumber: number
-): Promise<void> {
+async function searchSeason(seriesArrId: number, seasonNumber: number): Promise<void> {
 	const seriesId = await getEntityIdForArrId('series', seriesArrId);
 	if (!seriesId) return;
-	const seasonEpisodes = await db
-		.select()
-		.from(episodes)
-		.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)));
-
-	if (seasonNumber !== 0) {
-		const episodeIds = new Set(seasonEpisodes.map((episode) => episode.id));
-		await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, { episodeIds });
-		return;
-	}
 	const today = todayDateString();
-	for (const { id, monitored, hasFile, airDate } of seasonEpisodes) {
-		if (!monitored || hasFile || !airDate || airDate > today) continue;
-		await searchOnAdd.searchForEpisode({ episodeId: id });
+	const wanted = (
+		await db
+			.select()
+			.from(episodes)
+			.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)))
+	).filter(({ monitored, airDate }) => monitored && airDate && airDate <= today);
+
+	const inPacks = seasonNumber === 0 ? [] : wanted.filter((episode) => !episode.hasFile);
+	if (inPacks.length > 0) {
+		await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, {
+			episodeIds: new Set(inPacks.map((episode) => episode.id))
+		});
+	}
+	for (const episode of wanted) {
+		if (!inPacks.includes(episode)) await searchOnAdd.searchForEpisode({ episodeId: episode.id });
 	}
 }
 
@@ -318,7 +319,7 @@ export function handleCommand(
 			const seriesId = toArrId(body.seriesId);
 			const seasonNumber = toArrId(body.seasonNumber);
 			if (seriesId !== null && seasonNumber !== null) {
-				fireAndForget(name, () => searchMissingEpisodesOfSeason(seriesId, seasonNumber), record);
+				fireAndForget(name, () => searchSeason(seriesId, seasonNumber), record);
 			}
 			break;
 		}
