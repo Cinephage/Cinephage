@@ -717,7 +717,7 @@
 						</span>
 
 						<span
-							class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
+							class="absolute -top-1 right-0 badge h-4 min-h-4 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
 						>
 							{m.common_alpha()}
 						</span>
@@ -794,7 +794,7 @@
 								</span>
 
 								<span
-									class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
+									class="absolute -top-1 right-0 badge h-4 min-h-4 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
 								>
 									{m.common_alpha()}
 								</span>
@@ -810,7 +810,7 @@
 								/>
 							</div>
 							<span
-								class="absolute bottom-[-0.35rem] left-1/2 badge h-4 min-h-4 -translate-x-1/2 px-1 badge-xs font-semibold badge-warning"
+								class="absolute bottom-[-0.35rem] left-1/2 badge h-4 min-h-4 -translate-x-1/2 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
 							>
 								{m.common_alphaShort()}
 							</span>
@@ -880,7 +880,7 @@
 					]}
 				>
 					<ul
-						class="menu flex-nowrap gap-1 {layoutState.isSidebarExpanded
+						class="menu w-full flex-nowrap gap-1 {layoutState.isSidebarExpanded
 							? ''
 							: 'sidebar-collapsed-shell px-1 py-2'}"
 					>
@@ -940,7 +940,7 @@
 																<child.icon class="h-4.25 w-4.25 shrink-0" />
 															{/if}
 															{#if child.isSubtype}
-																<span class="font-mono text-xs text-base-content/40">|-</span>
+																<span class="font-mono text-xs text-base-content/60">|-</span>
 															{/if}
 															<span class="truncate">{child.label()}</span>
 														</a>
@@ -983,8 +983,8 @@
 												<span
 													class="absolute -top-2 -right-2.5 badge h-4 min-h-4 px-1 badge-xs font-semibold {badge.tone ===
 													'error'
-														? 'badge-error'
-														: 'badge-primary'}"
+														? 'border-none bg-error text-error-content'
+														: 'border-none bg-primary text-primary-content'}"
 												>
 													{badge.count}
 												</span>
@@ -995,8 +995,8 @@
 											{#if badge}
 												<span
 													class="ml-auto badge badge-sm font-semibold {badge.tone === 'error'
-														? 'badge-error'
-														: 'badge-primary'}"
+														? 'border-none bg-error text-error-content'
+														: 'border-none bg-primary text-primary-content'}"
 												>
 													{badge.count}
 												</span>
@@ -1014,13 +1014,13 @@
 					{#if layoutState.isSidebarExpanded}
 						<div class="rounded-xl border border-base-300/70 bg-base-100/70 p-2 shadow-sm">
 							<div class="flex items-center justify-between px-2 pb-2">
-								<span class="text-xs tracking-wide text-base-content/50">{appVersion ?? ''}</span>
+								<span class="text-xs text-base-content/60">{appVersion ?? ''}</span>
 								<div class="flex items-center gap-1.5">
 									<div class="flex items-center gap-0.5 lg:hidden">
 										{#if isAdminUser}
 											<button
 												type="button"
-												class="btn btn-ghost px-1 text-base-content/40 btn-xs hover:text-base-content/70"
+												class="btn btn-ghost px-1 text-base-content/60 btn-xs hover:text-base-content"
 												title={m.bugreport_title()}
 												onclick={() => bugReport.openReport()}
 											>
@@ -1031,7 +1031,7 @@
 											href={DISCORD_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-1 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-1 text-base-content/60 btn-xs hover:text-base-content"
 											title="Discord"
 										>
 											<svg
@@ -1063,7 +1063,7 @@
 											href={GITHUB_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-1 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-1 text-base-content/60 btn-xs hover:text-base-content"
 											title="GitHub"
 										>
 											<svg
@@ -1118,7 +1118,7 @@
 												{data.user.displayUsername || data.user.username}
 											</span>
 											{#if data.user.sidebarShowUsername && data.user.username}
-												<span class="block truncate text-xs text-base-content/50">
+												<span class="block truncate text-xs text-base-content/60">
 													{data.user.username}
 												</span>
 											{/if}
@@ -1143,7 +1143,7 @@
 										{#if isAdminUser}
 											<button
 												type="button"
-												class="btn btn-ghost px-2 text-base-content/40 btn-xs hover:text-base-content/70"
+												class="btn btn-ghost px-2 text-base-content/60 btn-xs hover:text-base-content"
 												title={m.bugreport_title()}
 												onclick={() => bugReport.openReport()}
 											>
@@ -1154,7 +1154,7 @@
 											href={DISCORD_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-2 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-2 text-base-content/60 btn-xs hover:text-base-content"
 											title="Discord"
 										>
 											<svg
@@ -1186,7 +1186,7 @@
 											href={GITHUB_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-2 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-2 text-base-content/60 btn-xs hover:text-base-content"
 											title="GitHub"
 										>
 											<svg
