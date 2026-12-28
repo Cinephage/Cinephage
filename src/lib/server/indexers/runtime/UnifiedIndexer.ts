@@ -218,6 +218,7 @@ export class UnifiedIndexer implements IIndexer {
 			// default top-100 window when sorted by date (individual episodes are newer).
 			if (liveCapabilities.limits.max > 0) {
 				this.requestBuilder.setLimitOverride(liveCapabilities.limits.max);
+				this.capabilities.limitMax = liveCapabilities.limits.max;
 			}
 
 			// Search the server's own categories beside the standard list. Newznab only:

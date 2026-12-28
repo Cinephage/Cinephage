@@ -161,6 +161,11 @@ export interface BasicSearchCriteria extends Omit<BaseSearchCriteria, 'query'> {
 	searchType: 'basic';
 	/** Text query (required for basic search) */
 	query: string;
+	/**
+	 * Ask for the newest films and TV releases instead of searching (with an empty
+	 * query). Only a definition that declares `features.newestReleases` answers it.
+	 */
+	newest?: boolean;
 }
 
 /**
@@ -203,6 +208,13 @@ export function isMusicSearch(criteria: SearchCriteria): criteria is MusicSearch
  */
 export function isBookSearch(criteria: SearchCriteria): criteria is BookSearchCriteria {
 	return criteria.searchType === 'book';
+}
+
+/**
+ * Check if criteria asks for the newest releases rather than for a search term
+ */
+export function isNewestReleasesRequest(criteria: SearchCriteria): boolean {
+	return criteria.searchType === 'basic' && criteria.newest === true && !criteria.query;
 }
 
 // =============================================================================
