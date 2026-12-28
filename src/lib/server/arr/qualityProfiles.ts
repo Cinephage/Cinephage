@@ -15,6 +15,7 @@
  * but not Sonarr's, so it's only included for the Radarr persona.
  */
 
+import { isNull, ne, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { scoringProfiles } from '#lib/server/db/schema.js';
 import { getOrAssignArrIds } from './ArrIdMappingService.js';
@@ -23,7 +24,9 @@ import type { ArrAppName } from './systemStatus.js';
 export async function buildQualityProfiles(appName: ArrAppName) {
 	const profiles = await db
 		.select({ id: scoringProfiles.id, name: scoringProfiles.name })
-		.from(scoringProfiles);
+		.from(scoringProfiles)
+		// A client that takes the first one would search a movie with a music profile.
+		.where(or(isNull(scoringProfiles.mediaKind), ne(scoringProfiles.mediaKind, 'music')));
 	const arrIds = await getOrAssignArrIds(
 		'qualityProfile',
 		profiles.map((p) => p.id)

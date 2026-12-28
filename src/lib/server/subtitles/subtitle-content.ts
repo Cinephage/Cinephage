@@ -410,7 +410,7 @@ function hasFlagToken(entryName: string, flags: string[]): boolean {
 }
 
 /** Tokens that name a variant of one episode rather than a different episode. */
-const VARIANT_FLAG_TOKENS = new Set([
+export const VARIANT_FLAG_TOKENS = new Set([
 	'forced',
 	'force',
 	'hi',
