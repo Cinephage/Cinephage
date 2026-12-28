@@ -1482,6 +1482,38 @@ describe('ImportService and library files that are better than the download', ()
 			expect(result.failedFiles).toMatchObject([{ audioLoss: { unproven: ['de'] } }]);
 		});
 
+		it('still has to be proven when the download is also much shorter', async () => {
+			await seedEnglish();
+			const long = { ...audio('eng'), runtime: 44 * 60 };
+			await testDb.db
+				.update(episodeFiles)
+				.set({ mediaInfo: long as typeof episodeFiles.$inferInsert.mediaInfo });
+			const untagged = audio('eng');
+			extractMediaInfo.mockResolvedValue({
+				...untagged,
+				audioLanguages: [],
+				runtime: 22 * 60,
+				streams: {
+					...untagged.streams,
+					audio: [{ ...untagged.streams.audio[0], language: undefined }]
+				}
+			});
+			const { result, history, blocked } = await importPack(['S01E01', 'S01E02'], {
+				title: GERMAN_PACK
+			});
+			await expectKept(1, '1080p');
+			expect(result.failedFiles).toMatchObject([{ audioLoss: { unproven: ['de'] } }]);
+			expect(await exists(join(downloadDir, 'Example.Show.S01E01.mkv'))).toBe(true);
+			expect(history).toMatchObject([
+				{
+					statusReason:
+						'1 of 2 files not imported: the file has no proven German audio;' +
+						` the existing file with its audio was kept${SKIP}; download folder kept: ${downloadDir}`
+				}
+			]);
+			expect(blocked).toMatchObject([{ title: GERMAN_PACK, reason: 'import_failed' }]);
+		});
+
 		it('has to be proven when the file is a gain only by what the title does not claim', async () => {
 			await seedEnglish();
 			probedEnglish(1920, 1080);
@@ -2146,6 +2178,255 @@ describe('ImportService and library files that are better than the download', ()
 			const title = titled('1080p.WEB.x264');
 			await importPack(FILES, { title, ...queue });
 			expect((await filesOf(1)).map((file) => file.sceneName)).toEqual([title]);
+		});
+	});
+
+	describe('a download that runs much shorter than the library file', () => {
+		const FILES = ['S01E01', 'S01E02'];
+		type MediaInfo = NonNullable<typeof episodeFiles.$inferSelect.mediaInfo>;
+
+		const runs = (minutes: number): MediaInfo => ({
+			videoCodec: 'H.264',
+			width: 1920,
+			height: 1080,
+			runtime: minutes * 60
+		});
+
+		const downloadRuns = (minutes: number, video: Partial<MediaInfo> = {}) =>
+			extractMediaInfo.mockResolvedValue({ ...runs(minutes), ...video });
+
+		/** The metadata's running time, for these episodes or for all. */
+		async function setRuntime(minutes: number, ...numbers: number[]) {
+			for (const [index, id] of episodeIds.entries()) {
+				if (numbers.length > 0 && !numbers.includes(index + 1)) continue;
+				await testDb.db.update(episodes).set({ runtime: minutes }).where(eq(episodes.id, id));
+			}
+		}
+
+		/** A 720p library file for the first episode, none for the second. */
+		async function seedRunning(minutes: number, metadata?: number) {
+			await seedShow([null, null]);
+			await addLibraryFile([1], '720p', { mediaInfo: runs(minutes) });
+			await testDb.db.update(episodes).set({ hasFile: true }).where(eq(episodes.id, episodeIds[0]));
+			if (metadata !== undefined) await setRuntime(metadata);
+		}
+
+		async function expectTaken(names = FILES, overrides: QueueOverrides = {}) {
+			const { row, log } = await importPack(names, overrides);
+			expect(row.status).toBe('imported');
+			expect((await filesOf(1)).map((file) => file.sceneName)).toEqual([PACK]);
+			return log;
+		}
+
+		async function expectLeft(names = FILES) {
+			const { row, log } = await importPack(names);
+			expect(row.status).toBe('imported');
+			await expectKept(1, '720p');
+			expect(await filesOf(2)).toHaveLength(1);
+			return log.join('\n');
+		}
+
+		it('keeps the file and says both running times', async () => {
+			await seedRunning(44);
+			downloadRuns(22);
+			expect(await expectLeft()).toContain(
+				'no upgrade for the library file:' +
+					' it runs 44 minutes, the download 22: less than 60 percent as long'
+			);
+		});
+
+		it.each([
+			['just under 60 percent', 23.9, false],
+			['60 percent', 24, true],
+			['a PAL speed-up shorter', 38.4, true],
+			['longer', 50, true]
+		])('judges a download that is %s of 40 minutes', async (_, minutes, isTaken) => {
+			await seedRunning(40);
+			downloadRuns(minutes);
+			await (isTaken ? expectTaken() : expectLeft());
+		});
+
+		it.each([
+			[60, 42],
+			[30, 22]
+		])(
+			'control: replaces a recording of %i minutes with adverts by the %i of the episode',
+			async (library, minutes) => {
+				await seedRunning(library);
+				downloadRuns(minutes);
+				await expectTaken();
+			}
+		);
+
+		it.each([
+			[40, 23.9, 'it runs 40 minutes, the download 23:'],
+			[40.4, 24.2, 'it runs 41 minutes, the download 24:']
+		])(
+			'gives numbers that agree with the limit for %i and %d minutes',
+			async (library, minutes, text) => {
+				await seedRunning(library);
+				downloadRuns(minutes);
+				expect(await expectLeft()).toContain(text);
+			}
+		);
+
+		it.each<[string, Partial<MediaInfo>]>([
+			['was not probed for it', { runtime: undefined }],
+			['runs for no time', { runtime: 0 }],
+			['has a negative running time', { runtime: -5 }],
+			['is a stream', { containerFormat: 'strm' }]
+		])('control: says nothing when the download %s', async (_, video) => {
+			await seedRunning(44);
+			downloadRuns(22, video);
+			await expectTaken();
+		});
+
+		it.each<[string, Partial<typeof episodeFiles.$inferInsert>]>([
+			['was never probed', { mediaInfo: null }],
+			['has no running time', { mediaInfo: { ...runs(44), runtime: undefined } }],
+			['has a running time of days', { mediaInfo: runs(30 * 60) }],
+			['was probed as a stream', { mediaInfo: { ...runs(44), containerFormat: 'strm' } }]
+		])('control: says nothing when the library file %s', async (_, library) => {
+			await seedRunning(44);
+			await testDb.db.update(episodeFiles).set(library);
+			downloadRuns(22);
+			await expectTaken();
+		});
+
+		describe('with the running time of the episode in the metadata', () => {
+			it.each([
+				['two episodes', 22, 44, 22],
+				['a film', 45, 110, 45],
+				['an extended cut', 22, 40, 22],
+				['two episodes, the download a little short of it', 36, 70, 45]
+			])(
+				'replaces a longer library file with a whole episode: %s',
+				async (_, download, library, metadata) => {
+					await seedRunning(library, metadata);
+					downloadRuns(download);
+					await expectTaken();
+				}
+			);
+
+			it.each([
+				['is half of it', 22, 44, 44],
+				['is shorter than it by more than the allowance', 34, 70, 45],
+				['is longer than it by more than the allowance', 30, 90, 22],
+				['is not known', 22, 44, 0]
+			])('keeps the file when the metadata time %s', async (_, download, library, metadata) => {
+				await seedRunning(library, metadata);
+				downloadRuns(download);
+				await expectLeft();
+			});
+
+			it('takes a download a little longer than the metadata says', async () => {
+				await seedRunning(44, 20);
+				downloadRuns(23);
+				await expectTaken();
+			});
+		});
+
+		it('is not downloaded again, though the grab counts its gain', async () => {
+			await seedRunning(44);
+			downloadRuns(22);
+			const release = { files: FILES };
+			expect(await offer([release, release, release])).toEqual([PACK]);
+			await expectKept(1, '720p');
+			expect(await filesOf(2)).toHaveLength(1);
+			expect(await testDb.db.select().from(blocklist)).toMatchObject([
+				{ title: PACK, indexerId: null, reason: 'bad_release' }
+			]);
+		});
+
+		it.each<[string, QueueOverrides]>([
+			['that a person picked', { isAutomatic: false, grabReason: 'manual' }],
+			['found by a search the user started', { isAutomatic: true, grabReason: 'manual' }]
+		])('control: replaces the file with a download %s', async (_, queue) => {
+			await seedRunning(44);
+			downloadRuns(22);
+			await expectTaken(FILES, queue);
+		});
+
+		it('keeps both files of an episode when one of them runs much longer', async () => {
+			await seedRunning(22);
+			await addLibraryFile([1], '480p', { mediaInfo: runs(44) });
+			downloadRuns(22);
+			await importPack(FILES);
+			expect(await filesOf(1)).toHaveLength(2);
+		});
+
+		it('keeps the file of a special as well', async () => {
+			await seedRunning(44);
+			await testDb.db.update(episodes).set({ seasonNumber: 0 });
+			await testDb.db.update(seasons).set({ seasonNumber: 0 });
+			await testDb.db.update(episodeFiles).set({ seasonNumber: 0 });
+			downloadRuns(22);
+			await importPack(['S00E01', 'S00E02'], { seasonNumber: 0 });
+			await expectKept(1, '720p');
+		});
+
+		/** Two episodes, in one library file or in two, with the metadata's time for each. */
+		async function seedPair(files: number[], metadata?: number) {
+			await seedShow([null, null]);
+			if (files.length === 1) {
+				await addLibraryFile([1, 2], '720p', { mediaInfo: runs(files[0]) });
+			} else {
+				for (const [index, minutes] of files.entries()) {
+					await addLibraryFile([index + 1], '720p', { mediaInfo: runs(minutes) });
+				}
+			}
+			await testDb.db.update(episodes).set({ hasFile: true });
+			if (metadata !== undefined) await setRuntime(metadata);
+		}
+
+		const importDouble = () => importPack(['S01E01E02']);
+		const names = async () => (await testDb.db.select().from(episodeFiles)).map((f) => f.sceneName);
+
+		it.each([
+			['replaces two files with one of both, as long as they are', [22, 22], 44, true],
+			['keeps two files that one half as long would replace', [22, 22], 22, false],
+			['replaces a file of both with one as long', [44], 44, true],
+			['keeps a file of both that one half as long would replace', [44], 22, false]
+		])('%s', async (_, files, minutes, isTaken) => {
+			await seedPair(files);
+			downloadRuns(minutes);
+			await importDouble();
+			expect(await names()).toEqual(isTaken ? [PACK] : expect.not.arrayContaining([PACK]));
+		});
+
+		it('says that the times are those for each episode', async () => {
+			await seedPair([44]);
+			downloadRuns(22);
+			const { log } = await importDouble();
+			expect(log.join('\n')).toContain('for each episode it runs 22 minutes, the download 11:');
+		});
+
+		it.each([
+			['replaces a file of both for one of them with one of half the time', 44, 22, true],
+			['keeps a file of both when a download for both is short', 44, 26, false]
+		])('%s', async (_, library, minutes, isTaken) => {
+			await seedPair([library]);
+			downloadRuns(minutes);
+			if (minutes === 22) await importPack(['S01E01', 'S01E02']);
+			else await importDouble();
+			expect((await names()).includes(PACK)).toBe(isTaken);
+		});
+
+		it('adds up the metadata of the episodes of the download', async () => {
+			// Two files of one episode each that are twice as long as that: both wrong.
+			await seedPair([44, 44], 22);
+			downloadRuns(44);
+			await importDouble();
+			expect(await names()).toEqual([PACK]);
+		});
+
+		it('control: has no referee when one of the episodes has no time', async () => {
+			await seedPair([90], 22);
+			await setRuntime(0, 2);
+			// As long as the one time that is known, which is not the time of both.
+			downloadRuns(22);
+			await importDouble();
+			expect(await names()).not.toContain(PACK);
 		});
 	});
 });
