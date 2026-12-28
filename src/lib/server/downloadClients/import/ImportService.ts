@@ -78,7 +78,7 @@ import {
 	recalculateShortfallForEpisode,
 	type AudioLoss
 } from '#lib/server/languages/language-shortfall.js';
-import { isSamePath } from '#lib/server/filesystem/path-within.js';
+import { isSamePath, relativeWithin } from '#lib/server/filesystem/path-within.js';
 import { getLanguageName } from '#lib/shared/languages.js';
 import {
 	NamingService,
@@ -116,6 +116,12 @@ import { DANGEROUS_EXTENSIONS, DOWNLOAD, EXECUTABLE_EXTENSIONS } from '#lib/conf
 import { AUDIO_KEPT_PHRASE, AUDIO_KEPT_PHRASE_PLURAL } from '#lib/types/activity.js';
 import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
+import {
+	BY_PRODUCTS,
+	jobFolderOf,
+	listContents,
+	whyShared
+} from '#lib/server/music/usenet-source.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
@@ -2495,14 +2501,14 @@ export class ImportService extends EventEmitter {
 				.slice(1)
 				.filter((file) => file.size * 2 >= videoFiles[0].size).length;
 			const leftDisc = await this.describeLeftDisc(queueItem.outputPath, false);
+			let note: string | undefined;
 			if (comparableCount > 0 || leftDisc) {
-				const note =
+				note =
 					(leftDisc
 						? `Imported ${basename(mainFile.path)}; ${leftDisc}`
 						: `Imported the largest of ${videoFiles.length} video files;` +
 							` ${comparableCount} more of at least half its size not imported`) +
 					` - download folder kept: ${queueItem.outputPath}`;
-				worker.log('warn', note);
 				logger.warn(
 					{
 						queueId: queueItem.id,
@@ -2514,6 +2520,16 @@ export class ImportService extends EventEmitter {
 					},
 					'Download holds more than was imported - keeping the usenet source'
 				);
+			} else {
+				note = await this.describeSharedSource(
+					queueItem,
+					queueItem.outputPath,
+					result.importedFiles,
+					importOptions.jobName
+				);
+			}
+			if (note) {
+				worker.log('warn', note);
 				await this.appendHistoryReason(queueItem, fileId, note).catch((err) => {
 					logger.warn(
 						{ queueId: queueItem.id, err: err instanceof Error ? err.message : String(err) },
@@ -3400,6 +3416,20 @@ export class ImportService extends EventEmitter {
 				partialImportMessage = this.joinReasons(partialImportMessage, note);
 			}
 
+			const sharedSource =
+				usenetSource && failedOtherwise.length === 0 && !leftDisc
+					? await this.describeSharedSource(
+							queueItem,
+							usenetSource,
+							result.importedFiles,
+							importOptions.jobName
+						)
+					: undefined;
+			if (sharedSource) {
+				worker.log('warn', sharedSource);
+				partialImportMessage = this.joinReasons(partialImportMessage, sharedSource);
+			}
+
 			// Create history record
 			await this.createHistoryRecord(queueItem, 'imported', {
 				importedPath,
@@ -3441,7 +3471,7 @@ export class ImportService extends EventEmitter {
 
 			// Only once every candidate file is in the library, or only files with
 			// no library episode failed (as before: those are not kept)
-			if (usenetSource && failedOtherwise.length === 0 && !leftDisc) {
+			if (usenetSource && failedOtherwise.length === 0 && !leftDisc && !sharedSource) {
 				this.cleanupUsenetSource(usenetSource).catch((err) => {
 					logger.warn(
 						{
@@ -5491,6 +5521,78 @@ export class ImportService extends EventEmitter {
 			.update(downloadHistory)
 			.set({ statusReason: [entry.statusReason, note].filter(Boolean).join('; ') })
 			.where(eq(downloadHistory.id, entry.id));
+	}
+
+	/**
+	 * Why the source of an imported usenet download is kept, or undefined when it
+	 * may be deleted. The client names the folder, and it can be one that other
+	 * downloads or the library use as well. The name of the job shows that a folder
+	 * is its own. Not every setup keeps that name, so a folder without it goes too,
+	 * unless something is left in it that may belong to another download: a folder
+	 * this import took nothing from, or a file that is not a plain by-product.
+	 */
+	private async describeSharedSource(
+		queueItem: typeof downloadQueue.$inferSelect,
+		sourcePath: string,
+		importedFiles: ImportResult[],
+		jobName: string | undefined
+	): Promise<string | undefined> {
+		const source = resolve(sourcePath);
+
+		let reason: string | null;
+		try {
+			const stats = await stat(source).catch((err: NodeJS.ErrnoException) => {
+				if (err.code === 'ENOENT') return null;
+				throw err;
+			});
+			// The import moved the one file the client reported.
+			if (!stats) return undefined;
+
+			const isOwn =
+				!stats.isDirectory() ||
+				[queueItem.title, jobName].some((name) => name && jobFolderOf(source, name));
+			const content = isOwn ? undefined : await listContents(source);
+			// An empty folder can be one that the client is about to fill.
+			const left = content && [
+				...content.files
+					.map(({ file }) => file)
+					.filter((file) => !BY_PRODUCTS.has(extname(file).toLowerCase())),
+				...content.directories
+			];
+			const other = left?.find(
+				(path) =>
+					!importedFiles.some(
+						({ sourcePath: taken }) =>
+							isSamePath(path, taken) || relativeWithin(path, taken) !== null
+					)
+			);
+			reason =
+				(await whyShared(queueItem.id, source, {
+					everyCategory: true,
+					subfolders: content?.directories,
+					title: queueItem.title
+				})) ??
+				(other
+					? `it still holds ${relative(source, other)} and does not have the name of this download`
+					: null);
+		} catch (err) {
+			logger.warn(
+				{
+					queueId: queueItem.id,
+					sourcePath,
+					err: err instanceof Error ? err.message : String(err)
+				},
+				'[ImportService] Failed to check whether other downloads share the usenet source'
+			);
+			reason = 'it could not be checked for other downloads';
+		}
+		if (!reason) return undefined;
+
+		logger.warn(
+			{ queueId: queueItem.id, title: queueItem.title, keptSourcePath: sourcePath, reason },
+			'Usenet source may not belong to this download alone - keeping it'
+		);
+		return `download folder kept: ${sourcePath} (${reason})`;
 	}
 
 	/**
