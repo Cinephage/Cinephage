@@ -25,6 +25,12 @@ export function keepsUnmonitoredFiles(grab: {
 	return grab.isAutomatic === true && grab.grabReason !== 'manual';
 }
 
+/**
+ * How the message of a pack ends of which nothing was imported because none of
+ * its episodes is monitored. A retry knows such a row by it.
+ */
+export const RETRY_WHEN_MONITORED = '"Retry import" imports what is monitored by then';
+
 /** Which of these episodes are not monitored now. */
 export async function findUnmonitoredEpisodes(episodeIds: string[]): Promise<Set<string>> {
 	const unmonitored = new Set<string>();

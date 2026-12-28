@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { libraryFileProblem } from './library-file-on-disk.js';
+import { libraryFileIsThere, libraryFileProblem } from './library-file-on-disk.js';
 
 describe('libraryFileProblem', () => {
 	let dir: string;
@@ -90,5 +90,53 @@ describe('libraryFileProblem', () => {
 			await symlink(link, link);
 			expect(await libraryFileProblem(link, 4096)).toBe('check failed');
 		});
+	});
+});
+
+describe('libraryFileIsThere', () => {
+	let dir: string;
+
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), 'cinephage-library-file-'));
+	});
+
+	afterEach(async () => {
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	it('is true for a file, whatever its size', async () => {
+		const path = join(dir, 'Episode.mkv');
+		await writeFile(path, 'anything');
+		expect(await libraryFileIsThere(path)).toBe(true);
+	});
+
+	it('is true for a link to a file', async () => {
+		await writeFile(join(dir, 'Episode.mkv'), 'anything');
+		await symlink(join(dir, 'Episode.mkv'), join(dir, 'Link.mkv'));
+		expect(await libraryFileIsThere(join(dir, 'Link.mkv'))).toBe(true);
+	});
+
+	it('is false for an empty file', async () => {
+		await writeFile(join(dir, 'Episode.mkv'), '');
+		expect(await libraryFileIsThere(join(dir, 'Episode.mkv'))).toBe(false);
+	});
+
+	it('is false when nothing is there', async () => {
+		expect(await libraryFileIsThere(join(dir, 'Episode.mkv'))).toBe(false);
+		expect(await libraryFileIsThere(join(dir, 'Season 01', 'Episode.mkv'))).toBe(false);
+	});
+
+	it('is false for a link that leads nowhere, a folder, and a path below a file', async () => {
+		await symlink(join(dir, 'gone.mkv'), join(dir, 'Link.mkv'));
+		await mkdir(join(dir, 'Folder.mkv'));
+		await writeFile(join(dir, 'File'), 'anything');
+		expect(await libraryFileIsThere(join(dir, 'Link.mkv'))).toBe(false);
+		expect(await libraryFileIsThere(join(dir, 'Folder.mkv'))).toBe(false);
+		expect(await libraryFileIsThere(join(dir, 'File', 'Episode.mkv'))).toBe(false);
+	});
+
+	it('is true when the check cannot tell', async () => {
+		// A name no disk takes: the answer is an error other than "not there".
+		expect(await libraryFileIsThere(join(dir, `${'x'.repeat(5000)}.mkv`))).toBe(true);
 	});
 });

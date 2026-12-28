@@ -302,6 +302,128 @@ describe('ImportService and the files of unmonitored episodes', () => {
 		expect(await filesOf(2)).toEqual(before);
 	});
 
+	describe('an unmonitored episode whose row has lost its file', () => {
+		it('gets the file of the pack, which is the only copy', async () => {
+			await seedShow([on(), off()]);
+			await rm(libraryPath(oldName(2)));
+
+			const { result, row, history } = await importPack(['S01E01', 'S01E02']);
+
+			await expectReplaced(1);
+			await expectReplaced(2);
+			expect(result.importedFiles).toHaveLength(2);
+			expect(row).toMatchObject({ status: 'imported', errorMessage: null });
+			expect(history[0]).toMatchObject({ status: 'imported', statusReason: null });
+			expect(await exists(downloadDir)).toBe(false);
+		});
+
+		it('gets it as well when no episode of the pack is monitored', async () => {
+			await seedShow([off(), off()]);
+			await rm(libraryPath(oldName(2)));
+			const before = await fileRows();
+
+			const { row } = await importPack(['S01E01', 'S01E02']);
+
+			await expectKept(1, before);
+			await expectReplaced(2);
+			expect(row.status).toBe('imported');
+		});
+
+		it('gets it as well when the library file is empty', async () => {
+			await seedShow([on(), off()]);
+			await truncate(libraryPath(oldName(2)), 0);
+
+			await importPack(['S01E01', 'S01E02']);
+
+			await expectReplaced(2);
+		});
+
+		it('gets it as well when the folder of the series is gone', async () => {
+			await seedShow([on(), off()]);
+			await rm(libraryPath(''), { recursive: true });
+			await mkdir(join(baseDir, 'tv', 'Another Show (2020)'));
+
+			await importPack(['S01E01', 'S01E02']);
+
+			await expectReplaced(2);
+		});
+
+		// Every row of the episode is asked, not the first one alone.
+		it.each(['first', 'last'])(
+			'is left alone when another row of the episode has its file: the row without one comes %s',
+			async (place) => {
+				await seedShow([on(), off()]);
+				const [row] = await filesOf(2);
+				await testDb.db.delete(episodeFiles).where(eq(episodeFiles.id, row.id));
+				const stale = { ...row, id: 'stale-2', relativePath: 'Season 01/Gone E02.mkv' };
+				for (const entry of place === 'first' ? [stale, row] : [row, stale]) {
+					await testDb.db.insert(episodeFiles).values(entry);
+				}
+				const before = await filesOf(2);
+
+				await importPack(['S01E01', 'S01E02']);
+
+				expect(await filesOf(2)).toEqual(before);
+				expect(await readFile(libraryPath(oldName(2)), 'utf8')).toBe('old');
+			}
+		);
+
+		// The import writes below the root folder with the `..` of its path taken
+		// out, and the folder is asked the same way.
+		it('gets it as well when the path of the root folder leads through a folder that is gone', async () => {
+			await seedShow([on(), off()]);
+			await testDb.db
+				.update(rootFolders)
+				.set({ path: `${baseDir}/gone/../tv` })
+				.where(eq(rootFolders.id, 'rf-tv'));
+			invalidateRootFolderPathCache();
+			await rm(libraryPath(oldName(2)));
+
+			await importPack(['S01E01', 'S01E02']);
+
+			await expectReplaced(2);
+		});
+
+		// A share that is not mounted: the library folder is empty or not there when
+		// the import starts. The row is believed then, as the scan believes it, also
+		// for the second file, when the import has put the first one into the folder.
+		it.each(['empty', 'not there'])(
+			'is left alone when the library folder is %s',
+			async (state) => {
+				await seedShow([on(), off(), off()]);
+				await rm(join(baseDir, 'tv'), { recursive: true });
+				if (state === 'empty') await mkdir(join(baseDir, 'tv'));
+				const before = await fileRows();
+
+				const { result } = await importPack(['S01E01', 'S01E02', 'S01E03']);
+
+				expect(await filesOf(2)).toEqual(before.filter((file) => file.id === 'old-2'));
+				expect(await filesOf(3)).toEqual(before.filter((file) => file.id === 'old-3'));
+				expect(result.importedFiles).toHaveLength(1);
+			}
+		);
+
+		// Nothing is known about an empty library folder, but there is no row to believe.
+		it('control: an episode without a row is imported into an empty library folder', async () => {
+			await seedShow([on(false), off(false)]);
+
+			const { result } = await importPack(['S01E01', 'S01E02']);
+
+			expect(result.importedFiles).toHaveLength(2);
+			await expectReplaced(2);
+		});
+
+		it('control: keeps a file that is not of the recorded size', async () => {
+			await seedShow([on(), off()]);
+			await testDb.db.update(episodeFiles).set({ size: 999 }).where(eq(episodeFiles.id, 'old-2'));
+			const before = await fileRows();
+
+			await importPack(['S01E01', 'S01E02']);
+
+			await expectKept(2, before);
+		});
+	});
+
 	it.each<[string, Partial<typeof downloadQueue.$inferInsert>]>([
 		['picked by hand', { isAutomatic: false, grabReason: null }],
 		['found by a search the user started', { isAutomatic: true, grabReason: 'manual' }]

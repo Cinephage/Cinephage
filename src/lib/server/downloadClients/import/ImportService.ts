@@ -32,7 +32,11 @@ import { downloadMonitor } from '../monitoring/DownloadMonitorService';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { computeMovieReplacement, computeEpisodeReplacement } from './replacement.js';
 import { arrivedSinceGrab, isOwnLeftover, HELD_BACK } from './newer-library-file.js';
-import { findUnmonitoredEpisodes, keepsUnmonitoredFiles } from './unmonitored-episodes.js';
+import {
+	findUnmonitoredEpisodes,
+	keepsUnmonitoredFiles,
+	RETRY_WHEN_MONITORED
+} from './unmonitored-episodes.js';
 import { normalizeFilename } from '#lib/server/library/duplicates/DuplicateDetectionService.js';
 import { contentAlreadyPresent } from '#lib/server/library/content-identity.js';
 import { resolveSeasonYear } from '#lib/server/library/naming/season-year.js';
@@ -53,6 +57,7 @@ import {
 	moveToRecycleBin,
 	deletePhysicalFile,
 	copyExtraFiles,
+	isRootFolderAvailable,
 	ImportMode,
 	type TransferResult,
 	type TransferMode
@@ -65,7 +70,7 @@ import {
 } from '../monitoring/import-recovery.js';
 import { mapClientPathToLocalWithResult } from '../monitoring/PathMapping.js';
 import { ARCHIVE_ONLY_IMPORT_ERROR, containsArchives } from './archive-content.js';
-import { libraryFileProblem } from './library-file-on-disk.js';
+import { libraryFileIsThere, libraryFileProblem } from './library-file-on-disk.js';
 import { unlink, rm, writeFile } from 'fs/promises';
 import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -2958,6 +2963,10 @@ export class ImportService extends EventEmitter {
 			return result;
 		}
 
+		// Read before this import writes into the folder, see importEpisodeFile. The
+		// path as the import writes below it: join() drops a `..`, readdir follows it.
+		const libraryIsReadable = await isRootFolderAvailable(resolve(rootFolder.path));
+
 		// Get download path
 		const downloadPath = queueItem.outputPath || queueItem.clientDownloadPath;
 		if (!downloadPath) {
@@ -3093,7 +3102,8 @@ export class ImportService extends EventEmitter {
 					importOptions,
 					deferRetirement,
 					notifications.files,
-					deferredImportedFileIds
+					deferredImportedFileIds,
+					libraryIsReadable
 				);
 
 				if (importResult.success) {
@@ -3343,7 +3353,7 @@ export class ImportService extends EventEmitter {
 		if (nothingButKept) {
 			result.error = this.joinReasons(
 				undeliveredScopeMessage,
-				`${keptMessage}. "Retry import" imports what is monitored by then`
+				`${keptMessage}. ${RETRY_WHEN_MONITORED}`
 			)!;
 			result.failureStage = 'transfer';
 			result.failureReason = 'not_monitored';
@@ -3598,7 +3608,9 @@ export class ImportService extends EventEmitter {
 		/** Receives the notification about the import, for the caller to send. */
 		notifications: ImportNotification[] = [],
 		/** Files this run has put in the library: never a reason to hold one back. */
-		ownFileIds: ReadonlySet<string> = new Set()
+		ownFileIds: ReadonlySet<string> = new Set(),
+		/** Whether a file that is missing can be believed, see isRootFolderAvailable(). */
+		libraryIsReadable = true
 	): Promise<ImportResult> {
 		const normalizedSeriesType =
 			seriesData.seriesType === 'anime' || seriesData.seriesType === 'daily'
@@ -3804,10 +3816,20 @@ export class ImportService extends EventEmitter {
 			!ownFileIds.has(file.id) && !(Date.parse(file.dateAdded ?? '') > grabbedAt);
 
 		// Also when the library has this very file: its row would be written anew.
+		// A row can outlive its file, and then the download has the only copy. A
+		// share that is not mounted looks the same, and there the rows are believed.
+		const isThere = async (files: typeof existingFiles) => {
+			for (const file of files) {
+				if (await libraryFileIsThere(join(seriesFolder, file.relativePath))) return true;
+			}
+			return files.length > 0 && !libraryIsReadable;
+		};
 		if (
 			keepsUnmonitoredFiles(queueItem) &&
-			filesOfEpisodes.some((file) => isFromElsewhere(file) || wasThereBefore(file)) &&
-			(await findUnmonitoredEpisodes(episodeIds)).size === episodeIds.length
+			(await findUnmonitoredEpisodes(episodeIds)).size === episodeIds.length &&
+			(await isThere(
+				filesOfEpisodes.filter((file) => isFromElsewhere(file) || wasThereBefore(file))
+			))
 		) {
 			return {
 				success: false,
