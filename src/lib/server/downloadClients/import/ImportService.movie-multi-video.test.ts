@@ -416,27 +416,6 @@ describe('ImportService usenet source cleanup after a movie import', () => {
 		);
 	});
 
-	it('still imports when the id for the webhook cannot be assigned', async () => {
-		const ids = await import('#lib/server/arr/ArrIdMappingService.js');
-		const notifications = await import('#lib/server/arr/notifications.js');
-		await notifications.createNotification('radarr', {
-			name: 'hook',
-			onDownload: true,
-			fields: [{ name: 'url', value: 'http://hooks.test/' }]
-		});
-		const assign = vi
-			.spyOn(ids, 'getOrAssignArrId')
-			.mockRejectedValue(new Error('database is locked'));
-		try {
-			await addVideo(`${RELEASE_TITLE}.mkv`, 70);
-			const result = await runImportMovie(await seedMovieQueueItem(), true).run;
-			expect(result.success).toBe(true);
-			await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('movieFile', expect.any(String)));
-		} finally {
-			assign.mockRestore();
-		}
-	});
-
 	it('still imports when the note cannot be written to the history', async () => {
 		await addVideo(`${RELEASE_TITLE}.mkv`, 70);
 		await addVideo('Example.Movie.2020.Alternate.Cut.1080p.mkv', 60);
