@@ -56,6 +56,8 @@ export interface ProviderFile {
 export interface ProviderItem {
 	providerItemId: string;
 	providerState: string;
+	/** The provider's number for the state, where providerState is only its text. */
+	providerCode?: number;
 	readiness: DebridReadiness;
 	progressPercent?: number;
 	files: ProviderFile[];
@@ -1366,6 +1368,7 @@ class AllDebrid extends BaseAdapter implements DebridAdapter {
 		return {
 			providerItemId: String(magnet.id),
 			providerState: typeof magnet.status === 'string' ? magnet.status : String(statusCode),
+			providerCode: statusCode,
 			readiness,
 			files: normalized,
 			...(AD_RELEASE_FAULT.has(statusCode) ? { releaseFault: true } : {}),

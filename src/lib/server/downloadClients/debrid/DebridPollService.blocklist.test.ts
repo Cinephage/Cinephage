@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper.js';
 import * as schema from '#lib/server/db/schema.js';
+import { isImportFailedActivity } from '#lib/types/activity.js';
 
 const testDb = createTestDb();
 const adapter = vi.hoisted(() => ({
@@ -841,10 +842,7 @@ describe('text of a debrid transfer the provider gave up on', () => {
 	it.each([
 		['realdebrid', 'magnet_error'],
 		['realdebrid', 'virus'],
-		['premiumize', 'error'],
-		['alldebrid', 'No peer after 30 minutes'],
-		['alldebrid', '7'],
-		['alldebrid', 'x'.repeat(50)]
+		['premiumize', 'error']
 	])('names the state %s reported: %s', async (provider, state) => {
 		await failWith(provider, state);
 
@@ -856,21 +854,71 @@ describe('text of a debrid transfer the provider gave up on', () => {
 		// Debrid-Link has no state names, even where its text looks like one
 		['debridlink', 'No space left'],
 		['debridlink', 'downloading'],
-		['alldebrid', 'See https://debrid.invalid/f/abc123'],
-		['alldebrid', 'Example.Release.1080p.mkv'],
-		['alldebrid', '/downloads/Example Release'],
-		['alldebrid', 'x'.repeat(51)],
-		['alldebrid', ''],
-		['alldebrid', 'error:virus'],
-		['alldebrid', 'error-virus'],
-		['alldebrid', 'Upload\tfail'],
-		['alldebrid', 'Upload\nfail'],
-		['alldebrid', 'Upload fail\nSee https://debrid.invalid/f/abc123']
+		['realdebrid', 'See https://debrid.invalid/f/abc123'],
+		['realdebrid', '']
 	])('keeps the general reason for %s reporting "%s"', async (provider, state) => {
 		await failWith(provider, state);
 
 		expect(queueRow().errorMessage).toBe(inState(REASON));
 		expect(entries()).toMatchObject([{ message: inState(REASON) }]);
+	});
+
+	// The error texts of AllDebrid's API documentation, spelled as they are there
+	it.each([
+		[5, 'Upload fail.'],
+		[6, 'Internal error on unpacking.'],
+		[7, 'Not downloaded in 20 min.'],
+		[8, 'File too big.'],
+		[9, 'Internal error.'],
+		[10, 'Download took more than 72h.'],
+		[11, 'Deleted on the hoster website'],
+		[12, 'Proccessing failed'],
+		[13, 'Proccessing failed'],
+		[14, 'Error while contacting tracker'],
+		[15, 'File not available - no peer'],
+		[16, 'x'.repeat(50)],
+		// A letter or a digit anywhere is enough
+		[15, '404'],
+		[15, '- no peer']
+	])('names the code and the text of AllDebrid: %s %s', async (code, text) => {
+		await pollProvider('alldebrid', code, text);
+
+		const statusReason = queueRow().errorMessage ?? undefined;
+		expect(statusReason).toBe(inState(`${code} (${text})`));
+		// Nor may the activity page take it for a failed import
+		expect(isImportFailedActivity({ status: 'failed', completedAt: null, statusReason })).toBe(
+			false
+		);
+	});
+
+	it.each([
+		undefined,
+		'15',
+		'',
+		// Without a letter or a digit there is nothing to read
+		' ',
+		'-',
+		'.',
+		'_',
+		'See https://debrid.invalid/f/abc123',
+		'debrid.invalid',
+		'Example.Release.1080p.mkv',
+		'Example-Release-1080p.mkv',
+		'/downloads/Example Release',
+		'downloads\\Example Release',
+		'../Example',
+		'x'.repeat(51),
+		'error:virus',
+		'Upload fail..',
+		'Upload\tfail',
+		'Upload\nfail',
+		'Upload fail.\n',
+		'Upload fail\nSee https://debrid.invalid/f/abc123'
+	])('names only the code of AllDebrid when its text is "%s"', async (text) => {
+		await pollProvider('alldebrid', 15, text);
+
+		expect(queueRow().errorMessage).toBe(inState('15'));
+		expect(entries()).toMatchObject([{ message: inState('15') }]);
 	});
 
 	it('says unknown when there is neither a fitting state nor a reason', async () => {

@@ -47,8 +47,11 @@ const POLL_INTERVAL_MS = 15_000;
 const CLAIM_LEASE_MS = 5 * 60_000;
 const TERMINAL = ['imported', 'seeding-imported', 'failed', 'removed'] as const;
 const NOT_CLAIMABLE = [...TERMINAL, 'postprocessing', 'importing'] as const;
-/** A short state name or code: no link, path or file name with an extension fits. */
-const STATE_NAME = /^[\w ]{1,50}$/;
+/**
+ * A short state name or text with a letter or a digit in it: no link, path or
+ * file name with an extension fits.
+ */
+const STATE_NAME = /^(?=.*[A-Za-z0-9])[\w -]{1,50}\.?$/;
 
 type QueueRow = typeof downloadQueue.$inferSelect;
 
@@ -62,12 +65,18 @@ function stagedPath(providerPath: string): string {
 }
 
 /**
- * What to say about a transfer the provider gave up on. Debrid-Link has no
- * state names: its providerState is free error text or a placeholder.
+ * What to say about a transfer the provider gave up on: its code for the state
+ * where it has one, which says enough even if the text does not fit. Debrid-Link
+ * has no state names: its providerState is free error text or a placeholder.
  */
 function terminalDetail(provider: DebridProvider, item: ProviderItem): string {
-	if (provider !== 'debridlink' && STATE_NAME.test(item.providerState)) return item.providerState;
-	return item.terminalReason ?? 'unknown';
+	const name =
+		provider !== 'debridlink' && STATE_NAME.test(item.providerState)
+			? item.providerState
+			: undefined;
+	if (item.providerCode === undefined) return name ?? item.terminalReason ?? 'unknown';
+	const code = String(item.providerCode);
+	return name === undefined || name === code ? code : `${code} (${name})`;
 }
 
 type ExistingReceipt = {
