@@ -40,6 +40,7 @@
 		"@eslint/compat": "^2.1.1",
 		"@eslint/js": "^10.0.1",
 		"@inlang/paraglide-js": "^3.2.2",
+		"@inlang/plugin-message-format": "^4.6.4",
 		"@lucide/svelte": "^1.75.0",
 		"@playwright/test": "~1.62.0",
 		"@semantic-release/exec": "^8.0.0",

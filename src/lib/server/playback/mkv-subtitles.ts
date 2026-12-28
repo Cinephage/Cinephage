@@ -35,6 +35,7 @@ const ID_CONTENT_COMP_ALGO = 0x4254;
 const ID_CONTENT_COMP_SETTINGS = 0x4255;
 const ID_CUE_POINT = 0xbb;
 const ID_CUE_TIME = 0xb3;
+const ID_CUE_DURATION = 0xb2;
 const ID_CUE_TRACK_POSITIONS = 0xb7;
 const ID_CUE_TRACK = 0xf7;
 const ID_CUE_CLUSTER_POSITION = 0xf1;
@@ -70,6 +71,15 @@ export interface IndexedSubtitle {
 	content: string | Buffer;
 }
 
+/** When one block of the track is shown, without what it shows. */
+export interface IndexedTiming {
+	startMs: number;
+	/** Same as the start when the file does not say. */
+	endMs: number;
+	/** Size of the block's content; null when the index alone gave the times. */
+	bytes: number | null;
+}
+
 interface SubtitleTrack {
 	number: number;
 	format: IndexedSubtitle['format'];
@@ -80,6 +90,8 @@ interface SubtitleTrack {
 
 interface CuePosition {
 	timeMs: number;
+	/** Null when the index does not say how long the line lasts. */
+	durationMs: number | null;
 	cluster: number;
 	relative: number;
 }
@@ -166,14 +178,21 @@ function findCues(cues: Buffer, track: number, msPerTick: number): CuePosition[]
 			let cueTrack: number | null = null;
 			let cluster: number | null = null;
 			let relative: number | null = null;
+			let duration: number | null = null;
 			for (const field of children(position)) {
 				if (field.id === ID_CUE_TRACK) cueTrack = uint(field.data);
 				else if (field.id === ID_CUE_CLUSTER_POSITION) cluster = uint(field.data);
 				else if (field.id === ID_CUE_RELATIVE_POSITION) relative = uint(field.data);
+				else if (field.id === ID_CUE_DURATION) duration = uint(field.data);
 			}
 			if (cueTrack !== track) continue;
 			if (time === null || cluster === null || relative === null) return null;
-			found.push({ timeMs: time * msPerTick, cluster, relative });
+			found.push({
+				timeMs: time * msPerTick,
+				durationMs: duration === null ? null : duration * msPerTick,
+				cluster,
+				relative
+			});
 		}
 	}
 	if (firstMs > MAX_START_MS) return null;
@@ -367,6 +386,27 @@ export class IndexedSubtitleReader {
 	async readAll(signal?: AbortSignal): Promise<IndexedSubtitle | null> {
 		await Promise.all(Array.from({ length: PARALLEL_READS }, () => this.work(signal)));
 		return this.stopped ? null : this.format(this.lines as SubtitleLine[]);
+	}
+
+	/**
+	 * When each block is shown. The index is enough for text, as mkvmerge and
+	 * ffmpeg store how long a line lasts; pictures are read, since only their size
+	 * tells one that clears the screen. Null when one of them cannot be read.
+	 */
+	async readTimings(signal?: AbortSignal): Promise<IndexedTiming[] | null> {
+		if (this.track.format !== 'sup' && this.cues.every((cue) => cue.durationMs !== null)) {
+			return this.cues.map(({ timeMs, durationMs }) => ({
+				startMs: timeMs,
+				endMs: timeMs + (durationMs ?? 0),
+				bytes: null
+			}));
+		}
+		if (!(await this.readAll(signal))) return null;
+		return (this.lines as SubtitleLine[]).map(({ startMs, endMs, data }) => ({
+			startMs,
+			endMs,
+			bytes: data.length
+		}));
 	}
 
 	/** To call once `readAll` is over: passages still missing are given up. */
