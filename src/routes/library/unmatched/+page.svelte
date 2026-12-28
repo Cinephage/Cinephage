@@ -525,10 +525,10 @@
 <UnmatchedDeleteModal
 	open={showDeleteModal}
 	itemName={isBulkDelete && !folderToDelete
-		? `${selectedCount} selected files`
+		? m.unmatched_selectedFiles({ count: selectedCount })
 		: fileToDelete
 			? getFileName(fileToDelete.path)
-			: 'Unknown'}
+			: m.common_unknown()}
 	isBulk={isBulkDelete && !folderToDelete}
 	folderName={folderToDelete?.folderName}
 	folderFileCount={folderToDelete?.fileCount}

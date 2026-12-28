@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { CamoucatFetcher } from 'camoucat';
 import { join, resolve } from 'node:path';
 
 import {
@@ -171,6 +172,12 @@ describe('checkFetchResources', () => {
 	it('measures a directory that does not exist yet on the disk it will be on', () => {
 		const missing = join(tmpdir(), 'not-there-yet', 'browsers');
 		expect(diskSpace(missing)).toMatchObject({ dir: missing, device: diskSpace(tmpdir())!.device });
+	});
+});
+
+describe('the launcher', () => {
+	it('can no longer download a browser by itself', async () => {
+		await expect(CamoucatFetcher.prototype.install()).rejects.toThrow('does not fit');
 	});
 });
 

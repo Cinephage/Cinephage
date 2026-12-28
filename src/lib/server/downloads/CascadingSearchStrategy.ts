@@ -889,12 +889,5 @@ export function getCascadingSearchStrategy(): CascadingSearchStrategy {
 	return strategyInstance;
 }
 
-/**
- * Reset the singleton (for testing)
- */
-export function resetCascadingSearchStrategy(): void {
-	strategyInstance = null;
-}
-
 // Also export the class for type usage
 export { CascadingSearchStrategy };

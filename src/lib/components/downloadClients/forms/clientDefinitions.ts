@@ -1,4 +1,5 @@
 import type { DownloadClientDefinition } from '#lib/types/downloadClient.js';
+import * as m from '#lib/paraglide/messages.js';
 
 /**
  * Available download client definitions.
@@ -8,7 +9,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'qbittorrent',
 		name: 'qBittorrent',
-		description: 'Popular open-source BitTorrent client with web interface',
+		get description() {
+			return m.downloadClients_desc_qbittorrent();
+		},
 		defaultPort: 8080,
 		protocol: 'torrent',
 		supportsCategories: true,
@@ -18,7 +21,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'transmission',
 		name: 'Transmission',
-		description: 'Lightweight, cross-platform BitTorrent client',
+		get description() {
+			return m.downloadClients_desc_transmission();
+		},
 		defaultPort: 9091,
 		protocol: 'torrent',
 		supportsCategories: true,
@@ -28,7 +33,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'deluge',
 		name: 'Deluge',
-		description: 'Feature-rich BitTorrent client with plugin support',
+		get description() {
+			return m.downloadClients_desc_deluge();
+		},
 		defaultPort: 8112,
 		protocol: 'torrent',
 		supportsCategories: true,
@@ -38,7 +45,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'rtorrent',
 		name: 'rTorrent',
-		description: 'Text-based ncurses BitTorrent client (ruTorrent web UI)',
+		get description() {
+			return m.downloadClients_desc_rtorrent();
+		},
 		defaultPort: 8080,
 		protocol: 'torrent',
 		supportsCategories: true,
@@ -48,7 +57,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'aria2',
 		name: 'aria2',
-		description: 'Lightweight multi-protocol download utility',
+		get description() {
+			return m.downloadClients_desc_aria2();
+		},
 		defaultPort: 6800,
 		protocol: 'torrent',
 		supportsCategories: false,
@@ -60,7 +71,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'sabnzbd',
 		name: 'SABnzbd',
-		description: 'Popular open-source Usenet downloader with web interface',
+		get description() {
+			return m.downloadClients_desc_sabnzbd();
+		},
 		defaultPort: 8080,
 		protocol: 'usenet',
 		supportsCategories: true,
@@ -70,7 +83,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'nzbget',
 		name: 'NZBGet',
-		description: 'Lightweight, high-performance Usenet downloader',
+		get description() {
+			return m.downloadClients_desc_nzbget();
+		},
 		defaultPort: 6789,
 		protocol: 'usenet',
 		supportsCategories: true,
@@ -81,7 +96,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'slskd',
 		name: 'slskd',
-		description: 'Soulseek client - peer-to-peer music, one peer at a time',
+		get description() {
+			return m.downloadClients_desc_slskd();
+		},
 		defaultPort: 5030,
 		protocol: 'soulseek',
 		supportsCategories: false,
@@ -91,8 +108,12 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	// Direct NNTP
 	{
 		id: 'nntp',
-		name: 'NNTP Server',
-		description: 'Direct Usenet server connection for NZB streaming',
+		get name() {
+			return m.downloadClients_name_nntp();
+		},
+		get description() {
+			return m.downloadClients_desc_nntp();
+		},
 		defaultPort: 563,
 		protocol: 'nntp',
 		supportsCategories: false,
@@ -103,7 +124,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'realdebrid',
 		name: 'Real-Debrid',
-		description: 'Real-Debrid torrent acquisition provider',
+		get description() {
+			return m.downloadClients_desc_debrid({ name: 'Real-Debrid' });
+		},
 		defaultPort: 443,
 		protocol: 'debrid',
 		supportsCategories: false,
@@ -114,7 +137,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'torbox',
 		name: 'TorBox',
-		description: 'TorBox torrent acquisition provider',
+		get description() {
+			return m.downloadClients_desc_debrid({ name: 'TorBox' });
+		},
 		defaultPort: 443,
 		protocol: 'debrid',
 		supportsCategories: false,
@@ -125,7 +150,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'debridlink',
 		name: 'Debrid-Link',
-		description: 'Debrid-Link torrent acquisition provider',
+		get description() {
+			return m.downloadClients_desc_debrid({ name: 'Debrid-Link' });
+		},
 		defaultPort: 443,
 		protocol: 'debrid',
 		supportsCategories: false,
@@ -136,7 +163,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'alldebrid',
 		name: 'AllDebrid',
-		description: 'AllDebrid torrent acquisition provider',
+		get description() {
+			return m.downloadClients_desc_debrid({ name: 'AllDebrid' });
+		},
 		defaultPort: 443,
 		protocol: 'debrid',
 		supportsCategories: false,
@@ -147,7 +176,9 @@ export const clientDefinitions: DownloadClientDefinition[] = [
 	{
 		id: 'premiumize',
 		name: 'Premiumize',
-		description: 'Premiumize torrent acquisition provider',
+		get description() {
+			return m.downloadClients_desc_debrid({ name: 'Premiumize' });
+		},
 		defaultPort: 443,
 		protocol: 'debrid',
 		supportsCategories: false,

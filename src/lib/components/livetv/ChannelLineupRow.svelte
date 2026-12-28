@@ -301,7 +301,7 @@
 				</div>
 			</button>
 		{:else}
-			<div class="tooltip tooltip-left" data-tip="No program data. Check EPG status above.">
+			<div class="tooltip tooltip-left" data-tip={m.livetv_lineup_noProgramData()}>
 				<span class="flex items-center gap-1 text-sm text-base-content/40">
 					<Info class="h-3 w-3" />
 					{m.livetv_channelLineupRow_noEpg()}

@@ -263,6 +263,17 @@ export function relevantAlbumCandidates(
 }
 
 /**
+ * A release this album already rejected must not come back on the next search.
+ * The grab path checks again, so a direct guid grab cannot skip it.
+ */
+async function notBlocklistedFor(albumId: string) {
+	const blocked = await blocklistService.getBlockedIdentifiers(undefined, undefined, albumId);
+	return (candidate: MusicReleaseCandidate) =>
+		!(candidate.infoHash && blocked.blockedHashes.has(candidate.infoHash)) &&
+		!blocked.blockedTitles.has(candidate.title);
+}
+
+/**
  * Interactive release search for one stored album.
  *
  * This is the music counterpart of the movie/TV interactive search: it resolves
@@ -348,13 +359,10 @@ export class MusicSearchService {
 		}
 
 		const relevant = relevantAlbumCandidates(candidates);
-		// A release this album already rejected must not come back on the next
-		// search. The grab path checks again, so a direct guid grab cannot skip it.
-		const blocked = await blocklistService.getBlockedIdentifiers(undefined, undefined, albumId);
+		const notBlocklisted = await notBlocklistedFor(albumId);
 		const allowed = relevant.filter(
 			(candidate) =>
-				!(candidate.infoHash && blocked.blockedHashes.has(candidate.infoHash)) &&
-				!blocked.blockedTitles.has(candidate.title) &&
+				notBlocklisted(candidate) &&
 				// A stream candidate from the library indexer must name THIS album;
 				// a same-titled album's stream would otherwise be selected.
 				(candidate.protocol !== 'streaming' ||
@@ -462,6 +470,8 @@ export class MusicSearchService {
 			};
 		}
 		const relevant = relevantAlbumCandidates(candidates);
+		// A track is grabbed as its album, so the album's blocklist applies.
+		const allowed = relevant.filter(await notBlocklistedFor(row.albumId));
 
 		logger.info(
 			{
@@ -475,7 +485,7 @@ export class MusicSearchService {
 			'[MusicSearch] track release search'
 		);
 
-		const ranked = cutToLimit(rankCandidates(relevant), options.limit ?? 30);
+		const ranked = cutToLimit(rankCandidates(allowed), options.limit ?? 30);
 		return {
 			trackId,
 			title: row.title,
@@ -544,6 +554,14 @@ export class MusicSearchService {
 				filed.push({ ...candidate, albumId: match.albumId, albumTitle: match.albumTitle });
 		}
 
+		// Each release is grabbed for the album it is filed under, so that album's
+		// blocklist applies. One query per album with a hit.
+		const filters = new Map<string, Awaited<ReturnType<typeof notBlocklistedFor>>>();
+		for (const albumId of new Set(filed.map((candidate) => candidate.albumId))) {
+			filters.set(albumId, await notBlocklistedFor(albumId));
+		}
+		const allowed = filed.filter((candidate) => filters.get(candidate.albumId)!(candidate));
+
 		logger.info(
 			{
 				artistId,
@@ -555,7 +573,7 @@ export class MusicSearchService {
 			'[MusicSearch] artist release search'
 		);
 
-		const ranked = cutToLimit(rankCandidates(filed), options.limit ?? 60);
+		const ranked = cutToLimit(rankCandidates(allowed), options.limit ?? 60);
 		return {
 			artistId,
 			artist: artistRow.name,

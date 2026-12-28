@@ -111,7 +111,9 @@
 				{#if selectedResult.poster_path}
 					<TmdbImage
 						path={selectedResult.poster_path}
-						alt={selectedResult.title ?? selectedResult.name ?? 'Poster'}
+						alt={selectedResult.title ??
+							selectedResult.name ??
+							m.library_libraryMediaTable_posterColumn()}
 						size="w92"
 						class="h-full w-full object-cover"
 					/>
@@ -177,10 +179,7 @@
 
 		<MatchSearchField
 			bind:value={searchQuery}
-			placeholder={m.library_matchFile_searchPlaceholder({
-				type:
-					mediaType === 'movie' ? m.common_movies().toLowerCase() : m.common_tvShows().toLowerCase()
-			})}
+			placeholder={m.library_matchFile_searchPlaceholder()}
 			searching={search.searching}
 			onEnter={() => search.run()}
 			class="mt-4"

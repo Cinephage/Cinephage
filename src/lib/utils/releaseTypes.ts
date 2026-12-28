@@ -23,10 +23,3 @@ export const DOWNLOADABLE_TYPES = new Set<number>([
 	RELEASE_TYPE.PHYSICAL,
 	RELEASE_TYPE.TV
 ]);
-
-/** Human-readable names for the downloadable release types. */
-export const TYPE_NAME: Record<number, 'digital' | 'physical' | 'tv'> = {
-	[RELEASE_TYPE.DIGITAL]: 'digital',
-	[RELEASE_TYPE.PHYSICAL]: 'physical',
-	[RELEASE_TYPE.TV]: 'tv'
-};

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	/**
 	 * Reusable horizontal segmented bar for proportional breakdowns.
 	 * Each segment is labeled, sized by value, and color-coded.
@@ -68,7 +69,7 @@
 </script>
 
 {#if normalizedSegments.length === 0}
-	<div class="text-xs text-base-content/40">No data</div>
+	<div class="text-xs text-base-content/40">{m.storage_noData()}</div>
 {:else}
 	<div class="flex flex-col gap-2">
 		<div class="flex {barHeightClass} w-full overflow-hidden rounded-full bg-base-300/60">
@@ -79,7 +80,11 @@
 						class="{segment.colorClass} h-full transition-all hover:opacity-80"
 						style="width: {segment.widthPercent}%"
 						title="{segment.label}: {valueFormatter(segment.value)}"
-						aria-label="{segment.label}: {valueFormatter(segment.value)} of {valueFormatter(total)}"
+						aria-label={m.storage_valueOf({
+							label: segment.label,
+							value: valueFormatter(segment.value),
+							total: valueFormatter(total)
+						})}
 					></a>
 				{:else if onSegmentClick}
 					<div
@@ -88,7 +93,11 @@
 						title="{segment.label}: {valueFormatter(segment.value)}"
 						role="button"
 						tabindex={0}
-						aria-label="{segment.label}: {valueFormatter(segment.value)} of {valueFormatter(total)}"
+						aria-label={m.storage_valueOf({
+							label: segment.label,
+							value: valueFormatter(segment.value),
+							total: valueFormatter(total)
+						})}
 						onclick={() => onSegmentClick({ label: segment.label, value: segment.value })}
 						onkeydown={(e) => segmentKeydown(e, segment)}
 					></div>
@@ -98,7 +107,11 @@
 						style="width: {segment.widthPercent}%"
 						title="{segment.label}: {valueFormatter(segment.value)}"
 						role="img"
-						aria-label="{segment.label}: {valueFormatter(segment.value)} of {valueFormatter(total)}"
+						aria-label={m.storage_valueOf({
+							label: segment.label,
+							value: valueFormatter(segment.value),
+							total: valueFormatter(total)
+						})}
 					></div>
 				{/if}
 			{/each}

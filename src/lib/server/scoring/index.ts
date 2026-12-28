@@ -58,7 +58,6 @@ export type {
 
 	// Profile types
 	ScoringProfile,
-	FormatScore,
 	SizeValidationContext,
 	PackPreference,
 
@@ -95,15 +94,9 @@ export {
 	// Comparison & ranking
 	compareReleases,
 	rankReleases,
-	filterQualityReleases,
 
 	// Upgrade detection
-	isUpgrade,
-
-	// Utilities
-	explainScore,
-	getMatchedFormatIds,
-	debugRelease
+	isUpgrade
 } from './scorer.js';
 
 // =============================================================================
@@ -143,7 +136,6 @@ export {
 
 	// Profile utilities
 	getProfile,
-	getBuiltInProfileIds,
 	isBuiltInProfile
 } from './profiles.js';
 
@@ -167,8 +159,6 @@ export {
 
 	// Release groups (individual detection, no tiers)
 	RELEASE_GROUP_FORMATS,
-	RELEASE_GROUP_NAMES,
-	isKnownGroup,
 
 	// Audio formats
 	LOSSLESS_AUDIO_FORMATS,
@@ -204,8 +194,6 @@ export {
 	BANNED_CONTENT,
 	BANNED_SOURCES,
 	ALL_BANNED_FORMATS,
-	BANNED_GROUP_NAMES,
-	isBannedGroup,
 
 	// Enhancement formats
 	BANNED_FORMATS,

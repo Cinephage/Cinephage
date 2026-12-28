@@ -48,7 +48,7 @@
 			entries = result.entries;
 			total = result.total;
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to load blocked media');
+			toasts.error(err instanceof Error ? err.message : m.blockedMedia_loadFailed());
 		}
 	}
 
@@ -68,7 +68,7 @@
 			toasts.success(m.blockedMedia_unblocked({ title: unblockTarget.title }));
 			await fetchEntries();
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to unblock');
+			toasts.error(err instanceof Error ? err.message : m.blockedMedia_unblockFailed());
 		} finally {
 			confirmUnblockOpen = false;
 			unblockTarget = null;
@@ -80,11 +80,11 @@
 		try {
 			const ids = Array.from(selectedIds);
 			await unblockMedia(ids);
-			toasts.success(`${ids.length} items unblocked`);
+			toasts.success(m.blockedMedia_unblockedCount({ count: ids.length }));
 			selectedIds.clear();
 			await fetchEntries();
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to unblock');
+			toasts.error(err instanceof Error ? err.message : m.blockedMedia_unblockFailed());
 		} finally {
 			confirmBulkUnblockOpen = false;
 		}
@@ -106,19 +106,17 @@
 		try {
 			const ids = entries.map((e) => e.id);
 			await unblockMedia(ids);
-			toasts.success(`${ids.length} items unblocked`);
+			toasts.success(m.blockedMedia_unblockedCount({ count: ids.length }));
 			selectedIds.clear();
 			await fetchEntries();
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to unblock all');
+			toasts.error(err instanceof Error ? err.message : m.blockedMedia_unblockAllFailed());
 		} finally {
 			confirmUnblockAllOpen = false;
 		}
 	}
 
-	const bulkUnblockMessage = $derived(
-		`Unblock ${selectedIds.size} items? They will appear in discover and search again.`
-	);
+	const bulkUnblockMessage = $derived(m.blockedMedia_confirmAllDesc({ count: selectedIds.size }));
 </script>
 
 <svelte:head>
@@ -149,7 +147,9 @@
 			{m.blockedMedia_entryCount({ total })}
 		</span>
 		{#if selectedIds.size > 0}
-			<span class="text-sm text-base-content/60">{selectedIds.size} selected</span>
+			<span class="text-sm text-base-content/60">
+				{m.common_selected({ count: selectedIds.size })}
+			</span>
 			<button class="btn gap-1.5 btn-error btn-sm" onclick={() => (confirmBulkUnblockOpen = true)}>
 				<Trash2 class="h-3.5 w-3.5" />
 				{m.blockedMedia_unblock()}
@@ -160,7 +160,8 @@
 				class="btn gap-1.5 btn-ghost btn-error btn-sm sm:ml-auto"
 				onclick={() => (confirmUnblockAllOpen = true)}
 			>
-				<Trash2 class="h-3.5 w-3.5" /> Remove all
+				<Trash2 class="h-3.5 w-3.5" />
+				{m.blocklist_removeAll()}
 			</button>
 		{/if}
 	</div>
@@ -180,11 +181,11 @@
 										onchange={(e) => handleSelectAll((e.target as HTMLInputElement).checked)}
 									/>
 								</th>
-								<th>Title</th>
-								<th>Type</th>
-								<th>Year</th>
-								<th>Date Blocked</th>
-								<th class="text-right">Actions</th>
+								<th>{m.common_title()}</th>
+								<th>{m.common_type()}</th>
+								<th>{m.common_year()}</th>
+								<th>{m.blockedMedia_colDate()}</th>
+								<th class="text-right">{m.common_actions()}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -283,8 +284,8 @@
 	open={confirmUnblockAllOpen}
 	onCancel={() => (confirmUnblockAllOpen = false)}
 	onConfirm={confirmUnblockAll}
-	title="Remove all blocked media"
-	message="Unblock all {entries.length} items? They will appear in discover and search again."
-	confirmLabel="Remove all"
+	title={m.blockedMedia_confirmAll()}
+	message={m.blockedMedia_confirmAllDesc({ count: entries.length })}
+	confirmLabel={m.blocklist_removeAll()}
 	confirmVariant="error"
 />

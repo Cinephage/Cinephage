@@ -1,45 +1,4 @@
 /**
- * Subtitle Encoding Detection and Normalization
- *
- * Based on Bazarr's encoding handling with chardet integration.
- */
-
-/**
- * Common encoding mappings
- */
-const ENCODING_ALIASES: Record<string, string> = {
-	// Windows codepages
-	'windows-1250': 'cp1250',
-	'windows-1251': 'cp1251',
-	'windows-1252': 'cp1252',
-	'windows-1253': 'cp1253',
-	'windows-1254': 'cp1254',
-	'windows-1255': 'cp1255',
-	'windows-1256': 'cp1256',
-	'windows-1257': 'cp1257',
-	'windows-1258': 'cp1258',
-	// ISO
-	'iso-8859-1': 'latin1',
-	'iso-8859-2': 'latin2',
-	'iso-8859-15': 'latin9',
-	// UTF
-	utf8: 'utf-8',
-	utf16: 'utf-16',
-	'utf-16le': 'utf-16le',
-	'utf-16be': 'utf-16be',
-	// Other
-	ascii: 'ascii',
-	gb2312: 'gb2312',
-	gbk: 'gbk',
-	gb18030: 'gb18030',
-	big5: 'big5',
-	'euc-kr': 'euc-kr',
-	'euc-jp': 'euc-jp',
-	shift_jis: 'shift-jis',
-	'koi8-r': 'koi8-r'
-};
-
-/**
  * BOM (Byte Order Mark) signatures
  */
 const BOM_SIGNATURES: Array<{ bom: number[]; encoding: string }> = [
@@ -207,14 +166,6 @@ export interface EncodingDetectionResult {
 }
 
 /**
- * Normalize encoding name
- */
-export function normalizeEncodingName(encoding: string): string {
-	const lower = encoding.toLowerCase().replace(/[_-]/g, '');
-	return ENCODING_ALIASES[lower] ?? encoding.toLowerCase();
-}
-
-/**
  * Convert buffer to UTF-8 string
  */
 export function decodeToUtf8(buffer: Buffer, encoding?: string): string {
@@ -286,40 +237,6 @@ export function subtitleBytesToUtf8(bytes: Buffer): Buffer {
 }
 
 /**
- * Encode string to buffer with specified encoding
- */
-export function encodeFromUtf8(text: string, encoding = 'utf-8'): Buffer {
-	const encoder = new TextEncoder();
-
-	if (encoding.toLowerCase() === 'utf-8' || encoding.toLowerCase() === 'utf8') {
-		return Buffer.from(encoder.encode(text));
-	}
-
-	// For other encodings, we need to use iconv or similar
-	// For now, return UTF-8
-	return Buffer.from(encoder.encode(text));
-}
-
-/**
- * Strip BOM from buffer
- */
-export function stripBom(buffer: Buffer): Buffer {
-	const bom = detectBom(buffer);
-	if (bom) {
-		return buffer.subarray(bom.offset);
-	}
-	return buffer;
-}
-
-/**
- * Add UTF-8 BOM to buffer
- */
-export function addUtf8Bom(buffer: Buffer): Buffer {
-	const bom = Buffer.from([0xef, 0xbb, 0xbf]);
-	return Buffer.concat([bom, buffer]);
-}
-
-/**
  * Normalize subtitle content encoding to UTF-8
  */
 export function normalizeEncoding(buffer: Buffer): NormalizedContent {
@@ -347,46 +264,4 @@ export interface NormalizedContent {
 	originalEncoding: string;
 	confidence: number;
 	wasConverted: boolean;
-}
-
-/**
- * Fix common encoding issues in subtitles
- */
-export function fixEncodingIssues(text: string): string {
-	// Fix common mojibake patterns
-	const fixes: Array<[RegExp, string]> = [
-		// UTF-8 interpreted as Latin-1
-		[/Ã¡/g, 'á'],
-		[/Ã©/g, 'é'],
-		[/Ã­/g, 'í'],
-		[/Ã³/g, 'ó'],
-		[/Ãº/g, 'ú'],
-		[/Ã±/g, 'ñ'],
-		[/Ã¼/g, 'ü'],
-		[/Ã¶/g, 'ö'],
-		[/Ã¤/g, 'ä'],
-		[/Ã§/g, 'ç'],
-		[/Ã /g, 'à'],
-		[/Ã¨/g, 'è'],
-		[/Ã¬/g, 'ì'],
-		[/Ã²/g, 'ò'],
-		[/Ã¹/g, 'ù'],
-		// Smart quotes and other Windows-1252 issues
-		[/â€œ/g, '"'],
-		[/â€/g, '"'],
-		[/â€˜/g, "'"],
-		[/â€™/g, "'"],
-		[/â€"/g, '-'],
-		[/â€"/g, '–'],
-		[/â€¦/g, '…'],
-		[/Â /g, ' '],
-		[/Â·/g, '·']
-	];
-
-	let fixed = text;
-	for (const [pattern, replacement] of fixes) {
-		fixed = fixed.replace(pattern, replacement);
-	}
-
-	return fixed;
 }

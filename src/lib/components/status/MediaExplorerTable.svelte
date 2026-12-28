@@ -159,7 +159,7 @@
 										{m.mediaExplorer_typeMovie()}
 									{:else if item.mediaType === 'music'}
 										<EighthNotes class="h-3 w-3" />
-										Album
+										{m.music_albumLabel()}
 									{:else}
 										<Tv class="h-3 w-3" />
 										{m.mediaExplorer_typeTv()}
@@ -405,7 +405,7 @@
 									{m.mediaExplorer_typeMovie()}
 								{:else if item.mediaType === 'music'}
 									<EighthNotes class="h-3 w-3" />
-									Album
+									{m.music_albumLabel()}
 								{:else}
 									<Tv class="h-3 w-3" />
 									{m.mediaExplorer_typeTv()}

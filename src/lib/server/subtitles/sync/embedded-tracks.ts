@@ -21,6 +21,7 @@ import {
 	type FFprobeOutput,
 	type FFprobeStream
 } from '#lib/server/library/ffprobe.js';
+import { IndexedSubtitleReader } from '#lib/server/playback/mkv-subtitles.js';
 import { classifySubtitleTrack } from '../embedded/track-flags.js';
 import { videoReadTimeoutMs, withVideoRead } from '../video-reads.js';
 import { parseSubtitleToSpans } from './parsers.js';
@@ -43,7 +44,7 @@ const MAX_IMAGE_CUE_MS = 10_000;
 const MIN_REFERENCE_CUES = 20;
 /** ...and at least this share of the subtitle's own cues (a forced track has a handful). */
 const MIN_REFERENCE_CUE_SHARE = 0.25;
-/** Each extraction reads the whole file: try at most this many tracks. */
+/** An extraction may read the whole file: try at most this many tracks. */
 const MAX_TRACK_ATTEMPTS = 2;
 
 const EXTRACTION_TIMEOUT_MS = 300_000;
@@ -112,21 +113,34 @@ export function rankReferenceTracks(
 		.sort((a, b) => rank(a) - rank(b) || a.index - b.index);
 }
 
+interface ImagePacket {
+	start: number;
+	/** 0 or NaN when the container stores none. */
+	duration: number;
+	size: number;
+}
+
+/** Cue spans from `ffprobe -show_entries packet=pts_time,duration_time,size -of csv=p=0`. */
+export function parseImagePacketSpans(csv: string): TimeSpan[] {
+	return imagePacketSpans(
+		csv
+			.split(/\r?\n/)
+			.map((line) => line.split(','))
+			.map(([pts, duration, size]) => ({
+				start: Number(pts) * 1000,
+				duration: Number(duration) * 1000,
+				size: Number(size)
+			}))
+	);
+}
+
 /**
- * Cue spans from `ffprobe -show_entries packet=pts_time,duration_time,size -of csv=p=0`.
  * A packet carrying an image starts a cue; its duration ends it when the
  * container stores one, otherwise the next packet does (a PGS clear set or the
  * next image).
  */
-export function parseImagePacketSpans(csv: string): TimeSpan[] {
-	const packets = csv
-		.split(/\r?\n/)
-		.map((line) => line.split(','))
-		.map(([pts, duration, size]) => ({
-			start: Number(pts) * 1000,
-			duration: Number(duration) * 1000,
-			size: Number(size)
-		}))
+function imagePacketSpans(all: ImagePacket[]): TimeSpan[] {
+	const packets = all
 		.filter((p) => Number.isFinite(p.start) && p.start >= 0 && Number.isFinite(p.size))
 		.sort((a, b) => a.start - b.start);
 
@@ -147,14 +161,47 @@ export function parseImagePacketSpans(csv: string): TimeSpan[] {
 	return spans;
 }
 
-/** Reads the whole file: waits its turn among the other reads of whole videos. */
+/**
+ * Through the index of an MKV when it has one, otherwise by reading the whole
+ * file. Waits its turn among the other reads of videos.
+ */
 function extractTrackSpans(videoPath: string, track: EmbeddedSubtitleTrack): Promise<TimeSpan[]> {
-	return withVideoRead(async () =>
-		readTrackSpans(videoPath, track, {
-			timeout: await videoReadTimeoutMs(videoPath, EXTRACTION_TIMEOUT_MS),
-			maxBuffer: EXTRACTION_MAX_BUFFER
-		})
-	);
+	return withVideoRead(async () => {
+		const timeout = await videoReadTimeoutMs(videoPath, EXTRACTION_TIMEOUT_MS);
+		return (
+			(await readIndexedSpans(videoPath, track, timeout)) ??
+			(await readTrackSpans(videoPath, track, { timeout, maxBuffer: EXTRACTION_MAX_BUFFER }))
+		);
+	});
+}
+
+/** Null when the video has no usable index for this track. */
+async function readIndexedSpans(
+	videoPath: string,
+	track: EmbeddedSubtitleTrack,
+	timeout: number
+): Promise<TimeSpan[] | null> {
+	const reader = await IndexedSubtitleReader.open(videoPath, track.index);
+	if (!reader) return null;
+	try {
+		const timings = await reader.readTimings(AbortSignal.timeout(timeout));
+		if (!timings) return null;
+		if (track.kind === 'image') {
+			return imagePacketSpans(
+				timings.map(({ startMs, endMs, bytes }) => ({
+					start: startMs,
+					duration: endMs - startMs,
+					size: bytes ?? 0
+				}))
+			);
+		}
+		return timings
+			.filter(({ startMs, endMs }) => endMs > startMs)
+			.map(({ startMs, endMs }) => createTimeSpan(Math.round(startMs), Math.round(endMs)))
+			.sort((a, b) => a.start - b.start);
+	} finally {
+		await reader.close();
+	}
 }
 
 async function readTrackSpans(

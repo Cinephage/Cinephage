@@ -18,6 +18,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { movies, series, episodes } from '#lib/server/db/schema.js';
 import { calculateMatchConfidence } from '#lib/server/library/title-matching.js';
+import { hasReleaseEvidence, releaseTitleNames } from '#lib/server/releases/release-identity.js';
 import { parseRelease } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { scoreRelease } from '#lib/server/scoring/scorer.js';
 import { QualityFilter } from '#lib/server/quality/QualityFilter.js';
@@ -102,16 +103,25 @@ function bestTitleMatch<
 >(
 	candidates: T[],
 	parsedTitle: string,
-	parsedYear: number | undefined
+	parsedYear: number | undefined,
+	hasEvidence: boolean
 ): { candidate: T; confidence: number } | undefined {
 	let best: { candidate: T; confidence: number } | undefined;
 	for (const candidate of candidates) {
-		const confidence = calculateMatchConfidence(
-			parsedTitle,
-			parsedYear,
-			candidate.title,
-			candidate.year ?? undefined,
-			candidate.originalTitle ?? undefined
+		const knownTitles = [candidate.title, candidate.originalTitle].filter(
+			(title): title is string => !!title
+		);
+		const confidence = Math.max(
+			...[parsedTitle, ...releaseTitleNames(parsedTitle, knownTitles, { hasEvidence })].map(
+				(name) =>
+					calculateMatchConfidence(
+						name,
+						parsedYear,
+						candidate.title,
+						candidate.year ?? undefined,
+						candidate.originalTitle ?? undefined
+					)
+			)
 		);
 		if (!best || confidence > best.confidence) {
 			best = { candidate, confidence };
@@ -195,7 +205,12 @@ async function pushMovieRelease(
 	const parsed = parseRelease(release.title, { mode: 'movie' });
 
 	const candidates = await db.select().from(movies).all();
-	const match = bestTitleMatch<Movie>(candidates, parsed.cleanTitle, parsed.year);
+	const match = bestTitleMatch<Movie>(
+		candidates,
+		parsed.cleanTitle,
+		parsed.year,
+		hasReleaseEvidence(parsed, 'movie')
+	);
 
 	if (!match || match.confidence < MATCH_CONFIDENCE_THRESHOLD) {
 		return reject(['No matching movie found in library']);
@@ -238,7 +253,12 @@ async function pushSeriesRelease(
 	const episodeInfo = parsed.episode;
 
 	const candidates = await db.select().from(series).all();
-	const match = bestTitleMatch<Series>(candidates, parsed.cleanTitle, parsed.year);
+	const match = bestTitleMatch<Series>(
+		candidates,
+		parsed.cleanTitle,
+		parsed.year,
+		hasReleaseEvidence(parsed, 'tv')
+	);
 
 	if (!match || match.confidence < MATCH_CONFIDENCE_THRESHOLD) {
 		return reject(['No matching series found in library']);

@@ -21,12 +21,6 @@ export const EXTERNAL_ORDERING_SOURCES: readonly ExternalOrderingSource[] = [
 	'imdb'
 ] as const;
 
-export const EPISODE_ORDERING_SOURCES: readonly EpisodeOrderingSource[] = [
-	'tmdb',
-	'tmdb_group',
-	...EXTERNAL_ORDERING_SOURCES
-] as const;
-
 export type EpisodeOrdering =
 	| { source: 'tmdb' }
 	| { source: 'tmdb_group'; groupId: string }

@@ -10,7 +10,7 @@
 
 import { EventEmitter } from 'events';
 import { stat } from 'fs/promises';
-import { join, basename, dirname, extname, relative, resolve, sep } from 'path';
+import { join, basename, dirname, extname, parse, relative, resolve, sep } from 'path';
 import { randomUUID } from 'node:crypto';
 import { db } from '#lib/server/db/index.js';
 import { eventBuffer } from '#lib/server/sse/EventBuffer.js';
@@ -78,6 +78,7 @@ import {
 	recalculateShortfallForEpisode,
 	type AudioLoss
 } from '#lib/server/languages/language-shortfall.js';
+import { isSamePath } from '#lib/server/filesystem/path-within.js';
 import { getLanguageName } from '#lib/shared/languages.js';
 import {
 	NamingService,
@@ -117,6 +118,7 @@ import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { notifyMovieDownload, notifySeriesDownload } from '#lib/server/arr/notifications.js';
@@ -176,6 +178,17 @@ function warnIfHardlinkFellBackToCopy(
 			destDir: dirname(destPath),
 			sizeBytes: transferResult.sizeBytes
 		}
+	);
+}
+
+/**
+ * The path as the library already records it, when a row names the same file
+ * with other separators or, on Windows, another case. Compared as plain text the
+ * two would differ, and replacing the "old" row would delete the new file.
+ */
+function recordedSpelling(files: { relativePath: string }[], relativePath: string): string {
+	return (
+		files.find((file) => isSamePath(file.relativePath, relativePath))?.relativePath ?? relativePath
 	);
 }
 
@@ -1953,14 +1966,17 @@ export class ImportService extends EventEmitter {
 			await downloadMonitor.markFailed(queueItem.id, probeFailure.error!);
 			return result;
 		}
-		const destFileName = await this.buildMovieFileName(movie, mainFile.path, queueItem, mediaInfo);
-		let destPath = join(movieFolder, destFileName);
-
 		// Check for existing file (upgrade scenario)
 		const existingFiles = await db
 			.select()
 			.from(movieFiles)
 			.where(eq(movieFiles.movieId, movie.id));
+
+		const destFileName = recordedSpelling(
+			existingFiles,
+			await this.buildMovieFileName(movie, mainFile.path, queueItem, mediaInfo)
+		);
+		let destPath = join(movieFolder, destFileName);
 
 		// Content-identity guard (#598): the library may already have this
 		// exact content under a different path/name (e.g. a re-grab, or an
@@ -3669,11 +3685,9 @@ export class ImportService extends EventEmitter {
 			mediaInfo,
 			seasonYear
 		);
-		let relativePath = this.buildEpisodeRelativePath(
-			seriesData.seasonFolder ?? true,
-			seasonNum,
-			destFileName,
-			{
+		let relativePath = recordedSpelling(
+			existingFiles,
+			this.buildEpisodeRelativePath(seriesData.seasonFolder ?? true, seasonNum, destFileName, {
 				title: seriesData.title,
 				originalTitle: seriesData.originalTitle ?? undefined,
 				year: seriesData.year ?? undefined,
@@ -3682,7 +3696,7 @@ export class ImportService extends EventEmitter {
 				imdbId: seriesData.imdbId ?? undefined,
 				seasonNumber: seasonNum,
 				seasonYear
-			}
+			})
 		);
 		let destPath = join(seriesFolder, relativePath);
 
@@ -5094,6 +5108,13 @@ export class ImportService extends EventEmitter {
 				);
 			}
 
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { movieId }
+			});
+
 			// Delete database record
 			await db.delete(movieFiles).where(eq(movieFiles.id, fileId));
 
@@ -5202,6 +5223,13 @@ export class ImportService extends EventEmitter {
 					'Failed to delete/recycle .nfo sidecar (non-fatal)'
 				);
 			}
+
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { episodeIds: fileRecord.episodeIds ?? [] }
+			});
 
 			// Delete database record
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, fileId));
@@ -5502,7 +5530,12 @@ export class ImportService extends EventEmitter {
 		try {
 			// Safety check: Don't delete paths that are too short or look like base directories
 			// A valid usenet download path should have the download name as a subfolder
-			const pathParts = sourcePath.split('/').filter((p) => p.length > 0);
+			// A drive letter or share name is no folder level
+			const resolvedSource = resolve(sourcePath);
+			const pathParts = resolvedSource
+				.slice(parse(resolvedSource).root.length)
+				.split(sep)
+				.filter((p) => p.length > 0);
 			if (pathParts.length < 4) {
 				logger.warn(
 					{
@@ -5553,11 +5586,6 @@ export class ImportService extends EventEmitter {
 // Singleton getter - preferred way to access the service
 export function getImportService(): ImportService {
 	return ImportService.getInstance();
-}
-
-// Reset singleton (for testing)
-export function resetImportService(): void {
-	ImportService.resetInstance();
 }
 
 // Backward-compatible export (prefer getImportService())

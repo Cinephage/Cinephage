@@ -9,7 +9,6 @@ import type {
 	ChannelCategoryForm
 } from '#lib/validation/schemas.js';
 import type {
-	AccountSyncStatus,
 	CachedChannel,
 	ChannelBackupLink,
 	ChannelCategory,
@@ -56,11 +55,6 @@ export interface ChannelCountriesResponse {
 /** Response of POST /api/livetv/channels/sync, keyed by account ID. */
 export interface ChannelSyncResponse {
 	results: Record<string, ChannelSyncResult>;
-}
-
-/** Response of GET /api/livetv/channels/sync/status. */
-export interface ChannelSyncStatusResponse {
-	accounts: AccountSyncStatus[];
 }
 
 /** A channel that has at least one EPG program (with-epg list item). */
@@ -287,29 +281,6 @@ export interface PortalScanStartResponse {
 	metadata: PortalScanMetadata;
 }
 
-/** A portal scan run (history item). */
-export interface PortalScanHistoryEntry {
-	id: string;
-	portalId: string;
-	workerId: string | null;
-	scanType: 'random' | 'sequential' | 'import';
-	macPrefix: string | null;
-	macRangeStart: string | null;
-	macRangeEnd: string | null;
-	macsToTest: number | null;
-	macsTested: number;
-	macsFound: number;
-	status: 'running' | 'completed' | 'cancelled' | 'failed';
-	error: string | null;
-	startedAt: string;
-	completedAt: string | null;
-}
-
-/** Response of GET /api/livetv/portals/[id]/scan/history. */
-export interface PortalScanHistoryResponse {
-	history: PortalScanHistoryEntry[];
-}
-
 /**
  * A MAC address discovered by a portal scan. The server JSON-parses
  * `rawProfile` into an object before responding; it is declared as the raw
@@ -408,10 +379,6 @@ export async function syncChannels(payload?: { accountIds?: string[] }) {
 	return apiPost<ChannelSyncResponse>('/api/livetv/channels/sync', payload);
 }
 
-export async function getChannelSyncStatus() {
-	return apiGet<ChannelSyncStatusResponse>('/api/livetv/channels/sync/status');
-}
-
 export async function getChannelsWithEpg(params?: Record<string, string>) {
 	return apiGet<ChannelsWithEpgResponse>('/api/livetv/channels/with-epg', params);
 }
@@ -497,14 +464,6 @@ export async function getLineupBackupSuggestions(lineupId: string) {
 	return apiGet<LineupBackupSuggestionsResponse>(
 		`/api/livetv/lineup/${lineupId}/backups/suggestions`
 	);
-}
-
-/**
- * No route currently answers POST on the backup item URL (the route only
- * exports DELETE), so this call fails at runtime; left untyped on purpose.
- */
-export async function restoreLineupBackup(lineupId: string, backupId: string) {
-	return apiPost(`/api/livetv/lineup/${lineupId}/backups/${backupId}`);
 }
 
 export async function deleteLineupBackup(lineupId: string, backupId: string) {
@@ -594,19 +553,8 @@ export async function scanPortal(id: string, payload?: Record<string, unknown>) 
 	return apiPost<PortalScanStartResponse>(`/api/livetv/portals/${id}/scan`, payload);
 }
 
-export async function getPortalScanHistory(id: string) {
-	return apiGet<PortalScanHistoryResponse>(`/api/livetv/portals/${id}/scan/history`);
-}
-
 export async function getPortalScanResults(id: string) {
 	return apiGet<PortalScanResultsResponse>(`/api/livetv/portals/${id}/scan/results`);
-}
-
-export async function approvePortalScanResult(portalId: string, resultId: string) {
-	return apiPost<PortalScanApproveResponse>(
-		`/api/livetv/portals/${portalId}/scan/results/approve`,
-		{ resultId }
-	);
 }
 
 export async function batchApprovePortalScanResults(portalId: string, resultIds: string[]) {
@@ -614,12 +562,6 @@ export async function batchApprovePortalScanResults(portalId: string, resultIds:
 		`/api/livetv/portals/${portalId}/scan/results/approve`,
 		{ resultIds }
 	);
-}
-
-export async function ignorePortalScanResult(portalId: string, resultId: string) {
-	return apiPost<PortalScanIgnoreResponse>(`/api/livetv/portals/${portalId}/scan/results/ignore`, {
-		resultId
-	});
 }
 
 export async function batchIgnorePortalScanResults(portalId: string, resultIds: string[]) {

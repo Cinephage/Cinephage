@@ -687,5 +687,28 @@ describe('LibraryStreamingModule', () => {
 			expect(result.success).toBe(false);
 			expect(result.sources).toHaveLength(0);
 		});
+
+		it('retries a fast gateway 502 once with refresh', async () => {
+			const httpGet = vi
+				.fn()
+				.mockRejectedValueOnce(
+					new Error('All URLs failed: https://api.cinephage.net/api/v1/stream/527774: HTTP 502: ')
+				)
+				.mockResolvedValueOnce({
+					status: 200,
+					body: JSON.stringify({
+						url: 'https://vip.example.com/master.m3u8',
+						provider: 'Xpass',
+						quality: '800p',
+						protocol: 'hls'
+					})
+				});
+			const mod = new LibraryStreamingModule(settings, createFakeCore(httpGet) as never);
+			const result = await mod.getStreams({ tmdbId: 527774, type: 'movie' });
+			expect(result.success).toBe(true);
+			expect(httpGet).toHaveBeenCalledTimes(2);
+			expect(String(httpGet.mock.calls[0][0])).not.toContain('refresh=1');
+			expect(String(httpGet.mock.calls[1][0])).toContain('refresh=1');
+		});
 	});
 });

@@ -212,6 +212,7 @@ EnvironmentFile=$CONFIG/.env
 EnvironmentFile=-$APP/version.env
 Environment=NODE_ENV=production HOST=0.0.0.0 PORT=$CINEPHAGE_PORT BODY_SIZE_LIMIT=10M
 Environment=NODE_OPTIONS=--max-old-space-size=2048
+Environment=CINEPHAGE_INSTALL=proxmox
 Environment=DATA_DIR=$CONFIG/cinephage/data TMPDIR=$CONFIG/cinephage/cache/tmp
 Environment=FFPROBE_PATH=/usr/bin/ffprobe ALASS_PATH=/usr/local/bin/alass-cli
 Environment=CAPTCHA_ADDON_PATH=$APP/src/lib/server/captcha/browser/addon

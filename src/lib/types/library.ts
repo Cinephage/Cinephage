@@ -193,13 +193,6 @@ export interface LibrarySeries {
 	preferOriginalTitle?: boolean | null;
 }
 
-export type LibraryItem = LibraryMovie | LibrarySeries;
-
-// Type guards
-export function isLibraryMovie(item: LibraryItem): item is LibraryMovie {
-	return 'hasFile' in item && 'files' in item;
-}
-
 // Helper to get quality display string
 export function getQualityDisplay(quality: QualityInfo | null): string | null {
 	if (!quality) return null;

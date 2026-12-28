@@ -1,4 +1,5 @@
 import type { LiveTvProviderType } from '#lib/types/livetv.js';
+import * as m from '#lib/paraglide/messages.js';
 
 function extractHttpStatus(raw: string): number | null {
 	const match = raw.match(/\bHTTP\s+(\d{3})\b/i) ?? raw.match(/\b(\d{3})\b/);
@@ -10,15 +11,15 @@ function extractHttpStatus(raw: string): number | null {
 function getProviderLabel(providerType?: LiveTvProviderType): string {
 	switch (providerType) {
 		case 'm3u':
-			return 'playlist';
+			return m.livetv_error_label_playlist();
 		case 'xstream':
-			return 'XStream server';
+			return m.livetv_error_label_xstream();
 		case 'stalker':
-			return 'Stalker portal';
+			return m.livetv_error_label_stalker();
 		case 'cinephage-live':
-			return 'Cinephage Live API';
+			return m.livetv_error_label_cinephage();
 		default:
-			return 'provider';
+			return m.livetv_error_label_provider();
 	}
 }
 
@@ -31,7 +32,7 @@ export function toFriendlyLiveTvTestError(
 ): string {
 	const raw = (error ?? '').trim();
 	if (!raw) {
-		return 'Connection test failed. Please review the settings and try again.';
+		return m.livetv_error_failed();
 	}
 
 	const msg = raw.toLowerCase();
@@ -39,7 +40,7 @@ export function toFriendlyLiveTvTestError(
 	const status = extractHttpStatus(raw);
 
 	if (msg.includes('account not found')) {
-		return 'Live TV account not found. Refresh the page and try again.';
+		return m.livetv_error_accountGone();
 	}
 
 	if (
@@ -48,7 +49,7 @@ export function toFriendlyLiveTvTestError(
 		msg.includes('aborterror') ||
 		msg.includes('request timed out')
 	) {
-		return `Connection timed out while contacting the ${providerLabel}. Check URL and network access.`;
+		return m.livetv_error_timeout({ provider: providerLabel });
 	}
 
 	if (
@@ -60,7 +61,7 @@ export function toFriendlyLiveTvTestError(
 		msg.includes('ehostunreach') ||
 		msg.includes('network error')
 	) {
-		return `Unable to reach the ${providerLabel}. Check host, port, protocol (http/https), and firewall.`;
+		return m.livetv_error_unreachable({ provider: providerLabel });
 	}
 
 	if (
@@ -69,34 +70,34 @@ export function toFriendlyLiveTvTestError(
 		msg.includes('unauthorized') ||
 		msg.includes('forbidden')
 	) {
-		return 'Authentication failed. Check username/password or access token.';
+		return m.livetv_error_auth();
 	}
 
 	if (status === 401 || status === 403) {
-		return 'Authentication failed. Verify credentials and account permissions.';
+		return m.livetv_error_authPermissions();
 	}
 
 	if (status === 404) {
 		if (providerType === 'm3u') {
-			return 'Playlist URL was not found (HTTP 404). Check the full M3U URL and any required base path.';
+			return m.livetv_error_playlistNotFound();
 		}
-		return 'Endpoint not found (HTTP 404). Check the base URL/path for this provider.';
+		return m.livetv_error_endpointNotFound();
 	}
 
 	if (status !== null && status >= 500) {
-		return `The ${providerLabel} returned a server error (HTTP ${status}). Try again shortly or check provider status.`;
+		return m.livetv_error_serverError({ provider: providerLabel, status });
 	}
 
 	if (providerType === 'm3u' && msg.includes('no m3u url or file content')) {
-		return 'Provide an M3U playlist URL or upload playlist content before testing.';
+		return m.livetv_error_noPlaylist();
 	}
 
 	if (providerType === 'm3u' && msg.includes('empty xmltv response')) {
-		return 'The EPG URL responded but returned empty data. Check that the XMLTV source is valid.';
+		return m.livetv_error_epgEmpty();
 	}
 
 	if (providerType === 'm3u' && msg.includes('invalid xmltv')) {
-		return 'EPG URL is reachable, but it did not return valid XMLTV data.';
+		return m.livetv_error_epgInvalid();
 	}
 
 	return raw;

@@ -135,6 +135,19 @@ npm run build       # Build for production
 6. Run formatting: `npm run format`
 7. Submit a pull request targeting `dev` with a clear description
 
+## Using AI Agents
+
+You can use an AI agent (Claude Code, Codex, Cursor, Copilot...) to contribute. [AGENTS.md](AGENTS.md) holds the rules it must follow, and most agents read it on their own. If yours does not, ask it to read the file first.
+
+You remain the author of the pull request:
+
+- Read the whole diff before you open it, and be ready to explain it
+- Try the change yourself, and say what you could not test
+- Name the AI tool in the description
+- Answer the review yourself; do not paste your agent's replies unread
+
+Pull requests that ignore these rules may be closed without a review.
+
 ## Commit Messages
 
 We follow conventional commit messages:

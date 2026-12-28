@@ -25,7 +25,7 @@
 	<div class="form-control">
 		<label class="label py-1" for="cinephage-live-name">
 			<span class="label-text">
-				Account Name
+				{m.livetv_account_name()}
 				<span class="text-error">* </span>
 			</span>
 		</label>
@@ -35,11 +35,11 @@
 			class="input-bordered input input-sm"
 			value={name}
 			oninput={(e) => onNameChange(e.currentTarget.value)}
-			placeholder="e.g. Cinephage Live Sports"
+			placeholder={m.livetv_live_namePlaceholder()}
 		/>
 	</div>
 
-	<SectionHeader title="Settings" />
+	<SectionHeader title={m.common_settings()} />
 
 	<div class="form-control">
 		<label class="label py-1" for="cinephage-live-stream-limit">
@@ -65,9 +65,7 @@
 	<div class="flex items-start gap-2 rounded-lg bg-base-200 px-4 py-3 text-sm">
 		<Info class="mt-0.5 h-4 w-4 shrink-0 text-base-content/60" />
 		<span class="text-base-content/70">
-			Channels and the schedule are pulled from the Cinephage network with the instance's own
-			identity - no credentials to configure. Add the channels you want to the lineup to make them
-			playable.
+			{m.livetv_live_intro()}
 		</span>
 	</div>
 </div>

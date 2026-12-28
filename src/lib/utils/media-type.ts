@@ -10,17 +10,6 @@
 export type MediaType = 'movie' | 'tv';
 
 /**
- * Get the API path segment for a media type.
- * Routes use 'movie'/'tv', but API endpoints use 'movies'/'series'.
- *
- * @example mediaTypeApiSegment('movie')  // 'movies'
- * @example mediaTypeApiSegment('tv')     // 'series'
- */
-export function mediaTypeApiSegment(type: MediaType): 'movies' | 'series' {
-	return type === 'movie' ? 'movies' : 'series';
-}
-
-/**
  * Get the singular display label for a media type.
  *
  * @example mediaTypeLabel('movie')  // 'movie'

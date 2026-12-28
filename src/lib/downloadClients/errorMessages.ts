@@ -1,16 +1,18 @@
+import * as m from '#lib/paraglide/messages.js';
+
 /**
  * Normalize download client errors into user-friendly messages for UI surfaces.
  */
 export function toFriendlyDownloadClientError(error?: string | null): string {
 	const raw = (error ?? '').trim();
 	if (!raw) {
-		return 'Connection test failed. Please review the client settings and try again.';
+		return m.downloadClients_error_failed();
 	}
 
 	const msg = raw.toLowerCase();
 
 	if (msg.includes('validation failed')) {
-		return 'Please review the required fields and connection settings.';
+		return m.downloadClients_error_review();
 	}
 
 	if (
@@ -21,11 +23,11 @@ export function toFriendlyDownloadClientError(error?: string | null): string {
 		msg.includes('unauthorized') ||
 		msg.includes('forbidden')
 	) {
-		return 'Authentication failed. Check username/password or API key.';
+		return m.downloadClients_error_auth();
 	}
 
 	if (msg.includes('timed out') || msg.includes('timeout') || msg.includes('aborterror')) {
-		return 'Connection timed out. Verify the service is online and reachable.';
+		return m.downloadClients_error_timeout();
 	}
 
 	if (
@@ -36,11 +38,11 @@ export function toFriendlyDownloadClientError(error?: string | null): string {
 		msg.includes('ehostunreach') ||
 		msg.includes('network error')
 	) {
-		return 'Unable to reach the download client. Check host, port, SSL, and URL base.';
+		return m.downloadClients_error_unreachable();
 	}
 
 	if (msg.includes('404') || (msg.includes('not found') && msg.includes('api'))) {
-		return 'Download client API endpoint not found. Check host, port, and URL base path.';
+		return m.downloadClients_error_notFound();
 	}
 
 	if (
@@ -50,11 +52,11 @@ export function toFriendlyDownloadClientError(error?: string | null): string {
 		msg.includes('504') ||
 		msg.includes('bad gateway')
 	) {
-		return 'Download client returned a server error. Check service health and try again.';
+		return m.downloadClients_error_serverError();
 	}
 
 	if (msg.includes('download client not found')) {
-		return 'Download client no longer exists. Refresh the page and try again.';
+		return m.downloadClients_error_gone();
 	}
 
 	return raw;

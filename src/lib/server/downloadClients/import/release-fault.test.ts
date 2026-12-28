@@ -420,12 +420,16 @@ describe('listDownloadedFiles', () => {
 	});
 
 	// Root may read everything, whatever the mode says.
-	it.skipIf(process.getuid?.() === 0)('marks a file that cannot be read', async () => {
-		await chmod(await addFile('setup.exe', 'x', 3 * MB), 0o000);
-		expect(await listDownloadedFiles(dir)).toEqual([
-			{ relativePath: 'setup.exe', size: 3 * MB, isVideo: false, contradictsName: true }
-		]);
-	});
+	// Root reads everything, and Windows has no mode that forbids reading.
+	it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+		'marks a file that cannot be read',
+		async () => {
+			await chmod(await addFile('setup.exe', 'x', 3 * MB), 0o000);
+			expect(await listDownloadedFiles(dir)).toEqual([
+				{ relativePath: 'setup.exe', size: 3 * MB, isVideo: false, contradictsName: true }
+			]);
+		}
+	);
 
 	it('accepts a download that is a single file', async () => {
 		const path = await addFile('movie.mkv', 'x', MB);

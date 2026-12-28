@@ -1526,7 +1526,7 @@ describe('tracked files the scanner passes over', () => {
 			await sparseFile(join(show, 'Season 1', 'Moved.Show.S01E01.mkv'), BIG);
 			await rename(join(show, 'Season 1'), join(show, 'Season 01'));
 			await symlink(join(show, 'Season 01'), join(show, 'Season 1'), 'dir');
-			return trackSeries(rootFolderId, 'Moved Show', 'Season 1/Moved.Show.S01E01.mkv');
+			return trackSeries(rootFolderId, 'Moved Show', join('Season 1', 'Moved.Show.S01E01.mkv'));
 		}
 
 		it('is listed once after a season folder was renamed and linked', async () => {
@@ -1535,7 +1535,7 @@ describe('tracked files the scanner passes over', () => {
 
 			await diskScanService.scanRootFolder(rootFolderId);
 
-			expect(recordsOf(seriesId)).toEqual(['Season 01/Moved.Show.S01E01.mkv']);
+			expect(recordsOf(seriesId)).toEqual([join('Season 01', 'Moved.Show.S01E01.mkv')]);
 			expect(episodeState(seriesId, episodeId)).toEqual({ files: 1, hasFile: true });
 		});
 
@@ -1547,7 +1547,7 @@ describe('tracked files the scanner passes over', () => {
 				.values({
 					seriesId,
 					seasonNumber: 1,
-					relativePath: 'Season 01/Moved.Show.S01E01.mkv',
+					relativePath: join('Season 01', 'Moved.Show.S01E01.mkv'),
 					size: BIG,
 					episodeIds: [episodeId]
 				})
@@ -1555,7 +1555,7 @@ describe('tracked files the scanner passes over', () => {
 
 			await diskScanService.scanRootFolder(rootFolderId);
 
-			expect(recordsOf(seriesId)).toEqual(['Season 01/Moved.Show.S01E01.mkv']);
+			expect(recordsOf(seriesId)).toEqual([join('Season 01', 'Moved.Show.S01E01.mkv')]);
 		});
 
 		// Stands for a case-only rename on a case-insensitive mount as well: the
@@ -1612,7 +1612,7 @@ describe('tracked files the scanner passes over', () => {
 
 			await diskScanService.scanRootFolder(rootFolderId);
 
-			expect(recordsOf(seriesId)).toEqual(['Season 01/Moved.Show.S01E01.mkv']);
+			expect(recordsOf(seriesId)).toEqual([join('Season 01', 'Moved.Show.S01E01.mkv')]);
 		});
 
 		// Records are handled in the order of their movie ids: one passed-over

@@ -3,12 +3,12 @@
  *
  * A track muxed into the video was timed against that exact video, so a
  * subtitle made from it needs no sync. Text tracks (SRT, ASS, WebVTT,
- * mov_text) are copied by ffmpeg; image tracks (Blu-ray PGS, DVD VobSub) are
+ * mov_text) are copied as they are; image tracks (Blu-ray PGS, DVD VobSub) are
  * decoded here and read with Tesseract.
  */
 
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -21,6 +21,7 @@ import { parseSubtitleToCues } from '../sync/parsers.js';
 import { videoReadTimeoutMs, withVideoRead } from '../video-reads.js';
 import { listEmbeddedSubtitleTracks, type EmbeddedSubtitleTrack } from '../sync/embedded-tracks.js';
 import { bitmapToPgm, decodePgs, type PgsCue } from './pgs.js';
+import { EXTRACTION_TIMEOUT_MS, TrackReads, trackFormat } from './track-reads.js';
 import { decodeVobsub, parseHexDump, parseIdxHeight, parseIdxPalette } from './vobsub.js';
 import {
 	cleanOcrText,
@@ -32,13 +33,9 @@ import {
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 const execFileAsync = promisify(execFile);
 
-const EXTRACTION_TIMEOUT_MS = 600_000;
-const EXTRACTION_MAX_BUFFER = 64 * 1024 * 1024;
 /** ffprobe hex-dumps every DVD subtitle packet: about 20 kB of JSON per cue. */
 const VOBSUB_PROBE_MAX_BUFFER = 256 * 1024 * 1024;
 
-/** Codecs ffmpeg can copy (ASS) or convert (the rest) to a text subtitle. */
-const ASS_CODECS = new Set(['ass', 'ssa']);
 /** Image codecs this module can read. DVB subtitles are not decoded. */
 const OCR_CODECS = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle']);
 
@@ -48,7 +45,7 @@ const MIN_FULL_TRACK_CUES = 30;
 const MIN_FULL_TRACK_CUES_PER_MINUTE = 1.5;
 /** OCR that reads text from fewer cues than this share has failed. */
 const MIN_OCR_TEXT_SHARE = 0.8;
-/** Each extraction reads the whole file: try at most this many tracks. */
+/** An extraction may read the whole file: try at most this many tracks. */
 const MAX_TRACK_ATTEMPTS = 2;
 
 export interface EmbeddedExtractOptions {
@@ -56,6 +53,11 @@ export interface EmbeddedExtractOptions {
 	allowText: boolean;
 	/** Read image tracks (PGS, VobSub) with OCR */
 	allowImage: boolean;
+	/**
+	 * The search this extraction is part of: every requirement it will ask the
+	 * same video for, and the tracks already read for it.
+	 */
+	search?: { requirements: SubtitleRequirement[]; reads: TrackReads };
 }
 
 export interface EmbeddedExtraction {
@@ -121,13 +123,20 @@ export async function extractEmbeddedSubtitle(
 		if (!probe) return null;
 		const duration = Number(probe.format?.duration);
 		const durationSeconds = Number.isFinite(duration) && duration > 0 ? duration : null;
-		const candidates = candidateTracks(listEmbeddedSubtitleTracks(probe), requirement, opts);
+		const tracks = listEmbeddedSubtitleTracks(probe);
+		const candidates = candidateTracks(tracks, requirement, opts);
+		// What the other requirements will ask for first.
+		const others = (opts.search?.requirements ?? []).flatMap((other) =>
+			candidateTracks(tracks, other, opts).slice(0, 1)
+		);
+		const reads = opts.search?.reads ?? new TrackReads();
+		const read = (track: EmbeddedSubtitleTrack) => reads.read(videoPath, track, others);
 
 		for (const track of candidates.slice(0, MAX_TRACK_ATTEMPTS)) {
 			const extraction =
 				track.kind === 'text'
-					? await extractTextTrack(videoPath, track)
-					: await extractImageTrack(videoPath, track);
+					? await extractTextTrack(track, read)
+					: await extractImageTrack(videoPath, track, read);
 			if (!extraction) continue;
 			const minCues = minimumCues(track.forced, durationSeconds);
 			if (extraction.cueCount >= minCues) return extraction;
@@ -145,44 +154,22 @@ export async function extractEmbeddedSubtitle(
 	return null;
 }
 
-/** An ffmpeg run over the whole of `videoPath`, in turn with the other whole-video reads. */
-function runFfmpeg(videoPath: string, args: string[]): Promise<Buffer> {
-	const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
-	return withVideoRead(async () => {
-		const { stdout } = await execFileAsync(
-			ffmpegPath,
-			['-v', 'error', '-nostdin', '-i', videoPath, ...args],
-			{
-				timeout: await videoReadTimeoutMs(videoPath, EXTRACTION_TIMEOUT_MS),
-				maxBuffer: EXTRACTION_MAX_BUFFER,
-				encoding: 'buffer'
-			}
-		);
-		return stdout;
-	});
-}
+type ReadTrack = (track: EmbeddedSubtitleTrack) => Promise<Buffer>;
 
 async function extractTextTrack(
-	videoPath: string,
-	track: EmbeddedSubtitleTrack
+	track: EmbeddedSubtitleTrack,
+	read: ReadTrack
 ): Promise<EmbeddedExtraction | null> {
-	const format = ASS_CODECS.has(track.codec) ? 'ass' : 'srt';
-	const content = await runFfmpeg(videoPath, [
-		'-map',
-		`0:${track.index}`,
-		'-c:s',
-		format === 'ass' ? 'copy' : 'srt',
-		'-f',
-		format,
-		'pipe:1'
-	]);
+	const format = trackFormat(track) === 'ass' ? 'ass' : 'srt';
+	const content = await read(track);
 	const cueCount = parseSubtitleToCues(content.toString('utf8'), format).length;
 	return { content, format, track, method: 'copy', cueCount };
 }
 
 async function extractImageTrack(
 	videoPath: string,
-	track: EmbeddedSubtitleTrack
+	track: EmbeddedSubtitleTrack,
+	readTrack: ReadTrack
 ): Promise<EmbeddedExtraction | null> {
 	const ocrLanguage = tesseractLanguageFor(track.language);
 	if (!ocrLanguage || !(await getInstalledTesseractLanguages()).has(ocrLanguage)) {
@@ -198,7 +185,7 @@ async function extractImageTrack(
 		const cues =
 			track.codec === 'dvd_subtitle'
 				? await readVobsubCues(videoPath, track)
-				: await readPgsCues(videoPath, track, workDir);
+				: decodePgs(await readTrack(track));
 		if (cues.length === 0) return null;
 
 		// One image at a time: a film has a thousand cues, each a few hundred kB as PGM.
@@ -235,17 +222,6 @@ async function extractImageTrack(
 	} finally {
 		await rm(workDir, { recursive: true, force: true });
 	}
-}
-
-/** A PGS track copied out as a .sup stream: ffmpeg reads the whole video for it. */
-async function readPgsCues(
-	videoPath: string,
-	track: EmbeddedSubtitleTrack,
-	workDir: string
-): Promise<PgsCue[]> {
-	const supPath = join(workDir, 'track.sup');
-	await runFfmpeg(videoPath, ['-map', `0:${track.index}`, '-c:s', 'copy', '-f', 'sup', supPath]);
-	return decodePgs(await readFile(supPath));
 }
 
 /** A DVD track's packets and idx header, as ffprobe hex dumps. */

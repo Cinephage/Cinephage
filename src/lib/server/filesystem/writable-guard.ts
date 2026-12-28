@@ -56,14 +56,6 @@ export async function checkDestinationWritable(targetPath: string): Promise<Writ
 	return { writable: true };
 }
 
-/** Throw when `targetPath` is not writable. */
-export async function assertDestinationWritable(targetPath: string): Promise<void> {
-	const check = await checkDestinationWritable(targetPath);
-	if (!check.writable) {
-		throw new Error(check.reason ?? 'Destination is not writable');
-	}
-}
-
 /** Check by root folder id (skips path matching when the id is known). */
 export async function isRootFolderWritable(rootFolderId: string): Promise<boolean> {
 	const [root] = await db

@@ -24,7 +24,7 @@
 	}: Props = $props();
 
 	const flaresolverrHint = $derived(
-		jackettManaged ? ' If FlareSolverr is involved, click Test to reset.' : ''
+		jackettManaged ? ` ${m.settings_indexers_flaresolverrHint()}` : ''
 	);
 
 	const hasFailures = $derived(consecutiveFailures > 0);
