@@ -1,10 +1,10 @@
 /**
- * A transfer the debrid provider gives up on is blocklisted, as a download a
- * torrent or usenet client gives up on is. Real poll service, download monitor
- * and blocklist service on a test database; only the provider adapter and the
- * search for another release are stubbed.
+ * A transfer the debrid provider gives up on because of the release is
+ * blocklisted, as a download a torrent or usenet client gives up on is. Real
+ * poll service, download monitor and blocklist service on a test database; the
+ * provider and the search for another release are stubbed.
  */
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper.js';
 import * as schema from '#lib/server/db/schema.js';
 
@@ -15,7 +15,24 @@ const searchOnAdd = vi.hoisted(() => ({
 	searchForMovie: vi.fn(),
 	searchBulkEpisodes: vi.fn()
 }));
+const logged = vi.hoisted(() => {
+	const log = {
+		trace: vi.fn(),
+		debug: vi.fn(),
+		info: vi.fn(),
+		warn: vi.fn(),
+		error: vi.fn(),
+		fatal: vi.fn(),
+		child: () => log
+	};
+	return log;
+});
 
+vi.mock('#lib/logging/index.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/logging/index.js')>()),
+	logger: logged,
+	createChildLogger: () => logged
+}));
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
 		return testDb.db;
@@ -41,6 +58,9 @@ vi.mock('#lib/server/music/MusicAutoSearch.js', async (importOriginal) => ({
 }));
 
 const { DebridPollService } = await import('./DebridPollService.js');
+const { unhandledRejectionsDuring } = await import('../../../../test/unhandled-rejections.js');
+const { createDebridAdapter } = await import('./debrid-adapter.js');
+const { blocklistService } = await import('#lib/server/blocklist/BlocklistService.js');
 const { getDownloadMonitor } = await import('../monitoring/DownloadMonitorService.js');
 // Loaded on demand by the monitor; loaded here so its cost is not timed as a test's
 await import('#lib/server/library/searchOnAdd/index.js');
@@ -63,6 +83,7 @@ const terminalItem = {
 	providerItemId: 'provider-1',
 	readiness: 'terminal',
 	terminalReason: REASON,
+	releaseFault: true,
 	files: []
 };
 const terminal = () => adapter.inspect.mockResolvedValue(terminalItem);
@@ -130,6 +151,51 @@ function addShow() {
 	}
 }
 
+/** The provider's HTTP answer to the status request; nothing leaves the test. */
+const ANSWERS = {
+	realdebrid: (status: string | number) => ({ id: 'provider-1', status, files: [], links: [] }),
+	alldebrid: (statusCode: string | number, status?: string) => ({
+		status: 'success',
+		data: { magnets: [{ id: 'provider-1', filename: 'Example', statusCode, status }] }
+	}),
+	premiumize: (status: string | number) => ({
+		status: 'success',
+		transfers: [{ id: 'provider-1', status }]
+	}),
+	debridlink: (error: string | number, errorString?: string) => ({
+		success: true,
+		value: [{ id: 'provider-1', error, errorString, files: [] }]
+	})
+};
+
+/** Polls a film's transfer that the real adapter finds in this state. */
+async function pollProvider(provider: keyof typeof ANSWERS, state: string | number, text?: string) {
+	addMovie();
+	addRow({ movieId: 'mo' });
+	const body = JSON.stringify(ANSWERS[provider](state, text));
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => new Response(body))
+	);
+	clients.select.mockResolvedValue({
+		client: { id: 'client-1', name: 'Debrid' },
+		adapter: createDebridAdapter(provider, {
+			storedClientId: 'client-1',
+			tokenLoader: async () => 'token'
+		})
+	});
+
+	await poll();
+
+	expect(queueRow().status).toBe('failed');
+}
+
+const setBlocklistHours = (value: string) =>
+	testDb.db
+		.insert(schema.monitoringSettings)
+		.values({ key: 'stalled_download_blocklist_hours', value })
+		.run();
+
 beforeEach(() => {
 	clearTestDb(testDb);
 	// Not among the tables clearTestDb() empties
@@ -150,6 +216,7 @@ beforeEach(() => {
 		.run();
 });
 
+afterEach(() => vi.unstubAllGlobals());
 afterAll(() => destroyTestDb(testDb));
 
 describe('debrid transfer the provider gave up on', () => {
@@ -240,12 +307,6 @@ describe('debrid transfer the provider gave up on', () => {
 		expect(entries()).toHaveLength(1);
 		expect(searchOnAdd.searchForMovie).not.toHaveBeenCalled();
 	});
-
-	const setBlocklistHours = (value: string) =>
-		testDb.db
-			.insert(schema.monitoringSettings)
-			.values({ key: 'stalled_download_blocklist_hours', value })
-			.run();
 
 	it('lets the entry expire after the hours of the blocklist setting', async () => {
 		setBlocklistHours('5');
@@ -366,6 +427,397 @@ describe('debrid transfer the provider gave up on', () => {
 		await poll(new DebridPollService());
 
 		expect(entries()).toEqual([]);
+	});
+});
+
+describe('cause of a terminal state, read by the real adapters', () => {
+	it.each([
+		['realdebrid', 'magnet_error', undefined],
+		['realdebrid', 'virus', undefined],
+		['realdebrid', 'dead', undefined],
+		['alldebrid', 7, 'Not downloaded in 20 min.'],
+		['alldebrid', 10, 'Download took more than 72h.'],
+		['alldebrid', 15, 'File not available - no peer'],
+		['alldebrid', 15, undefined]
+	] as const)('blocklists a release that %s blames: %s %s', async (provider, state, text) => {
+		await pollProvider(provider, state, text);
+
+		expect(entries()).toMatchObject([{ movieId: 'mo', reason: 'download_failed' }]);
+		expect(searchOnAdd.searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['realdebrid', 'error', undefined],
+		['alldebrid', 5, 'Upload fail.'],
+		['alldebrid', 6, 'Internal error on unpacking.'],
+		['alldebrid', 8, 'File too big.'],
+		['alldebrid', 9, 'Internal error.'],
+		['alldebrid', 11, 'Deleted on the hoster website'],
+		['alldebrid', 12, 'Proccessing failed'],
+		['alldebrid', 13, 'Proccessing failed'],
+		['alldebrid', 14, 'Error while contacting tracker'],
+		// Not a documented code
+		['alldebrid', 16, 'Example state'],
+		['alldebrid', 99, 'Example state'],
+		['premiumize', 'error', undefined],
+		['debridlink', 3, 'Example error']
+	] as const)('only fails the item when %s reports: %s %s', async (provider, state, text) => {
+		await pollProvider(provider, state, text);
+
+		expect(entries()).toEqual([]);
+		expect(searchOnAdd.searchForMovie).not.toHaveBeenCalled();
+	});
+});
+
+describe('entry that is there before the provider gives up', () => {
+	const RELEASE = { title: 'Example.Release.1080p', infoHash: HASH };
+	const HOUR = 60 * 60_000;
+
+	/** The transfer fails after `during` ran, as if that happened meanwhile. */
+	async function pollWhile(during: () => void) {
+		adapter.inspect.mockImplementation(async () => {
+			during();
+			return terminalItem;
+		});
+		await poll();
+		expect(queueRow().status).toBe('failed');
+	}
+
+	it.each([
+		['film', { movieId: 'mo' }, { movieId: 'mo' }],
+		['series', { seriesId: 'se', episodeIds: ['e1'], seasonNumber: 1 }, { seriesId: 'se' }],
+		['album', { mediaItemId: 'mi' }, { albumId: 'al' }]
+	])('keeps the permanent entry a person made for the %s', async (_kind, row, owner) => {
+		addMovie();
+		addShow();
+		addAlbum();
+		addRow(row);
+		let made: ReturnType<typeof entries> = [];
+
+		await pollWhile(() => {
+			blocklistService.addToBlocklist(RELEASE, { ...owner, reason: 'manual', message: 'By hand' });
+			made = entries();
+		});
+
+		expect(made).toMatchObject([{ reason: 'manual', message: 'By hand', expiresAt: null }]);
+		expect(entries()).toEqual(made);
+	});
+
+	it.each(['manual', 'import_failed', 'bad_release'] as const)(
+		'keeps a %s entry that ends sooner and searches for another release',
+		async (reason) => {
+			addMovie();
+			addRow({ movieId: 'mo' });
+			blocklistService.addToBlocklist(RELEASE, {
+				movieId: 'mo',
+				reason,
+				expiresInHours: 1
+			});
+			const made = entries();
+
+			await pollWhile(() => {});
+
+			expect(entries()).toEqual(made);
+			expect(searchOnAdd.searchForMovie).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it('finds the entry a person made among many newer ones', async () => {
+		addMovie();
+		addRow({ movieId: 'mo' });
+		testDb.db
+			.insert(schema.blocklist)
+			.values([
+				...Array.from({ length: 120 }, (_, i) => ({
+					title: `Example.Other.${i}`,
+					movieId: 'mo',
+					reason: 'manual'
+				})),
+				{ ...RELEASE, movieId: 'mo', reason: 'manual', createdAt: '2020-01-01T00:00:00.000Z' }
+			])
+			.run();
+
+		await pollWhile(() => {});
+
+		expect(entries().filter((entry) => entry.infoHash === HASH)).toMatchObject([
+			{ reason: 'manual', expiresAt: null }
+		]);
+	});
+
+	function addIndexers() {
+		testDb.db
+			.insert(schema.indexers)
+			.values(
+				['i1', 'i2'].map((id) => ({
+					id,
+					name: `Example Indexer ${id}`,
+					definitionId: 'x',
+					baseUrl: 'http://x.invalid'
+				}))
+			)
+			.onConflictDoNothing()
+			.run();
+	}
+
+	it.each([
+		['the same indexer', 'i1', 'i1'],
+		['every indexer', 'i1', undefined],
+		['an indexer the row does not name', null, 'i2']
+	])(
+		'without a hash, keeps the entry a person made for %s',
+		async (_what, rowIndexer, indexerId) => {
+			addMovie();
+			addIndexers();
+			addRow({ movieId: 'mo', infoHash: null, indexerId: rowIndexer });
+			blocklistService.addToBlocklist(
+				{ title: RELEASE.title, indexerId },
+				{ movieId: 'mo', reason: 'manual' }
+			);
+			const made = entries();
+
+			await pollWhile(() => {});
+
+			expect(entries()).toEqual(made);
+		}
+	);
+
+	it('keeps an earlier automatic entry that was made permanent', async () => {
+		addMovie();
+		addRow({ movieId: 'mo' });
+		const id = blocklistService.addToBlocklist(RELEASE, {
+			movieId: 'mo',
+			reason: 'download_failed',
+			expiresInHours: 72
+		});
+		await blocklistService.updateExpiry(id, null);
+		const made = entries();
+
+		await pollWhile(() => {});
+
+		expect(entries()).toEqual(made);
+	});
+
+	it.each([
+		['keeps', 'ends later', 100, 100],
+		['renews', 'ends sooner', 1, 72]
+	])(
+		'%s the entry of an earlier failed download that %s than a new one',
+		async (_verb, _when, hours, expected) => {
+			addMovie();
+			addRow({ movieId: 'mo' });
+			blocklistService.addToBlocklist(RELEASE, {
+				movieId: 'mo',
+				reason: 'download_failed',
+				expiresInHours: hours
+			});
+
+			await pollWhile(() => {});
+
+			expect(entries()).toHaveLength(1);
+			const hoursLeft = (Date.parse(entries()[0].expiresAt!) - Date.now()) / HOUR;
+			expect(hoursLeft).toBeGreaterThan(expected - 0.1);
+			expect(hoursLeft).toBeLessThanOrEqual(expected);
+		}
+	);
+
+	/** An entry from an earlier failed download that ends before a new one would. */
+	const earlierFailure = (id: string, values: Partial<typeof schema.blocklist.$inferInsert>) =>
+		testDb.db
+			.insert(schema.blocklist)
+			.values({
+				...RELEASE,
+				id,
+				sourceTitle: RELEASE.title,
+				movieId: 'mo',
+				reason: 'download_failed',
+				message: 'Earlier failure',
+				expiresAt: new Date(Date.now() + 40 * HOUR).toISOString(),
+				...values
+			})
+			.run();
+
+	const hoursLeft = (entry: { expiresAt: string | null }) =>
+		(Date.parse(entry.expiresAt!) - Date.now()) / HOUR;
+
+	it.each([
+		['another indexer', 'i2'],
+		['every indexer', null]
+	])(
+		'moves only the end of an earlier failed download blocklisted for %s',
+		async (_what, indexerId) => {
+			addMovie();
+			addIndexers();
+			addRow({ movieId: 'mo', indexerId: 'i1' });
+			earlierFailure('old', { indexerId });
+
+			await pollWhile(() => {});
+
+			expect(entries()).toMatchObject([{ id: 'old', indexerId, message: 'Earlier failure' }]);
+			expect(entries()).toHaveLength(1);
+			expect(hoursLeft(entries()[0])).toBeGreaterThan(71.9);
+			await expect(
+				blocklistService.isBlocklisted({ ...RELEASE, indexerId: 'i2' }, { movieId: 'mo' })
+			).resolves.toMatchObject({ blocked: true });
+		}
+	);
+
+	it('keeps an earlier failed download when the indexer of the row was deleted', async () => {
+		addMovie();
+		addIndexers();
+		addRow({ movieId: 'mo', indexerId: 'i1' });
+		earlierFailure('old', { indexerId: 'i1' });
+
+		await pollWhile(() => testDb.db.delete(schema.indexers).run());
+
+		expect(entries()).toMatchObject([{ id: 'old', indexerId: null }]);
+		expect(hoursLeft(entries()[0])).toBeGreaterThan(71.9);
+		expect(searchOnAdd.searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('moves the end of every earlier failed download of the release', async () => {
+		addMovie();
+		addIndexers();
+		addRow({ movieId: 'mo' });
+		earlierFailure('old-1', { indexerId: 'i1' });
+		earlierFailure('old-2', { indexerId: 'i2' });
+
+		await pollWhile(() => {});
+
+		expect(entries()).toHaveLength(2);
+		for (const entry of entries()) expect(hoursLeft(entry)).toBeGreaterThan(71.9);
+	});
+
+	it('only fails the item and logs a warning when an end cannot be moved', async () => {
+		addMovie();
+		addIndexers();
+		addRow({ movieId: 'mo' });
+		earlierFailure('old-1', { indexerId: 'i1' });
+		earlierFailure('old-2', { indexerId: 'i2' });
+		const made = entries();
+		// A plain function: a vitest spy would handle a rejection nobody awaits
+		blocklistService.updateExpiry = async () => {
+			throw new Error('database is locked');
+		};
+
+		try {
+			await expect(unhandledRejectionsDuring(() => pollWhile(() => {}))).resolves.toEqual([]);
+		} finally {
+			Reflect.deleteProperty(blocklistService, 'updateExpiry');
+		}
+
+		expect(entries()).toEqual(made);
+		expect(logged.warn).toHaveBeenCalledWith(
+			expect.objectContaining({ error: 'database is locked' }),
+			expect.any(String)
+		);
+		expect(searchOnAdd.searchForMovie).not.toHaveBeenCalled();
+	});
+
+	it('leaves an earlier failed download as it is next to an entry a person made', async () => {
+		addMovie();
+		addIndexers();
+		addRow({ movieId: 'mo' });
+		earlierFailure('old', { indexerId: 'i1' });
+		earlierFailure('hand', { indexerId: 'i2', reason: 'manual' });
+		const made = entries();
+
+		await pollWhile(() => {});
+
+		expect(entries()).toEqual(made);
+	});
+
+	it('replaces an entry a person made once it has expired', async () => {
+		addMovie();
+		addRow({ movieId: 'mo' });
+		testDb.db
+			.insert(schema.blocklist)
+			.values({
+				...RELEASE,
+				movieId: 'mo',
+				reason: 'manual',
+				expiresAt: new Date(Date.now() - HOUR).toISOString()
+			})
+			.run();
+
+		await pollWhile(() => {});
+
+		expect(entries()).toMatchObject([{ reason: 'download_failed', message: MESSAGE }]);
+	});
+
+	it('blocklists for good over the entry of an earlier failed download', async () => {
+		setBlocklistHours('0');
+		addMovie();
+		addRow({ movieId: 'mo' });
+		blocklistService.addToBlocklist(RELEASE, {
+			movieId: 'mo',
+			reason: 'download_failed',
+			expiresInHours: 1000
+		});
+
+		await pollWhile(() => {});
+
+		expect(entries()).toMatchObject([{ reason: 'download_failed', expiresAt: null }]);
+	});
+
+	const FILM = { movieId: 'mo' };
+	it.each([
+		['another film', FILM, FILM, { ...RELEASE, movieId: 'other' }],
+		[
+			'a film instead of the series',
+			{ seriesId: 'se' },
+			{ seriesId: 'se' },
+			{ ...RELEASE, ...FILM }
+		],
+		[
+			'a film instead of the album',
+			{ mediaItemId: 'mi' },
+			{ albumId: 'al' },
+			{ ...RELEASE, ...FILM }
+		],
+		['another release', FILM, FILM, { ...RELEASE, ...FILM, title: 'Example.Other.1080p' }],
+		[
+			'the same name with another hash',
+			FILM,
+			FILM,
+			{ ...RELEASE, ...FILM, infoHash: 'f'.repeat(40) }
+		]
+	])('blocklists next to an entry a person made for %s', async (_what, row, owner, entry) => {
+		addMovie();
+		addShow();
+		addAlbum();
+		testDb.db
+			.insert(schema.movies)
+			.values({ id: 'other', tmdbId: 9, title: 'Other Movie', path: 'Other Movie' })
+			.run();
+		addRow(row);
+		testDb.db
+			.insert(schema.blocklist)
+			.values({ ...entry, reason: 'manual' })
+			.run();
+
+		await pollWhile(() => {});
+
+		expect(entries()).toMatchObject([
+			{ ...entry, reason: 'manual' },
+			{ ...RELEASE, ...owner, reason: 'download_failed' }
+		]);
+	});
+
+	it('without a hash, blocklists next to an entry a person made for another indexer', async () => {
+		addMovie();
+		addIndexers();
+		addRow({ movieId: 'mo', infoHash: null, indexerId: 'i1' });
+		blocklistService.addToBlocklist(
+			{ title: RELEASE.title, indexerId: 'i2' },
+			{ movieId: 'mo', reason: 'manual' }
+		);
+
+		await pollWhile(() => {});
+
+		expect(entries()).toMatchObject([
+			{ indexerId: 'i2', reason: 'manual' },
+			{ indexerId: 'i1', reason: 'download_failed' }
+		]);
 	});
 });
 

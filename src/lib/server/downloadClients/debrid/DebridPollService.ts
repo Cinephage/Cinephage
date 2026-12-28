@@ -184,12 +184,13 @@ export class DebridPollService implements BackgroundService {
 		}
 
 		switch (providerItem.readiness) {
-			case 'terminal':
-				await this.failRelease(
-					current,
-					`Provider item is in a terminal state: ${providerItem.terminalReason ?? 'unknown'}`
-				);
+			case 'terminal': {
+				const message = `Provider item is in a terminal state: ${providerItem.terminalReason ?? 'unknown'}`;
+				// Trouble at the provider, or a state that names no cause, says nothing about the release
+				if (providerItem.releaseFault) await this.failRelease(current, message);
+				else await this.fail(current.id, message);
 				return;
+			}
 			case 'awaiting_selection':
 				await this.retry(current.id, row.status, 'Provider item awaiting selection');
 				return;
@@ -619,7 +620,7 @@ export class DebridPollService implements BackgroundService {
 	}
 
 	/**
-	 * The provider has given up on the transfer: the release is at fault. As
+	 * The provider has given up on the transfer and blames the release. As
 	 * after a failed client download, it is blocklisted, and an automatic grab
 	 * is searched for again.
 	 */
@@ -632,25 +633,28 @@ export class DebridPollService implements BackgroundService {
 		if (!(await monitor.getQueueItem(row.id))) return;
 		try {
 			const blocklistHours = await monitor.getStalledBlocklistHours();
-			blocklistService.addToBlocklist(
-				{
-					title: row.title,
-					infoHash: row.infoHash ?? undefined,
-					indexerId: row.indexerId ?? undefined,
-					quality: row.quality ?? undefined,
-					size: row.size ?? undefined,
-					protocol: row.protocol
-				},
-				{
-					movieId: row.movieId ?? undefined,
-					seriesId: row.seriesId ?? undefined,
-					episodeIds: row.episodeIds ?? undefined,
-					albumId: albumIdOfMediaItem(row.mediaItemId),
-					reason: 'download_failed',
-					message: redactDebridDiagnostic(message),
-					expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
-				}
-			);
+			const albumId = albumIdOfMediaItem(row.mediaItemId);
+			if (!(await this.keepExistingEntries(row, albumId, blocklistHours))) {
+				blocklistService.addToBlocklist(
+					{
+						title: row.title,
+						infoHash: row.infoHash ?? undefined,
+						indexerId: row.indexerId ?? undefined,
+						quality: row.quality ?? undefined,
+						size: row.size ?? undefined,
+						protocol: row.protocol
+					},
+					{
+						movieId: row.movieId ?? undefined,
+						seriesId: row.seriesId ?? undefined,
+						episodeIds: row.episodeIds ?? undefined,
+						albumId,
+						reason: 'download_failed',
+						message: redactDebridDiagnostic(message),
+						expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
+					}
+				);
+			}
 		} catch (error) {
 			logger.warn(
 				{ queueItemId: row.id, error: debridErrorMessage(error, 'Blocklisting failed') },
@@ -661,6 +665,47 @@ export class DebridPollService implements BackgroundService {
 
 		// Without the entry a search would only find the same release again
 		if (row.isAutomatic) void monitor.researchAfterFailure(row, { manual: false });
+	}
+
+	/**
+	 * An active entry that is already there for this release stays, with its
+	 * reason, message and indexer: addToBlocklist() would delete it, and the
+	 * indexer of the row may be another one or gone. Only the end is moved, and
+	 * only when every such entry is of a failed download that ends sooner than a
+	 * new one would. Title, hash and indexer are compared the way addToBlocklist()
+	 * finds what it replaces. Returns false when there is no such entry.
+	 */
+	private async keepExistingEntries(
+		row: QueueRow,
+		albumId: string | undefined,
+		blocklistHours: number
+	): Promise<boolean> {
+		const hours = blocklistHours > 0 ? blocklistHours : null;
+		const newEnd = hours ? Date.now() + hours * 60 * 60_000 : Infinity;
+		const active = await blocklistService.getBlocklist({
+			movieId: row.movieId ?? undefined,
+			seriesId: row.seriesId ?? undefined,
+			albumId,
+			activeOnly: true,
+			limit: Number.MAX_SAFE_INTEGER
+		});
+		const matching = active.filter(
+			(entry) =>
+				entry.title === row.title &&
+				(row.infoHash
+					? entry.infoHash === row.infoHash
+					: !row.indexerId || !entry.indexerId || entry.indexerId === row.indexerId)
+		);
+		const allEndSooner = matching.every(
+			(entry) =>
+				entry.reason === 'download_failed' &&
+				entry.expiresAt &&
+				Date.parse(entry.expiresAt) < newEnd
+		);
+		if (allEndSooner) {
+			for (const entry of matching) await blocklistService.updateExpiry(entry.id, hours);
+		}
+		return matching.length > 0;
 	}
 }
 

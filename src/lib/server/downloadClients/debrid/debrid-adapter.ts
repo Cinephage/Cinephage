@@ -60,6 +60,8 @@ export interface ProviderItem {
 	progressPercent?: number;
 	files: ProviderFile[];
 	terminalReason?: string;
+	/** Terminal, and the provider's state blames the release. Unset when it does not say. */
+	releaseFault?: boolean;
 }
 export interface EphemeralLink {
 	url: string;
@@ -384,6 +386,8 @@ const RD_PENDING = new Set([
 	'uploading'
 ]);
 const RD_TERMINAL = new Set(['magnet_error', 'error', 'virus', 'dead']);
+/** The magnet is invalid, the files are infected, nobody seeds. 'error' does not say what went wrong. */
+const RD_RELEASE_FAULT = new Set(['magnet_error', 'virus', 'dead']);
 const RD_STATES = new Set(['waiting_files_selection', 'downloaded', ...RD_PENDING, ...RD_TERMINAL]);
 
 interface RdInfo {
@@ -642,6 +646,7 @@ class RealDebrid extends BaseAdapter implements RealDebridAdapter {
 			...(typeof raw.progress === 'number' && Number.isFinite(raw.progress)
 				? { progressPercent: raw.progress }
 				: {}),
+			...(RD_RELEASE_FAULT.has(raw.status) ? { releaseFault: true } : {}),
 			...(readiness === 'terminal' ? { terminalReason: 'Provider reported a terminal state.' } : {})
 		};
 	}
@@ -1150,6 +1155,17 @@ const AD_TERMINAL_SUBMIT_ERRORS = new Set([
 	'MAGNET_UPLOAD_FAILED'
 ]);
 
+/**
+ * The documented status codes that blame the release: not downloaded within 20
+ * minutes (7) or 72 hours (10), no peers (15). The other codes from 5 up are
+ * trouble at the provider (upload, unpacking, processing, an internal error,
+ * the tracker not reached), its size limit (8), or not documented. Files
+ * deleted at the hoster (11) does not count either: they had been there, and a
+ * new grab of a release takes up the item of an earlier one with the same hash,
+ * so the code can be about a copy that had been complete.
+ */
+const AD_RELEASE_FAULT = new Set([7, 10, 15]);
+
 interface AdFileLeaf {
 	id: string;
 	path: string;
@@ -1352,6 +1368,7 @@ class AllDebrid extends BaseAdapter implements DebridAdapter {
 			providerState: typeof magnet.status === 'string' ? magnet.status : String(statusCode),
 			readiness,
 			files: normalized,
+			...(AD_RELEASE_FAULT.has(statusCode) ? { releaseFault: true } : {}),
 			...(readiness === 'terminal' ? { terminalReason: 'Provider reported a terminal state.' } : {})
 		};
 	}
