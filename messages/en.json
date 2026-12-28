@@ -5692,6 +5692,7 @@
 	"settings_playback_transcodeAccelerationAuto": "Auto (graphics card when one works, else software)",
 	"settings_playback_transcodeAccelerationNvenc": "NVIDIA (NVENC)",
 	"settings_playback_transcodeAccelerationVaapi": "Intel or AMD (VA-API)",
+	"settings_playback_transcodeAccelerationQsv": "Intel (Quick Sync)",
 	"settings_playback_transcodeAccelerationOff": "Software only (libx264)",
 	"settings_playback_transcodeAccelerationHint": "A tiny test encode checks the graphics card; when none works, or it cannot convert a file, the processor does it (libx264).",
 	"settings_playback_hardwareSection": "Hardware acceleration",
