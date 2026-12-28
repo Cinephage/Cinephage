@@ -118,13 +118,17 @@
 		<input
 			type="text"
 			class="grow bg-transparent outline-none"
-			placeholder={mediaType === 'movie' ? 'Search movies...' : 'Search TV shows...'}
+			placeholder={mediaType === 'movie' ? m.library_search_movies() : m.library_search_shows()}
 			value={query}
 			oninput={(e) => onInput(e.currentTarget.value)}
 			onkeydown={handleKeydown}
 		/>
 		{#if query}
-			<button class="btn btn-circle btn-ghost btn-xs" onclick={clear} aria-label="Clear search">
+			<button
+				class="btn btn-circle btn-ghost btn-xs"
+				onclick={clear}
+				aria-label={m.discover_clearSearch()}
+			>
 				<X class="h-3 w-3" />
 			</button>
 		{/if}

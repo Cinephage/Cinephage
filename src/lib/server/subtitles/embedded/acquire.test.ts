@@ -25,6 +25,7 @@ vi.mock('../services/SubtitleDownloadService.js', () => ({
 vi.mock('../subtitle-search-state.js', () => ({ resetSearchFailure }));
 
 const { extractMissingFromEmbeddedTracks, resetEmbeddedAttempts } = await import('./acquire.js');
+const { TrackReads } = await import('./track-reads.js');
 
 const fr: SubtitleRequirement = { tag: 'fr', variant: 'regular', accessibility: 'any' };
 const en: SubtitleRequirement = { tag: 'en', variant: 'regular', accessibility: 'any' };
@@ -59,8 +60,12 @@ describe('extractMissingFromEmbeddedTracks', () => {
 		expect(out.remaining).toEqual([en]);
 		expect(extractForEpisode).toHaveBeenCalledWith('ep1', fr, {
 			allowText: true,
-			allowImage: false
+			allowImage: false,
+			search: { requirements: [fr, en], reads: expect.any(TrackReads) }
 		});
+		// The same reads serve every language: the video is not read once for each.
+		const searches = extractForEpisode.mock.calls.map(([, , opts]) => opts.search.reads);
+		expect(new Set(searches).size).toBe(1);
 		expect(resetSearchFailure).toHaveBeenCalledWith('episode', 'ep1', expect.any(String));
 	});
 

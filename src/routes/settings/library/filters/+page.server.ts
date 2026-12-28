@@ -6,6 +6,7 @@ import type { PageServerLoad } from './$types';
 import type { GlobalTmdbFilters } from '#lib/types/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { TMDB } from '#lib/config/constants.js';
+import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 
 // TMDB content-filter settings (genre exclusions etc.), not disk scanning - 'system' fits better than 'scans'.
 const logger = createChildLogger({ module: 'LibraryFiltersSettingsPage', logDomain: 'system' });
@@ -39,6 +40,7 @@ export const load: PageServerLoad = async () => {
 
 	// Check if TMDB is configured
 	const tmdbConfigured = await tmdb.isConfigured();
+	const languageSettings = await getLanguageSettingsService().get();
 
 	// Fetch Genres (only if TMDB is configured)
 	let genres: { id: number; name: string }[] = [];
@@ -69,6 +71,7 @@ export const load: PageServerLoad = async () => {
 	return {
 		filters: currentFilters,
 		genres,
-		tmdbConfigured
+		tmdbConfigured,
+		discoverOriginalFilter: languageSettings.discoverOriginalFilter ?? null
 	};
 };

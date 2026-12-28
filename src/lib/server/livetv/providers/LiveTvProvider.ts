@@ -148,20 +148,3 @@ export interface LiveTvProvider {
 	 */
 	supportsArchive(): boolean;
 }
-
-/**
- * Provider factory interface
- */
-export interface LiveTvProviderFactory {
-	/**
-	 * Create a provider instance for the given type
-	 * @param type Provider type
-	 */
-	createProvider(type: LiveTvProviderType): LiveTvProvider;
-
-	/**
-	 * Get provider for an account
-	 * @param account The account to get provider for
-	 */
-	getProviderForAccount(account: LiveTvAccount): LiveTvProvider;
-}

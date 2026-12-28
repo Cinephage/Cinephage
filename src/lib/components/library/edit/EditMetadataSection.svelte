@@ -8,6 +8,8 @@
 	 * forms' element ids distinct when both are mounted.
 	 */
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { localLanguageName } from '#lib/utils/language-names.js';
 
 	interface Props {
 		/** Element id prefix - `movie` or `series`. */
@@ -24,30 +26,35 @@
 		preferOriginalTitle = $bindable<boolean | null>(null)
 	}: Props = $props();
 
-	const LOCALE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-		{ value: 'ar-SA', label: 'Arabic' },
-		{ value: 'zh-CN', label: 'Chinese (zh-CN)' },
-		{ value: 'zh-TW', label: 'Chinese (zh-TW)' },
-		{ value: 'da-DK', label: 'Danish' },
-		{ value: 'nl-NL', label: 'Dutch' },
-		{ value: 'en-US', label: 'English' },
-		{ value: 'fi-FI', label: 'Finnish' },
-		{ value: 'fr-FR', label: 'French' },
-		{ value: 'de-DE', label: 'German' },
-		{ value: 'he-IL', label: 'Hebrew' },
-		{ value: 'hi-IN', label: 'Hindi' },
-		{ value: 'it-IT', label: 'Italian' },
-		{ value: 'ja-JP', label: 'Japanese' },
-		{ value: 'ko-KR', label: 'Korean' },
-		{ value: 'no-NO', label: 'Norwegian' },
-		{ value: 'pl-PL', label: 'Polish' },
-		{ value: 'pt-BR', label: 'Portuguese' },
-		{ value: 'ru-RU', label: 'Russian' },
-		{ value: 'es-ES', label: 'Spanish' },
-		{ value: 'sv-SE', label: 'Swedish' },
-		{ value: 'th-TH', label: 'Thai' },
-		{ value: 'tr-TR', label: 'Turkish' }
+	const LOCALES = [
+		'ar-SA',
+		'zh-CN',
+		'zh-TW',
+		'da-DK',
+		'nl-NL',
+		'en-US',
+		'fi-FI',
+		'fr-FR',
+		'de-DE',
+		'he-IL',
+		'hi-IN',
+		'it-IT',
+		'ja-JP',
+		'ko-KR',
+		'no-NO',
+		'pl-PL',
+		'pt-BR',
+		'ru-RU',
+		'es-ES',
+		'sv-SE',
+		'th-TH',
+		'tr-TR'
 	];
+	// The region only matters where the same language comes in two scripts or varieties.
+	const localeOptions = LOCALES.map((locale) => ({
+		value: locale,
+		label: localLanguageName(/^(zh|pt)-/.test(locale) ? locale : locale.split('-')[0])
+	})).sort((a, b) => a.label.localeCompare(b.label, getLocale()));
 </script>
 
 <section>
@@ -83,7 +90,7 @@
 				disabled={mode !== 'explicit'}
 				class="select-bordered select w-full select-sm"
 			>
-				{#each LOCALE_OPTIONS as option (option.value)}
+				{#each localeOptions as option (option.value)}
 					<option value={option.value}>{option.label}</option>
 				{/each}
 			</select>

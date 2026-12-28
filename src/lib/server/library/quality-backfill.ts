@@ -5,6 +5,7 @@
  * This fixes historical data that was imported before quality parsing was properly stored.
  */
 
+import { basename } from 'node:path';
 import { db } from '#lib/server/db/index.js';
 import { episodeFiles, movieFiles } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -181,8 +182,7 @@ export async function backfillMissingQuality(): Promise<BackfillResult> {
 			try {
 				// Use sceneName if available (has original release name with quality markers)
 				// Fall back to relativePath if sceneName is not available
-				const nameToparse =
-					file.sceneName || file.relativePath.split('/').pop() || file.relativePath;
+				const nameToparse = file.sceneName || basename(file.relativePath);
 				const parsed = parser.parse(nameToparse);
 				const quality = buildQuality(parsed);
 
@@ -231,8 +231,7 @@ export async function backfillMissingQuality(): Promise<BackfillResult> {
 			try {
 				// Use sceneName if available (has original release name with quality markers)
 				// Fall back to relativePath if sceneName is not available
-				const nameToParse =
-					file.sceneName || file.relativePath.split('/').pop() || file.relativePath;
+				const nameToParse = file.sceneName || basename(file.relativePath);
 				const parsed = parser.parse(nameToParse);
 				const quality = buildQuality(parsed);
 

@@ -1,7 +1,5 @@
 export type MetadataProviderId = 'tmdb' | 'anilist' | 'mal';
 export type MetadataMediaType = 'movie' | 'tv' | 'anime';
-export type MetadataProviderSelection = 'auto' | MetadataProviderId;
-
 /**
  * A provider-supplied title variant (AniList romaji/english/native, MAL titles[]).
  * `language` is set ONLY when the provider itself supplies a language code -

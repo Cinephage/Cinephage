@@ -826,13 +826,13 @@
 								id="db-backup-dir"
 								type="text"
 								class="input-bordered input flex-1"
-								placeholder="Default: data/backups/scheduled"
+								placeholder={m.backup_pathPlaceholder()}
 								bind:value={dbBackupSettings.directory}
 								onblur={saveDbBackupSettings}
 							/>
 							<button
 								class="btn btn-square btn-outline"
-								title="Browse folders"
+								title={m.common_browseFolders()}
 								onclick={() => (showFolderBrowser = true)}
 							>
 								<FolderOpen class="h-4 w-4" />

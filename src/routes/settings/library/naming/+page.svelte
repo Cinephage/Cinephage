@@ -39,6 +39,7 @@
 		serializeNamingEditorState,
 		type NamingPresetSelection
 	} from '#lib/naming/editor-state.js';
+	import { namingPresetText } from '#lib/naming/preset-text.js';
 	import { buildConfigFromSetup, type NamingPreset } from '#lib/naming/setup-presets.js';
 	import type { NamingConfigUpdate } from '#lib/validation/schemas.js';
 	import {
@@ -317,7 +318,7 @@
 				});
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Apply preset failed';
+			error = e instanceof Error ? e.message : m.errors_applyPreset();
 		}
 	}
 
@@ -339,7 +340,7 @@
 			success = true;
 			setTimeout(() => (success = false), 3000);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Save preset failed';
+			error = e instanceof Error ? e.message : m.errors_savePreset();
 		} finally {
 			savingPreset = false;
 		}
@@ -367,7 +368,7 @@
 						selectedPresetId = '';
 					}
 				} catch (e) {
-					error = e instanceof Error ? e.message : 'Delete preset failed';
+					error = e instanceof Error ? e.message : m.errors_deletePreset();
 				}
 			}
 		};
@@ -482,7 +483,7 @@
 			success = true;
 			setTimeout(() => (success = false), 3000);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Save failed';
+			error = e instanceof Error ? e.message : m.smartlists_editor_saveFailed();
 		} finally {
 			saving = false;
 		}
@@ -522,7 +523,7 @@
 			success = true;
 			setTimeout(() => (success = false), 3000);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Reset failed';
+			error = e instanceof Error ? e.message : m.errors_reset();
 		} finally {
 			saving = false;
 		}
@@ -611,9 +612,9 @@
 						bind:value={selectedServerPresetId}
 						options={data.setupPresets.servers.map((preset) => ({
 							value: preset.id,
-							label: preset.name
+							label: namingPresetText('server', preset).name
 						}))}
-						helpText={selectedServerPreset?.description}
+						helpText={namingPresetText('server', selectedServerPreset).description}
 					/>
 
 					<FormSelect
@@ -622,9 +623,9 @@
 						bind:value={selectedStylePresetId}
 						options={data.setupPresets.styles.map((preset) => ({
 							value: preset.id,
-							label: preset.name
+							label: namingPresetText('style', preset).name
 						}))}
-						helpText={selectedStylePreset?.description}
+						helpText={namingPresetText('style', selectedStylePreset).description}
 					/>
 
 					<FormSelect
@@ -633,9 +634,9 @@
 						bind:value={selectedDetailPresetId}
 						options={data.setupPresets.details.map((preset) => ({
 							value: preset.id,
-							label: preset.name
+							label: namingPresetText('detail', preset).name
 						}))}
-						helpText={selectedDetailPreset?.description}
+						helpText={namingPresetText('detail', selectedDetailPreset).description}
 					/>
 				</div>
 
@@ -644,22 +645,28 @@
 						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
 							{m.settings_naming_server()}
 						</p>
-						<p class="mt-1 font-medium">{selectedServerPreset?.name}</p>
-						<p class="mt-1 text-sm text-base-content/65">{selectedServerPreset?.description}</p>
+						<p class="mt-1 font-medium">{namingPresetText('server', selectedServerPreset).name}</p>
+						<p class="mt-1 text-sm text-base-content/65">
+							{namingPresetText('server', selectedServerPreset).description}
+						</p>
 					</div>
 					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
 						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
 							{m.settings_naming_style()}
 						</p>
-						<p class="mt-1 font-medium">{selectedStylePreset?.name}</p>
-						<p class="mt-1 text-sm text-base-content/65">{selectedStylePreset?.description}</p>
+						<p class="mt-1 font-medium">{namingPresetText('style', selectedStylePreset).name}</p>
+						<p class="mt-1 text-sm text-base-content/65">
+							{namingPresetText('style', selectedStylePreset).description}
+						</p>
 					</div>
 					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
 						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
 							{m.settings_naming_detail()}
 						</p>
-						<p class="mt-1 font-medium">{selectedDetailPreset?.name}</p>
-						<p class="mt-1 text-sm text-base-content/65">{selectedDetailPreset?.description}</p>
+						<p class="mt-1 font-medium">{namingPresetText('detail', selectedDetailPreset).name}</p>
+						<p class="mt-1 text-sm text-base-content/65">
+							{namingPresetText('detail', selectedDetailPreset).description}
+						</p>
 					</div>
 				</div>
 
@@ -861,25 +868,14 @@
 									class="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-									<span>
-										Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
-										treated as an illegal character and will be <strong>stripped</strong> from
-										folder names, merging the segments into one. Use
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> instead; it creates
-										subfolders correctly on all platforms.
-									</span>
+									<span>{m.naming_backslashUsed()}</span>
 								</div>
 							{:else}
 								<div
 									class="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-info" />
-									<span>
-										Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
-										subfolders; it works correctly on all platforms. Backslash
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is treated as an
-										illegal character and will be stripped from folder names.
-									</span>
+									<span>{m.naming_slashHint()}</span>
 								</div>
 							{/if}
 							<NamingFormatField
@@ -949,25 +945,14 @@
 									class="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-									<span>
-										Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
-										treated as an illegal character and will be <strong>stripped</strong> from
-										folder names, merging the segments into one. Use
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> instead; it creates
-										subfolders correctly on all platforms.
-									</span>
+									<span>{m.naming_backslashUsed()}</span>
 								</div>
 							{:else}
 								<div
 									class="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-info" />
-									<span>
-										Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
-										subfolders; it works correctly on all platforms. Backslash
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is treated as an
-										illegal character and will be stripped from folder names.
-									</span>
+									<span>{m.naming_slashHint()}</span>
 								</div>
 							{/if}
 							<NamingFormatField

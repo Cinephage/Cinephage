@@ -5511,7 +5511,15 @@ export const trackFiles = sqliteTable(
 		channels: integer('channels'),
 		/** Seconds, from the audio stream. */
 		duration: integer('duration'),
-		added: text('added').$defaultFn(() => new Date().toISOString())
+		added: text('added').$defaultFn(() => new Date().toISOString()),
+		/** EBU R128 integrated loudness in LUFS, filled by the loudness analysis task. */
+		integratedLufs: real('integrated_lufs'),
+		/** EBU R128 true peak in dBFS (same pass). */
+		truePeakDbfs: real('true_peak_dbfs'),
+		/** EBU R128 loudness range in LU (same pass). */
+		loudnessRangeLu: real('loudness_range_lu'),
+		/** Epoch ms of the analysis pass; set even when ffmpeg failed, so a bad file is not retried forever. */
+		analyzedAt: integer('analyzed_at')
 	},
 	(table) => [
 		uniqueIndex('idx_track_files_album_path').on(table.albumId, table.relativePath),
@@ -5584,6 +5592,27 @@ export const musicImportJobs = sqliteTable(
 				resolvedTracks: number;
 				unmatched: Array<{ title: string; artist: string | null; reason: string }>;
 				truncated: boolean;
+				/** Source playlist of a resolved job, for naming a mirrored playlist. */
+				playlist?: {
+					provider: string;
+					id: string;
+					url: string;
+					title: string;
+					description: string | null;
+					owner: string | null;
+					coverUrl: string | null;
+					trackCount: number;
+				} | null;
+				/** Source entries in playlist order, linked to the album each matched. */
+				entries?: Array<{ title: string; artist: string | null; releaseGroupMbid: string | null }>;
+				/** The server playlist an import was saved as, so asking twice is safe. */
+				mirror?: {
+					playlistId: string | null;
+					name: string;
+					added: number;
+					total: number;
+					missed: Array<{ title: string; artist: string | null; reason: string }>;
+				} | null;
 			}>()
 			.default({ trackTotal: 0, resolvedTracks: 0, unmatched: [], truncated: false }),
 		/** Per-album outcome, kept so a returning user can see what happened. */
@@ -5691,3 +5720,117 @@ export const musicCatalogAlbums = sqliteTable(
 	},
 	(table) => [index('idx_music_catalog_albums_artist').on(table.artistMbid)]
 );
+
+/**
+ * Lyrics for one track, cached from LRCLIB (see `music/lyrics.ts`).
+ *
+ * `source = 'none'` is a cached miss: the lookup answered but the provider had
+ * nothing, and the row stops every play from asking again inside the retry
+ * window. `synced` holds the LRC text with time tags; `plain` the untimed
+ * version when the provider has one.
+ */
+export const musicLyrics = sqliteTable('music_lyrics', {
+	trackId: text('track_id')
+		.primaryKey()
+		.references(() => tracks.id, { onDelete: 'cascade' }),
+	source: text('source').notNull(),
+	plain: text('plain'),
+	synced: text('synced'),
+	instrumental: integer('instrumental', { mode: 'boolean' }).notNull().default(false),
+	fetchedAt: integer('fetched_at').notNull()
+});
+
+export type MusicLyricsRecord = typeof musicLyrics.$inferSelect;
+
+/**
+ * Per-user music listening state, one row per (user, track).
+ *
+ * The aggregate the 2026-12-25 discovery research asked for: play count, last
+ * played, resume position. It replaces a play-event log for v1, so the player
+ * reports progress against this row instead of appending events.
+ */
+export const musicPlayState = sqliteTable(
+	'music_play_state',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		trackId: text('track_id')
+			.notNull()
+			.references(() => tracks.id, { onDelete: 'cascade' }),
+		positionMs: integer('position_ms').notNull().default(0),
+		durationMs: integer('duration_ms').notNull().default(0),
+		completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
+		playCount: integer('play_count').notNull().default(0),
+		firstPlayedAt: text('first_played_at'),
+		lastPlayedAt: text('last_played_at').notNull(),
+		clientSessionId: text('client_session_id'),
+		reportSeq: integer('report_seq').notNull().default(0)
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.trackId] }),
+		index('idx_music_play_state_user_last').on(table.userId, table.lastPlayedAt),
+		index('idx_music_play_state_user_track').on(table.userId, table.trackId)
+	]
+);
+
+export type MusicPlayStateRecord = typeof musicPlayState.$inferSelect;
+
+/**
+ * User playlists, server-owned (owner decision 2026-12-21).
+ *
+ * A playlist is a playlist: ordered tracks, an owner, and optional rule fields
+ * for generated playlists. `rule_json` is reserved for rule-bearing (smart or
+ * mix) playlists; v1 stores and serves static lists. The player renders and
+ * queues them and keeps no playlist store of its own.
+ */
+export const musicPlaylists = sqliteTable(
+	'music_playlists',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		ownerUserId: text('owner_user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		description: text('description'),
+		ruleJson: text('rule_json'),
+		refreshCadence: text('refresh_cadence'),
+		lastRefreshedAt: integer('last_refreshed_at'),
+		nextRefreshAt: integer('next_refresh_at'),
+		/** private (owner only) | household | public_link; v1 serves owner playlists. */
+		visibility: text('visibility', { enum: ['private', 'household', 'public_link'] })
+			.notNull()
+			.default('private'),
+		coverAlbumId: text('cover_album_id'),
+		createdAt: text('created_at').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(table) => [index('idx_music_playlists_owner_updated').on(table.ownerUserId, table.updatedAt)]
+);
+
+export const musicPlaylistItems = sqliteTable(
+	'music_playlist_items',
+	{
+		playlistId: text('playlist_id')
+			.notNull()
+			.references(() => musicPlaylists.id, { onDelete: 'cascade' }),
+		position: integer('position').notNull(),
+		trackId: text('track_id')
+			.notNull()
+			.references(() => tracks.id, { onDelete: 'cascade' }),
+		addedBy: text('added_by'),
+		addedAt: text('added_at').notNull(),
+		locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
+		explanation: text('explanation'),
+		source: text('source')
+	},
+	(table) => [
+		primaryKey({ columns: [table.playlistId, table.position] }),
+		index('idx_music_playlist_items_track').on(table.trackId)
+	]
+);
+
+export type MusicPlaylistRecord = typeof musicPlaylists.$inferSelect;
+export type MusicPlaylistItemRecord = typeof musicPlaylistItems.$inferSelect;

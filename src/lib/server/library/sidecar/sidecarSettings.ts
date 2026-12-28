@@ -59,7 +59,3 @@ export function setSidecarSettings(update: Partial<SidecarSettings>): void {
 	if (update.tvSeasonLevel !== undefined) setBool(KEYS.tvSeasonLevel, update.tvSeasonLevel);
 	if (update.tvEpisodeLevel !== undefined) setBool(KEYS.tvEpisodeLevel, update.tvEpisodeLevel);
 }
-
-export function isSidecarEnabled(): boolean {
-	return getBool(KEYS.enabled, false);
-}

@@ -50,7 +50,3 @@ export async function getFfmpegCapabilities(force = false): Promise<FfmpegCapabi
 	cached = await probeFfmpeg();
 	return cached;
 }
-
-export function resetFfmpegCapabilitiesCache(): void {
-	cached = null;
-}

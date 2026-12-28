@@ -55,7 +55,3 @@ export async function setMetadataProviderConfig(
 
 	return next;
 }
-
-export function getDefaultMetadataProviderConfig(): MetadataProviderConfig {
-	return DEFAULT_PROVIDER_CONFIG;
-}

@@ -116,66 +116,8 @@ export function requireAuth(event: RequestEvent): Response | null {
 }
 
 /**
- * Get current user role from event locals
- */
-export function getUserRole(event: RequestEvent): UserRole | null {
-	return (event.locals.user?.role as UserRole) || null;
-}
-
-/**
- * Permission set type
- */
-type PermissionSet = Record<string, string[]>;
-
-/**
- * Check if user has a specific permission
- *
- * @param permissions - The permission set to check
- * @param resource - The resource (e.g., 'indexer', 'library')
- * @param action - The action (e.g., 'create', 'read', 'update', 'delete')
- * @returns boolean indicating if permission is granted
- */
-export function hasPermission(
-	permissions: PermissionSet | null | undefined,
-	resource: string,
-	action: string
-): boolean {
-	if (!permissions) {
-		return false;
-	}
-
-	// Check wildcard permission
-	if (permissions['*']?.includes('*')) {
-		return true;
-	}
-
-	// Check resource-specific wildcard
-	const resourcePerms = permissions[resource];
-	if (!resourcePerms) {
-		return false;
-	}
-
-	if (resourcePerms.includes('*')) {
-		return true;
-	}
-
-	return resourcePerms.includes(action);
-}
-
-/**
  * Type guard to check if user is authenticated
  */
 export function isAuthenticated(event: RequestEvent): boolean {
 	return !!event.locals.user;
-}
-
-/**
- * Get current user from event locals
- * Throws error if user is not authenticated (for use after requireAuth check)
- */
-export function getUser(event: RequestEvent) {
-	if (!event.locals.user) {
-		throw new Error('User not authenticated');
-	}
-	return event.locals.user;
 }

@@ -205,7 +205,7 @@
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-2">
 							<span class="font-semibold">{def.name}</span>
-							<span class="badge badge-ghost badge-xs">streaming</span>
+							<span class="badge badge-ghost badge-xs">{m.settings_indexers_badgeStreaming()}</span>
 							{#if def.isCustom}
 								<span class="badge badge-ghost badge-xs">{m.common_custom()}</span>
 							{/if}

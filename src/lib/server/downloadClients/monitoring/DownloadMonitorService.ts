@@ -40,6 +40,7 @@ import {
 	type SuggestedMatch
 } from '#lib/server/library/suggested-matches.js';
 import { isPathInsideManagedRoot } from '#lib/server/filesystem/path-guard.js';
+import { isSamePath } from '#lib/server/filesystem/path-within.js';
 import { isVideoFile } from '#lib/config/constants.js';
 import { publishDownloadFailed, publishGrab } from '#lib/server/notifications/core/app-events.js';
 import { recordImportFailure, type ImportFailureReason } from '../import/import-failures.js';
@@ -262,12 +263,10 @@ export function buildTorrentRecoveryPath(
 	downloadPathLocal: string,
 	category: string
 ): string | null {
-	const normalizedBase = downloadPathLocal.replace(/\/+$/, '');
-	const normalizedCategory = sanitizeCategorySegment(category);
 	const parts = outputPath.replace(/\\/g, '/').split('/').filter(Boolean);
 	const lastComponent = parts[parts.length - 1];
 	if (!lastComponent) return null;
-	return `${normalizedBase}/${normalizedCategory}/${lastComponent}`;
+	return join(downloadPathLocal, sanitizeCategorySegment(category), lastComponent);
 }
 
 /** Client config subset needed to judge a recovery candidate path. */
@@ -339,10 +338,6 @@ function unmatchedSourceLabel(protocol: DownloadClientProtocol): string {
 		case 'soulseek':
 			return 'Soulseek';
 	}
-}
-
-function isSamePath(firstPath: string, secondPath: string): boolean {
-	return relative(resolve(firstPath), resolve(secondPath)) === '';
 }
 
 export function isSameOrDescendant(candidatePath: string, parentPath: string): boolean {

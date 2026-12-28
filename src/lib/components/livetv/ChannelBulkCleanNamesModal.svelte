@@ -54,7 +54,7 @@
 			type="button"
 			class="btn btn-circle btn-ghost btn-sm"
 			onclick={handleClose}
-			aria-label="Close"
+			aria-label={m.action_close()}
 			disabled={loading}
 		>
 			<X class="h-4 w-4" />

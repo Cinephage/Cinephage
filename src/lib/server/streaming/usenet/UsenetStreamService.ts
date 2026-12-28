@@ -564,16 +564,6 @@ export function getUsenetStreamService(): UsenetStreamService {
 	return instance;
 }
 
-/**
- * Reset the singleton (for testing).
- */
-export function resetUsenetStreamService(): void {
-	if (instance) {
-		instance.shutdown();
-		instance = null;
-	}
-}
-
 // Re-export for convenience
 export { parseNzb, isRarOnlyNzb, getBestStreamableFile };
 export { parseRangeHeader };

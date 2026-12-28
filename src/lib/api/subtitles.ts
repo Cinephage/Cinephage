@@ -6,8 +6,7 @@ import type {
 	SubtitleProviderCreate,
 	SubtitleProviderImplementation,
 	SubtitleProviderTest,
-	SubtitleProviderUpdate,
-	SubtitleBatchAutoSearchRequest
+	SubtitleProviderUpdate
 } from '#lib/validation/schemas.js';
 import type {
 	LanguageProfileV2,
@@ -16,9 +15,7 @@ import type {
 } from '#lib/shared/language-profile.js';
 
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
-import { browser } from '$app/env';
 
-import { withBase } from '#lib/paths.js';
 // ============================================================================
 // RESPONSE TYPES
 //
@@ -134,12 +131,6 @@ export interface SubtitleSyncResponse {
 	framerateRatio?: number;
 }
 
-/** Response of GET /api/subtitles/sync (bare payload, no envelope). */
-export interface SubtitleSyncStatusResponse {
-	available: boolean;
-	message: string;
-}
-
 /** A saved language profile as served by the API (v2 shape plus timestamps). */
 export interface LanguageProfileItem extends LanguageProfileV2 {
 	createdAt?: string;
@@ -234,74 +225,6 @@ export interface SubtitleProviderReorderResponse {
 	updated: number;
 }
 
-/** One subtitle history row (mirror of the subtitle_history columns served). */
-export interface SubtitleHistoryItem {
-	id: string;
-	movieId: string | null;
-	episodeId: string | null;
-	action: string;
-	language: string;
-	providerId: string | null;
-	providerName: string | null;
-	providerSubtitleId: string | null;
-	matchScore: number | null;
-	wasHashMatch: boolean | null;
-	replacedSubtitleId: string | null;
-	errorMessage: string | null;
-	createdAt: string | null;
-}
-
-/** Response of GET /api/subtitles/history (bare payload, no envelope). */
-export interface SubtitleHistoryResponse {
-	items: SubtitleHistoryItem[];
-	total: number;
-	limit: number;
-	offset: number;
-	hasMore: boolean;
-}
-
-/** Counters from a subtitle discovery scan. */
-export interface SubtitleScanResultItem {
-	discovered: number;
-	added: number;
-	registered: number;
-	updated: number;
-	removed: number;
-	unchanged: number;
-	skipped: number;
-	ambiguous: string[];
-	errors: string[];
-}
-
-/** Response of POST /api/subtitles/scan, spread by scan scope. */
-export type SubtitleScanResponse =
-	| ({ type: 'movie' | 'series' } & SubtitleScanResultItem)
-	| {
-			type: 'all';
-			movies: SubtitleScanResultItem;
-			series: SubtitleScanResultItem;
-	  };
-
-/** One blacklisted provider subtitle row. */
-export interface SubtitleBlacklistItem {
-	id: string;
-	movieId: string | null;
-	episodeId: string | null;
-	providerId: string | null;
-	providerSubtitleId: string;
-	reason: string | null;
-	language: string;
-	createdAt: string | null;
-}
-
-/** Response of GET /api/subtitles/blacklist (bare payload, no envelope). */
-export interface SubtitleBlacklistResponse {
-	items: SubtitleBlacklistItem[];
-	total: number;
-	limit: number;
-	offset: number;
-}
-
 export async function searchSubtitles(payload: {
 	movieId?: string;
 	episodeId?: string;
@@ -356,12 +279,6 @@ export async function syncSubtitle(
 	return apiPost<SubtitleSyncResponse>('/api/subtitles/sync', { subtitleId, ...options });
 }
 
-export async function getSubtitleSyncStatus(): Promise<SubtitleSyncStatusResponse> {
-	// The endpoint returns a bare availability payload, not the envelope.
-	const response = await apiGet('/api/subtitles/sync');
-	return response as unknown as SubtitleSyncStatusResponse;
-}
-
 export async function getLanguageProfiles(): Promise<LanguageProfileItem[]> {
 	// The endpoint returns the bare profile array, not the envelope.
 	const response = await apiGet('/api/subtitles/language-profiles');
@@ -378,14 +295,6 @@ export async function updateLanguageProfile(id: string, payload: LanguageProfile
 
 export async function deleteLanguageProfile(id: string) {
 	return apiDelete(`/api/subtitles/language-profiles/${id}`);
-}
-
-/**
- * Read the global language settings singleton (default profile, metadata
- * locale/region, discover filter, unknown-subtitle policy, auto-sync).
- */
-export async function getLanguageSettings(): Promise<LanguageSettingsValues> {
-	return apiGet<LanguageSettingsValues>('/api/subtitles/language-settings');
 }
 
 /** Partially update the global language settings singleton. */
@@ -456,44 +365,6 @@ export async function reorderSubtitleProviders(providerIds: string[]) {
 	});
 }
 
-export async function getSubtitleHistory(): Promise<SubtitleHistoryResponse> {
-	// The endpoint returns a bare paginated payload, not the envelope.
-	const response = await apiGet('/api/subtitles/history');
-	return response as unknown as SubtitleHistoryResponse;
-}
-
-export async function scanSubtitles() {
-	return apiPost<SubtitleScanResponse>('/api/subtitles/scan');
-}
-
-export async function getSubtitleBlacklist(): Promise<SubtitleBlacklistResponse> {
-	// The endpoint returns a bare paginated payload, not the envelope.
-	const response = await apiGet('/api/subtitles/blacklist');
-	return response as unknown as SubtitleBlacklistResponse;
-}
-
-/**
- * No route answers DELETE on /api/subtitles/blacklist/[id] (removal goes
- * through query params on the collection route), so this call fails at
- * runtime; left untyped on purpose.
- */
-export async function deleteSubtitleBlacklistEntry(id: string) {
-	return apiDelete(`/api/subtitles/blacklist/${id}`);
-}
-
 export async function deleteSubtitle(subtitleId: string) {
 	return apiDelete(`/api/subtitles/${subtitleId}`);
-}
-
-export async function batchAutoSearchSubtitles(
-	payload: SubtitleBatchAutoSearchRequest
-): Promise<Response> {
-	if (!browser) {
-		throw new Error('batchAutoSearchSubtitles can only be used in the browser');
-	}
-	return fetch(withBase('/api/subtitles/auto-search/batch'), {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(payload)
-	});
 }

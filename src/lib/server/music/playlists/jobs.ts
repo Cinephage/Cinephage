@@ -37,6 +37,9 @@ import { PlaylistError } from './errors.js';
 import { fillMissingAlbums } from './albums.js';
 import { resolvePlaylistTracks } from './resolve.js';
 import { resolveSource } from './sources/index.js';
+import { mirrorPlaylist, type PlaylistMirrorEntry, type PlaylistMirrorResult } from './mirror.js';
+import { getPlaylist } from '../playlists.js';
+import { normalizeForMatch } from '../track-matching.js';
 import type {
 	AlbumCandidate,
 	AlbumSource,
@@ -44,6 +47,7 @@ import type {
 	MatchConfidence,
 	PlaylistProviderId,
 	PlaylistRef,
+	PlaylistTrack,
 	UnmatchedTrack
 } from './types.js';
 
@@ -126,6 +130,10 @@ export interface PlaylistJob {
 	resolvedTracks: number;
 	rows: PlaylistJobRow[];
 	unmatched: UnmatchedTrack[];
+	/** Source playlist entries in order, kept so a finished import can be saved as a playlist. */
+	entries: PlaylistMirrorEntry[];
+	/** Result of "Save as playlist"; null until asked for. */
+	mirror: PlaylistMirrorResult | null;
 	summary: { added: number; existing: number; failed: number } | null;
 	recipe: JobRecipe;
 	error: string | null;
@@ -188,7 +196,10 @@ function save(job: PlaylistJob, force = false): void {
 			trackTotal: job.trackTotal,
 			resolvedTracks: job.resolvedTracks,
 			unmatched: job.unmatched,
-			truncated: job.truncated
+			truncated: job.truncated,
+			playlist: job.playlist,
+			entries: job.entries,
+			mirror: job.mirror
 		},
 		result: job.rows.map((row) => ({
 			mbid: row.releaseGroupMbid,
@@ -263,11 +274,24 @@ export function getPlaylistJob(id: string): PlaylistJob | null {
 			? 'interrupted'
 			: (row.phase as PlaylistJobPhase);
 	const meta = row.meta ?? { trackTotal: 0, resolvedTracks: 0, unmatched: [], truncated: false };
+	const storedPlaylist = meta.playlist ?? null;
+	const playlist: PlaylistRef | null = storedPlaylist
+		? {
+				provider: storedPlaylist.provider as PlaylistProviderId,
+				id: storedPlaylist.id ?? '',
+				url: storedPlaylist.url ?? row.url,
+				title: storedPlaylist.title ?? '',
+				description: storedPlaylist.description ?? null,
+				owner: storedPlaylist.owner ?? null,
+				coverUrl: storedPlaylist.coverUrl ?? null,
+				trackCount: storedPlaylist.trackCount ?? 0
+			}
+		: null;
 	const job: PlaylistJob = {
 		id: row.id,
 		url: row.url,
-		provider: null,
-		playlist: null,
+		provider: playlist?.provider ?? null,
+		playlist,
 		phase,
 		progress: row.progress,
 		trackTotal: meta.trackTotal,
@@ -289,6 +313,8 @@ export function getPlaylistJob(id: string): PlaylistJob | null {
 			error: entry.error
 		})),
 		unmatched: meta.unmatched as UnmatchedTrack[],
+		entries: (meta.entries as PlaylistMirrorEntry[] | undefined) ?? [],
+		mirror: (meta.mirror as PlaylistMirrorResult | null | undefined) ?? null,
 		summary: row.summary ?? null,
 		recipe: row.recipe,
 		error: row.error,
@@ -313,6 +339,72 @@ export function listPlaylistJobs(limit = 12): PlaylistJob[] {
 		const job = getPlaylistJob(row.id);
 		return job ? [job] : [];
 	});
+}
+
+const PROVIDER_LABELS: Record<PlaylistProviderId, string> = {
+	deezer: 'Deezer',
+	spotify: 'Spotify',
+	youtube: 'YouTube'
+};
+
+/**
+ * Save a finished import's source playlist as one of the user's server
+ * playlists. Idempotent: a job that already produced a playlist returns that
+ * result while the playlist still exists; otherwise it is rebuilt.
+ */
+export async function mirrorPlaylistJob(id: string, userId: string): Promise<PlaylistMirrorResult> {
+	const job = getPlaylistJob(id);
+	if (!job) throw new PlaylistError('Import job not found or expired', 404);
+	if (job.phase !== 'done') {
+		throw new PlaylistError(`That job is ${job.phase}, not ready to save as a playlist`, 400);
+	}
+	if (job.mirror?.playlistId) {
+		try {
+			getPlaylist(userId, job.mirror.playlistId);
+			return job.mirror;
+		} catch {
+			// The playlist was deleted; save it again below.
+		}
+	}
+	if (job.entries.length === 0) {
+		// Jobs resolved before mirroring existed carry no ordered entries.
+		// Reading the source list again costs no MusicBrainz lookup; link the
+		// entries to the rows the job already resolved.
+		try {
+			const { source, url } = resolveSource(job.url);
+			const page = await source.fetchPlaylist(url, { limit: MAX_PLAYLIST_TRACKS });
+			job.provider = source.id;
+			job.playlist = page.playlist;
+			job.entries = matchMirrorEntries(
+				page.tracks,
+				job.rows.flatMap((row) =>
+					row.tracks.map((hit) => ({ ...hit, releaseGroupMbid: row.releaseGroupMbid }))
+				)
+			);
+			touch(job, true);
+		} catch (err) {
+			throw new PlaylistError(
+				`Could not read the playlist again: ${err instanceof Error ? err.message : String(err)}`,
+				400
+			);
+		}
+	}
+	const albumIds = new Map<string, string>();
+	for (const row of job.rows) {
+		if (row.albumId) albumIds.set(row.releaseGroupMbid, row.albumId);
+	}
+	const name = job.playlist?.title?.trim() || 'Imported playlist';
+	const provider = job.provider ?? job.playlist?.provider ?? null;
+	const result = mirrorPlaylist({
+		userId,
+		name,
+		description: provider ? `Imported from ${PROVIDER_LABELS[provider] ?? provider}` : null,
+		entries: job.entries,
+		albumIdFor: (releaseGroupMbid) => albumIds.get(releaseGroupMbid) ?? null
+	});
+	job.mirror = result;
+	touch(job, true);
+	return result;
 }
 
 function toRow(candidate: AlbumCandidate): PlaylistJobRow {
@@ -353,6 +445,59 @@ function rowFromGroup(group: MusicReleaseGroup): PlaylistJobRow {
 		status: 'pending',
 		error: null
 	};
+}
+
+function mirrorEntryKey(title: string, artist: string): string {
+	return `${normalizeForMatch(title)}|${normalizeForMatch(artist)}`;
+}
+
+interface MirrorHit {
+	title: string;
+	artist: string;
+	releaseGroupMbid: string;
+}
+
+/**
+ * Link each source entry to an album in source order. An entry whose key maps
+ * to more than one album (or none) maps to null and is reported as unmatched
+ * when mirroring, never guessed.
+ */
+function matchMirrorEntries(
+	tracks: Array<{ title: string; artists: string[] }>,
+	hits: MirrorHit[]
+): PlaylistMirrorEntry[] {
+	const albumsByKey = new Map<string, Set<string>>();
+	for (const hit of hits) {
+		const key = mirrorEntryKey(hit.title, hit.artist);
+		const ids = albumsByKey.get(key) ?? new Set<string>();
+		ids.add(hit.releaseGroupMbid);
+		albumsByKey.set(key, ids);
+	}
+	return tracks.map((track) => {
+		const artist = track.artists[0]?.trim() || null;
+		const ids = albumsByKey.get(mirrorEntryKey(track.title, artist ?? ''));
+		return {
+			title: track.title,
+			artist,
+			releaseGroupMbid: ids && ids.size === 1 ? ([...ids][0] ?? null) : null
+		};
+	});
+}
+
+function buildMirrorEntries(
+	tracks: PlaylistTrack[],
+	candidates: AlbumCandidate[]
+): PlaylistMirrorEntry[] {
+	return matchMirrorEntries(
+		tracks,
+		candidates.flatMap((candidate) =>
+			candidate.tracks.map((hit) => ({
+				title: hit.title,
+				artist: hit.artist,
+				releaseGroupMbid: candidate.releaseGroupMbid
+			}))
+		)
+	);
 }
 
 async function runResolve(job: PlaylistJob): Promise<void> {
@@ -397,6 +542,8 @@ async function runResolve(job: PlaylistJob): Promise<void> {
 		job.rows = result.candidates.map(toRow);
 		job.unmatched = result.unmatched;
 		job.resolvedTracks = result.resolvedTracks;
+		job.entries = buildMirrorEntries(enriched.tracks, result.candidates);
+		job.mirror = null;
 		job.phase = 'ready';
 		touch(job, true);
 		logger.info(
@@ -450,6 +597,8 @@ export function startResolveJob(input: string, scope: ImportScope = 'album'): Pl
 		resolvedTracks: 0,
 		rows: [],
 		unmatched: [],
+		entries: [],
+		mirror: null,
 		summary: null,
 		recipe: emptyRecipe(scope),
 		error: null,
@@ -624,6 +773,7 @@ async function runImport(job: PlaylistJob, rowIds: string[], options: JobRecipe)
 	job.phase = 'importing';
 	job.progress = { done: 0, total: chosen.length };
 	job.summary = { added: 0, existing: 0, failed: 0 };
+	job.mirror = null;
 	touch(job, true);
 
 	let libraryId = options.libraryId ?? null;

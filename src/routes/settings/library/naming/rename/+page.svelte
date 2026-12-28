@@ -101,7 +101,7 @@
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
 			const body = res.body;
-			if (!body) throw new Error('Empty response');
+			if (!body) throw new Error(m.errors_emptyResponse());
 
 			const reader = body.getReader();
 			const decoder = new TextDecoder();
@@ -119,7 +119,7 @@
 			}
 			if (buf.trim()) handleStreamEvent(JSON.parse(buf) as RenameStreamEvent);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load preview';
+			error = e instanceof Error ? e.message : m.rename_previewFailed();
 		} finally {
 			loading = false;
 			computing = false;
@@ -205,7 +205,7 @@
 				);
 
 				if (!response.success) {
-					throw new Error(response.error || 'Failed to execute renames');
+					throw new Error(response.error || m.rename_executeFailed());
 				}
 
 				const result = response as unknown as RenameExecuteResult;
@@ -247,7 +247,7 @@
 			await loadPreview();
 			error = executeError;
 		} catch (e) {
-			const executeError = e instanceof Error ? e.message : 'Failed to execute renames';
+			const executeError = e instanceof Error ? e.message : m.rename_executeFailed();
 			error = executeError;
 			// Chunks before the failure already renamed files on disk - refresh so
 			// the preview reflects reality instead of the pre-batch state.
@@ -293,7 +293,7 @@
 			organized = result.organized;
 			failed = result.failed;
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Folder reorganization failed';
+			error = e instanceof Error ? e.message : m.errors_reorganize();
 			reorganizing = false;
 			return;
 		}
@@ -302,7 +302,7 @@
 			success = m.settings_naming_rename_successCount({ count: organized });
 		}
 		if (failed > 0) {
-			error = `Folder reorganization: ${organized} succeeded, ${failed} failed`;
+			error = m.rename_reorganizeResult({ count: organized, failed });
 		}
 
 		await loadPreview();
@@ -511,10 +511,13 @@
 			>
 				<RefreshCw class="h-4 w-4 shrink-0 animate-spin text-primary" />
 				<div class="min-w-0 flex-1">
-					<p class="text-sm font-medium">Computing rename preview…</p>
+					<p class="text-sm font-medium">{m.rename_computing()}</p>
 					{#if computingTotal > 0}
 						<p class="text-xs text-base-content/60">
-							{preview.totalFiles.toLocaleString()} / {computingTotal.toLocaleString()} files processed
+							{m.rename_processed({
+								count: preview.totalFiles.toLocaleString(),
+								total: computingTotal.toLocaleString()
+							})}
 						</p>
 					{/if}
 				</div>
@@ -637,10 +640,10 @@
 			>
 				{#if reorganizing}
 					<RefreshCw class="h-4 w-4 animate-spin" />
-					Reorganizing...
+					{m.rename_reorganizing()}
 				{:else}
 					<FolderSync class="h-4 w-4" />
-					Reorganize Folders
+					{m.rename_reorganize()}
 				{/if}
 			</button>
 		</div>
@@ -678,7 +681,7 @@
 						onkeydown={(e) => handleCardKeydown(e, item.fileId)}
 						role="checkbox"
 						aria-checked={selectedIds.has(item.fileId)}
-						aria-label={`Select rename for ${item.mediaTitle}`}
+						aria-label={m.rename_select({ title: item.mediaTitle })}
 						tabindex="0"
 					>
 						<div class="card-body p-4">
@@ -691,7 +694,7 @@
 										onclick={(e) => e.stopPropagation()}
 										onkeydown={(e) => e.stopPropagation()}
 										onchange={() => toggleSelect(item.fileId)}
-										aria-label={`Toggle rename for ${item.mediaTitle}`}
+										aria-label={m.rename_toggle({ title: item.mediaTitle })}
 									/>
 									<div class="shrink-0 pt-0.5">
 										{#if item.mediaType === 'movie'}

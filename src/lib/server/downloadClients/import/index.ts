@@ -2,19 +2,13 @@
  * Import module exports
  */
 
-export {
-	ImportService,
-	importService,
-	getImportService,
-	resetImportService
-} from './ImportService';
+export { ImportService, importService, getImportService } from './ImportService';
 export type { ImportResult, ImportJobResult, ImportRequestResult } from './ImportService';
 
 export {
 	transferFile,
 	transferFileWithMode,
 	moveFile,
-	transferDirectory,
 	findVideoFiles,
 	ensureDirectory,
 	fileExists,
@@ -23,7 +17,5 @@ export {
 	ImportMode,
 	type TransferMode,
 	type TransferResult,
-	type TransferOptions,
-	type BatchTransferOptions,
-	type BatchTransferResult
+	type TransferOptions
 } from './FileTransfer';

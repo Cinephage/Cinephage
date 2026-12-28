@@ -32,7 +32,3 @@ export function calculateEpisodeStats<T extends EpisodeBasic>(episodes: T[]): Ep
 		percentComplete: totalAired > 0 ? Math.round((downloaded / totalAired) * 100) : 0
 	};
 }
-
-export function formatEpisodeProgress(stats: EpisodeStats): string {
-	return `${stats.downloaded} / ${stats.totalAired}`;
-}

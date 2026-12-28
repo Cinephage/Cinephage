@@ -123,7 +123,3 @@ export function getHostConcurrencyLimiter(): HostConcurrencyLimiter {
 	}
 	return concurrencyLimiterInstance;
 }
-
-export function resetHostConcurrencyLimiter(): void {
-	concurrencyLimiterInstance = null;
-}

@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fsPromises from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
 	episodeFiles,
@@ -714,7 +715,7 @@ describe('SubtitleDownloadService', () => {
 		await service.delete('sub-to-delete');
 
 		expect(notifierQueueUpdateMock).toHaveBeenCalledWith(
-			`${mediaDir}/gone.en.srt`,
+			resolve(mediaDir, 'gone.en.srt'),
 			'Deleted',
 			'delete'
 		);

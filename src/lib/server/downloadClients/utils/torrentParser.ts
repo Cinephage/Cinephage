@@ -206,38 +206,6 @@ function base32ToHex(base32: string): string {
 }
 
 /**
- * Parse a magnet URL and extract metadata.
- *
- * @param magnetUrl - The magnet URL to parse
- * @returns Parse result with info hash
- */
-export async function parseMagnetUrl(magnetUrl: string): Promise<TorrentParseResult> {
-	try {
-		const parsed = await parseTorrent(magnetUrl);
-
-		if (!parsed || !parsed.infoHash) {
-			return {
-				success: false,
-				error: 'Failed to parse magnet URL: no info hash found'
-			};
-		}
-
-		return {
-			success: true,
-			infoHash: parsed.infoHash.toLowerCase(),
-			magnetUrl,
-			name: Array.isArray(parsed.name) ? parsed.name[0] : parsed.name
-		};
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return {
-			success: false,
-			error: `Failed to parse magnet URL: ${message}`
-		};
-	}
-}
-
-/**
  * Check if data looks like a valid torrent file (starts with 'd').
  * Bencoded dictionaries start with 'd'.
  */

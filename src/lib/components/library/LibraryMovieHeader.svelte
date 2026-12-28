@@ -34,7 +34,9 @@
 		Replace
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { formatBytes, formatLanguage, formatDisplayDateShort } from '#lib/utils/format.js';
+	import { formatBytes, formatDisplayDateShort } from '#lib/utils/format.js';
+	import { formatMovieStatus } from '#lib/utils/format-status.js';
+	import { localLanguageName } from '#lib/utils/language-names.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { blockMedia } from '#lib/api/settings.js';
@@ -50,7 +52,7 @@
 		webrip: 'WEBRip',
 		hdtv: 'HDTV',
 		dvd: 'DVD',
-		unknown: 'Unknown'
+		unknown: m.common_unknown()
 	};
 
 	function formatSource(source: string): string {
@@ -154,7 +156,7 @@
 			toasts.success(m.blockedMedia_blocked({ title: movie.title }));
 			window.location.href = withBase('/settings/blocklist/blocked-media');
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to block media');
+			toasts.error(err instanceof Error ? err.message : m.errors_blockMedia());
 		}
 	}
 
@@ -217,7 +219,7 @@
 			: 'bg-error/5 text-error/80 ring-error/25'
 	);
 	const statusQualityText = $derived.by(() => {
-		if (isStreamerProfile && movie.hasFile) return 'Auto';
+		if (isStreamerProfile && movie.hasFile) return m.activity_resolutionAuto();
 		if (!bestQuality.quality) return null;
 		return `${bestQuality.quality}${bestQuality.hdr ? ` ${bestQuality.hdr}` : ''}`;
 	});
@@ -406,7 +408,7 @@
 							{formatReleaseLine(smartRelease)}
 						</div>
 					{:else}
-						<div class="font-medium">{tmdbMovie.status}</div>
+						<div class="font-medium">{formatMovieStatus(tmdbMovie.status)}</div>
 					{/if}
 				</div>
 
@@ -418,7 +420,7 @@
 				{/if}
 				<div>
 					<div class="text-xs text-base-content/50">{m.hero_metadata_language()}</div>
-					<div class="font-medium">{formatLanguage(tmdbMovie.original_language)}</div>
+					<div class="font-medium">{localLanguageName(tmdbMovie.original_language)}</div>
 				</div>
 
 				{#if releaseInfo?.certification}
@@ -460,7 +462,7 @@
 
 				{#if tmdbMovie.belongs_to_collection}
 					<div class="col-span-2">
-						<div class="text-xs text-base-content/50">Collection</div>
+						<div class="text-xs text-base-content/50">{m.library_header_collection()}</div>
 						<div class="font-medium">{tmdbMovie.belongs_to_collection.name}</div>
 					</div>
 				{/if}
@@ -474,14 +476,14 @@
 
 				{#if movie.hasFile && bestFile?.quality?.source}
 					<div>
-						<div class="text-xs text-base-content/50">Source</div>
+						<div class="text-xs text-base-content/50">{m.activity_searches_source()}</div>
 						<div class="font-medium">{formatSource(bestFile.quality.source)}</div>
 					</div>
 				{/if}
 
 				{#if movie.hasFile && totalSize > 0}
 					<div>
-						<div class="text-xs text-base-content/50">Size</div>
+						<div class="text-xs text-base-content/50">{m.common_size()}</div>
 						<div class="font-medium">{formatBytes(totalSize)}</div>
 					</div>
 				{/if}
@@ -540,10 +542,10 @@
 						>
 							{#if movie.monitored}
 								<Eye size={13} />
-								Monitored
+								{m.common_monitored()}
 							{:else}
 								<EyeOff size={13} />
-								Unmonitored
+								{m.common_unmonitored()}
 							{/if}
 						</span>
 					{/if}
@@ -596,7 +598,7 @@
 								class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
 								onclick={() => (overviewExpanded = !overviewExpanded)}
 							>
-								{overviewExpanded ? 'Read less' : 'Read more'}
+								{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
 							</button>
 						</div>
 					{/if}
@@ -609,7 +611,7 @@
 
 					{#if tmdbMovie?.credits?.cast?.length}
 						<div>
-							<div class="mb-2 text-sm text-base-content/60">Cast</div>
+							<div class="mb-2 text-sm text-base-content/60">{m.livetv_epgGuide_cast()}</div>
 							<div class="flex gap-3 overflow-x-auto pb-1">
 								{#each tmdbMovie.credits.cast.slice(0, 8) as actor (actor.credit_id)}
 									<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">

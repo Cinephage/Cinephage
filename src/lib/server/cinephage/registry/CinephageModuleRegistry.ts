@@ -105,7 +105,3 @@ export function getCinephageModuleRegistry(): CinephageModuleRegistry {
 	}
 	return _instance;
 }
-
-export function resetCinephageModuleRegistry(): void {
-	_instance = null;
-}

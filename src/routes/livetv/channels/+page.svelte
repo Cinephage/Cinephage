@@ -475,20 +475,14 @@
 	function buildCleanNameToast(result: BulkApplyCleanNamesResult): string {
 		const parts: string[] = [];
 
-		parts.push(
-			`Applied cleaned names to ${result.updated} channel${result.updated === 1 ? '' : 's'}`
-		);
+		parts.push(m.livetv_cleanNames_applied({ count: result.updated }));
 
 		if (result.skippedExistingCustom > 0) {
-			parts.push(
-				`${result.skippedExistingCustom} already had custom name${result.skippedExistingCustom === 1 ? '' : 's'}`
-			);
+			parts.push(m.livetv_cleanNames_custom({ count: result.skippedExistingCustom }));
 		}
 
 		if (result.skippedUnchanged > 0) {
-			parts.push(
-				`${result.skippedUnchanged} already looked clean${result.skippedUnchanged === 1 ? '' : 's'}`
-			);
+			parts.push(m.livetv_cleanNames_clean({ count: result.skippedUnchanged }));
 		}
 
 		return parts.join(' - ');
@@ -1056,7 +1050,10 @@
 			<Tv class="mb-4 h-12 w-12" />
 			<p class="text-lg font-medium">{m.livetv_channels_emptyHeading()}</p>
 			<p class="text-sm">{m.livetv_channels_emptyDescription()}</p>
-			<a href={resolvePath('/livetv/accounts')} class="btn mt-4 btn-primary">
+			<a
+				href={resolvePath('/settings/integrations/livetv?tab=accounts')}
+				class="btn mt-4 btn-primary"
+			>
 				{m.livetv_channels_manageAccounts()}
 			</a>
 		</div>

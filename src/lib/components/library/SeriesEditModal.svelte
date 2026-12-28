@@ -7,6 +7,7 @@
 	import EditMetadataSection from '#lib/components/library/edit/EditMetadataSection.svelte';
 	import EditMonitoringToggles from '#lib/components/library/edit/EditMonitoringToggles.svelte';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
+	import { pathWithin } from '#lib/shared/path-within.js';
 	import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { formatBytes } from '#lib/utils/format.js';
@@ -152,14 +153,14 @@
 	type ExternalSource = 'tvmaze' | 'tvdb' | 'imdb';
 	const EXTERNAL_SOURCES: ExternalSource[] = ['tvmaze', 'tvdb', 'imdb'];
 	const EXTERNAL_LABELS: Record<ExternalSource, string> = {
-		tvmaze: 'TVmaze (as released)',
-		tvdb: 'TVDB (aired order)',
-		imdb: 'IMDb (via OMDb)'
+		tvmaze: m.library_seriesEdit_sourceTvmaze(),
+		tvdb: m.library_seriesEdit_sourceTvdb(),
+		imdb: m.library_seriesEdit_sourceImdb()
 	};
 	const UNAVAILABLE_HINTS: Record<string, string> = {
-		'not-configured': 'needs an API key',
-		'no-match': 'not found for this series',
-		unreachable: 'unreachable right now'
+		'not-configured': m.library_seriesEdit_sourceNeedsKey(),
+		'no-match': m.library_seriesEdit_sourceNoMatch(),
+		unreachable: m.library_seriesEdit_sourceUnreachable()
 	};
 	/** Select value: a source name, or `group:<id>` for a TMDB episode group. */
 	let episodeGroupOption = $state<string>('tmdb');
@@ -271,7 +272,7 @@
 		availability: Array<{ source: string; available: boolean; unavailableReason?: string }>
 	) {
 		return [
-			{ value: 'tmdb', label: 'TMDB (default)', disabled: false },
+			{ value: 'tmdb', label: m.library_seriesEdit_sourceTmdb(), disabled: false },
 			...EXTERNAL_SOURCES.map((source) => {
 				const entry = availability.find((a) => a.source === source);
 				const unavailable = entry ? !entry.available : false;
@@ -319,19 +320,19 @@
 	function getEpisodeGroupTypeLabel(type: number): string {
 		switch (type) {
 			case 1:
-				return 'TVDB Order';
+				return m.library_seriesEdit_groupTvdb();
 			case 2:
-				return 'Seasons';
+				return m.common_seasons();
 			case 3:
 				return 'DVD/Blu-ray';
 			case 4:
-				return 'Streaming';
+				return m.nav_streaming();
 			case 5:
-				return 'Arcs';
+				return m.library_seriesEdit_groupArcs();
 			case 6:
-				return 'Cours';
+				return m.library_seriesEdit_groupCours();
 			default:
-				return `Type ${type}`;
+				return m.library_seriesEdit_groupOther({ type });
 		}
 	}
 
@@ -506,7 +507,7 @@
 			<h4
 				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
 			>
-				Monitoring
+				{m.nav_monitoring()}
 			</h4>
 			<div class="space-y-3">
 				<EditMonitoringToggles
@@ -597,11 +598,13 @@
 					</div>
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="episode-group">
-							<span class="label-text text-xs text-base-content/80">Episode Ordering</span>
+							<span class="label-text text-xs text-base-content/80">
+								{m.library_edit_episodeOrdering()}
+							</span>
 						</label>
 						{#if episodeGroupsLoading}
 							<select id="episode-group" disabled class="select-bordered select w-full select-sm">
-								<option>Loading...</option>
+								<option>{m.common_loading()}</option>
 							</select>
 						{:else}
 							<select
@@ -609,7 +612,7 @@
 								bind:value={episodeGroupOption}
 								class="select-bordered select w-full select-sm"
 							>
-								<optgroup label="Numbering (TMDB episodes, renumbered)">
+								<optgroup label={m.library_edit_orderingNumbering()}>
 									{#each numberingOptions as option (option.value)}
 										<option value={option.value} disabled={option.disabled}>
 											{option.label}
@@ -617,7 +620,7 @@
 									{/each}
 								</optgroup>
 								{#if episodeGroupOptions.length > 0}
-									<optgroup label="TMDB episode groups">
+									<optgroup label={m.library_edit_orderingGroups()}>
 										{#each episodeGroupOptions as option (option.value)}
 											<option value={option.value}>
 												{option.label}
@@ -639,18 +642,20 @@
 				<h4
 					class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
 				>
-					Scheduling
+					{m.library_edit_scheduling()}
 				</h4>
 				<div class="form-control w-full">
 					<label class="label py-0.5" for="series-delay-profile">
-						<span class="label-text text-xs text-base-content/80">Delay Profile</span>
+						<span class="label-text text-xs text-base-content/80">
+							{m.library_edit_delayProfile()}
+						</span>
 					</label>
 					<select
 						id="series-delay-profile"
 						bind:value={delayProfileId}
 						class="select-bordered select w-full select-sm"
 					>
-						<option value={null}>None</option>
+						<option value={null}>{m.common_none()}</option>
 						{#each delayProfiles as profile (profile.id)}
 							<option value={profile.id}>{profile.name}</option>
 						{/each}
@@ -664,7 +669,7 @@
 			<h4
 				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
 			>
-				Files
+				{m.common_files()}
 			</h4>
 			<div class="space-y-3">
 				<label class="label cursor-pointer">
@@ -694,7 +699,7 @@
 						{/if}
 						{#if selectedRootFolderOutOfPolicy && selectedRootFolderObj}
 							<option value={selectedRootFolderObj.id}>
-								{selectedRootFolderObj.path} (current)
+								{m.library_edit_currentFolder({ path: selectedRootFolderObj.path })}
 							</option>
 						{/if}
 						{#each eligibleRootFolders as folder (folder.id)}
@@ -708,8 +713,12 @@
 					</select>
 					{#if enforceAnimeSubtype}
 						<div class="mt-1 text-xs text-base-content/70">
-							Limited to <strong>{requiredMediaSubType === 'anime' ? 'Anime' : 'Standard'}</strong> root
-							folders.
+							{m.library_edit_limitedTo({
+								subtype:
+									requiredMediaSubType === 'anime'
+										? m.library_movies_filterAnimeLibrary()
+										: m.library_movies_filterStandardLibrary()
+							})}
 						</div>
 					{/if}
 				</div>
@@ -717,7 +726,7 @@
 				{#if canMoveExistingFiles}
 					<label class="label cursor-pointer">
 						<span class="label-text text-xs text-warning">
-							Move existing files to new root folder
+							{m.library_edit_moveFiles()}
 						</span>
 						<input
 							type="checkbox"
@@ -734,10 +743,10 @@
 					<div class="form-control w-full">
 						<label class="label py-0.5" for="series-folder-path">
 							<span class="label-text flex items-center gap-1 text-xs text-base-content/80">
-								Folder name
+								{m.library_edit_folderName()}
 								<span
 									class="tooltip tooltip-right before:z-10 before:max-w-48 after:z-10 sm:before:max-w-xs"
-									data-tip="Folder name relative to the root folder. Edit only if the name on disk no longer matches; saving will update the database and trigger a rescan to re-link existing files."
+									data-tip={m.library_edit_folderNameHint()}
 								>
 									<Info class="h-3 w-3 text-base-content/40" />
 								</span>
@@ -748,10 +757,7 @@
 								value={selectedRootFolderObj?.path ?? '/'}
 								onSelect={(selected) => {
 									const root = selectedRootFolderObj?.path ?? '';
-									folderPath =
-										root && selected.startsWith(root + '/')
-											? selected.slice(root.length + 1)
-											: selected;
+									folderPath = (root && pathWithin(root, selected)) || selected;
 									showFolderPicker = false;
 								}}
 								onCancel={() => (showFolderPicker = false)}
@@ -768,7 +774,7 @@
 									type="button"
 									class="btn join-item border border-base-300 btn-ghost btn-sm"
 									onclick={() => (showFolderPicker = true)}
-									title="Browse"
+									title={m.action_browse()}
 								>
 									<FolderOpen class="h-4 w-4" />
 								</button>
@@ -779,7 +785,7 @@
 						{/if}
 						{#if folderPathChanged}
 							<p class="mt-1 text-xs text-warning">
-								Folder name changed. A rescan will run after saving.
+								{m.library_edit_folderNameChanged()}
 							</p>
 						{/if}
 					</div>

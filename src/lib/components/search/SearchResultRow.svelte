@@ -623,23 +623,25 @@
 			{#if release.rejected && release.rejections?.length}
 				<div class="mb-4">
 					<h4 class="mb-2 text-xs font-medium tracking-wide text-error uppercase">
-						Rejection reasons
+						{m.search_rejectionReasons()}
+						<div class="flex flex-wrap gap-1">
+							{#each release.rejections as reason (reason)}
+								<span class="badge badge-sm badge-error">{reason}</span>
+							{/each}
+						</div>
+						{#if release.scoringResult?.isBanned}
+							<div class="mt-2 text-xs text-error">
+								{m.search_bannedFormats({
+									formats: release.scoringResult.bannedReasons?.join(', ') ?? ''
+								})}
+							</div>
+						{/if}
+						{#if release.scoringResult?.sizeRejected}
+							<div class="mt-1 text-xs text-error">
+								{release.scoringResult.sizeRejectionReason}
+							</div>
+						{/if}
 					</h4>
-					<div class="flex flex-wrap gap-1">
-						{#each release.rejections as reason (reason)}
-							<span class="badge badge-sm badge-error">{reason}</span>
-						{/each}
-					</div>
-					{#if release.scoringResult?.isBanned}
-						<div class="mt-2 text-xs text-error">
-							Banned formats: {release.scoringResult.bannedReasons?.join(', ')}
-						</div>
-					{/if}
-					{#if release.scoringResult?.sizeRejected}
-						<div class="mt-1 text-xs text-error">
-							{release.scoringResult.sizeRejectionReason}
-						</div>
-					{/if}
 				</div>
 			{/if}
 

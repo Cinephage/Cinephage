@@ -58,6 +58,22 @@ export async function getPlaybackProgress(
 	return row ? toView(row) : null;
 }
 
+export async function clearPlaybackProgress(
+	userId: string,
+	kind: PlaybackProgressKind,
+	fileId: string
+): Promise<void> {
+	await db
+		.delete(playbackProgress)
+		.where(
+			and(
+				eq(playbackProgress.userId, userId),
+				eq(playbackProgress.kind, kind),
+				eq(playbackProgress.fileId, fileId)
+			)
+		);
+}
+
 /** Whether the library file row exists (progress is never stored for ghosts). */
 export async function playbackFileExists(
 	kind: PlaybackProgressKind,
