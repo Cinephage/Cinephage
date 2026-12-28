@@ -19,6 +19,17 @@ const answerSchema = z
 	});
 
 /**
+ * GET /api/system/install-count
+ * The answer and the message the next report would contain.
+ */
+export const GET: RequestHandler = async (event) => {
+	const authError = requireAdmin(event);
+	if (authError) return authError;
+
+	return Response.json({ success: true, status: await getInstallCountStatus() });
+};
+
+/**
  * PUT /api/system/install-count
  * Agree to the weekly telemetry, refuse it, or choose which optional rows to
  * leave out. Returns the fresh status for the settings preview.

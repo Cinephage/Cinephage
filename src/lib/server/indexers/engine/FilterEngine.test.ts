@@ -141,6 +141,34 @@ const DATE_PARSER_TEST_CASES: { date: string; layout: string; expected: Date | n
 	}
 ];
 
+describe('FilterEngine validate_title', () => {
+	const validate = (title: string) =>
+		createFilterEngine(createTemplateEngine()).applyFilter(title, { name: 'validate_title' });
+
+	it.each(['1080p WEB-DL x264', '  BluRay   2160p\tHEVC ', '1080px264', 'WEBRip WEB DVDRip DVD'])(
+		'rejects "%s", which only holds quality tags',
+		(title) => {
+			expect(validate(title)).toBe('');
+		}
+	);
+
+	it.each(['Dune 1080p WEB-DL', '1080p WEB-DL Dune', 'WEBSTER', 'DVD-R 720p'])(
+		'keeps "%s"',
+		(title) => {
+			expect(validate(title)).toBe(title);
+		}
+	);
+
+	it('answers quickly for a long run of tags that ends with something else', () => {
+		// 16 tags took the former pattern about a second, and each one more doubled it or worse.
+		const title = `${Array(16).fill('WEB').join('  ')} !`;
+
+		const start = performance.now();
+		expect(validate(title)).toBe(title);
+		expect(performance.now() - start).toBeLessThan(200);
+	});
+});
+
 describe('FilterEngine date layout parser', () => {
 	// Dates with an explicit offset represent an instant; offset-free dates use local time.
 	it.each(DATE_PARSER_TEST_CASES)('parses "$date" with "$layout"', ({ date, layout, expected }) => {

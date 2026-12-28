@@ -76,10 +76,15 @@ async function getAnswer(): Promise<boolean | null> {
 		readSetting(CONSENT_VERSION_KEY)
 	]);
 	if (value === null) return null;
-	// An answer to an older report shape is not consent to the new one.
-	if (version !== String(TELEMETRY_SCHEMA_VERSION)) return null;
-	// Anything unexpected counts as a no.
-	return value === 'true';
+	// Anything unexpected counts as a no, and a no holds for every report shape.
+	if (value !== 'true') return false;
+	// A yes to an older report shape is not consent to the new one.
+	return version === String(TELEMETRY_SCHEMA_VERSION) ? true : null;
+}
+
+/** False until an administrator said yes or no. Cheap: it does not build the report. */
+export async function hasInstallCountAnswer(): Promise<boolean> {
+	return (await getAnswer()) !== null;
 }
 
 async function getProgress(): Promise<Progress> {
