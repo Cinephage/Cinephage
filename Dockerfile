@@ -38,7 +38,9 @@ ARG BASE_PATH=
 # code (route analysis) with NODE_ENV=production, and the runtime auth secret
 # fails closed without one. The real secret is injected at runtime only, so
 # this value never reaches a running server (multi-stage build).
-RUN BASE_PATH="${BASE_PATH}" BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build
+# Nothing reads the server source maps at runtime, so they are left out.
+RUN BASE_PATH="${BASE_PATH}" BETTER_AUTH_SECRET=build-placeholder-not-used-at-runtime npm run build \
+	&& find build -type f -name '*.map' -delete
 
 # ==========================================
 # Production Dependencies Stage
@@ -54,14 +56,25 @@ COPY .npmrc ./
 # The doc/docs pruning must not touch */dist/* trees: the yaml package ships
 # actual code in dist/doc/ (its document AST), required at runtime via
 # camoucat (formerly camoufox) - deleting it crashes the server on require.
+# better-sqlite3 ships its C sources and a binary for every platform, and impit
+# is installed for musl too: only this platform's glibc binaries are kept.
+# Also gone: TypeScript sources, READMEs (licences stay), Playwright's trace
+# viewer and recorder, a second copy of xml2js and the icons of ua-parser-js.
+# The last line loads what was cut into, so a wrong guess fails the build and
+# not the server.
 RUN npm ci --omit=dev --no-audit --no-fund \
-	&& find node_modules -type f -name '*.map' -delete \
+	&& find node_modules -type f \( -name '*.map' -o -name '*.ts' -o -name '*.mts' -o -name '*.cts' \
+		-o -name '*.h' -o -name '*.hpp' -o \( -iname '*.md' ! -iname '*licen[cs]e*' ! -iname '*notice*' \) \) -delete \
+	&& rm -rf node_modules/playwright-core/lib/vite node_modules/xml2js/lib/xml2js.bc.js node_modules/ua-parser-js/dist/icons \
+	&& rm -rf node_modules/better-sqlite3/deps node_modules/better-sqlite3/src node_modules/impit-linux-*-musl \
+	&& find node_modules/better-sqlite3/prebuilds -type f ! -name "linux-$(node -p process.arch).node" -delete \
 	&& find node_modules -type d \
 		\( -name test -o -name tests -o -name __tests__ -o -name examples -o -name example \
 		-o \( \( -name doc -o -name docs \) ! -path '*/dist/*' \) \) \
 		-prune -exec rm -rf '{}' + \
 	&& find node_modules -name 'lightningcss-linux-x64-musl' -prune -exec rm -rf '{}' + \
-	&& find node_modules -type d -empty -delete
+	&& find node_modules -type d -empty -delete \
+	&& node -e "new (require('better-sqlite3'))(':memory:').close(); new (require('impit').Impit)(); require('playwright-core')"
 
 # ==========================================
 # Jellyfin Plugin Stage
@@ -80,18 +93,98 @@ RUN VERSION="$(tr -d '[:space:]' < VERSION)" \
 	&& python3 package.py /out/publish dist "${VERSION}" "${JELLYFIN_PLUGIN_ABI}"
 
 # ==========================================
+# FFmpeg Stage
+# ==========================================
+# Debian's ffmpeg brings about 200 MB of libraries for formats and devices the
+# app never uses. This is the same source package, with Debian's own security
+# patches, built with what the app needs. Decoders and containers written in
+# ffmpeg itself are all in; only external libraries are chosen here.
+FROM debian:trixie-slim AS ffmpeg
+WORKDIR /src
+ARG APT_REFRESH=
+RUN echo "APT_REFRESH=${APT_REFRESH}" \
+	&& sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
+	&& apt-get update && apt-get install -y --no-install-recommends \
+	build-essential \
+	cmake \
+	dpkg-dev \
+	nasm \
+	pkg-config \
+	libass-dev \
+	libbz2-dev \
+	libdav1d-dev \
+	libdrm-dev \
+	libffmpeg-nvenc-dev \
+	liblzma-dev \
+	libssl-dev \
+	libva-dev \
+	libx264-dev \
+	libxml2-dev \
+	libzimg-dev \
+	libzvbi-dev \
+	zlib1g-dev \
+	&& apt-get source ffmpeg chromaprint \
+	&& rm -rf /var/lib/apt/lists/*
+# Chromaprint (intro detection) with its built-in FFT: Debian's one needs a
+# second copy of ffmpeg's libraries.
+RUN cd chromaprint-*/ \
+	&& cmake -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DFFT_LIB=kissfft \
+		-DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_INSTALL_LIBDIR=lib . \
+	&& cmake --build out -j"$(nproc)" \
+	&& cmake --install out --strip && ldconfig \
+	&& DESTDIR=/out cmake --install out --strip
+RUN cd ffmpeg-*/ \
+	&& ./configure --prefix=/usr/local --toolchain=hardened --enable-gpl --enable-version3 \
+		--disable-autodetect --disable-debug --disable-doc --disable-ffplay \
+		--disable-static --enable-shared \
+		--enable-bzlib --enable-iconv --enable-lzma --enable-zlib \
+		--enable-openssl --enable-libxml2 \
+		--enable-chromaprint --enable-libass --enable-libdav1d --enable-libfontconfig \
+		--enable-libfreetype --enable-libx264 --enable-libzimg --enable-libzvbi \
+		--enable-libdrm --enable-vaapi \
+		--enable-ffnvcodec --enable-cuvid --enable-nvdec --enable-nvenc \
+	&& make -j"$(nproc)" \
+	&& make install DESTDIR=/out \
+	&& rm -rf /out/usr/local/include /out/usr/local/share /out/usr/local/lib/pkgconfig
+RUN for package in ffmpeg chromaprint; do \
+		install -D -m 644 "$package"-*/debian/copyright "/out/usr/local/share/doc/$package/copyright" || exit 1; \
+	done
+
+# ==========================================
+# Node Stage
+# ==========================================
+# The node binary without its symbol table, 20 MB lighter; the official image
+# would keep the original in a lower layer.
+FROM node:26-trixie-slim AS node-bin
+RUN apt-get update && apt-get install -y --no-install-recommends binutils \
+	&& strip /usr/local/bin/node && node -e 0
+
+# ==========================================
 # Runtime Stage
 # ==========================================
-FROM node:26-trixie-slim AS runner
+FROM debian:trixie-slim AS runner
 WORKDIR /app
 
 # Changes once a week in CI (docker-build.yml), so the package layer below is
 # cached between builds but still picks up Debian security updates.
+# GTK is only there for the captcha browser, which never shows the Adwaita icons.
+# It wants a D-Bus package: without dbus-x11, apt picks one that brings systemd.
 ARG APT_REFRESH=
 RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	&& sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
 	&& apt-get update && apt-get install -y --no-install-recommends \
-	ffmpeg \
+	libass9 \
+	libatomic1 \
+	libdav1d7 \
+	libdrm2 \
+	libssl3t64 \
+	libstdc++6 \
+	libva-drm2 \
+	libva2 \
+	libx264-164 \
+	libxml2 \
+	libzimg2 \
+	libzvbi0t64 \
 	mesa-va-drivers \
 	$([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver-non-free) \
 	tesseract-ocr \
@@ -104,22 +197,18 @@ RUN echo "APT_REFRESH=${APT_REFRESH}" \
 	libgtk-3-0 \
 	libx11-xcb1 \
 	libasound2 \
+	dbus-x11 \
 	xvfb \
 	curl \
 	ca-certificates \
-	&& rm -rf /var/lib/apt/lists/*
+	&& rm -rf /var/lib/apt/lists/* /usr/share/icons/Adwaita
 
-# Install alass (Automatic Language-Agnostic Subtitle Synchronization)
-# Pinned by sha256: the binary runs against library files, so a replaced
-# release asset must fail the build instead of executing in the image.
-RUN curl -fsSL --retry 3 https://github.com/kaegi/alass/releases/download/v2.0.0/alass-linux64 \
-	-o /usr/local/bin/alass-cli \
-	&& echo "7bd0b9ae7e035d3ba940eacffb21243614df36231d47f21f0b4ce42001ab7fcd  /usr/local/bin/alass-cli" | sha256sum -c - \
-	&& chmod +x /usr/local/bin/alass-cli
-
-# Runtime does not need npm tooling; remove to shrink attack surface and CVE footprint.
-RUN rm -rf /usr/local/lib/node_modules/npm \
-	&& rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+# The links keep an FFPROBE_PATH or FFMPEG_PATH set to Debian's location working.
+# The last line fails the build, not a film, if a library is missing.
+COPY --from=node-bin /usr/local/bin/node /usr/local/bin/node
+COPY --from=ffmpeg /out/usr/local/ /usr/local/
+RUN ln -s /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/bin/ \
+	&& ldconfig && node -e 0 && ffmpeg -version > /dev/null && ffprobe -version > /dev/null
 
 # Pre-create config directories; ownership is fixed at runtime by entrypoint
 RUN mkdir -p /config/data /config/cache
@@ -165,13 +254,15 @@ LABEL org.opencontainers.image.title='Cinephage' \
 	org.opencontainers.image.created="${BUILD_CREATED}" \
 	org.opencontainers.image.version="${APP_VERSION}"
 
+# NVIDIA's container runtime leaves out the video libraries unless they are asked for.
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+
 ENV NODE_ENV=production \
     NODE_OPTIONS="--max-old-space-size=2048" \
     HOST=0.0.0.0 \
     PORT=3000 \
     BODY_SIZE_LIMIT=10M \
-    FFPROBE_PATH=/usr/bin/ffprobe \
-    ALASS_PATH=/usr/local/bin/alass-cli \
+    FFPROBE_PATH=/usr/local/bin/ffprobe \
     DATA_DIR=/config/data \
     INDEXER_DEFINITIONS_PATH=/config/data/indexers/definitions \
     EXTERNAL_LISTS_PRESETS_PATH=/config/data/external-lists/presets
