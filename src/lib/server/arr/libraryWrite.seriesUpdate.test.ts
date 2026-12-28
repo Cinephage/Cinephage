@@ -438,6 +438,38 @@ describe('monitorEpisodesFromArr', () => {
 		expect(monitoredSeasons()).toEqual({ 1: true, 2: false, 3: false });
 	});
 
+	const reportedSeason2 = async () =>
+		(await lookupExistingSeries()).seasons.find((season) => season.seasonNumber === 2)!.monitored;
+
+	it.each([1, 2])('lets a later request for the season add to episode %i of it', async (number) => {
+		await setMonitored(true, number);
+		expect(await reportedSeason2()).toBe(false);
+
+		// A client that only changes something else sends the flags back as they are.
+		const found = await lookupExistingSeries();
+		await updateSeriesFromArr(internalFetch, found.id, { ...found });
+		expect(Object.values(episodeFlags()).filter(Boolean)).toHaveLength(1);
+		expect(await isSearchedAutomatically(`ep-2-${number}`)).toBe(true);
+
+		await updateSeriesFromArr(internalFetch, found.id, {
+			seasons: [{ seasonNumber: 2, monitored: true }]
+		});
+		expect(await isSearchedAutomatically('ep-2-1')).toBe(true);
+		expect(await isSearchedAutomatically('ep-2-2')).toBe(true);
+		expect(await reportedSeason2()).toBe(true);
+
+		// From here on it is a season like any other: a single episode turned
+		// off by hand does not count as a season that is off.
+		await setMonitored(false, number);
+		expect(await reportedSeason2()).toBe(true);
+	});
+
+	it('reports the season as on once every episode was asked for', async () => {
+		await setMonitored(true, 1);
+		await setMonitored(true, 2);
+		expect(await reportedSeason2()).toBe(true);
+	});
+
 	it('keeps both episodes of two requests at the same moment', async () => {
 		await Promise.all([setMonitored(true, 1), setMonitored(true, 2)]);
 		expect(episodeFlags()).toEqual({ 'ep-2-1': true, 'ep-2-2': true });

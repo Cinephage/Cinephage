@@ -185,9 +185,30 @@ function importFlag(isUpgrade: boolean): 'onDownload' | 'onUpgrade' {
 	return isUpgrade ? 'onUpgrade' : 'onDownload';
 }
 
+/** An imported file, by Cinephage's own id. */
+export interface ImportedFile {
+	fileId: string;
+	relativePath: string;
+	path: string;
+	quality: string;
+	size: number;
+}
+
+/**
+ * The id lookup can fail, and an import must not fail with it. It belongs
+ * here, behind the caller's `.catch()` and only for registered connections.
+ */
+async function toFileResource(
+	type: 'movieFile' | 'episodeFile',
+	{ fileId, ...file }: ImportedFile
+): Promise<Record<string, unknown>> {
+	return { id: await getOrAssignArrId(type, fileId), ...file, qualityVersion: 1 };
+}
+
 /** Fires the "Download" (import complete) event for a movie. */
 export async function notifyMovieDownload(
-	movie: { title: string; tmdbId: number },
+	movie: { title: string; tmdbId: number; folderPath: string },
+	movieFile: ImportedFile,
 	isUpgrade = false
 ): Promise<void> {
 	const rows = await connectionsFor('radarr', importFlag(isUpgrade));
@@ -197,14 +218,21 @@ export async function notifyMovieDownload(
 		eventType: 'Download',
 		instanceName: 'Cinephage',
 		isUpgrade,
-		movie: { title: movie.title, tmdbId: movie.tmdbId, tags: [] as string[] }
+		// The paths are absolute: a media server scans what they name.
+		movie: {
+			title: movie.title,
+			tmdbId: movie.tmdbId,
+			folderPath: movie.folderPath,
+			tags: [] as string[]
+		},
+		movieFile: await toFileResource('movieFile', movieFile)
 	};
 	await Promise.all(rows.map((row) => sendWebhook(row, payload)));
 }
 
 /** Fires the "Download" (import complete) event for one episode file. */
 export async function notifySeriesDownload(
-	series: { title: string; tvdbId: number | null },
+	series: { title: string; tvdbId: number | null; path: string },
 	episodes: Array<{
 		episodeNumber: number;
 		seasonNumber: number;
@@ -212,7 +240,7 @@ export async function notifySeriesDownload(
 		overview: string | null;
 		airDate: string | null;
 	}>,
-	episodeFile: { id: number; relativePath: string; quality: string; size: number },
+	episodeFile: ImportedFile,
 	isUpgrade = false
 ): Promise<void> {
 	if (!series.tvdbId) return; // Sonarr's schema requires a real tvdbId - nothing to send without one.
@@ -223,7 +251,12 @@ export async function notifySeriesDownload(
 		eventType: 'Download',
 		instanceName: 'Cinephage',
 		isUpgrade,
-		series: { title: series.title, tvdbId: series.tvdbId, tags: [] as string[] },
+		series: {
+			title: series.title,
+			tvdbId: series.tvdbId,
+			path: series.path,
+			tags: [] as string[]
+		},
 		episodes: episodes.map((ep) => ({
 			episodeNumber: ep.episodeNumber,
 			seasonNumber: ep.seasonNumber,
@@ -231,13 +264,7 @@ export async function notifySeriesDownload(
 			overview: ep.overview ?? '',
 			airDateUtc: toAirDateUtc(ep.airDate) ?? new Date().toISOString()
 		})),
-		episodeFile: {
-			id: episodeFile.id,
-			relativePath: episodeFile.relativePath,
-			quality: episodeFile.quality,
-			qualityVersion: 1,
-			size: episodeFile.size
-		}
+		episodeFile: await toFileResource('episodeFile', episodeFile)
 	};
 	await Promise.all(rows.map((row) => sendWebhook(row, payload)));
 }

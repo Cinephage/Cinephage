@@ -16,6 +16,21 @@ const seriesOriginalByTmdbId: Record<number, string> = {
 	7777: 'ko'
 };
 
+// The seasons the mock TMDB lists per tv id, with the episode ids of each.
+// 8888 is a show whose library copy is stored in another episode order.
+const seasonsByTmdbId: Record<number, Array<{ season_number: number; air_date: string }>> = {
+	4242: [{ season_number: 2, air_date: '2019-09-09' }],
+	8888: [
+		{ season_number: 1, air_date: '2020-01-01' },
+		{ season_number: 2, air_date: '2021-02-02' },
+		// a season whose listing the mock TMDB cannot serve
+		{ season_number: 3, air_date: '2022-03-03' }
+	]
+};
+const episodeIdsBySeason8888: Record<number, number[]> = { 1: [9101, 9102], 2: [9201] };
+// Answers of the mock TMDB for an episode of 8888 that differ from its listing, by request path.
+const answers8888 = new Map<string, { id?: number; name?: string }>();
+
 vi.mock('#lib/server/db/index.js', () => ({
 	get db() {
 		return testDb.db;
@@ -39,7 +54,27 @@ vi.mock('#lib/server/tmdb.js', () => ({
 					original_name: `Original Series ${id}`,
 					original_language: seriesOriginalByTmdbId[id] ?? 'en',
 					overview: 'Series overview.',
-					first_air_date: '2020-01-01'
+					first_air_date: '2020-01-01',
+					seasons: seasonsByTmdbId[id]
+				};
+			}
+
+			const listing8888 = url.match(/^\/tv\/8888\/season\/(\d+)$/);
+			if (listing8888) {
+				const ids = episodeIdsBySeason8888[Number(listing8888[1])];
+				if (!ids) throw new Error('TMDB 404');
+				return { episodes: ids.map((id, index) => ({ id, episode_number: index + 1 })) };
+			}
+			const episode8888 = url.match(/^\/tv\/8888\/season\/(\d+)\/episode\/(\d+)(?:\?|$)/);
+			if (episode8888) {
+				const [, season, episode] = episode8888;
+				return {
+					id: episodeIdsBySeason8888[Number(season)]?.[Number(episode) - 1],
+					name: `TMDB S${season}E${episode}`,
+					overview: `Overview of S${season}E${episode}.`,
+					air_date: `202${season}-0${episode}-15`,
+					runtime: 50,
+					...answers8888.get(url)
 				};
 			}
 
@@ -107,7 +142,7 @@ const {
 } = await import('./metadata-refresh.js');
 const { tmdb } = await import('#lib/server/tmdb.js');
 const mockFetch = tmdb.fetch as unknown as ReturnType<typeof vi.fn>;
-const { movies, series, episodes } = await import('#lib/server/db/schema.js');
+const { movies, series, seasons, episodes } = await import('#lib/server/db/schema.js');
 
 testDb.db
 	.insert(series)
@@ -159,6 +194,83 @@ testDb.db
 		metadataLanguageValue: 'de',
 		originalLanguage: 'ko'
 	})
+	.run();
+
+// stored in an episode group that cuts TMDB's two seasons into three parts:
+// what TMDB lists as 1x2 is 2x1 here, and TMDB's 2x1 is 3x1
+testDb.db
+	.insert(series)
+	.values({
+		id: 'series-5',
+		tmdbId: 8888,
+		title: 'Recut Series',
+		path: 'Recut Series',
+		episodeOrdering: 'tmdb_group',
+		episodeGroupId: 'parts'
+	})
+	.run();
+
+testDb.db
+	.insert(seasons)
+	.values([
+		{ id: 'season-1-2', seriesId: 'series-1', seasonNumber: 2, airDate: '1999-01-01' },
+		{ id: 'season-5-2', seriesId: 'series-5', seasonNumber: 2, airDate: '1999-01-01' }
+	])
+	.run();
+
+testDb.db
+	.insert(episodes)
+	.values([
+		{
+			id: 'recut-1x1',
+			seriesId: 'series-5',
+			tmdbId: 9101,
+			seasonNumber: 1,
+			episodeNumber: 1,
+			title: 'Old 1x1'
+		},
+		{
+			id: 'recut-2x1',
+			seriesId: 'series-5',
+			tmdbId: 9102,
+			seasonNumber: 2,
+			episodeNumber: 1,
+			title: 'Old 2x1'
+		},
+		{
+			id: 'recut-3x1',
+			seriesId: 'series-5',
+			tmdbId: 9201,
+			seasonNumber: 3,
+			episodeNumber: 1,
+			title: 'Old 3x1'
+		},
+		// a row without a TMDB id, and one whose id TMDB does not list
+		{
+			id: 'recut-1x2',
+			seriesId: 'series-5',
+			seasonNumber: 1,
+			episodeNumber: 2,
+			title: 'Old 1x2'
+		},
+		{
+			id: 'recut-2x2',
+			seriesId: 'series-5',
+			tmdbId: 9999,
+			seasonNumber: 2,
+			episodeNumber: 2,
+			title: 'Old 2x2'
+		},
+		// an episode of the TMDB season whose listing cannot be read
+		{
+			id: 'recut-3x2',
+			seriesId: 'series-5',
+			tmdbId: 9301,
+			seasonNumber: 3,
+			episodeNumber: 2,
+			title: 'Old 3x2'
+		}
+	])
 	.run();
 
 testDb.db
@@ -282,6 +394,99 @@ describe('refreshSeriesMetadata placeholder protection', () => {
 		const after = await getEpisode('episode-2');
 		expect(after.airDate).toBe('2026-03-10');
 		expect(after.runtime).toBe(42);
+	});
+});
+
+describe('refreshSeriesMetadata of a series stored in another episode order', () => {
+	async function getSeason(id: string) {
+		const [row] = await testDb.db.select().from(seasons).where(eq(seasons.id, id));
+		return row;
+	}
+
+	it('refreshes each episode from where TMDB lists it, not from the number of the row', async () => {
+		fetchCalls.length = 0;
+		await refreshSeriesMetadata('series-5');
+
+		expect(await getEpisode('recut-1x1')).toMatchObject({ title: 'TMDB S1E1' });
+		expect(await getEpisode('recut-2x1')).toMatchObject({
+			title: 'TMDB S1E2',
+			overview: 'Overview of S1E2.',
+			airDate: '2021-02-15',
+			runtime: 50
+		});
+		expect(await getEpisode('recut-3x1')).toMatchObject({ title: 'TMDB S2E1' });
+		// 3x1 does not exist at TMDB, and 2x1 there is another episode.
+		expect(fetchCalls).not.toContain('/tv/8888/season/3/episode/1');
+		expect(fetchCalls.filter((url) => url === '/tv/8888/season/2/episode/1')).toHaveLength(1);
+	});
+
+	it('leaves a row alone whose episode TMDB does not list', async () => {
+		fetchCalls.length = 0;
+		await refreshSeriesMetadata('series-5');
+
+		expect((await getEpisode('recut-1x2')).title).toBe('Old 1x2');
+		expect((await getEpisode('recut-2x2')).title).toBe('Old 2x2');
+		expect(fetchCalls).not.toContain('/tv/8888/season/2/episode/2');
+	});
+
+	it('refreshes the other seasons when one season listing cannot be read', async () => {
+		fetchCalls.length = 0;
+		await refreshSeriesMetadata('series-5');
+
+		expect(fetchCalls).toContain('/tv/8888/season/3');
+		expect((await getEpisode('recut-3x2')).title).toBe('Old 3x2');
+		expect((await getEpisode('recut-3x1')).title).toBe('TMDB S2E1');
+	});
+
+	it('leaves a row alone when TMDB answers with another episode than its listing says', async () => {
+		const path = '/tv/8888/season/1/episode/2';
+		await testDb.db
+			.update(episodes)
+			.set({ title: 'Old 2x1', airDate: '2001-01-01', runtime: 11 })
+			.where(eq(episodes.id, 'recut-2x1'));
+		answers8888.set(path, { id: 9103 });
+		await refreshSeriesMetadata('series-5').finally(() => answers8888.clear());
+
+		expect(await getEpisode('recut-2x1')).toMatchObject({
+			title: 'Old 2x1',
+			airDate: '2001-01-01',
+			runtime: 11
+		});
+		expect((await getEpisode('recut-3x1')).title).toBe('TMDB S2E1');
+	});
+
+	it('takes no title from a fallback answer that is about another episode', async () => {
+		const path = '/tv/8888/season/1/episode/2';
+		await testDb.db.update(episodes).set({ title: 'Old 2x1' }).where(eq(episodes.id, 'recut-2x1'));
+		answers8888.set(`${path}?language=de-DE`, { name: 'Folge 2' });
+		answers8888.set(`${path}?language=en`, { id: 9103, name: 'Another episode' });
+		await testDb.db
+			.update(series)
+			.set({ metadataLanguageMode: 'explicit', metadataLanguageValue: 'de-DE' })
+			.where(eq(series.id, 'series-5'));
+		fetchCalls.length = 0;
+		await refreshSeriesMetadata('series-5').finally(() => answers8888.clear());
+		await testDb.db
+			.update(series)
+			.set({ metadataLanguageMode: 'inherit', metadataLanguageValue: null })
+			.where(eq(series.id, 'series-5'));
+
+		expect(fetchCalls).toContain(`${path}?language=en`);
+		expect((await getEpisode('recut-2x1')).title).toBe('Old 2x1');
+	});
+
+	it('does not give a season of that order the air date of the TMDB season with its number', async () => {
+		await refreshSeriesMetadata('series-5');
+
+		expect((await getSeason('season-5-2')).airDate).toBe('1999-01-01');
+	});
+
+	it('still dates the seasons of a series stored in the order of TMDB, without season listings', async () => {
+		fetchCalls.length = 0;
+		await refreshSeriesMetadata('series-1');
+
+		expect((await getSeason('season-1-2')).airDate).toBe('2019-09-09');
+		expect(fetchCalls.filter((url) => /^\/tv\/4242\/season\/\d+$/.test(url))).toEqual([]);
 	});
 });
 

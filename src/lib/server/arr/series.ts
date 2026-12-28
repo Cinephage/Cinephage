@@ -27,7 +27,7 @@ import {
 	buildMovieImages,
 	tmdbPosterUrl
 } from './movieShape.js';
-import { deriveSeriesStatus, toAirDateUtc } from './seriesShape.js';
+import { deriveSeriesStatus, isSeasonMonitored, toAirDateUtc } from './seriesShape.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -97,7 +97,7 @@ async function buildSeasonResources(
 
 		return {
 			seasonNumber: season.seasonNumber,
-			monitored: !!season.monitored,
+			monitored: isSeasonMonitored(season, seasonEpisodes),
 			statistics: {
 				nextAiring: null,
 				previousAiring: null,

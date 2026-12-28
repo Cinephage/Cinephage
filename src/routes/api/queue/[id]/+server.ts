@@ -336,6 +336,7 @@ export const DELETE: RequestHandler = async ({ params, url, locals }) => {
 		// Add to blocklist if requested. Not gated on infoHash - usenet queue
 		// items never have one, and the blocklist service matches on title/
 		// indexer/quality/size too (see BlocklistService.addToBlocklist).
+		let blocklisted = false;
 		if (addToBlocklist) {
 			try {
 				const album = queueItem.mediaItemId
@@ -365,6 +366,7 @@ export const DELETE: RequestHandler = async ({ params, url, locals }) => {
 						message: 'Manually blocklisted from the queue/history'
 					}
 				);
+				blocklisted = true;
 			} catch (blocklistError) {
 				logger.warn(
 					{
@@ -407,7 +409,14 @@ export const DELETE: RequestHandler = async ({ params, url, locals }) => {
 		acquisitionService.cancelByQueueId(id, 'removed from queue');
 		await db.delete(downloadQueue).where(eq(downloadQueue.id, id));
 
-		return Response.json({ success: true, message: 'Queue item removed' });
+		return Response.json({
+			success: true,
+			message: 'Queue item removed',
+			// The removal stands when the client could not be reached or the blocklist
+			// write failed; the caller can tell.
+			...(removeFromClient ? { removedFromClient } : {}),
+			...(addToBlocklist ? { blocklisted } : {})
+		});
 	} catch (err) {
 		if (err && typeof err === 'object' && 'status' in err) throw err;
 		logger.error('Error deleting queue item', err instanceof Error ? err : undefined);

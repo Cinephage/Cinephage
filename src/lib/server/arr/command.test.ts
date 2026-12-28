@@ -314,6 +314,19 @@ describe('handleCommand', () => {
 			expect(getCommand(id)?.exception).toContain('indexer unreachable');
 		});
 
+		it('reports what a command acts on, as numbers and without what it does not name', () => {
+			const bodyOf = (body: Record<string, unknown>) => handleCommand('Sonarr', body).body;
+			expect(bodyOf({ name: 'EpisodeSearch', episodeIds: ['5', 6], seriesId: null })).toEqual({
+				episodeIds: [5, 6]
+			});
+			expect(bodyOf({ name: 'SeasonSearch', seriesId: 9, seasonNumber: 0 })).toEqual({
+				seriesId: 9,
+				seasonNumber: 0
+			});
+			expect(bodyOf({ name: 'MoviesSearch', movieIds: [3] })).toEqual({ movieIds: [3] });
+			expect(bodyOf({ name: 'SomeUnknownCommand' })).toEqual({});
+		});
+
 		it('reports commands with nothing to dispatch as completed immediately', () => {
 			const result = handleCommand('Radarr', { name: 'SomeUnknownCommand' });
 			expect(getCommand(result.id as number)?.status).toBe('completed');

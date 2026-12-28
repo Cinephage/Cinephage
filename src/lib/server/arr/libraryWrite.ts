@@ -21,6 +21,7 @@ import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { getEntityIdForArrId, getOrAssignArrId } from './ArrIdMappingService.js';
 import { buildMovieByArrId } from './movies.js';
 import { buildSeriesByArrId } from './series.js';
+import { isSeasonMonitored } from './seriesShape.js';
 import { tmdb } from '#lib/server/tmdb.js';
 
 type FetchFn = typeof fetch;
@@ -294,7 +295,9 @@ export async function updateMovieFromArr(
  *
  * Same rule as real Sonarr's SeriesService.UpdateSeries: only a season
  * whose flag actually changes is touched, and its episodes move with it. A
- * season that keeps its flag keeps the monitoring of its single episodes.
+ * season that keeps its flag keeps the monitoring of its single episodes. The
+ * flag is the one clients are told (isSeasonMonitored), so a season that is only
+ * on for single episodes becomes monitored as a whole.
  * Returns the failure to answer with, or null when every flag is applied.
  */
 async function applySeasonSelection(
@@ -305,13 +308,24 @@ async function applySeasonSelection(
 	if (selection.length === 0) return null;
 
 	const seasonRows = await db
-		.select({ id: seasons.id, seasonNumber: seasons.seasonNumber, monitored: seasons.monitored })
+		.select({
+			id: seasons.id,
+			seasonNumber: seasons.seasonNumber,
+			monitored: seasons.monitored,
+			monitoredByEpisode: seasons.monitoredByEpisode
+		})
 		.from(seasons)
 		.where(eq(seasons.seriesId, seriesId));
+	const episodeRows = await db
+		.select({ seasonNumber: episodes.seasonNumber, monitored: episodes.monitored })
+		.from(episodes)
+		.where(eq(episodes.seriesId, seriesId));
 
 	for (const requested of selection) {
 		const stored = seasonRows.find((row) => row.seasonNumber === requested.seasonNumber);
-		if (!stored || !!stored.monitored === requested.monitored) continue;
+		if (!stored) continue;
+		const ofSeason = episodeRows.filter((row) => row.seasonNumber === stored.seasonNumber);
+		if (isSeasonMonitored(stored, ofSeason) === requested.monitored) continue;
 
 		const failure = await updateSeason(fetchFn, stored.id, {
 			monitored: requested.monitored,
@@ -476,7 +490,10 @@ function monitorWithSeasons(episodeIds: string[]): void {
 			.all();
 		const offIds = off.map((season) => season.id);
 		tx.update(episodes).set({ monitored: false }).where(inArray(episodes.seasonId, offIds)).run();
-		tx.update(seasons).set({ monitored: true }).where(inArray(seasons.id, offIds)).run();
+		tx.update(seasons)
+			.set({ monitored: true, monitoredByEpisode: true })
+			.where(inArray(seasons.id, offIds))
+			.run();
 		tx.update(episodes).set({ monitored: true }).where(inArray(episodes.id, episodeIds)).run();
 		return off;
 	});
@@ -515,7 +532,8 @@ async function setEpisodesUnmonitored(
  * Some clients also request part of a season with this call alone. Sonarr then goes
  * by the flag of the episode, but here an episode only counts as monitored
  * while its season is (EpisodeMonitoredSpecification), so an unmonitored
- * season is turned on with it.
+ * season is turned on with it, and marked: clients are still told it is off, so
+ * that a later request for the whole season has something to turn on.
  */
 export async function monitorEpisodesFromArr(
 	fetchFn: FetchFn,

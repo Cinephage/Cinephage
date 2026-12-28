@@ -26,3 +26,18 @@ export function toAirDateUtc(airDate: string | null): string | null {
 	const time = airDate ? new Date(airDate).getTime() : NaN;
 	return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
+
+/**
+ * The `monitored` flag of a season as Sonarr would have it. Here a season also
+ * has to be on for single episodes a client asked for (see
+ * monitorEpisodesFromArr), where Sonarr leaves it off. Reported as on, it would
+ * tell a client that nothing is left to ask for, and turning it on would change
+ * nothing.
+ */
+export function isSeasonMonitored(
+	season: { monitored: boolean | null; monitoredByEpisode: boolean },
+	seasonEpisodes: { monitored: boolean | null }[]
+): boolean {
+	if (!season.monitored) return false;
+	return !season.monitoredByEpisode || seasonEpisodes.every((episode) => episode.monitored);
+}
