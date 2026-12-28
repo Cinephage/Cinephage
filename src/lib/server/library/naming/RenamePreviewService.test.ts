@@ -123,6 +123,17 @@ describe('RenamePreviewService', () => {
 			expect(candidate.parsed.releaseGroup).toBe('FGT');
 		});
 
+		it('prefers the name with the title of the film in another script', () => {
+			const candidate = chooseBestParsedRelease({
+				sceneName: 'Белая.Ночь.2002.1080p.BluRay.x265-GRP',
+				currentFileName: 'Тихий.Берег.2002.1080p.BluRay.x265-GRP.mkv',
+				actualTitle: 'Тихий Берег',
+				actualYear: 2002
+			});
+
+			expect(candidate.label).toBe('currentFilename');
+		});
+
 		it('recovers edition metadata from filenames when stored edition is missing', () => {
 			const parsed = chooseBestParsedRelease({
 				sceneName: null,
