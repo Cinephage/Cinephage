@@ -7,6 +7,8 @@
  * canonical implementation here.
  */
 
+import { titleWords } from '#lib/utils/title-words.js';
+
 const TRAILING_ARTICLE = /\s*,\s*(the|an?)\s*$/i;
 
 /**
@@ -30,10 +32,8 @@ export function canonicalizeArticleTitle(title: string): string {
  * "Lion King, The" and "The Lion King" become "lionking".
  */
 export function normalizeTitleForMatch(title: string): string {
-	return canonicalizeArticleTitle(title)
-		.toLowerCase()
-		.replace(/^(the|an?)\s+/i, '') // Remove leading articles before stripping spaces
-		.replace(/[^a-z0-9]/g, '');
+	// Remove leading articles before stripping spaces
+	return titleWords(canonicalizeArticleTitle(title).replace(/^(the|an?)\s+/i, '')).join('');
 }
 
 /**
@@ -121,10 +121,12 @@ export function calculateMatchConfidence(
 		titleScore = titleScore * 0.7;
 	}
 
+	// Titles made only of symbols normalize to nothing, which is no match.
+	const parsedKey = normalizeTitleForMatch(parsedTitle);
 	const exactTitleMatch =
-		normalizeTitleForMatch(parsedTitle) === normalizeTitleForMatch(tmdbTitle) ||
-		(!!tmdbOriginalTitle &&
-			normalizeTitleForMatch(parsedTitle) === normalizeTitleForMatch(tmdbOriginalTitle));
+		parsedKey !== '' &&
+		(parsedKey === normalizeTitleForMatch(tmdbTitle) ||
+			(!!tmdbOriginalTitle && parsedKey === normalizeTitleForMatch(tmdbOriginalTitle)));
 
 	// Previously this ran unconditionally, so an exact title match (e.g. two
 	// shows both literally titled "Maigret") always floored the score at

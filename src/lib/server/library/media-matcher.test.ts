@@ -743,6 +743,47 @@ describe('title matching hardening (issue #513 leftovers)', () => {
 	});
 });
 
+describe('titles in another script', () => {
+	const film = (id: number, title: string, original: string, date: string) => ({
+		id,
+		title,
+		original_title: original,
+		release_date: date
+	});
+	const wrong = film(501, 'Far Light', 'Дальний Свет', '2002-03-01');
+	const right = film(502, 'Quiet Shore', 'Тихий Берег', '2002-09-01');
+
+	beforeEach(async () => {
+		await insertRootFolder('rf-script', '/media/movies', 'movie');
+		await insertUnmatchedFile({
+			id: 'uf-script',
+			path: '/media/movies/Тихий Берег (2002).mkv',
+			rootFolderId: 'rf-script',
+			mediaType: 'movie'
+		});
+	});
+
+	it('does not add another film of the same year', async () => {
+		mocks.searchMovies.mockResolvedValue({ results: [wrong] });
+		mocks.getMovie.mockResolvedValue(wrong);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-script');
+
+		expect(result.matched).toBe(false);
+		expect(await testDb.db.select().from(movies)).toEqual([]);
+	});
+
+	it('takes the film of that title, wherever TMDB ranks it', async () => {
+		mocks.searchMovies.mockResolvedValue({ results: [wrong, right] });
+		mocks.getMovie.mockResolvedValue(right);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-script');
+
+		expect(result.matched).toBe(true);
+		expect(result.tmdbId).toBe(502);
+	});
+});
+
 describe('special episode title fallback (AroTheHawk report)', () => {
 	// Episode titles below are LIVE TMDB season-0 data, verified 2026-09-20
 	// (BSG tmdb 1972, Cosmos tmdb 1430). Do not "fix" them to match
