@@ -481,7 +481,7 @@ describe('grabFromCandidates for movies', () => {
 		expect(mocks.grab).not.toHaveBeenCalled();
 	});
 
-	it('does not throw when it is cancelled during an upgrade, and keeps what it grabbed before', async () => {
+	it('does not throw when it is cancelled during an upgrade, and keeps what it grabbed until then', async () => {
 		seedMovie();
 		seedMovie(
 			{ id: 'movie-2', tmdbId: 9, title: 'Other Movie', path: 'Other' },
@@ -506,7 +506,88 @@ describe('grabFromCandidates for movies', () => {
 
 		expect(mocks.grab).toHaveBeenCalledTimes(2);
 		expect(result.cancelled).toBe(true);
-		expect(result.items).toMatchObject([{ itemId: 'movie-1', grabbed: true, isUpgrade: false }]);
+		expect(result.items).toMatchObject([
+			{ itemId: 'movie-1', grabbed: true, isUpgrade: false },
+			{ itemId: 'movie-2', grabbed: true, isUpgrade: true }
+		]);
+		expect(result.summary.grabbed).toBe(2);
+	});
+
+	it('goes on to no further search once it is cancelled during an upgrade', async () => {
+		seedMovie({}, 'Test.Movie.2020.720p.HDTV.h264-OLD');
+		seedSeries([{ episodeNumber: 1, hasFile: true }]);
+		const cancellation = new AbortController();
+		mocks.grab.mockImplementationOnce(async () => {
+			cancellation.abort();
+			return createGrabResponse();
+		});
+
+		const result = await service.grabFromCandidates(
+			{
+				movies: new Map([['movie-1', [release(RELEASE)]]]),
+				series: new Map([['series-1', [release('Test.Show.S01E01.1080p.WEB-DL.H264-GRP')]]])
+			},
+			{ signal: cancellation.signal }
+		);
+
+		expect(grabbedTitles()).toEqual([RELEASE]);
+		expect(result).toMatchObject({
+			cancelled: true,
+			items: [{ itemId: 'movie-1', grabbed: true, isUpgrade: true }]
+		});
+	});
+
+	it('stops before an upgrade when an import begins on the way', async () => {
+		seedMovie({}, 'Test.Movie.2020.720p.HDTV.h264-OLD');
+		// Not yet waiting at the first check, nor at that of the search for missing movies
+		mocks.importsWaiting.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+		mocks.importsWaiting.mockResolvedValue(true);
+
+		const result = await runMovie(RELEASE);
+
+		expect(result.waitingForImport).toBe(true);
+		expect(mocks.grab).not.toHaveBeenCalled();
+	});
+
+	it('stops before the upgrades of the series when an import begins after those of the movies', async () => {
+		seedMovie({}, 'Test.Movie.2020.720p.HDTV.h264-OLD');
+		seedSeries([{ episodeNumber: 1, hasFile: true }]);
+		// Not yet waiting at the first check, in the two searches for missing content, before the movies
+		for (let check = 0; check < 4; check++) mocks.importsWaiting.mockResolvedValueOnce(false);
+		mocks.importsWaiting.mockResolvedValue(true);
+
+		const result = await service.grabFromCandidates({
+			movies: new Map([['movie-1', [release(RELEASE)]]]),
+			series: new Map([['series-1', [release('Test.Show.S01E01.1080p.WEB-DL.H264-GRP')]]])
+		});
+
+		expect(result.waitingForImport).toBe(true);
+		expect(grabbedTitles()).toEqual([RELEASE]);
+	});
+
+	it('does not make an upgrade search outside such a run wait for an import', async () => {
+		seedMovie({}, 'Test.Movie.2020.720p.HDTV.h264-OLD');
+		indexerSearch.mockResolvedValue([release(RELEASE)]);
+		mocks.importsWaiting.mockResolvedValue(true);
+
+		const result = await service.searchForUpgrades({ ignoreCooldown: true });
+
+		expect(result.waitingForImport).toBeUndefined();
+		expect(grabbedTitles()).toEqual([RELEASE]);
+	});
+
+	it('throws when an upgrade search outside such a run is cancelled', async () => {
+		seedMovie({}, 'Test.Movie.2020.720p.HDTV.h264-OLD');
+		indexerSearch.mockResolvedValue([release(RELEASE)]);
+		const cancellation = new AbortController();
+		mocks.grab.mockImplementationOnce(async () => {
+			cancellation.abort();
+			return createGrabResponse();
+		});
+
+		await expect(
+			service.searchForUpgrades({ ignoreCooldown: true, signal: cancellation.signal })
+		).rejects.toThrow();
 	});
 
 	it('does not change a search outside such a run', async () => {
@@ -604,6 +685,57 @@ describe('grabFromCandidates for series', () => {
 		expect(grabbedTitles().sort()).toEqual(titles);
 	});
 
+	it('takes as many releases for a missing language in one run as an upgrade search does', async () => {
+		const words = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
+		const movieReleases = new Map<string, ReleaseResult[]>();
+		words.forEach((word, index) => {
+			const id = `movie-${index + 1}`;
+			seedMovie(
+				{ id, tmdbId: 100 + index, title: `Test Movie ${word}`, path: `Test Movie ${word} (2020)` },
+				`Test.Movie.${word}.2020.720p.HDTV.h264-OLD`
+			);
+			movieReleases.set(id, [release(`Test.Movie.${word}.2020.1080p.WEB-DL.H264-GRP`)]);
+		});
+		seedSeries(words.map((_, index) => ({ episodeNumber: index + 1, hasFile: true })));
+		mocks.grab.mockResolvedValue({
+			...createGrabResponse(),
+			decision: { ...createGrabResponse().decision, takenForLanguages: ['de'] }
+		});
+
+		await service.grabFromCandidates({
+			movies: movieReleases,
+			series: new Map([['series-1', words.map((_, index) => release(episode(index + 1)))]])
+		});
+
+		const refusals = (mocks.grab.mock.calls as [GrabRequest][]).map(
+			([request]) => request.options.ignoreAudioGap
+		);
+		expect(refusals).toHaveLength(12);
+		expect(refusals.slice(0, 10)).toEqual(Array(10).fill(undefined));
+		expect(refusals.slice(10)).toEqual([
+			expect.stringContaining('already taken 10 releases'),
+			expect.stringContaining('already taken 10 releases')
+		]);
+	});
+
+	it('does not change what a cancelled search outside such a run returns', async () => {
+		seedSeries([{ episodeNumber: 1 }, { episodeNumber: 2 }]);
+		indexerSearch.mockImplementation(async (criteria) =>
+			criteria.searchType === 'tv' ? [release(episode(1)), release(episode(2))] : []
+		);
+		const cancellation = new AbortController();
+		mocks.grab.mockImplementationOnce(async () => {
+			cancellation.abort();
+			return createGrabResponse();
+		});
+
+		const result = await service.searchMissingEpisodes(cancellation.signal);
+
+		expect(mocks.grab).toHaveBeenCalledOnce();
+		// Outside a run the series that was cut off is not in the result.
+		expect(result.items).toEqual([]);
+	});
+
 	it('grabs a better release of an episode as an upgrade', async () => {
 		seedSeries([
 			{ episodeNumber: 1, hasFile: true },
@@ -614,5 +746,89 @@ describe('grabFromCandidates for series', () => {
 
 		expect(grabbedTitles()).toEqual([episode(1)]);
 		expect(result.items.filter((item) => item.grabbed)).toMatchObject([{ isUpgrade: true }]);
+	});
+});
+
+describe('grabFromCandidates that is cancelled during a grab', () => {
+	type Candidates = Parameters<typeof service.grabFromCandidates>[0];
+	const QUALITY = '1080p.WEB-DL.H264-GRP';
+	const none = new Map<string, ReleaseResult[]>();
+
+	it.each<[string, () => Candidates]>([
+		[
+			'missing episodes',
+			() => {
+				seedSeries([{ episodeNumber: 1 }, { episodeNumber: 2 }]);
+				const episodes = [1, 2].map((number) => release(`Test.Show.S01E0${number}.${QUALITY}`));
+				return { movies: none, series: new Map([['series-1', episodes]]) };
+			}
+		],
+		[
+			'missing seasons',
+			() => {
+				seedSeries([{ episodeNumber: 1 }, { episodeNumber: 1, seasonNumber: 2 }]);
+				const packs = [1, 2].map((number) =>
+					release(`Test.Show.S0${number}.${QUALITY}`, 9_000_000_000)
+				);
+				return { movies: none, series: new Map([['series-1', packs]]) };
+			}
+		],
+		[
+			'another wanted quality of two movies',
+			() => {
+				seedMovie({ desiredQualities: ['1080p', '720p'] }, 'Test.Movie.2020.720p.WEB-DL.H264-OLD');
+				seedMovie(
+					{
+						id: 'movie-2',
+						tmdbId: 2,
+						title: 'Other Movie',
+						path: 'Other Movie (2020)',
+						desiredQualities: ['1080p', '720p']
+					},
+					'Other.Movie.2020.720p.WEB-DL.H264-OLD'
+				);
+				return {
+					movies: new Map([
+						['movie-1', [release(`Test.Movie.2020.${QUALITY}`)]],
+						['movie-2', [release(`Other.Movie.2020.${QUALITY}`)]]
+					]),
+					series: none
+				};
+			}
+		],
+		[
+			'better releases of two qualities of a movie',
+			() => {
+				seedMovie({ desiredQualities: ['1080p', '720p'] }, 'Test.Movie.2020.1080p.HDTV.h264-OLD');
+				testDb.db
+					.insert(movieFiles)
+					.values({
+						movieId: 'movie-1',
+						relativePath: 'Test.Movie.2020.720p.HDTV.h264-OLD.mkv',
+						sceneName: 'Test.Movie.2020.720p.HDTV.h264-OLD',
+						quality: { resolution: '720p', source: 'hdtv', codec: 'h264' },
+						size: 2_000_000_000
+					})
+					.run();
+				const better = ['1080p', '720p'].map((resolution) =>
+					release(`Test.Movie.2020.${resolution}.WEB-DL.H264-GRP`)
+				);
+				return { movies: new Map([['movie-1', better]]), series: none };
+			}
+		]
+	])('reports what was grabbed of %s until then', async (_what, seed) => {
+		const candidates = seed();
+		const cancellation = new AbortController();
+		mocks.grab.mockImplementationOnce(async () => {
+			cancellation.abort();
+			return createGrabResponse();
+		});
+
+		const result = await service.grabFromCandidates(candidates, { signal: cancellation.signal });
+
+		expect(mocks.grab).toHaveBeenCalledOnce();
+		expect(result.cancelled).toBe(true);
+		const reported = result.items.filter((item) => item.grabbed);
+		expect(reported.map((item) => item.grabbedRelease)).toEqual(grabbedTitles());
 	});
 });

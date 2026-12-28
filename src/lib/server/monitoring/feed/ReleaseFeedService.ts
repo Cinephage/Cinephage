@@ -161,6 +161,9 @@ export class ReleaseFeedService {
 			const indexerManager = await getIndexerManager();
 			const [next] = await indexerManager.fetchNewestReleases({
 				indexerIds: [indexerId],
+				// Counted in releases that could be read. Where an answer held more, the
+				// next page begins too early and repeats some, which their GUID sorts out;
+				// a larger number could leave a gap.
 				offset: seen
 			});
 			if (!next || next.error) {

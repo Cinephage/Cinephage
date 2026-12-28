@@ -3,7 +3,12 @@
  *
  * Nobody asked for these releases, so a near miss is far more likely than in the
  * results of a search. Only an ID or exactly one of the known titles counts, and
- * a title does not when an ID of the release says otherwise.
+ * neither does when an ID of the release says otherwise.
+ *
+ * TMDB numbers movies and series apart, so the same number can be one of each.
+ * Where the indexer takes a release for the other kind than its name says, its
+ * TMDB ID counts for nothing among the IDs. A match by the title alone is still
+ * not taken against it.
  *
  * Without an ID, a movie is told from its remake by the year. A series is not:
  * its releases rarely name the first year, and a later one can be that of the
@@ -15,7 +20,11 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { alternateTitles, movies, series } from '#lib/server/db/schema.js';
 import { parseRelease } from '#lib/server/indexers/parser/index.js';
-import type { ReleaseResult } from '#lib/server/indexers/types/index.js';
+import {
+	isMovieCategory,
+	isTvCategory,
+	type ReleaseResult
+} from '#lib/server/indexers/types/index.js';
 import {
 	matchReleaseToTarget,
 	normalizeIdentityTitle
@@ -65,11 +74,18 @@ class MediaIndex {
 		}
 	}
 
-	findByExternalId(ids: ExternalIds): IndexedItem[] {
-		return lookUp(
-			this.byExternalId,
-			[...ids].map(([site, id]) => `${site}:${id}`)
-		);
+	/**
+	 * The items that every ID which names an item at all names: none when the IDs
+	 * name different items, undefined when they name nobody.
+	 */
+	findByExternalId(ids: ExternalIds): IndexedItem[] | undefined {
+		const named: Set<IndexedItem>[] = [];
+		for (const [site, id] of ids) {
+			const items = this.byExternalId.get(`${site}:${id}`);
+			if (items) named.push(items);
+		}
+		const [first, ...others] = named;
+		return first && [...first].filter((item) => others.every((items) => items.has(item)));
 	}
 
 	findByTitle(title: string): IndexedItem[] {
@@ -107,6 +123,20 @@ function externalIds(item: {
 /** Both name an ID of the same site, but not the same one. */
 function contradict(a: ExternalIds, b: ExternalIds): boolean {
 	return [...a].some(([site, id]) => b.has(site) && b.get(site) !== id);
+}
+
+/**
+ * Whether the indexer takes the release for the other kind than its name says.
+ * One with a season or episode: when it is filed under movies only. One without,
+ * as a pack of a whole series can be: when it is not filed under movies, and is
+ * filed under TV or has a TVDB ID.
+ */
+function isFiledAsOtherKind(release: ReleaseResult, type: MatchedMedia['type']): boolean {
+	const categories = release.categories ?? [];
+	const asMovie = categories.some(isMovieCategory);
+	const asSeries = categories.some(isTvCategory);
+	if (type === 'series') return asMovie && !asSeries;
+	return !asMovie && (asSeries || Boolean(release.tvdbId));
 }
 
 export class ReleaseMatcher {
@@ -170,8 +200,15 @@ export class ReleaseMatcher {
 		const index = type === 'movie' ? this.movies : this.series;
 
 		const ids = externalIds(release);
-		const byId = index.findByExternalId(ids);
-		if (byId.length > 0) return { type, ids: byId.map((item) => item.id) };
+		const naming = new Map(ids);
+		if (isFiledAsOtherKind(release, type)) naming.delete('tmdb');
+
+		// IDs that name an item decide: it is that item, or none where they do not agree.
+		const named = index.findByExternalId(naming);
+		if (named) {
+			const agreed = named.filter((item) => !contradict(naming, item.externalIds));
+			return { type, ids: agreed.map((item) => item.id) };
+		}
 
 		// Remakes share their title, so a movie needs its year too.
 		if (type === 'movie' && !parsed.year) return { type, ids: [] };

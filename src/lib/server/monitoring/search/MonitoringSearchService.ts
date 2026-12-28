@@ -659,6 +659,17 @@ export class MonitoringSearchService {
 	}
 
 	/**
+	 * True when the search was cancelled inside a candidate run: it then returns
+	 * what it has, so that no grab is missing from the result of the run. Any other
+	 * cancelled search throws.
+	 */
+	private stopsOnCancel(signal?: AbortSignal): boolean {
+		if (!signal?.aborted) return false;
+		if (getCandidateRun()) return true;
+		throw new TaskCancelledException('search');
+	}
+
+	/**
 	 * Run a search, or evaluate the releases of the current candidate run: then no
 	 * indexer is asked, also when there is none for the item.
 	 */
@@ -701,9 +712,7 @@ export class MonitoringSearchService {
 	 * With `paused`, `waitingForImport` or `cancelled` in the result the run was
 	 * cut short: it may not have looked at every candidate, and the items are what
 	 * was done until then. A cancelled run ends like this too and does not throw,
-	 * so that its caller can record what the searches before the cancel grabbed.
-	 * What the search that was cut off returned is all there is of it, as when it
-	 * runs as a task.
+	 * so that its caller can record what was grabbed before the cancel.
 	 */
 	async grabFromCandidates(
 		candidates: ReleaseCandidates,
@@ -723,15 +732,7 @@ export class MonitoringSearchService {
 		let stopped: Pick<SearchResults, 'paused' | 'waitingForImport' | 'cancelled'> | undefined;
 		const run = async (search: () => Promise<SearchResults>, isUpgrade: boolean) => {
 			if (stopped) return;
-			let results: SearchResults;
-			try {
-				results = await search();
-			} catch (error) {
-				// The upgrade search can throw when it is cancelled; the other searches end quietly.
-				if (!TaskCancelledException.isTaskCancelled(error)) throw error;
-				stopped = { cancelled: true };
-				return;
-			}
+			const results = await search();
 			items.push(...results.items.map((item) => ({ ...item, isUpgrade })));
 			// The pause was switched on, or an import has begun, since the check above.
 			// A cancel at the same time counts first: the run then ends as cancelled.
@@ -762,13 +763,15 @@ export class MonitoringSearchService {
 				ignoreCooldown: true,
 				signal
 			};
+			// One limit for the run, as a scheduled upgrade search has one for movies and series.
+			const languageGrabs: LanguageGrabs = { left: this.MAX_LANGUAGE_GRABS_PER_SEARCH };
 			if (candidates.movies.size > 0) {
 				const movieIds = [...candidates.movies.keys()];
-				await run(() => this.searchForUpgrades({ ...options, movieIds }), true);
+				await run(() => this.searchForUpgrades({ ...options, movieIds }, languageGrabs), true);
 			}
 			if (series.size > 0) {
 				const seriesIds = [...series.keys()];
-				await run(() => this.searchForUpgrades({ ...options, seriesIds }), true);
+				await run(() => this.searchForUpgrades({ ...options, seriesIds }, languageGrabs), true);
 			}
 		});
 
@@ -1033,9 +1036,7 @@ export class MonitoringSearchService {
 		const failureCapSpec = new MovieFailureCapSpecification();
 
 		for (const movie of candidates) {
-			if (signal?.aborted) {
-				throw new TaskCancelledException('search');
-			}
+			if (this.stopsOnCancel(signal)) return results;
 
 			const { effective, multiQuality } = await resolveMovieMultiQuality(
 				movie.desiredQualities,
@@ -1227,7 +1228,7 @@ export class MonitoringSearchService {
 		const judgedFiles = await markMislabelledFiles('movie', movie.id, existingFiles);
 
 		for (const targetResolution of upgradeTargets) {
-			if (signal?.aborted) throw new TaskCancelledException('search');
+			if (this.stopsOnCancel(signal)) return results;
 
 			// Best-scoring non-blocklisted release matching this bucket, and the best
 			// one that promises an audio language the file of the bucket lacks
@@ -1595,9 +1596,7 @@ export class MonitoringSearchService {
 		// RuTracker-specific completeness restrictions are enforced later per release candidate.
 		for (const [seasonNumber, missingEpisodes] of seasonMap) {
 			// Check for cancellation before each season
-			if (signal?.aborted) {
-				throw new TaskCancelledException('search');
-			}
+			if (this.stopsOnCancel(signal)) return results;
 
 			const totalEpisodes = seasonEpisodeCounts.get(seasonNumber) ?? missingEpisodes.length;
 			const missingPercent = (missingEpisodes.length / totalEpisodes) * 100;
@@ -1723,9 +1722,7 @@ export class MonitoringSearchService {
 		let individualSearchCount = 0;
 		for (const { seasonNumber, episode } of pendingEpisodes) {
 			// Check for cancellation before each episode
-			if (signal?.aborted) {
-				throw new TaskCancelledException('search');
-			}
+			if (this.stopsOnCancel(signal)) return results;
 
 			// Skip if already grabbed via a pack (strategy 1, or a sibling episode
 			// grabbing a pack earlier in this same loop)
@@ -2011,12 +2008,19 @@ export class MonitoringSearchService {
 	 * @param options.cutoffUnmetOnly - If true, only search items below cutoff. If false, search all items.
 	 * @param options.signal - Optional AbortSignal for cancellation support
 	 * @param options.dryRun - If true, don't grab - just log what would happen
+	 * @param languageGrabs - How many releases may still be taken for a missing language; shared by the searches of one run
 	 */
-	async searchForUpgrades(options: UpgradeSearchOptions = {}): Promise<SearchResults> {
-		return withProbeRun(options.signal, () => this.runUpgradeSearch(options));
+	async searchForUpgrades(
+		options: UpgradeSearchOptions = {},
+		languageGrabs: LanguageGrabs = { left: this.MAX_LANGUAGE_GRABS_PER_SEARCH }
+	): Promise<SearchResults> {
+		return withProbeRun(options.signal, () => this.runUpgradeSearch(options, languageGrabs));
 	}
 
-	private async runUpgradeSearch(options: UpgradeSearchOptions): Promise<SearchResults> {
+	private async runUpgradeSearch(
+		options: UpgradeSearchOptions,
+		languageGrabs: LanguageGrabs
+	): Promise<SearchResults> {
 		const cutoffUnmetOnly = options.cutoffUnmetOnly ?? true; // Default to legacy behavior
 		const signal = options.signal;
 		const dryRun = options.dryRun ?? false;
@@ -2041,11 +2045,15 @@ export class MonitoringSearchService {
 			);
 			return this.pausedSearchResults();
 		}
+		// A candidate run stops for an import as a whole. Outside one, an upgrade
+		// search does not wait: imported titles look missing, not in need of a better file.
+		if (getCandidateRun() && (await this.waitsForImport('upgrade'))) {
+			return { ...this.emptySearchResults(), waitingForImport: true };
+		}
 
 		const results: ItemSearchResult[] = [];
 		const upgradeDetails: UpgradeDecisionDetail[] = [];
 		const maxItems = options.maxItems;
-		const languageGrabs: LanguageGrabs = { left: this.MAX_LANGUAGE_GRABS_PER_SEARCH };
 
 		try {
 			// Check for cancellation
@@ -2097,9 +2105,11 @@ export class MonitoringSearchService {
 			}
 		} catch (error) {
 			if (TaskCancelledException.isTaskCancelled(error)) {
-				throw error;
+				// A candidate run ends with what was grabbed until then, like its other searches.
+				if (!getCandidateRun()) throw error;
+			} else {
+				logger.error({ err: error }, '[MonitoringSearch] Upgrade search failed');
 			}
-			logger.error({ err: error }, '[MonitoringSearch] Upgrade search failed');
 		}
 
 		const aggregated = this.aggregateResults(results);

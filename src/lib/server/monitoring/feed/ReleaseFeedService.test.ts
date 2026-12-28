@@ -360,6 +360,34 @@ describe('reading the feed', () => {
 		expect(mocks.fetch).toHaveBeenCalledTimes(3);
 	});
 
+	it('reads a release twice rather than skip one when an answer held one it could not read', async () => {
+		published = { a: numbered(2, 1) };
+		await sync();
+		mocks.fetch.mockClear();
+		// What the indexer has, newest first; the second entry is lost when its answer is read.
+		const unreadable = release('unreadable');
+		const [newest, ...older] = numbered(9, 1);
+		const listed = [newest, unreadable, ...older];
+		mocks.fetch.mockImplementation(async ({ offset = 0 }: NewestReleasesOptions = {}) => [
+			{
+				indexerId: 'a',
+				indexerName: 'a',
+				results: listed.slice(offset, offset + PAGE_SIZE).filter((entry) => entry !== unreadable),
+				searchTimeMs: 1
+			}
+		]);
+
+		expect(await sync()).toMatchObject({ releasesNew: 7, indexersFailed: 0 });
+		// The second page begins at 2, not at 3: it repeats a release, and none is left out.
+		expect(mocks.fetch.mock.calls.map(([options]) => options?.offset)).toEqual([
+			undefined,
+			2,
+			5,
+			8
+		]);
+		expect(remembered().a).toEqual(numbered(9, 1).map(({ guid }) => fingerprint(guid)));
+	});
+
 	it('stops when an indexer ignores the offset', async () => {
 		published = { a: numbered(3, 1) };
 		await sync();
@@ -519,6 +547,262 @@ describe('matching releases to the library', () => {
 		expect(result).toMatchObject({ releasesNew: 1, releasesMatched: 0 });
 		expect(mocks.grab).not.toHaveBeenCalled();
 		expect(testDb.db.select().from(monitoringHistory).all()).toEqual([]);
+	});
+
+	describe('with IDs that do not agree', () => {
+		beforeEach(() => {
+			seedMovie({
+				id: 'movie-2',
+				tmdbId: 12,
+				imdbId: 'tt0000012',
+				title: 'Other Movie',
+				originalTitle: null,
+				path: 'Other Movie (2020)'
+			});
+			seedSeries({
+				id: 'series-2',
+				tmdbId: 23,
+				tvdbId: 223,
+				imdbId: 'tt0000023',
+				title: 'Other Show',
+				path: 'Other Show'
+			});
+		});
+
+		it.each<[string, string, Partial<ReleaseResult>]>([
+			[
+				'the TMDB ID of one movie and the IMDb ID of another',
+				`Something.Else.${MOVIE}`,
+				{ tmdbId: 11, imdbId: 'tt0000012' }
+			],
+			[
+				'the TMDB ID of a movie and an IMDb ID that is not its own',
+				`Something.Else.${MOVIE}`,
+				{ tmdbId: 11, imdbId: 'tt0000999' }
+			],
+			[
+				'the title of a movie and the IDs of two others',
+				`Test.Movie.2020.${MOVIE}`,
+				{ tmdbId: 12, imdbId: 'tt0000999' }
+			],
+			[
+				'the TVDB ID of one series and the IMDb ID of another',
+				`Something.Else.S01E02.${MOVIE}`,
+				{ tvdbId: 222, imdbId: 'tt0000023' }
+			],
+			[
+				'the TVDB ID of one series and the TMDB ID of another',
+				`Something.Else.S01E02.${MOVIE}`,
+				{ categories: [5040], tvdbId: 222, tmdbId: 23 }
+			],
+			[
+				'the title and TVDB ID of one series and the IMDb ID of another',
+				`Test.Show.S01E02.${MOVIE}`,
+				{ tvdbId: 222, imdbId: 'tt0000023' }
+			],
+			[
+				'the TMDB and TVDB ID of one series and the IMDb ID of another',
+				`Something.Else.S01E02.${MOVIE}`,
+				{ categories: [5040], tmdbId: 22, tvdbId: 222, imdbId: 'tt0000023' }
+			],
+			[
+				'the title and year of a movie when the TMDB ID is not its own, with a TVDB ID',
+				`Test.Movie.2020.${MOVIE}`,
+				{ categories: [], tmdbId: 999, tvdbId: 900 }
+			],
+			[
+				'the title of a series when the TMDB ID is not its own, filed under movies',
+				`Test.Show.S01E02.${MOVIE}`,
+				{ categories: [2040], tmdbId: 99 }
+			]
+		])('matches nothing by %s', async (_what, title, overrides) => {
+			published = { a: [release(title, overrides)] };
+
+			const result = await sync();
+
+			expect(result).toMatchObject({ releasesNew: 1, releasesMatched: 0 });
+			expect(mocks.grab).not.toHaveBeenCalled();
+		});
+
+		it('matches nothing by a title when an ID names another item that a further ID rules out', async () => {
+			seedSeries({ id: 'series-3', tmdbId: 24, tvdbId: null, title: 'Third Show', path: 'Third' });
+			published = {
+				a: [
+					release(`Third.Show.S01E02.${MOVIE}`, {
+						categories: [5040],
+						imdbId: 'tt0000023',
+						tvdbId: 999
+					})
+				]
+			};
+
+			const result = await sync();
+
+			expect(result).toMatchObject({ releasesNew: 1, releasesMatched: 0 });
+			expect(mocks.grab).not.toHaveBeenCalled();
+		});
+
+		it.each<[string, string, Partial<ReleaseResult>, string]>([
+			[
+				'two IDs of the same movie',
+				`Something.Else.${MOVIE}`,
+				{ tmdbId: 12, imdbId: 'tt0000012' },
+				'movie-2'
+			],
+			[
+				'an ID, with another one the item has none of',
+				`Something.Else.S01E02.${MOVIE}`,
+				{ tvdbId: 222, imdbId: 'tt0000005' },
+				'series-1'
+			]
+		])('still matches by %s', async (_how, title, overrides, id) => {
+			published = { a: [release(title, overrides)] };
+
+			await sync();
+
+			expect(candidates()).toEqual({ [id]: [title] });
+		});
+	});
+
+	describe('with a TMDB number that a movie and a series share', () => {
+		const PACK = `Test.Show.Complete.${MOVIE}`;
+		const EPISODE = `Something.Else.S01E02.${MOVIE}`;
+
+		beforeEach(() => {
+			// TMDB numbers movies and series apart: 22 is also the seeded series, 11 the seeded movie.
+			seedMovie({
+				id: 'movie-2',
+				tmdbId: 22,
+				imdbId: 'tt0000012',
+				title: 'Other Movie',
+				originalTitle: null,
+				path: 'Other Movie (2020)'
+			});
+			seedSeries({ id: 'series-2', tmdbId: 11, tvdbId: 223, title: 'Other Show', path: 'Other' });
+		});
+
+		it.each<[string, string, Partial<ReleaseResult>]>([
+			[
+				'a pack of a series, filed under TV and with a TVDB ID, for the movie',
+				PACK,
+				{ categories: [5040], tmdbId: 22, tvdbId: 222 }
+			],
+			[
+				'a pack of a series that is filed under TV for the movie',
+				PACK,
+				{ categories: [5040], tmdbId: 22 }
+			],
+			[
+				'a pack of a series that has a TVDB ID for the movie',
+				PACK,
+				{ categories: [], tmdbId: 22, tvdbId: 222 }
+			],
+			[
+				'a movie that is named like an episode and filed under movies for the series',
+				EPISODE,
+				{ categories: [2040], tmdbId: 11 }
+			]
+		])('does not take %s', async (_what, title, overrides) => {
+			published = { a: [release(title, overrides)] };
+
+			const result = await sync();
+
+			expect(result).toMatchObject({ releasesNew: 1, releasesMatched: 0 });
+			expect(mocks.grab).not.toHaveBeenCalled();
+		});
+
+		it.each<[string, string, Partial<ReleaseResult>, string]>([
+			['a movie filed under movies', `Something.Else.${MOVIE}`, { tmdbId: 22 }, 'movie-2'],
+			[
+				'a movie filed under both',
+				`Something.Else.${MOVIE}`,
+				{ categories: [2040, 5040], tmdbId: 22 },
+				'movie-2'
+			],
+			[
+				'a movie filed under movies that has a TVDB ID',
+				`Something.Else.${MOVIE}`,
+				{ categories: [2040], tmdbId: 22, tvdbId: 900 },
+				'movie-2'
+			],
+			[
+				'a movie filed under neither',
+				`Something.Else.${MOVIE}`,
+				{ categories: [8000], tmdbId: 22 },
+				'movie-2'
+			],
+			[
+				'a movie that is not filed',
+				`Something.Else.${MOVIE}`,
+				{ categories: [], tmdbId: 22 },
+				'movie-2'
+			],
+			[
+				'a movie without a list of categories',
+				`Something.Else.${MOVIE}`,
+				{ categories: undefined, tmdbId: 22 },
+				'movie-2'
+			],
+			['an episode filed under TV', EPISODE, { categories: [5040], tmdbId: 22 }, 'series-1'],
+			[
+				'an episode filed under both',
+				EPISODE,
+				{ categories: [2040, 5040], tmdbId: 11 },
+				'series-2'
+			],
+			['an episode that is not filed', EPISODE, { categories: [], tmdbId: 11 }, 'series-2']
+		])('matches %s by its TMDB ID', async (_what, title, overrides, id) => {
+			published = { a: [release(title, overrides)] };
+
+			await sync();
+
+			expect(candidates()).toEqual({ [id]: [title] });
+		});
+
+		it.each<[string, string, Partial<ReleaseResult>, string]>([
+			[
+				'a movie filed under TV by its IMDb ID',
+				`Something.Else.${MOVIE}`,
+				{ categories: [5080], tmdbId: 11, imdbId: 'tt0000011' },
+				'movie-1'
+			],
+			[
+				'a movie filed under TV by its title and year',
+				`Test.Movie.2020.${MOVIE}`,
+				{ categories: [5080], tmdbId: 11 },
+				'movie-1'
+			],
+			[
+				'a movie filed under TV by its IMDb ID, whatever its TMDB ID says',
+				`Something.Else.${MOVIE}`,
+				{ categories: [5080], tmdbId: 999, imdbId: 'tt0000011' },
+				'movie-1'
+			],
+			[
+				'an episode filed under movies by its TVDB ID, whatever its TMDB ID says',
+				EPISODE,
+				{ categories: [2040], tmdbId: 999, tvdbId: 222 },
+				'series-1'
+			],
+			[
+				'an episode filed under movies by its TVDB ID',
+				EPISODE,
+				{ categories: [2040], tmdbId: 22, tvdbId: 222 },
+				'series-1'
+			],
+			[
+				'an episode filed under movies by its title',
+				`Test.Show.S01E02.${MOVIE}`,
+				{ categories: [2040], tmdbId: 22 },
+				'series-1'
+			]
+		])('matches %s', async (_what, title, overrides, id) => {
+			published = { a: [release(title, overrides)] };
+
+			await sync();
+
+			expect(candidates()).toEqual({ [id]: [title] });
+		});
 	});
 
 	it('does not match what is not monitored', async () => {
