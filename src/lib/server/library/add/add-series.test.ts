@@ -114,6 +114,23 @@ const SEASONS = [
 	{ season_number: 2, episode_count: 2, name: 'S2', air_date: '2021-01-01' }
 ];
 
+/** What TMDB lists besides the two seasons: specials, which an episode group need not hold. */
+const SPECIALS = { season_number: 0, episode_count: 3, name: 'Specials', air_date: '2019-01-01' };
+
+const DETAILS = {
+	name: 'Test Show',
+	poster_path: '/p.jpg',
+	first_air_date: '2020-01-01',
+	original_language: 'en',
+	original_name: 'Test Show',
+	genres: [],
+	overview: '',
+	status: 'Returning Series',
+	networks: [],
+	origin_country: [],
+	seasons: SEASONS
+};
+
 function seasonEpisodes(seasonNumber: number) {
 	return {
 		episodes: [1, 2].map((n) => ({
@@ -158,19 +175,7 @@ beforeEach(() => {
 		.insert(libraries)
 		.values({ id: 'lib', name: 'Shows', slug: 'shows', mediaType: 'tv' })
 		.run();
-	libraryAddMock.fetchSeriesDetails.mockReset().mockResolvedValue({
-		name: 'Test Show',
-		poster_path: '/p.jpg',
-		first_air_date: '2020-01-01',
-		original_language: 'en',
-		original_name: 'Test Show',
-		genres: [],
-		overview: '',
-		status: 'Returning Series',
-		networks: [],
-		origin_country: [],
-		seasons: SEASONS
-	});
+	libraryAddMock.fetchSeriesDetails.mockReset().mockResolvedValue(DETAILS);
 	tmdbMock.tmdb.getSeason
 		.mockReset()
 		.mockImplementation(async (_id: number, season: number) => seasonEpisodes(season));
@@ -333,6 +338,73 @@ describe('addSeriesToLibrary', () => {
 		it('looks for everything when that order has none of the picked seasons', async () => {
 			await addSeriesToLibrary({ ...baseInput, monitoredSeasons: [7] });
 			expect(monitored().episodes).toHaveLength(4);
+		});
+	});
+
+	describe('with a group that could be picked', () => {
+		const group = { id: 'parts', name: 'Parts', type: 4, episode_count: 4, group_count: 2 };
+		const offer = (episodes: object[][]) => {
+			tmdbMock.tmdb.getEpisodeGroups.mockClear().mockResolvedValue({ results: [group] });
+			tmdbMock.tmdb.getEpisodeGroup.mockResolvedValue({
+				...group,
+				groups: episodes.map((part, index) => ({ name: `Part ${index + 1}`, episodes: part }))
+			});
+		};
+		afterEach(() => {
+			tmdbMock.tmdb.getEpisodeGroups.mockResolvedValue({ results: [] });
+			tmdbMock.tmdb.getEpisodeGroup.mockReset();
+		});
+		const stored = () => {
+			const show = testDb.db.select().from(series).get()!;
+			const numbers = testDb.db
+				.select()
+				.from(episodes)
+				.all()
+				.map(({ seasonNumber, episodeNumber }) => `${seasonNumber}x${episodeNumber}`)
+				.sort();
+			return { ordering: show.episodeOrdering, group: show.episodeGroupId, numbers };
+		};
+		const [first, second] = [seasonEpisodes(1).episodes, seasonEpisodes(2).episodes];
+
+		it('takes a group that holds every regular episode and none of the specials', async () => {
+			libraryAddMock.fetchSeriesDetails.mockResolvedValue({
+				...DETAILS,
+				seasons: [SPECIALS, ...SEASONS]
+			});
+			offer([first, [second[0]], [second[1]]]);
+
+			await addSeriesToLibrary({ ...baseInput });
+
+			expect(stored()).toEqual({
+				ordering: 'tmdb_group',
+				group: 'parts',
+				numbers: ['1x1', '1x2', '2x1', '3x1']
+			});
+		});
+
+		it('stays with the listing of TMDB when the group lacks an episode of it', async () => {
+			offer([first, [second[0]]]);
+
+			await addSeriesToLibrary({ ...baseInput });
+
+			expect(stored()).toEqual({
+				ordering: 'tmdb',
+				group: null,
+				numbers: ['1x1', '1x2', '2x1', '2x2']
+			});
+		});
+
+		it('stays with the listing of TMDB for a caller that brings the numbers along', async () => {
+			offer([first, [second[0]], [second[1]]]);
+
+			await addSeriesToLibrary({ ...baseInput }, { folder: 'S/Show', allowEpisodeGroup: false });
+
+			expect(stored()).toEqual({
+				ordering: 'tmdb',
+				group: null,
+				numbers: ['1x1', '1x2', '2x1', '2x2']
+			});
+			expect(tmdbMock.tmdb.getEpisodeGroups).not.toHaveBeenCalled();
 		});
 	});
 
@@ -534,8 +606,23 @@ describe('addSeriesToLibrary with a selection in the numbers of TMDB', () => {
 	});
 
 	it('does not search the whole show when this order has nothing of the selection', async () => {
-		orderByGroup([[[1, 1]], [[1, 2]]]);
-		const result = await add({ monitoredSeasons: [2], searchOnAdd: true });
+		// The group holds every regular episode and none of the specials, which
+		// are what is picked.
+		libraryAddMock.fetchSeriesDetails.mockResolvedValue({
+			...DETAILS,
+			seasons: [SPECIALS, ...SEASONS]
+		});
+		orderByGroup([
+			[
+				[1, 1],
+				[1, 2]
+			],
+			[
+				[2, 1],
+				[2, 2]
+			]
+		]);
+		const result = await add({ monitoredSeasons: [0], searchOnAdd: true });
 		expect(monitored()).toEqual({ seasons: [], episodes: [] });
 		expect(libraryAddMock.triggerSeriesSearch).not.toHaveBeenCalled();
 		expect(result).toMatchObject({

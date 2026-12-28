@@ -425,7 +425,8 @@ describe('ArrImportService', () => {
 				monitorNewItems: 'none',
 				monitoredEpisodes: [{ seasonNumber: 1, episodeNumber: 2 }]
 			}),
-			{ folder: 'S/Show' }
+			// No episode group: the numbers are those of Sonarr.
+			{ folder: 'S/Show', allowEpisodeGroup: false }
 		);
 	});
 

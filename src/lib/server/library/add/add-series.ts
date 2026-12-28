@@ -98,13 +98,22 @@ async function generateSeriesFolderName(
  * `monitoredEpisodes` are: those of the order the show is stored in, or those
  * of TMDB, which is where a show is picked before it is in the library. The two
  * only differ when the show gets another episode order than the one of TMDB.
+ *
+ * `allowEpisodeGroup: false` keeps a TMDB episode group from being picked for
+ * the show. It is for a caller that brings the show's episode numbers along,
+ * such as an import of files another application has named.
  */
 export async function addSeriesToLibrary(
 	input: AddSeriesInput,
 	{
 		folder,
-		selectionNumbering = 'stored'
-	}: { folder?: string; selectionNumbering?: 'stored' | 'tmdb' } = {}
+		selectionNumbering = 'stored',
+		allowEpisodeGroup = true
+	}: {
+		folder?: string;
+		selectionNumbering?: 'stored' | 'tmdb';
+		allowEpisodeGroup?: boolean;
+	} = {}
 ): Promise<AddSeriesResult> {
 	const {
 		tmdbId,
@@ -182,6 +191,13 @@ export async function addSeriesToLibrary(
 			?.filter((s) => s.season_number !== 0 || monitorSpecials)
 			.reduce((sum, s) => sum + (s.episode_count ?? 0), 0) ?? 0;
 
+	// What TMDB's own listing holds outside the specials: an episode group
+	// picked for the show has to hold as much.
+	const regularEpisodes =
+		tvDetails.seasons
+			?.filter((s) => s.season_number !== 0)
+			.reduce((sum, s) => sum + (s.episode_count ?? 0), 0) ?? 0;
+
 	const effectiveProfileId = await getEffectiveScoringProfileId(scoringProfileId, owningLibrary);
 
 	// Pre-generate the series ID so the plan and the series row can commit
@@ -193,6 +209,8 @@ export async function addSeriesToLibrary(
 		stored: TMDB_ORDERING,
 		selection: 'auto',
 		preferredOrdering: owningLibrary.defaultEpisodeOrdering,
+		allowEpisodeGroup,
+		defaultEpisodeCount: regularEpisodes,
 		externalIds: { tvdbId, imdbId }
 	});
 	const orderingColumns = orderingToColumns(

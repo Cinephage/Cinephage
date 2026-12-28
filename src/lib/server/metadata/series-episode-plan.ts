@@ -69,6 +69,8 @@ export type GroupFallbackReason =
 	| 'group-empty'
 	| 'group-numbering-conflict'
 	| 'no-suitable-group'
+	/** The auto-selected group lacks episodes TMDB's default listing has. */
+	| 'group-incomplete'
 	/** The series cannot be found on the stored external source any more. */
 	| 'external-not-found';
 
@@ -103,6 +105,19 @@ export interface ResolveEpisodePlanOptions {
 	 * TMDB episode-group auto-selection applies.
 	 */
 	preferredOrdering?: DefaultEpisodeOrdering | null;
+	/**
+	 * Under 'auto', whether a TMDB episode group may be picked for a series
+	 * that has no ordering yet (default true). A caller that brings episode
+	 * numbers of its own - an import of another application's library and
+	 * files - passes false: a group picked on its size would renumber the
+	 * series away from them.
+	 */
+	allowEpisodeGroup?: boolean;
+	/**
+	 * Under 'auto', the number of regular (non-special) episodes in TMDB's
+	 * default listing. A group holding fewer of them is not auto-selected.
+	 */
+	defaultEpisodeCount?: number;
 	/** Ids external sources need to find the series. */
 	externalIds?: SeriesExternalIds;
 	/** TMDB language for the episode text of external-ordering plans. */
@@ -151,6 +166,21 @@ function groupToPlan(seriesId: string, group: EpisodeGroup): SeriesEpisodePlan {
 		)
 	);
 	return { seasons: seasonValues, episodes: episodeValues, tmdbNumbering };
+}
+
+/**
+ * How many regular (non-special) episodes of TMDB's default listing a group
+ * plan holds. Community groups go stale: one that stops at an older season
+ * hides every episode after it, and nothing brings them back until someone
+ * edits the group on TMDB.
+ */
+function countRegularEpisodes(plan: SeriesEpisodePlan): number | null {
+	if (!plan.tmdbNumbering) return null;
+	let count = 0;
+	for (const numbering of plan.tmdbNumbering.values()) {
+		if (numbering.seasonNumber > 0) count++;
+	}
+	return count;
 }
 
 export type ValidatedOrderingPlanResult =
@@ -280,6 +310,10 @@ export async function resolveEpisodeOrderingPlan(
 		);
 	}
 
+	if (options.allowEpisodeGroup === false) {
+		return { kind: 'default-ordering', tvmazeId };
+	}
+
 	try {
 		const groupsResponse = await tmdb.getEpisodeGroups(options.tmdbId);
 		const autoSelected = autoSelectEpisodeGroup(groupsResponse.results);
@@ -289,6 +323,15 @@ export async function resolveEpisodeOrderingPlan(
 		const ordering: AlternateEpisodeOrdering = { source: 'tmdb_group', groupId: autoSelected.id };
 		const result = await fetchValidatedOrderingPlan(options.seriesId, ordering, context);
 		if (result.ok) {
+			const held = countRegularEpisodes(result.plan);
+			const listed = options.defaultEpisodeCount;
+			if (held !== null && listed !== undefined && held < listed) {
+				logger.warn(
+					{ seriesId: options.seriesId, groupId: autoSelected.id, held, listed },
+					'[SeriesEpisodePlan] Auto-selected episode group lacks episodes of the default listing; using default TMDB ordering'
+				);
+				return { kind: 'default-ordering', fallbackReason: 'group-incomplete', tvmazeId };
+			}
 			return { kind: 'alternate-ordering', ordering, plan: result.plan, tvmazeId };
 		}
 		const reason: GroupFallbackReason =
