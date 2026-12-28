@@ -242,11 +242,12 @@ describe('NZBGetClient news server options', () => {
 		expect(found.password).toBeUndefined();
 	});
 
-	it.each([
-		['yes', true],
-		['no', false]
-	])('reads Active %s as enabled %s', async (Active, enabled) => {
-		expect((await server({ 'Server1.Active': Active })).enabled).toBe(enabled);
+	it('reads a server with Active yes as enabled', async () => {
+		expect((await server({ 'Server1.Active': 'yes' })).enabled).toBe(true);
+	});
+
+	it('leaves out a server that NZBGet has switched off', async () => {
+		expect(await server({ 'Server1.Active': 'no' })).toBeUndefined();
 	});
 
 	it('takes a server without an Active line as enabled, as NZBGet does', async () => {

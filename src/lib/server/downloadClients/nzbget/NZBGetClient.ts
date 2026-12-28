@@ -371,6 +371,11 @@ export class NZBGetClient implements IDownloadClient {
 				// NZBGet itself refuses an entry without host, port or connections
 				if (!host || !port || !connections) continue;
 
+				// A server NZBGet has switched off is left out: the sync into Cinephage
+				// keeps one server per host, and this one could take the place of a
+				// server in use. NZBGet uses a server that has no Active line.
+				if (configMap[`${prefix}.Active`] === 'no') continue;
+
 				// A restricted NZBGet user gets "***" in place of user name and password.
 				// Whether the server needs a login cannot be known then, so it is
 				// imported switched off.
@@ -390,8 +395,7 @@ export class NZBGetClient implements IDownloadClient {
 					maxConnections: parseInt(connections, 10),
 					// Level is priority (0 = main, higher = backup)
 					priority: parseInt(configMap[`${prefix}.Level`] || '0', 10),
-					// NZBGet uses a server that has no Active line
-					enabled: configMap[`${prefix}.Active`] !== 'no' && !masked
+					enabled: !masked
 				});
 			}
 
