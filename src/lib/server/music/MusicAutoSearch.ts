@@ -17,7 +17,11 @@ import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
 import { isMusicUpgrade } from '#lib/server/music/album-quality.js';
 import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
 import { titleWords } from '#lib/utils/title-words.js';
-import { DENSE_SCRIPT, inSharedScripts, isWrittenInOtherScript } from '#lib/utils/shared-scripts.js';
+import {
+	DENSE_SCRIPT,
+	inSharedScripts,
+	isWrittenInOtherScript
+} from '#lib/utils/shared-scripts.js';
 
 const logger = createChildLogger({ module: 'MusicAutoSearch', logDomain: 'system' });
 
