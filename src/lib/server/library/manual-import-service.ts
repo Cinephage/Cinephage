@@ -7,11 +7,13 @@ import {
 	albums,
 	downloadHistory,
 	episodes,
+	movieFiles,
 	movies,
 	rootFolders,
 	series,
 	unmatchedFiles
 } from '#lib/server/db/schema.js';
+import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -21,6 +23,7 @@ import { hdrFormatsFromLabel } from '#lib/server/indexers/parser/types.js';
 import { isVideoFile, mediaInfoService, MediaInfoService } from '#lib/server/library/media-info.js';
 import { unmatchedFileService } from '#lib/server/library/unmatched-file-service.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
+import { movieVersionFileName } from '#lib/server/library/naming/version-file-name.js';
 import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/localization.js';
 import {
 	NamingService,
@@ -1017,7 +1020,8 @@ export class ManualImportService {
 				rootFolder.path,
 				movieContext.folderName,
 				namingInfo,
-				extname(sourceFile.path)
+				extname(sourceFile.path),
+				movieContext.versionFiles
 			);
 
 			const movieTransfer = await this.transferSourceFile(
@@ -1305,13 +1309,20 @@ export class ManualImportService {
 		rootFolderPath: string,
 		folderName: string,
 		namingInfo: MediaNamingInfo,
-		sourceExtension: string
+		sourceExtension: string,
+		versionFiles?: (typeof movieFiles.$inferSelect)[]
 	): string {
 		const fileName = this.namingService.generateMovieFileName({
 			...namingInfo,
 			originalExtension: sourceExtension
 		});
-		return join(rootFolderPath, folderName, fileName);
+		const movieFolder = join(rootFolderPath, folderName);
+		return join(
+			movieFolder,
+			versionFiles
+				? movieVersionFileName(fileName, namingInfo.resolution, versionFiles, movieFolder)
+				: fileName
+		);
 	}
 
 	private buildEpisodeDestinationPath(
@@ -1336,6 +1347,8 @@ export class ManualImportService {
 		rootFolder: typeof rootFolders.$inferSelect;
 		folderName: string;
 		namingInfoBase: MediaNamingInfo;
+		/** Files of a movie that keeps several resolutions, else undefined. */
+		versionFiles?: (typeof movieFiles.$inferSelect)[];
 	}> {
 		if (request.importTarget === 'existing') {
 			const [movie] = await db
@@ -1347,7 +1360,9 @@ export class ManualImportService {
 					path: movies.path,
 					imdbId: movies.imdbId,
 					collectionName: movies.collectionName,
-					rootFolderId: movies.rootFolderId
+					rootFolderId: movies.rootFolderId,
+					desiredQualities: movies.desiredQualities,
+					scoringProfileId: movies.scoringProfileId
 				})
 				.from(movies)
 				.where(eq(movies.tmdbId, request.tmdbId))
@@ -1372,9 +1387,16 @@ export class ManualImportService {
 			}
 
 			const localizedTitles = await resolveLocalizedTitlesForFormats('movie', request.tmdbId);
+			const { multiQuality } = await resolveMovieMultiQuality(
+				movie.desiredQualities,
+				movie.scoringProfileId
+			);
 			return {
 				rootFolder,
 				folderName: movie.path,
+				versionFiles: multiQuality
+					? await db.select().from(movieFiles).where(eq(movieFiles.movieId, movie.id))
+					: undefined,
 				namingInfoBase: {
 					title: movie.title,
 					originalTitle: movie.originalTitle ?? undefined,

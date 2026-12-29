@@ -20,6 +20,7 @@ import { currentAlbumTier, isMusicUpgrade } from './album-quality.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { getDefaultAcquisitionProtocol } from '#lib/server/settings/acquisition.js';
+import { albumSavePath } from './save-path.js';
 
 const logger = createChildLogger({ module: 'MusicGrabService', logDomain: 'system' });
 
@@ -63,6 +64,7 @@ export class MusicGrabService {
 		album: { id: string; mediaItemId: string },
 		chosen: MusicReleaseCandidate,
 		isAutomatic: boolean,
+		isUpgrade: boolean,
 		grabReason: GrabReason
 	): Promise<MusicGrabResult> {
 		const result = await new DebridHandler().handle(
@@ -77,7 +79,7 @@ export class MusicGrabService {
 					indexerName: chosen.indexerName ?? undefined,
 					size: chosen.size ?? undefined
 				},
-				options: { isAutomatic, grabReason }
+				options: { isAutomatic, isUpgrade, grabReason }
 			},
 			{ mediaItemId: album.mediaItemId, quality: this.qualityFromCandidate(chosen) ?? {} }
 		);
@@ -160,7 +162,13 @@ export class MusicGrabService {
 						limit: Number.POSITIVE_INFINITY,
 						// A Soulseek guid is only produced by the Soulseek search, so a
 						// grab naming one has to ask that source for the file list again.
-						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-'))
+						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-')),
+						// A release an indexer listed may only come back for the name without
+						// accents. A grab that names none keeps to the name as it is.
+						askPlain:
+							options.releaseGuid && !options.releaseGuid.startsWith('slskd-')
+								? { unlessListed: options.releaseGuid }
+								: undefined
 					})
 				).candidates,
 				options.releaseGuid
@@ -308,7 +316,7 @@ export class MusicGrabService {
 		const requested = options.acquisitionProtocol ?? (options.isAutomatic ? 'default' : 'torrent');
 		const via = requested === 'default' ? getDefaultAcquisitionProtocol() : requested;
 		if (protocol === 'torrent' && via === 'debrid') {
-			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic), grabReason);
+			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic), isUpgrade, grabReason);
 		}
 		const clientResult = await getDownloadClientManager().getClientForProtocol(protocol);
 		if (!clientResult) {
@@ -321,8 +329,8 @@ export class MusicGrabService {
 		const { client: clientConfig, instance } = clientResult;
 
 		const categoryMap = (clientConfig.categoryMap ?? {}) as Record<string, string>;
-		const category = categoryMap.music;
-		if (!category) {
+		const category = categoryMap.music ?? '';
+		if (!category && !instance.hasNoCategories) {
 			throw new ValidationError(
 				`Download client "${clientConfig.name}" has no music category configured`
 			);
@@ -393,9 +401,9 @@ export class MusicGrabService {
 		// Save inside the client's mapped download root. A category can carry its
 		// own save path on the client, and when that path sits outside the mapping
 		// the files land where the importer cannot see them - the first live grab
-		// did exactly that. One subdirectory per kind keeps them together.
-		const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
-		const savePath = remoteRoot ? `${remoteRoot}/${category}` : undefined;
+		// did exactly that. One subdirectory per kind keeps them together. A
+		// client without categories may have none, and then saves into the root.
+		const savePath = albumSavePath(clientConfig.downloadPathRemote, category);
 
 		const downloadId = await instance.addDownload({
 			magnetUri: resolved.magnetUrl,

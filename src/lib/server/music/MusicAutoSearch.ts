@@ -14,6 +14,7 @@ import type { AlbumSummary } from '#lib/server/music/MusicAlbumService.js';
 import { recordRejectedMusicReleases } from './music-reports.js';
 import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
+import { compareSpellings, foldLetters } from '#lib/server/music/name-spellings.js';
 import { isMusicUpgrade } from '#lib/server/music/album-quality.js';
 import type { MusicReleaseCandidate } from '#lib/server/music/MusicSearchService.js';
 import { titleWords } from '#lib/utils/title-words.js';
@@ -43,12 +44,12 @@ function nameWords(text: string, minLength: number): string[] {
 	return titleWords(text).filter((word) => word.length >= minLength || DENSE_SCRIPT.test(word));
 }
 
-/** True when every meaningful album-title token appears in the release title. */
-export function releaseMatchesAlbum(
-	albumTitle: string,
-	releaseTitle: string,
-	artistName?: string
-): boolean {
+/**
+ * The check on both titles as written: every meaningful album-title token, and
+ * one longer word of the artist's name if it has any. A script that only one
+ * side uses is left out.
+ */
+function matchesAsWritten(albumTitle: string, releaseTitle: string, artistName?: string): boolean {
 	const [album, release] = inSharedScripts(albumTitle, releaseTitle);
 	const tokens = nameWords(album, 2);
 	if (tokens.length === 0) return false;
@@ -61,6 +62,68 @@ export function releaseMatchesAlbum(
 		if (artistTokens.length > 0 && !artistTokens.some((token) => words.has(token))) return false;
 	}
 	return true;
+}
+
+/** Whole words in any script, accents aside, so that no name is cut at its special letters. */
+function wholeWords(text: string): string[] {
+	return (
+		foldLetters(text)
+			.normalize('NFC')
+			.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+	);
+}
+
+/** The words of Latin letters and digits in the text without its accents. */
+function latinWords(text: string): string[] {
+	return foldLetters(text).match(/[a-z0-9]+/g) ?? [];
+}
+
+/**
+ * The check in the other spellings. A new spelling can make another act's
+ * release look right, so it takes every word of the artist's name.
+ */
+function matchesOtherSpelling(
+	albumTitle: string,
+	releaseTitle: string,
+	artistName: string
+): boolean {
+	// The other spellings are of Latin letters: a name or title without any has none.
+	if (latinWords(artistName).length === 0) return false;
+	const artists = compareSpellings(artistName, releaseTitle).map(([spelling]) =>
+		wholeWords(spelling).filter((word) => word !== 'the' && word !== 'and')
+	);
+	// One or two letters are a common word somewhere, so finding them proves nothing.
+	// The first spelling is the name without its accents.
+	if (artists[0].join('').length < 3) return false;
+
+	const release = wholeWords(releaseTitle);
+	return compareSpellings(albumTitle, releaseTitle).some(([spelling]) => {
+		if (!latinWords(spelling).some((word) => word.length >= 2)) return false;
+		// A single digit tells one volume from another, and a single Chinese or Korean
+		// character is a word.
+		const album = wholeWords(spelling).filter(
+			(word) => word.length >= 2 || /\p{N}/u.test(word) || DENSE_SCRIPT.test(word)
+		);
+		if (!album.every((word) => release.includes(word))) return false;
+		// A word that names the album does not also name the artist.
+		const rest = [...release];
+		for (const word of album) {
+			const at = rest.indexOf(word);
+			if (at >= 0) rest.splice(at, 1);
+		}
+		return artists.some((words) => words.every((word) => rest.includes(word)));
+	});
+}
+
+/** True when the release title carries this album, as written or in another spelling. */
+export function releaseMatchesAlbum(
+	albumTitle: string,
+	releaseTitle: string,
+	artistName?: string
+): boolean {
+	if (matchesAsWritten(albumTitle, releaseTitle, artistName)) return true;
+	if (!artistName) return false;
+	return matchesOtherSpelling(albumTitle, releaseTitle, artistName);
 }
 
 /**
