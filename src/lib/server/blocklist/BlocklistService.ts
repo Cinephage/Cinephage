@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.js';
 import { blocklist, indexers } from '#lib/server/db/schema.js';
-import { eq, ne, or, and, gt, isNull, lte, inArray, notInArray, count } from 'drizzle-orm';
+import { eq, ne, or, and, gt, isNull, lte, not, inArray, notInArray, count } from 'drizzle-orm';
 
 export type BlocklistReason =
 	| 'download_failed'
@@ -183,6 +183,15 @@ class BlocklistService {
 				or(eq(blocklist.indexerId, release.indexerId), isNull(blocklist.indexerId))!
 			);
 
+		// A person's block is not replaced by an automatic entry, or it would end when that one does
+		const personsBlock =
+			options.reason === 'manual'
+				? undefined
+				: and(
+						eq(blocklist.reason, 'manual'),
+						or(isNull(blocklist.expiresAt), gt(blocklist.expiresAt, new Date().toISOString()))
+					);
+
 		// Queue and history rows keep the id of an indexer after it is deleted
 		const indexer = release.indexerId
 			? db
@@ -216,7 +225,13 @@ class BlocklistService {
 				.all();
 
 			tx.delete(blocklist)
-				.where(and(...dedupConditions, ne(blocklist.id, entry.id)))
+				.where(
+					and(
+						...dedupConditions,
+						ne(blocklist.id, entry.id),
+						personsBlock ? not(personsBlock) : undefined
+					)
+				)
 				.run();
 
 			return entry.id;
