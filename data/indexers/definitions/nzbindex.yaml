@@ -37,6 +37,16 @@ caps:
     tv-search: [q]
     music-search: [q]
 
+settings:
+  - name: apikey
+    type: password
+    label: API Key
+    required: false
+  - name: info_key
+    type: info
+    label: About the API key
+    default: 'Optional: searches work without one. NZBIndex says a key allows more requests per second.'
+
 search:
   paths:
     - path: api/search
@@ -44,6 +54,8 @@ search:
       inputs:
         q: '{{ .Keywords }}'
         max: '100'
+        # Left out when no key is set; NZBIndex rejects a wrong one with 403.
+        key: '{{ .Config.apikey }}'
 
   response:
     type: json
@@ -67,9 +79,14 @@ search:
         # The quoted file name; some subjects are nothing but the name.
         - name: re_replace
           args: ['^[^"]*"([^"]+)".*$', '$1']
+        # Unquoted subjects keep the yEnc marker behind the file name.
+        - name: re_replace
+          args: ['\s+yEnc\b.*$', '']
+        # Three digits are a split volume only behind an archive or video
+        # extension; on their own they can be the codec, as in H.264.
         - name: re_replace
           args:
-            - '(\.(vol\d+\+\d+|part\d+|[Pp][Aa][Rr]2|[Rr][Aa][Rr]|[Rr]\d\d|\d\d\d|7z|zip|nzb|nfo|sfv|srr|mkv|mp4|avi|ts|m2ts|iso|flac|mp3))+$'
+            - '(\.(vol\d+\+\d+|part\d+|[Pp][Aa][Rr]2|[Rr][Aa][Rr]|[Rr]\d\d|(7z|zip|mkv)\.\d{3}|7z|zip|nzb|nfo|sfv|srr|rev|srt|mkv|mp4|avi|ts|m2ts|iso|flac|mp3|m4a|m4b|ogg))+$'
             - ''
     title:
       # A row without a title is dropped: a post with missing parts would only fail.
@@ -79,7 +96,7 @@ search:
     details:
       text: '{{ .Config.sitelink }}collection/{{ .Result._id }}'
     download:
-      text: '{{ .Config.sitelink }}api/download/{{ .Result._id }}.nzb'
+      text: '{{ .Config.sitelink }}api/download/{{ .Result._id }}.nzb{{ if .Config.apikey }}?key={{ .Config.apikey }}{{ end }}'
     size:
       selector: size
     files:
