@@ -43,6 +43,8 @@ const AIR_DATE_DISAGREEMENT_RATIO = 0.1;
 const DATE_PAIRING_EXTERNAL_RATIO = 0.95;
 /** Share of TMDB's air dates that must find a provider episode to pair by date. */
 const DATE_PAIRING_TMDB_RATIO = 0.8;
+/** Share of the provider's air dates that may hold more than one episode when pairing by date. */
+const DATE_PAIRING_DOUBLE_RATIO = 0.05;
 
 export function externalOrderingLabel(source: ExternalOrderingSource): string {
 	return SOURCE_LABELS[source];
@@ -97,10 +99,11 @@ function daysBetween(a: string, b: string): number | null {
  * the other segments get no row, as they are in the same file.
  *
  * Only done when it is unambiguous: most broadcasts have several TMDB episodes,
- * every provider date has a single one, and nearly all dates are known to both
- * sides. TMDB episodes on a date the
- * provider does not list are left out: there is no number to give them, and
- * they are picked up once the provider lists the date.
+ * nearly every provider date has a single one, and nearly all dates are known
+ * to both sides. On the few days with a double broadcast the stories are shared
+ * out in order. TMDB episodes on a date the provider does not list are left
+ * out: there is no number to give them, and they are picked up once the
+ * provider lists the date.
  */
 function pairSegmentsByAirDate(
 	tmdbMain: TmdbEpisodeRef[],
@@ -109,48 +112,53 @@ function pairSegmentsByAirDate(
 ): MappedEpisode[] | null {
 	if (external.length >= tmdbMain.length) return null;
 
-	const externalDates = new Set<string>();
-	let externalAired = 0;
-	for (const ep of external) {
-		if (!ep.airDate) continue;
-		if (externalDates.has(ep.airDate)) return null;
-		externalDates.add(ep.airDate);
-		if (ep.airDate <= today) externalAired++;
-	}
-
-	const firstSegments = new Map<string, TmdbEpisodeRef>();
-	const splitDates = new Set<string>();
-	for (const ep of tmdbMain) {
-		if (!ep.airDate) continue;
-		if (firstSegments.has(ep.airDate)) splitDates.add(ep.airDate);
-		else firstSegments.set(ep.airDate, ep);
-	}
-	const tmdbAired = [...firstSegments.keys()].filter((date) => date <= today).length;
+	const externalByDate = groupByAirDate(external);
+	const tmdbByDate = groupByAirDate(tmdbMain);
+	const doubleDates = [...externalByDate.values()].filter((episodes) => episodes.length > 1).length;
+	if (doubleDates > externalByDate.size * DATE_PAIRING_DOUBLE_RATIO) return null;
 
 	const mapped: MappedEpisode[] = [];
 	let airedPairs = 0;
-	let splitPairs = 0;
-	for (const extEp of external) {
-		const tmdbEp = extEp.airDate ? firstSegments.get(extEp.airDate) : undefined;
-		if (!extEp.airDate || !tmdbEp) continue;
-		if (extEp.airDate <= today) airedPairs++;
-		if (splitDates.has(extEp.airDate)) splitPairs++;
-		mapped.push({
-			tmdb: tmdbEp,
-			seasonNumber: extEp.seasonNumber,
-			episodeNumber: extEp.episodeNumber
-		});
+	let splitDates = 0;
+	let pairedDates = 0;
+	for (const [date, broadcasts] of externalByDate) {
+		const segments = tmdbByDate.get(date);
+		if (!segments) continue;
+		pairedDates++;
+		if (date <= today) airedPairs++;
+		if (segments.length > broadcasts.length) splitDates++;
+		const rows = Math.min(broadcasts.length, segments.length);
+		for (let i = 0; i < rows; i++) {
+			mapped.push({
+				tmdb: segments[Math.floor((i * segments.length) / rows)],
+				seasonNumber: broadcasts[i].seasonNumber,
+				episodeNumber: broadcasts[i].episodeNumber
+			});
+		}
 	}
 
+	const aired = (dates: Iterable<string>) => [...dates].filter((date) => date <= today).length;
 	if (
 		airedPairs === 0 ||
-		splitPairs * 2 <= mapped.length ||
-		airedPairs < externalAired * DATE_PAIRING_EXTERNAL_RATIO ||
-		airedPairs < tmdbAired * DATE_PAIRING_TMDB_RATIO
+		splitDates * 2 <= pairedDates ||
+		airedPairs < aired(externalByDate.keys()) * DATE_PAIRING_EXTERNAL_RATIO ||
+		airedPairs < aired(tmdbByDate.keys()) * DATE_PAIRING_TMDB_RATIO
 	) {
 		return null;
 	}
 	return mapped;
+}
+
+/** Dated episodes by air date, each date in the order of the list. */
+function groupByAirDate<T extends { airDate: string | null }>(episodes: T[]): Map<string, T[]> {
+	const byDate = new Map<string, T[]>();
+	for (const ep of episodes) {
+		if (!ep.airDate) continue;
+		const sameDate = byDate.get(ep.airDate);
+		if (sameDate) sameDate.push(ep);
+		else byDate.set(ep.airDate, [ep]);
+	}
+	return byDate;
 }
 
 /**

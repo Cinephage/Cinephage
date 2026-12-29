@@ -201,9 +201,25 @@ describe('mapExternalOrdering with a show TMDB lists in segments', () => {
 		expect(result.mapped.some((entry) => entry.tmdb.id === 9000)).toBe(false);
 	});
 
-	it('rejects when the provider has two episodes on one date', () => {
+	it('shares the stories of a rare double broadcast between its episodes', () => {
+		// Week 4 airs two episodes, week 5 none.
 		const external = broadcasts();
 		external[5].airDate = external[4].airDate;
+		const stories = segments().map((ep) =>
+			ep.airDate === week(5) ? { ...ep, airDate: week(4) } : ep
+		);
+		const result = mapExternalOrdering(stories, external, TODAY);
+		if (!result.ok) throw new Error(result.reason);
+
+		expect(result.mapped).toHaveLength(WEEKS);
+		expect(result.mapped[4]).toMatchObject({ tmdb: { id: 5012 }, episodeNumber: 5 });
+		expect(result.mapped[5]).toMatchObject({ tmdb: { id: 5015 }, episodeNumber: 6 });
+	});
+
+	it('rejects when double broadcasts are common', () => {
+		const external = broadcasts().map((ep, i) =>
+			i % 4 === 1 ? { ...ep, airDate: week(i - 1) } : ep
+		);
 		expect(mapExternalOrdering(segments(), external, TODAY).ok).toBe(false);
 	});
 
