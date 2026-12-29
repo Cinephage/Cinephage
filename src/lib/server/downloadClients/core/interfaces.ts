@@ -50,6 +50,8 @@ export interface AddDownloadOptions {
 	/** NZB file content for usenet downloads */
 	nzbFile?: Buffer;
 	downloadUrl?: string;
+	/** Origin of `downloadUrl` when it is a configured indexer: it may be on the local network. */
+	trustedDownloadOrigin?: string;
 	infoHash?: string;
 	category: string;
 	savePath?: string;

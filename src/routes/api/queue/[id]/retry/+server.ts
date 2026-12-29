@@ -30,6 +30,7 @@ import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
+import { findTrustedDownloadOrigin } from '#lib/server/downloads/trustedDownloadOrigin.js';
 
 const logger = createChildLogger({ module: 'QueueRetryApi', logDomain: 'downloads' });
 
@@ -627,6 +628,10 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			newInfoHash = await clientInstance.addDownload({
 				magnetUri: queueItem.magnetUrl || undefined,
 				downloadUrl: queueItem.magnetUrl ? undefined : queueItem.downloadUrl || undefined,
+				trustedDownloadOrigin:
+					queueItem.protocol === 'usenet'
+						? await findTrustedDownloadOrigin(queueItem.downloadUrl, queueItem.indexerId)
+						: undefined,
 				category,
 				savePath,
 				title: queueItem.title,

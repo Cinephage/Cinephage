@@ -26,6 +26,7 @@ import { musicProfileService } from './MusicProfileService.js';
 import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { getDefaultAcquisitionProtocol } from '#lib/server/settings/acquisition.js';
 import { albumSavePath } from './save-path.js';
+import { findTrustedDownloadOrigin } from '#lib/server/downloads/trustedDownloadOrigin.js';
 
 const logger = createChildLogger({ module: 'MusicGrabService', logDomain: 'system' });
 
@@ -404,6 +405,10 @@ export class MusicGrabService {
 		if (protocol === 'usenet') {
 			const downloadId = await instance.addDownload({
 				downloadUrl: chosen.downloadUrl ?? undefined,
+				trustedDownloadOrigin: await findTrustedDownloadOrigin(
+					chosen.downloadUrl,
+					chosen.indexerId
+				),
 				title: chosen.title,
 				category,
 				paused: false

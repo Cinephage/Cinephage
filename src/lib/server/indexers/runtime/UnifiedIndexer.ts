@@ -41,6 +41,7 @@ import { ResponseParser, createResponseParser } from './ResponseParser';
 import { AuthManager, createAuthManager, type AuthContext } from '../auth/AuthManager';
 import { CookieStore, createCookieStore } from '../auth/CookieStore';
 import { isCloudflareProtected } from '../http/CloudflareDetection';
+import { headersForHost, isOwnHost } from '../http/own-hosts.js';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
 import { SearchCapabilityChecker } from './SearchCapabilityChecker';
 import { getPersistentStatusTracker } from '../status';
@@ -1191,7 +1192,7 @@ export class UnifiedIndexer implements IIndexer {
 	 * (`?link=...` on the `/<id>/download` shape) before it's trusted - a
 	 * same-origin API/search URL on Prowlarr itself should not be.
 	 */
-	private getTrustedDownloadOrigin(url: string): string | undefined {
+	getTrustedDownloadOrigin(url: string): string | undefined {
 		if (!this.record.baseUrl) return;
 
 		const configured = URL.parse(this.record.baseUrl);
@@ -1211,6 +1212,16 @@ export class UnifiedIndexer implements IIndexer {
 		if (isDownloadPath) return configured.origin;
 	}
 
+	/** Former sites are left out: someone else may own the domain by now. */
+	private getOwnUrls(): string[] {
+		return [
+			this.baseUrl,
+			this.requestBuilder.getBaseUrl(),
+			...(this.record.alternateUrls ?? []),
+			...this.definition.links
+		];
+	}
+
 	/**
 	 * Download a torrent/NZB file from the indexer
 	 */
@@ -1219,6 +1230,8 @@ export class UnifiedIndexer implements IIndexer {
 		options?: DownloadTorrentOptions
 	): Promise<IndexerDownloadResult> {
 		const startTime = Date.now();
+
+		const ownUrls = this.getOwnUrls();
 
 		this.log.debug({ url: url.substring(0, 100) }, 'Downloading content');
 
@@ -1265,6 +1278,8 @@ export class UnifiedIndexer implements IIndexer {
 			if (needsRes) {
 				const context = {
 					baseUrl: this.requestBuilder.getBaseUrl(),
+					ownUrls,
+					trustedPrivateOrigin: this.getTrustedDownloadOrigin(url),
 					cookies: this.cookies,
 					settings: this.settings,
 					encoding: this.definition.encoding,
@@ -1428,7 +1443,10 @@ export class UnifiedIndexer implements IIndexer {
 				response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
 					// A Prowlarr link may contain credentials in the original Referer.
-					headers: trustedOrigin && redirectCount > 0 ? { Accept: headers.Accept } : headers,
+					headers:
+						trustedOrigin && redirectCount > 0
+							? { Accept: headers.Accept }
+							: headersForHost(headers, currentUrl, ownUrls),
 					redirect: 'manual',
 					trustedPrivateOrigin: redirectCount === 0 ? trustedOrigin : undefined
 				});
@@ -1493,8 +1511,10 @@ export class UnifiedIndexer implements IIndexer {
 						method: 'GET',
 						timeout: 90,
 						binary: true,
-						referer: headers.Referer,
-						cookies: CookieStore.toPlaywrightCookies(this.cookies, new URL(currentUrl).hostname)
+						referer: headersForHost(headers, currentUrl, ownUrls).Referer,
+						cookies: isOwnHost(currentUrl, ownUrls)
+							? CookieStore.toPlaywrightCookies(this.cookies, new URL(currentUrl).hostname)
+							: []
 					});
 
 					if (browserResult.success && browserResult.data && browserResult.data.length > 0) {
