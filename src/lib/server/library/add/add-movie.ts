@@ -188,7 +188,7 @@ export async function addMovieToLibrary(
 			imdbId,
 			title: movieDetails.title,
 			year,
-			scoringProfileId
+			scoringProfileId: effectiveProfileId
 		});
 		searchTriggered = searchResult.triggered;
 		searchWarning = searchResult.searchWarning;

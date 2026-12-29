@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db-helper.js';
 import {
@@ -34,6 +34,8 @@ vi.mock('#lib/server/db/index.js', () => ({
 }));
 
 const { blocklistService } = await import('./BlocklistService.js');
+type BlocklistReason = import('./BlocklistService.js').BlocklistReason;
+type BlocklistAddRelease = import('./BlocklistService.js').BlocklistAddRelease;
 
 const MOVIE_ID = 'movie-1';
 const SERIES_ID = 'series-1';
@@ -313,7 +315,7 @@ describe('BlocklistService.addToBlocklist', () => {
 	});
 
 	it('writes nothing when the earlier entry cannot be removed', () => {
-		insertEntry({ movieId: MOVIE_ID, reason: 'manual' });
+		insertEntry({ movieId: MOVIE_ID });
 		const before = entries();
 		testDb.sqlite.exec(
 			`CREATE TRIGGER refuse_removal BEFORE DELETE ON blocklist
@@ -329,6 +331,207 @@ describe('BlocklistService.addToBlocklist', () => {
 		}
 
 		expect(entries()).toEqual(before);
+	});
+});
+
+describe("BlocklistService.addToBlocklist and a person's entry", () => {
+	const HOUR = 60 * 60 * 1000;
+	const TITLE = 'Some.Release.1080p';
+	const HASH = '0123456789abcdef0123456789abcdef01234567';
+
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		testDb.db.delete(blocklist).run();
+		testDb.db.delete(indexers).run();
+		testDb.db.delete(movies).run();
+		testDb.db
+			.insert(movies)
+			.values([
+				{ id: MOVIE_ID, tmdbId: 101, title: 'Movie One', path: '/media/movie-one' },
+				{ id: 'other-movie', tmdbId: 102, title: 'Movie Two', path: '/media/movie-two' }
+			])
+			.run();
+		testDb.db
+			.insert(indexers)
+			.values(
+				['ix-a', 'ix-b'].map((id) => ({
+					id,
+					name: id,
+					definitionId: id,
+					baseUrl: 'http://indexer.invalid'
+				}))
+			)
+			.run();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	function add(
+		reason: BlocklistReason,
+		expiresInHours?: number,
+		release: Partial<BlocklistAddRelease> = {},
+		movieId: string | undefined = MOVIE_ID
+	) {
+		return blocklistService.addToBlocklist(
+			{ title: TITLE, indexerId: 'ix-a', ...release },
+			{ movieId, reason, expiresInHours }
+		);
+	}
+
+	const later = (hours: number) => vi.setSystemTime(new Date(Date.now() + hours * HOUR));
+
+	const entries = () => testDb.db.select().from(blocklist).all();
+	const reasons = () =>
+		entries()
+			.map((e) => e.reason)
+			.sort();
+
+	async function isBlocked(
+		release: { indexerId?: string; infoHash?: string } = {},
+		ignoreReasons?: BlocklistReason[]
+	) {
+		const result = await blocklistService.isBlocklisted(
+			{ title: TITLE, indexerId: 'ix-a', ...release },
+			{ movieId: MOVIE_ID, ignoreReasons }
+		);
+		return result.blocked;
+	}
+
+	it.each<[string, number | undefined, BlocklistReason, number | undefined]>([
+		['a permanent block when a download fails', undefined, 'download_failed', 72],
+		['a block for a week when a download fails', 168, 'download_failed', 72],
+		['a block shorter than the automatic one', 24, 'download_failed', 72],
+		['a permanent block when a failure is permanent too', undefined, 'download_failed', undefined],
+		['a permanent block when an import fails', undefined, 'import_failed', 72],
+		['a permanent block when a file type is blocked', undefined, 'blocked_extension', undefined],
+		['a permanent block when a release proves bad', undefined, 'bad_release', 720],
+		['a permanent block against a duplicate', undefined, 'duplicate', 72],
+		['a permanent block against a quality mismatch', undefined, 'quality_mismatch', 72]
+	])('keeps %s, beside the automatic entry', (_, hours, reason, automaticHours) => {
+		add('manual', hours);
+		const [persons] = entries();
+		later(1);
+
+		const id = add(reason, automaticHours);
+
+		expect(entries()).toHaveLength(2);
+		expect(entries()).toContainEqual(persons);
+		expect(entries()).toContainEqual(expect.objectContaining({ id, reason }));
+	});
+
+	it('still blocks the release when the automatic entry has run out', async () => {
+		add('manual');
+		add('download_failed', 72);
+
+		later(73);
+
+		expect(await isBlocked()).toBe(true);
+		// What the retry of a queue item asks
+		expect(await isBlocked({}, ['download_failed'])).toBe(true);
+	});
+
+	it('keeps a block of every indexer when the download came from one', async () => {
+		add('manual', undefined, { indexerId: undefined });
+
+		add('download_failed', 72);
+
+		later(73);
+		expect(await isBlocked({ indexerId: 'ix-b' })).toBe(true);
+	});
+
+	it('keeps the block of one indexer when the failed download names none', async () => {
+		add('manual');
+
+		add('download_failed', 72, { indexerId: undefined });
+
+		later(73);
+		expect(await isBlocked()).toBe(true);
+	});
+
+	it('keeps the block of a torrent that then fails from another indexer', async () => {
+		add('manual', undefined, { infoHash: HASH });
+
+		add('download_failed', 72, { indexerId: 'ix-b', infoHash: HASH });
+
+		later(73);
+		expect(await isBlocked({ infoHash: HASH })).toBe(true);
+	});
+
+	it('keeps it when the automatic entry names no film', () => {
+		add('manual', undefined, { infoHash: HASH });
+
+		add('download_failed', 72, { indexerId: undefined, infoHash: HASH }, undefined);
+
+		expect(entries()).toContainEqual(
+			expect.objectContaining({ reason: 'manual', movieId: MOVIE_ID, expiresAt: null })
+		);
+	});
+
+	it('keeps one automatic entry, started again, when the download fails repeatedly', async () => {
+		add('manual', 24);
+		add('download_failed', 72);
+		later(48);
+
+		const id = add('download_failed', 72);
+
+		// The block of 24 hours has run out by now
+		expect(entries()).toEqual([expect.objectContaining({ id })]);
+		later(71);
+		expect(await isBlocked()).toBe(true);
+		later(2);
+		expect(await isBlocked()).toBe(false);
+	});
+
+	it.each([
+		['has run out', 2],
+		['runs out this very moment', 1]
+	])('control: replaces the entry of a person that %s', (_, hours) => {
+		add('manual', 1);
+		later(hours);
+
+		const id = add('download_failed', 72);
+
+		expect(entries()).toEqual([expect.objectContaining({ id, reason: 'download_failed' })]);
+	});
+
+	it.each<[string, BlocklistReason, number | undefined, BlocklistReason, number | undefined]>([
+		['a permanent import failure', 'import_failed', undefined, 'download_failed', 72],
+		['a longer block of the same kind', 'download_failed', 168, 'download_failed', 72],
+		['a permanent failed download', 'download_failed', undefined, 'bad_release', 24]
+	])('control: an automatic entry replaces %s', (_, first, firstHours, second, secondHours) => {
+		add(first, firstHours);
+
+		const id = add(second, secondHours);
+
+		expect(entries()).toEqual([expect.objectContaining({ id, reason: second })]);
+	});
+
+	it.each<[string, BlocklistReason, number | undefined]>([
+		['their permanent block', 'manual', undefined],
+		['a permanent automatic block', 'import_failed', undefined],
+		['a failed download', 'download_failed', 72]
+	])('control: a new decision of a person replaces %s', (_, reason, hours) => {
+		add(reason, hours);
+
+		const id = add('manual', 1);
+
+		expect(entries()).toEqual([expect.objectContaining({ id, reason: 'manual' })]);
+	});
+
+	it.each<[string, Partial<BlocklistAddRelease>, Partial<BlocklistAddRelease>, string]>([
+		['another usenet indexer', {}, { indexerId: 'ix-b' }, MOVIE_ID],
+		['a torrent block without a hash', {}, { infoHash: HASH }, MOVIE_ID],
+		['a hash in upper case', { infoHash: HASH.toUpperCase() }, { infoHash: HASH }, MOVIE_ID],
+		['another title', { infoHash: HASH, title: 'Other.Name' }, { infoHash: HASH }, MOVIE_ID],
+		['another film', {}, {}, 'other-movie']
+	])('control: has two entries for %s', (_, persons, failed, failedMovieId) => {
+		add('manual', undefined, persons);
+
+		add('download_failed', 72, failed, failedMovieId);
+
+		expect(reasons()).toEqual(['download_failed', 'manual']);
 	});
 });
 

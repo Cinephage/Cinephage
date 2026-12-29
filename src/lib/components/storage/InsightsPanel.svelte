@@ -8,10 +8,11 @@
 	import type { Insight } from './utils.js';
 
 	interface Props {
+		title: string;
 		insights: Insight[];
 	}
 
-	let { insights }: Props = $props();
+	let { title, insights }: Props = $props();
 
 	let dismissedIds = new SvelteSet<string>();
 	let selectedInsight = $state<Insight | null>(null);
@@ -26,7 +27,7 @@
 	}
 </script>
 
-<SettingsSection title={m.storage_insight_heading()} variant="card">
+<SettingsSection {title} variant="flat">
 	{#if visibleInsights.length === 0}
 		<div class="flex items-center gap-3 py-4 text-base-content/60">
 			<ShieldCheck class="h-5 w-5 text-success" />
@@ -39,7 +40,7 @@
 				<span>{m.storage_insight_criticalNeed({ count: criticalCount })}</span>
 			</div>
 		{/if}
-		<div class="space-y-2">
+		<div class="grid gap-2 xl:grid-cols-2 xl:[&>:last-child:nth-child(odd)]:col-span-2">
 			{#each visibleInsights as insight (insight.id)}
 				<InsightCard
 					{insight}

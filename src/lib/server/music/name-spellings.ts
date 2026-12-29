@@ -47,6 +47,16 @@ function twoLetters(text: string): string {
 }
 
 /**
+ * The text with its Latin letters written plain (and in lower case), or null
+ * when that is no other spelling. Other scripts stay as they are: taking the
+ * marks off them would make other letters, not a second spelling of the name.
+ */
+export function plainSpelling(text: string): string | null {
+	const plain = text.replace(/\p{Script=Latin}\p{M}*/gu, foldLetters);
+	return plain.toLowerCase() === text.toLowerCase() ? null : plain;
+}
+
+/**
  * The pairs `[wanted name, release title]` to compare: as written, both
  * without accents, and the wanted name in two letters against the release
  * without accents. Only the first when neither side has such a letter.

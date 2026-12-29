@@ -229,13 +229,13 @@
 			<p class="mb-4 text-sm text-base-content/70">{m.users_importDescription()}</p>
 
 			{#if servers === null}
-				<div class="flex items-center justify-center gap-2 py-12 text-base-content/50">
+				<div class="flex items-center justify-center gap-2 py-12 text-base-content/60">
 					<Loader2 class="h-5 w-5 animate-spin" />
 					<span class="text-sm">{m.users_importLoading()}</span>
 				</div>
 			{:else if servers.length === 0}
 				<div class="flex flex-col items-center gap-2 py-12 text-center">
-					<Server class="h-8 w-8 text-base-content/40" />
+					<Server class="h-8 w-8 text-base-content/60" />
 					<p>{m.users_importNoServers()}</p>
 					<p class="text-sm text-base-content/60">{m.users_importNoServersHint()}</p>
 				</div>
@@ -259,7 +259,7 @@
 				{/if}
 
 				{#if rosterLoading}
-					<div class="flex items-center justify-center gap-2 py-12 text-base-content/50">
+					<div class="flex items-center justify-center gap-2 py-12 text-base-content/60">
 						<Loader2 class="h-5 w-5 animate-spin" />
 						<span class="text-sm">{m.users_importLoading()}</span>
 					</div>
@@ -294,7 +294,7 @@
 								onchange={(event) => toggleAll(event.currentTarget.checked)}
 							/>
 							<span class="text-sm font-medium">{m.users_importSelectAll()}</span>
-							<span class="ml-auto text-xs text-base-content/50">
+							<span class="ml-auto text-xs text-base-content/60">
 								{m.users_importSelectedCount({
 									selected: String(selected.size),
 									total: String(users.length)
@@ -323,12 +323,12 @@
 								<span class="flex min-w-0 items-center gap-1.5 font-medium">
 									{candidate.name}
 									{#if candidate.isAdministrator}
-										<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-base-content/40" />
+										<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-base-content/60" />
 									{/if}
 								</span>
 								<span class="ml-auto flex items-center gap-2">
 									{#if candidate.status === 'importable'}
-										<span class="hidden text-xs text-base-content/40 sm:inline">
+										<span class="hidden text-xs text-base-content/60 sm:inline">
 											{candidate.suggestedEmail}
 										</span>
 									{/if}

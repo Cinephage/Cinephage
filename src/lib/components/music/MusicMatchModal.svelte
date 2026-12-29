@@ -222,7 +222,7 @@
 				{/if}
 			</div>
 			<div class="min-w-0 flex-1">
-				<p class="text-sm text-base-content/50">{currentTitle}</p>
+				<p class="text-sm text-base-content/60">{currentTitle}</p>
 				<p class="font-semibold">{label(selected)}</p>
 				<p class="text-sm text-base-content/60">{detail(selected)}</p>
 			</div>
@@ -364,7 +364,7 @@
 </ModalWrapper>
 
 {#snippet empty()}
-	<p class="py-8 text-center text-sm text-base-content/50">
+	<p class="py-8 text-center text-sm text-base-content/60">
 		{searching
 			? kind === 'artist'
 				? m.music_linkSearching()

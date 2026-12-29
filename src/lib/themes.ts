@@ -1,4 +1,6 @@
 export const themes = [
+	'cinephage',
+	'cinephage-light',
 	'light',
 	'dark',
 	'cupcake',
@@ -37,3 +39,6 @@ export const themes = [
 ] as const;
 
 export type Theme = (typeof themes)[number];
+
+/** For someone who never chose a theme. `static/theme-init.js` names the same two. */
+export const defaultTheme = (dark: boolean): Theme => (dark ? 'cinephage' : 'cinephage-light');

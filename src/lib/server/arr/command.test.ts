@@ -282,7 +282,13 @@ describe('handleCommand', () => {
 			handleCommand('Sonarr', { name: 'EpisodeSearch', episodeId: '9' });
 			await flush();
 			expect(getEntityIdForArrId).toHaveBeenCalledWith('episode', 9);
-			expect(searchForEpisode).toHaveBeenCalledTimes(1);
+			// Stored as started by a person: its import may replace the file of an
+			// episode that is not monitored.
+			expect(searchForEpisode).toHaveBeenCalledExactlyOnceWith({
+				episodeId: 'uuid-9',
+				bypassMonitoring: true,
+				grabReason: 'manual'
+			});
 			expect(searchMissingEpisodes).not.toHaveBeenCalled();
 		});
 	});

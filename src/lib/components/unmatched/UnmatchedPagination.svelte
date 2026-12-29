@@ -52,7 +52,7 @@
 			<!-- Page Numbers -->
 			{#each getPageNumbers() as pageNum (pageNum)}
 				<button
-					class="btn btn-sm {pageNum === pagination.page ? 'btn-primary' : ''}"
+					class="btn btn-sm {pageNum === pagination.page ? 'btn-selected' : ''}"
 					onclick={() => setPage(pageNum)}
 				>
 					{pageNum}
