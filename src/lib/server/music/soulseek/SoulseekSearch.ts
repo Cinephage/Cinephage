@@ -614,11 +614,18 @@ export class SoulseekSearchService {
 	 * unit is a release, so filling one missing song means re-grabbing an album.
 	 * Here a candidate is a single file from a single peer, and a grab is a batch
 	 * of one.
+	 *
+	 * Peers come and go, so the list asks the network each time. A grab names one
+	 * file of that list: with `reuse` it gets the answer the list was made from.
 	 */
 	async searchForTrack(
 		trackId: string,
-		profile?: MusicQualityProfile
+		profile?: MusicQualityProfile,
+		options: { reuse?: boolean } = {}
 	): Promise<SoulseekSearchResult> {
+		const cached = options.reuse ? this.cached.get(trackId) : undefined;
+		if (cached && Date.now() - cached.at < RESULT_TTL_MS) return cached.result;
+
 		const client = await this.client();
 		if (!client) return { candidates: [], requests: new Map() };
 
@@ -677,7 +684,9 @@ export class SoulseekSearchService {
 			{ trackId, track: row.title, candidates: candidates.length },
 			'[Soulseek] track candidates'
 		);
-		return { candidates, requests };
+		const result = { candidates, requests };
+		this.cached.set(trackId, { at: Date.now(), result });
+		return result;
 	}
 }
 

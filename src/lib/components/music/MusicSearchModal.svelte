@@ -72,7 +72,7 @@
 		albumId: string;
 		albumTitle: string;
 		artistName: string;
-		/** Present when opened from a track row - scopes the search, not the grab. */
+		/** Present when opened from a track row - scopes the search; the grab is the album's. */
 		trackId?: string;
 		trackTitle?: string;
 		onClose: () => void;
@@ -276,6 +276,7 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
 					...(release.guid ? { releaseGuid: release.guid } : {}),
+					...(trackId ? { trackId } : {}),
 					acquisitionProtocol
 				})
 			});

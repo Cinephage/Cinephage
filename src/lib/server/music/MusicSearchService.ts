@@ -402,7 +402,13 @@ export class MusicSearchService {
 	 */
 	async searchForTrack(
 		trackId: string,
-		options: { limit?: number; profile?: MusicQualityProfile; soulseek?: boolean } = {}
+		options: {
+			limit?: number;
+			profile?: MusicQualityProfile;
+			soulseek?: boolean;
+			/** Take what Soulseek answered to the last search for this track. */
+			reuseSoulseek?: boolean;
+		} = {}
 	): Promise<{
 		trackId: string;
 		title: string;
@@ -435,14 +441,16 @@ export class MusicSearchService {
 		const soulseekStart = Date.now();
 		let soulseekError: string | undefined;
 		const soulseek = (await useSoulseek(options.soulseek))
-			? soulseekSearchService.searchForTrack(trackId, profile).catch((error) => {
-					soulseekError = error instanceof Error ? error.message : String(error);
-					logger.warn(
-						{ trackId, error: soulseekError },
-						'[MusicSearch] Soulseek track search failed'
-					);
-					return { candidates: [], requests: new Map() };
-				})
+			? soulseekSearchService
+					.searchForTrack(trackId, profile, { reuse: options.reuseSoulseek })
+					.catch((error) => {
+						soulseekError = error instanceof Error ? error.message : String(error);
+						logger.warn(
+							{ trackId, error: soulseekError },
+							'[MusicSearch] Soulseek track search failed'
+						);
+						return { candidates: [], requests: new Map() };
+					})
 			: null;
 
 		const result = await manager.search(
