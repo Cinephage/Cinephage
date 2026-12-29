@@ -16,12 +16,12 @@
 	<div class="flex items-center gap-2 border-b border-base-300 p-4">
 		<Library class="h-4 w-4" />
 		<h3 class="font-semibold">{m.nav_libraries()}</h3>
-		<span class="ml-auto text-sm text-base-content/50">
+		<span class="ml-auto text-sm text-base-content/60">
 			{m.storage_totalCount({ count: libraries.length })}
 		</span>
 	</div>
 	{#if libraries.length === 0}
-		<div class="p-4 text-sm text-base-content/50">{m.settings_general_noLibrariesConfigured()}</div>
+		<div class="p-4 text-sm text-base-content/60">{m.settings_general_noLibrariesConfigured()}</div>
 	{:else}
 		<div class="divide-y divide-base-300">
 			{#each libraries as lib (lib.id)}
@@ -60,7 +60,7 @@
 								</span>
 							{/if}
 						</div>
-						<div class="mt-0.5 text-xs text-base-content/50">
+						<div class="mt-0.5 text-xs text-base-content/60">
 							{m.storage_itemsCount({ count: lib.itemCount })} &middot; {lib.mediaType === 'movie'
 								? m.common_movies()
 								: lib.mediaType === 'tv'
@@ -74,7 +74,7 @@
 					<div class="shrink-0 text-right">
 						<div class="text-sm font-medium text-base-content">{formatBytes(lib.usedBytes)}</div>
 					</div>
-					<Pencil class="h-4 w-4 shrink-0 text-base-content/40" />
+					<Pencil class="h-4 w-4 shrink-0 text-base-content/60" />
 				</button>
 			{/each}
 		</div>

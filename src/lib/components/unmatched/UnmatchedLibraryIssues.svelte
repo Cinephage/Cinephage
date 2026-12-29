@@ -342,14 +342,14 @@
 
 				<div class="mt-3 flex flex-wrap gap-2">
 					<button
-						class="btn btn-xs {libraryIssuesFilter === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-xs {libraryIssuesFilter === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (libraryIssuesFilter = 'movie')}
 						disabled={movieIssueCount === 0}
 					>
 						{m.unmatched_libraryIssues_movies()} ({movieIssueCount})
 					</button>
 					<button
-						class="btn btn-xs {libraryIssuesFilter === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-xs {libraryIssuesFilter === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (libraryIssuesFilter = 'tv')}
 						disabled={tvIssueCount === 0}
 					>

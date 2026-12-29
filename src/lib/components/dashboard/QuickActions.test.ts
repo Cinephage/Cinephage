@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/svelte';
 import QuickActions from './QuickActions.svelte';
 
-const base = { hasLibraryContent: false, hasMissingEpisodes: false };
+const base = { hasLibraryContent: false };
 
 function links(config: {
 	indexerCount: number;

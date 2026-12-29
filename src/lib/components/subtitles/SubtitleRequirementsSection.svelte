@@ -122,9 +122,9 @@
 	}
 </script>
 
-<section class="rounded-box border border-base-300 bg-base-100 p-4">
+<section class="rounded-xl bg-base-200 p-4 md:p-6">
 	<div class="mb-2 flex items-center justify-between gap-2">
-		<h3 class="text-sm font-semibold">{m.library_subtitleRequirements_title()}</h3>
+		<h3 class="font-semibold">{m.library_subtitleRequirements_title()}</h3>
 		{#if isCustomized}
 			<span class="badge badge-sm badge-primary">
 				{m.library_subtitleRequirements_customized()}
@@ -145,7 +145,7 @@
 
 	<ul class="flex flex-col gap-1.5">
 		{#each list as requirement, index (requirementKey(requirement) + index)}
-			<li class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200/50 px-2.5 py-1.5">
+			<li class="flex flex-wrap items-center gap-2 rounded-lg bg-base-100 px-2.5 py-2">
 				<span
 					class="badge badge-sm {isMissing(requirement) ? 'badge-warning' : 'badge-success'}"
 					title={statusTitle(requirement)}
@@ -224,7 +224,7 @@
 				{:else}
 					<span class="text-sm">
 						{localLanguageName(requirement.tag)}
-						<span class="text-base-content/50">
+						<span class="text-base-content/60">
 							· {variantLabel(requirement.variant)}
 							{#if requirement.accessibility !== 'any'}
 								· {accessibilityLabel(requirement.accessibility)}

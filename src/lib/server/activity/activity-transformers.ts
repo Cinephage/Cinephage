@@ -404,6 +404,9 @@ export function buildBlocklistIndex(entries: BlocklistIndexRow[]): Map<string, B
 	const index = new Map<string, BlocklistEntryInfo>();
 	for (const entry of entries) {
 		const key = `${entry.title.toLowerCase()}|${entry.movieId ?? ''}|${entry.seriesId ?? ''}`;
+		// A release can have several entries; one that has run out must not hide one that blocks
+		const held = index.get(key);
+		if (held && isBlocklistEntryActive(held) && !isBlocklistEntryActive(entry)) continue;
 		index.set(key, {
 			createdAt: entry.createdAt,
 			reason: entry.reason,

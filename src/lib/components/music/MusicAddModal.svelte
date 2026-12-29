@@ -389,7 +389,7 @@
 					{#each [['deezer', 'Deezer'], ['musicbrainz', 'MusicBrainz']] as const as [value, label] (value)}
 						<button
 							type="button"
-							class="btn join-item flex-1 btn-sm {provider === value ? 'btn-primary' : ''}"
+							class="btn join-item flex-1 btn-sm {provider === value ? 'btn-selected' : ''}"
 							aria-pressed={provider === value}
 							onclick={() => setProvider(value)}
 						>
@@ -459,7 +459,7 @@
 
 			{#if searching}
 				<div class="flex justify-center py-8">
-					<LoaderCircle class="h-6 w-6 animate-spin text-base-content/40" />
+					<LoaderCircle class="h-6 w-6 animate-spin text-base-content/60" />
 				</div>
 			{:else if results && results.length > 0}
 				<ul class="max-h-96 divide-y divide-base-content/10 overflow-y-auto">
@@ -493,7 +493,7 @@
 								<div class="truncate text-sm font-medium">
 									{row.title}
 									{#if row.year}
-										<span class="font-normal text-base-content/50">({row.year})</span>
+										<span class="font-normal text-base-content/60">({row.year})</span>
 									{/if}
 								</div>
 								<div class="truncate text-xs text-base-content/60">
@@ -517,7 +517,7 @@
 									{m.action_view()}
 								</a>
 							{:else if row.kind === 'song' && !row.releaseGroupMbid && !row.deezerAlbumId}
-								<span class="text-xs text-base-content/40">{m.music_noAlbumForSong()}</span>
+								<span class="text-xs text-base-content/60">{m.music_noAlbumForSong()}</span>
 							{:else}
 								<button type="button" class="btn shrink-0 gap-1 btn-sm" onclick={() => pick(row)}>
 									<Plus class="h-4 w-4" />

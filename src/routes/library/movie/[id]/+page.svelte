@@ -1,4 +1,6 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
+	import { formatBytes } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import type { LibraryMovie, MovieFile } from '#lib/types/library.js';
@@ -903,7 +905,11 @@
 	/>
 </svelte:head>
 
-<div class="flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8">
+<TitleScene backdropPath={movie.backdropPath} posterPath={movie.posterPath} />
+
+<div
+	class="relative flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8"
+>
 	<!-- Header -->
 	<LibraryMovieHeader
 		{movie}
@@ -932,27 +938,22 @@
 		readOnly={!isAdminUser}
 	/>
 
-	<!-- Subtitle requirements (per-item override editing) -->
-	<SubtitleRequirementsSection
-		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
-		missingKeys={missingRequirementKeys}
-		embeddedOnlyKeys={embeddedOnlyRequirementKeys}
-		source={data.effectiveSubtitleRequirements?.source ?? null}
-		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
-		audioShortfall={data.movie.languageShortfall ?? false}
-		editable={isAdminUser}
-		saving={savingRequirements}
-		onSave={handleRequirementsSave}
-		onSearch={handleRequirementSearch}
-	/>
-
 	<!-- Main Content -->
-	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
-		<!-- Files Section (takes 2 columns on large screens) -->
-		<div class="min-w-0 md:col-span-2 lg:col-span-2">
-			<div class="min-w-0 overflow-hidden rounded-xl bg-base-200 p-4 md:p-6">
-				<div class="mb-4 flex items-center justify-between">
-					<h2 class="text-lg font-semibold">{m.library_movieDetail_filesHeading()}</h2>
+	<div class="flex flex-col gap-4 md:gap-6">
+		<!-- Files Section -->
+		<div class="min-w-0">
+			<div class="min-w-0">
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<h2 class="text-lg font-semibold">
+						{m.library_movieDetail_filesHeading()}
+						{#if movie.files.length > 0}
+							<span class="ml-1 text-sm font-normal text-base-content/60">
+								{movie.files.length} · {formatBytes(
+									movie.files.reduce((sum, file) => sum + (file.size ?? 0), 0)
+								)}
+							</span>
+						{/if}
+					</h2>
 					<div class="flex flex-wrap items-center gap-2">
 						{#if isAdminUser && !isStreamerProfile && (movie.subtitles?.length ?? 0) > 0}
 							<button class="btn gap-1 btn-ghost btn-sm" onclick={handleSubtitleSync}>
@@ -981,7 +982,7 @@
 					{subtitleAutoSearching}
 				/>
 				{#if data.searchRejections.total > 0}
-					<div class="mt-4 rounded-lg bg-base-300/40 p-3">
+					<div class="mt-4 rounded-lg bg-base-200 p-4">
 						<div class="mb-2 flex items-center justify-between gap-2">
 							<h3 class="text-sm font-semibold">
 								{m.library_movieDetail_searchRejectionsHeading()}
@@ -1003,7 +1004,7 @@
 						<ul class="space-y-1 text-xs text-base-content/70">
 							{#each data.searchRejections.latest as row (row.title + row.rejectedAt)}
 								<li class="truncate" title={row.detail ?? row.reason ?? ''}>
-									<span class="text-base-content/50">{row.reason}</span>
+									<span class="text-base-content/60">{row.reason}</span>
 									· {row.title}
 								</li>
 							{/each}
@@ -1097,7 +1098,7 @@
 										<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
 											{part.title}
 										</span>
-										{#if part.year}<span class="text-[10px] text-base-content/50">
+										{#if part.year}<span class="text-[10px] text-base-content/60">
 												{part.year}
 											</span>{/if}
 									</a>
@@ -1150,11 +1151,11 @@
 											</div>
 										</div>
 										<span
-											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
+											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/60"
 										>
 											{part.title}
 										</span>
-										{#if part.year}<span class="text-[10px] text-base-content/40">
+										{#if part.year}<span class="text-[10px] text-base-content/60">
 												{part.year}
 											</span>{/if}
 									</div>
@@ -1190,13 +1191,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {addPartAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1247,13 +1248,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {trackAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1285,13 +1286,27 @@
 			{/if}
 		</div>
 
-		<!-- Sidebar -->
-		<div class="min-w-0 space-y-4 md:space-y-6">
+		<!-- Details and subtitle languages, side by side under the files -->
+		<div class="grid min-w-0 gap-4 md:gap-6 lg:grid-cols-2">
 			<MovieDetailsPanel
 				{movie}
 				{qualityProfileName}
 				configuredProviders={data.configuredMetadataProviders}
 				onResolveProviderRef={openProviderLinkModal}
+			/>
+
+			<!-- Subtitle requirements (per-item override editing) -->
+			<SubtitleRequirementsSection
+				requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
+				missingKeys={missingRequirementKeys}
+				embeddedOnlyKeys={embeddedOnlyRequirementKeys}
+				source={data.effectiveSubtitleRequirements?.source ?? null}
+				profileName={data.effectiveLanguageProfile?.profile.name ?? null}
+				audioShortfall={data.movie.languageShortfall ?? false}
+				editable={isAdminUser}
+				saving={savingRequirements}
+				onSave={handleRequirementsSave}
+				onSearch={handleRequirementSearch}
 			/>
 
 			{#if data.collection}
@@ -1373,7 +1388,7 @@
 									<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
 										{part.title}
 									</span>
-									{#if part.year}<span class="text-[10px] text-base-content/50">
+									{#if part.year}<span class="text-[10px] text-base-content/60">
 											{part.year}
 										</span>{/if}
 								</a>
@@ -1426,11 +1441,11 @@
 										</div>
 									</div>
 									<span
-										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
+										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/60"
 									>
 										{part.title}
 									</span>
-									{#if part.year}<span class="text-[10px] text-base-content/40">
+									{#if part.year}<span class="text-[10px] text-base-content/60">
 											{part.year}
 										</span>{/if}
 								</div>
@@ -1464,13 +1479,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {addPartAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1520,13 +1535,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {trackAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}

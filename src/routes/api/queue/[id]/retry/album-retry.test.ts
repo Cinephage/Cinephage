@@ -52,11 +52,13 @@ vi.mock('#lib/server/downloadClients/import/index.js', () => ({
 let reported: DownloadInfo[] = [];
 const addDownload = vi.fn();
 let nativeRetry: { retryDownload?: () => Promise<string> } = {};
+let hasNoCategories = false;
 vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => ({
 	getDownloadClientManager: () => ({
 		getClientInstance: async () => ({
 			getDownloads: async () => reported,
 			addDownload,
+			hasNoCategories,
 			...nativeRetry
 		}),
 		getClient: async (id: string) =>
@@ -89,6 +91,7 @@ beforeEach(async () => {
 	addDownload.mockResolvedValue('new-id');
 	reported = [];
 	nativeRetry = {};
+	hasNoCategories = false;
 	baseDir = await mkdtemp(join(tmpdir(), 'cinephage-queue-retry-'));
 	complete = join(baseDir, 'complete');
 	albumFolder = join(baseDir, 'library', 'Example Artist', 'Example Album (2020)');
@@ -426,6 +429,54 @@ describe('download retry', () => {
 		expect(addDownload).not.toHaveBeenCalled();
 		expect(readRow()).toMatchObject({ status: 'failed', errorMessage });
 	});
+
+	it.each([
+		{
+			stored: 'no category',
+			categoryMap: null,
+			remote: '/remote',
+			category: '',
+			savePath: '/remote'
+		},
+		{ stored: 'no category and no remote path', categoryMap: null, remote: null, category: '' },
+		{
+			stored: 'no category and the root "/"',
+			categoryMap: null,
+			remote: '/',
+			category: '',
+			savePath: '/'
+		},
+		{
+			stored: 'no category and a drive root',
+			categoryMap: null,
+			remote: 'D:/',
+			category: '',
+			savePath: 'D:/'
+		},
+		{
+			stored: 'a music category',
+			categoryMap: { music: 'music' },
+			remote: '/remote/',
+			category: 'music',
+			savePath: '/remote/music'
+		}
+	])(
+		'adds an album again through a client without categories that has $stored',
+		async ({ categoryMap, remote, category, savePath }) => {
+			testDb.db.update(downloadClients).set({ categoryMap, downloadPathRemote: remote }).run();
+			hasNoCategories = true;
+			insertFailedRow({ ...ALBUM, magnetUrl, errorMessage });
+
+			const { status } = await retry();
+
+			expect(status).toBe(200);
+			expect(addDownload).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ magnetUri: magnetUrl, category })
+			);
+			expect(addDownload.mock.calls[0][0].savePath).toBe(savePath);
+			expect(readRow()).toMatchObject({ status: 'queued', downloadId: 'new-id' });
+		}
+	);
 
 	it.each([
 		{ kind: 'movie', target: MOVIE, category: 'movies' },

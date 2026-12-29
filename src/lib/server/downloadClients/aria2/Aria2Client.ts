@@ -163,15 +163,26 @@ function fileBaseName(pathValue: string): string {
  * first file. The importers read everything under what they are given.
  */
 function contentPathOf(item: Aria2DownloadStatus, name: string): string {
-	// A download directory given with a trailing slash shows as "//" in file paths.
-	const collapse = (path: string) => path.replace(/\/{2,}/g, '/');
-	const dir = item.dir?.replace(/\/+$/, '');
 	const firstPath = item.files?.[0]?.path;
+	// aria2 for Windows gives file paths with "/", also where its directory has "\".
+	const windows = !!firstPath && !firstPath.includes('\\') && !!item.dir?.includes('\\');
+	// A download directory given with a trailing slash shows as "//" in file paths.
+	// On Windows, "//" at the start is a network share.
+	const collapse = (path: string) =>
+		windows ? path.replace(/\\/g, '/').replace(/(?!^)\/{2,}/g, '/') : path.replace(/\/{2,}/g, '/');
+	const dir = (windows ? collapse(item.dir ?? '') : item.dir)?.replace(/\/+$/, '');
 	const torrentName = item.bittorrent?.info?.name;
 	if (item.bittorrent?.mode === 'multi' && torrentName && firstPath && dir !== undefined) {
-		const folder = collapse(`${dir}/${torrentName}`);
-		// Only when the files really are there (aria2 can be told to put them elsewhere).
-		if (collapse(firstPath).startsWith(`${folder}/`)) return folder;
+		// aria2 for Windows writes these characters of the name as %XX in paths.
+		const escaped = torrentName.replace(
+			/["*:<>?\\|]/g,
+			(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+		);
+		for (const folderName of [torrentName, escaped]) {
+			const folder = collapse(`${dir}/${folderName}`);
+			// Only when the files really are there (aria2 can be told to put them elsewhere).
+			if (collapse(firstPath).startsWith(`${folder}/`)) return folder;
+		}
 	}
 	return firstPath || (item.dir ? `${dir}/${name}` : name);
 }
@@ -203,6 +214,7 @@ function mapAria2Status(status: string, progress: number, uploadSpeed: number): 
 export class Aria2Client implements IDownloadClient {
 	readonly implementation = 'aria2';
 	readonly keepsFilesOnRemoval = true;
+	readonly hasNoCategories = true;
 
 	private config: DownloadClientConfig;
 	private requestId = 1;

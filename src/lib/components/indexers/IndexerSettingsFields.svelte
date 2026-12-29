@@ -79,7 +79,7 @@
 							{/if}
 							{#if setting.helpText}
 								<div class="tooltip tooltip-right" data-tip={setting.helpText}>
-									<HelpCircle class="h-3.5 w-3.5 text-base-content/50" />
+									<HelpCircle class="h-3.5 w-3.5 text-base-content/60" />
 								</div>
 							{/if}
 						</span>

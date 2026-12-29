@@ -301,7 +301,7 @@
 						step="1"
 						bind:value={splitPenalty}
 					/>
-					<div class="mt-1 flex justify-between text-xs text-base-content/50">
+					<div class="mt-1 flex justify-between text-xs text-base-content/60">
 						<span>{m.settings_subtitles_moreSplits()}</span>
 						<span>{m.settings_subtitles_splitRecommended()}</span>
 						<span>{m.settings_subtitles_fewerSplits()}</span>
@@ -432,7 +432,7 @@
 
 							<div class="grid gap-1 text-sm text-base-content/70">
 								<div class="flex items-center gap-2">
-									<Clock3 size={14} class="text-base-content/50" />
+									<Clock3 size={14} class="text-base-content/60" />
 									<span>
 										{m.settings_subtitles_offsetLabel({
 											offset:
@@ -488,9 +488,9 @@
 						onclick={() => toggleGroup(label)}
 					>
 						{#if isExpanded}
-							<ChevronDown size={16} class="shrink-0 text-base-content/50" />
+							<ChevronDown size={16} class="shrink-0 text-base-content/60" />
 						{:else}
-							<ChevronRight size={16} class="shrink-0 text-base-content/50" />
+							<ChevronRight size={16} class="shrink-0 text-base-content/60" />
 						{/if}
 
 						<span class="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
@@ -563,7 +563,7 @@
 												</span>
 											{/if}
 
-											<span class="text-xs text-base-content/50">
+											<span class="text-xs text-base-content/60">
 												{syncResult
 													? syncResult.offsetMs !== 0
 														? formatOffset(syncResult.offsetMs)
