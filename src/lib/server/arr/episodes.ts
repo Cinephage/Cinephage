@@ -11,7 +11,9 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { episodes, episodeFiles } from '#lib/server/db/schema.js';
-import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
+import { getEntityIdForArrId, getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
+import { absoluteFilePath, loadSeriesFolders } from './mediaFolders.js';
+import { toAirDateUtc } from './seriesShape.js';
 
 type EpisodeRow = typeof episodes.$inferSelect;
 type EpisodeFileRow = typeof episodeFiles.$inferSelect;
@@ -19,7 +21,8 @@ type EpisodeFileRow = typeof episodeFiles.$inferSelect;
 function buildEpisodeFileResource(
 	file: EpisodeFileRow,
 	fileArrId: number,
-	seriesArrId: number
+	seriesArrId: number,
+	seriesFolder: string | undefined
 ): Record<string, unknown> {
 	const resolution = file.quality?.resolution
 		? Number.parseInt(file.quality.resolution, 10) || 0
@@ -29,7 +32,7 @@ function buildEpisodeFileResource(
 		seriesId: seriesArrId,
 		seasonNumber: file.seasonNumber,
 		relativePath: file.relativePath,
-		path: file.relativePath,
+		path: absoluteFilePath(seriesFolder, file.relativePath),
 		size: file.size ?? 0,
 		dateAdded: file.dateAdded,
 		sceneName: file.sceneName,
@@ -86,7 +89,8 @@ async function episodeToResource(
 	row: EpisodeRow,
 	file: EpisodeFileRow | undefined,
 	episodeArrId: number,
-	seriesArrId: number
+	seriesArrId: number,
+	seriesFolder: string | undefined
 ): Promise<Record<string, unknown>> {
 	const fileArrId = file ? await getOrAssignArrId('episodeFile', file.id) : null;
 
@@ -99,11 +103,13 @@ async function episodeToResource(
 		episodeNumber: row.episodeNumber,
 		title: row.title,
 		airDate: row.airDate,
-		airDateUtc: row.airDate,
+		airDateUtc: toAirDateUtc(row.airDate),
 		lastSearchTime: row.lastSearchTime,
 		runtime: row.runtime ?? 0,
 		overview: row.overview ?? '',
-		...(file ? { episodeFile: buildEpisodeFileResource(file, fileArrId!, seriesArrId) } : {}),
+		...(file
+			? { episodeFile: buildEpisodeFileResource(file, fileArrId!, seriesArrId, seriesFolder) }
+			: {}),
 		hasFile: !!row.hasFile,
 		monitored: !!row.monitored,
 		absoluteEpisodeNumber: row.absoluteEpisodeNumber ?? undefined,
@@ -136,10 +142,17 @@ export async function buildEpisodesForSeries(
 		rows.map((r) => r.id)
 	);
 	const seriesArrId = filter.seriesArrId ?? (await getOrAssignArrId('series', filter.seriesId));
+	const seriesFolder = (await loadSeriesFolders([filter.seriesId])).get(filter.seriesId);
 
 	const records = await Promise.all(
 		rows.map((row) =>
-			episodeToResource(row, fileMap.get(row.id), episodeArrIds.get(row.id)!, seriesArrId)
+			episodeToResource(
+				row,
+				fileMap.get(row.id),
+				episodeArrIds.get(row.id)!,
+				seriesArrId,
+				seriesFolder
+			)
 		)
 	);
 
@@ -155,10 +168,64 @@ export async function buildEpisodesByArrIds(arrIds: number[]): Promise<Record<st
 
 	// Episode IDs don't carry which series they belong to until resolved -
 	// resolve each surrogate ID back to its Cinephage UUID first.
-	const { getEntityIdForArrId } = await import('./ArrIdMappingService.js');
 	const episodeUuids = (
 		await Promise.all(arrIds.map((id) => getEntityIdForArrId('episode', id)))
 	).filter((id): id is string => !!id);
+	return buildEpisodesByIds(episodeUuids);
+}
+
+/** GET /episode?episodeFileId=... - the episodes one file covers. */
+export async function buildEpisodesByFileArrId(
+	fileArrId: number
+): Promise<Record<string, unknown>[]> {
+	const file = await findEpisodeFile(fileArrId);
+	return buildEpisodesByIds(file?.episodeIds ?? []);
+}
+
+async function findEpisodeFile(fileArrId: number): Promise<EpisodeFileRow | undefined> {
+	const fileId = await getEntityIdForArrId('episodeFile', fileArrId);
+	if (!fileId) return undefined;
+	return db.select().from(episodeFiles).where(eq(episodeFiles.id, fileId)).get();
+}
+
+async function buildEpisodeFiles(files: EpisodeFileRow[]): Promise<Record<string, unknown>[]> {
+	const seriesIds = [...new Set(files.map((file) => file.seriesId))];
+	const seriesArrIds = await getOrAssignArrIds('series', seriesIds);
+	const seriesFolders = await loadSeriesFolders(seriesIds);
+	const fileArrIds = await getOrAssignArrIds(
+		'episodeFile',
+		files.map((file) => file.id)
+	);
+	return files.map((file) =>
+		buildEpisodeFileResource(
+			file,
+			fileArrIds.get(file.id)!,
+			seriesArrIds.get(file.seriesId)!,
+			seriesFolders.get(file.seriesId)
+		)
+	);
+}
+
+/** GET /episodefile?seriesId=... */
+export async function buildEpisodeFilesForSeries(
+	seriesArrId: number
+): Promise<Record<string, unknown>[]> {
+	const seriesId = await getEntityIdForArrId('series', seriesArrId);
+	if (!seriesId) return [];
+	return buildEpisodeFiles(
+		await db.select().from(episodeFiles).where(eq(episodeFiles.seriesId, seriesId))
+	);
+}
+
+/** GET /episodefile/{id} */
+export async function buildEpisodeFileByArrId(
+	fileArrId: number
+): Promise<Record<string, unknown> | null> {
+	const file = await findEpisodeFile(fileArrId);
+	return file ? (await buildEpisodeFiles([file]))[0] : null;
+}
+
+async function buildEpisodesByIds(episodeUuids: string[]): Promise<Record<string, unknown>[]> {
 	if (episodeUuids.length === 0) return [];
 
 	const rows = await db.select().from(episodes).where(inArray(episodes.id, episodeUuids));
@@ -173,6 +240,7 @@ export async function buildEpisodesByArrIds(arrIds: number[]): Promise<Record<st
 		rows.map((r) => r.id)
 	);
 	const seriesArrIds = await getOrAssignArrIds('series', seriesIds);
+	const seriesFolders = await loadSeriesFolders(seriesIds);
 
 	return Promise.all(
 		rows.map((row) =>
@@ -180,7 +248,8 @@ export async function buildEpisodesByArrIds(arrIds: number[]): Promise<Record<st
 				row,
 				fileMapsBySeries.get(row.seriesId)?.get(row.id),
 				episodeArrIds.get(row.id)!,
-				seriesArrIds.get(row.seriesId)!
+				seriesArrIds.get(row.seriesId)!,
+				seriesFolders.get(row.seriesId)
 			)
 		)
 	);

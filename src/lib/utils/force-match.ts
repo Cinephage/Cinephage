@@ -3,6 +3,8 @@
  * the endpoint, so it is never enabled for a row the server would skip.
  */
 
+import { foldedTitleWords } from './title-words.js';
+
 interface Candidate {
 	confidence: number;
 	tmdbId?: number;
@@ -17,13 +19,7 @@ export interface ForceMatchRow {
 	suggestedMatches: unknown;
 }
 
-const plain = (value: string) =>
-	value
-		.toLowerCase()
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+const plain = (value: string) => foldedTitleWords(value).join(' ');
 
 export function isForceMatchEligible(row: ForceMatchRow, minScore: number): boolean {
 	const [top, next] = (row.suggestedMatches as Candidate[] | null) ?? [];

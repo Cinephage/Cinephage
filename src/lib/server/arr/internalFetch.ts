@@ -17,12 +17,15 @@
  * but failed here.
  */
 
+import { withBase } from '#lib/paths.js';
+
 type FetchFn = typeof fetch;
 
 /**
  * Extracts the API key the same way hooks.server.ts does (header first,
  * then the `apikey`/`api_key` query params real arr clients also use), and
- * returns a fetch function that attaches it to every call.
+ * returns a fetch function that attaches it to every call. App-relative paths
+ * get the BASE_PATH of the build: without it the call would leave the app.
  */
 export function withForwardedApiKey(event: {
 	request: Request;
@@ -34,11 +37,12 @@ export function withForwardedApiKey(event: {
 		event.url.searchParams.get('apikey') ??
 		event.url.searchParams.get('api_key');
 
-	if (!apiKey) return event.fetch;
-
 	return (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+		const target = typeof input === 'string' ? withBase(input) : input;
+		if (!apiKey) return event.fetch(target, init);
+
 		const headers = new Headers(init.headers);
 		headers.set('x-api-key', apiKey);
-		return event.fetch(input, { ...init, headers });
+		return event.fetch(target, { ...init, headers });
 	}) as FetchFn;
 }

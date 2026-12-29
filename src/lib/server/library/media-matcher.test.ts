@@ -10,7 +10,7 @@
  * root folder + path (the same rule disk-scan enforces for auto-linking).
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mkdtemp, rm, access } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +28,7 @@ import {
 	unmatchedFiles,
 	libraries,
 	downloadQueue,
+	subtitles,
 	downloadClients,
 	requests,
 	user
@@ -43,6 +44,8 @@ const mocks = vi.hoisted(() => ({
 	getSeason: vi.fn(),
 	searchMovies: vi.fn(),
 	searchTv: vi.fn(),
+	getMovieAlternateTitles: vi.fn(),
+	getMovieTranslations: vi.fn(),
 	extractMediaInfo: vi.fn(),
 	getSettings: vi.fn(),
 	resolveOwningLibraryForRootFolder: vi.fn(),
@@ -99,11 +102,14 @@ vi.mock('#lib/server/tmdb.js', () => ({
 		getMovieExternalIds: mocks.getMovieExternalIds,
 		getSeason: mocks.getSeason,
 		searchMovies: mocks.searchMovies,
-		searchTv: mocks.searchTv
+		searchTv: mocks.searchTv,
+		getMovieAlternateTitles: mocks.getMovieAlternateTitles,
+		getMovieTranslations: mocks.getMovieTranslations
 	}
 }));
 
-vi.mock('#lib/server/library/media-info.js', () => ({
+vi.mock('#lib/server/library/media-info.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('./media-info.js')>()),
 	mediaInfoService: {
 		extractMediaInfo: mocks.extractMediaInfo
 	}
@@ -703,6 +709,34 @@ describe('title matching hardening (issue #513 leftovers)', () => {
 		expect(result.tmdbId).toBe(45642);
 	});
 
+	it('auto-matches a movie named with a title TMDB only lists as an alternative one', async () => {
+		await insertRootFolder('rf-shore', '/media/movies', 'movie');
+		await insertUnmatchedFile({
+			id: 'uf-shore',
+			path: '/media/movies/Тихий Берег (2002).mkv',
+			rootFolderId: 'rf-shore',
+			mediaType: 'movie'
+		});
+		const film = {
+			id: 502,
+			title: 'Quiet Shore',
+			original_title: 'Quiet Shore',
+			release_date: '2002-03-01'
+		};
+		mocks.searchMovies.mockResolvedValue({
+			results: [{ ...film, id: 501, title: 'Far Light', original_title: 'Far Light' }, film]
+		});
+		mocks.getMovieAlternateTitles.mockImplementation(async (id: number) => ({
+			titles: id === 502 ? [{ iso_3166_1: 'RU', title: 'Тихий берег', type: '' }] : []
+		}));
+		mocks.getMovieTranslations.mockResolvedValue({ translations: [] });
+		mocks.getMovie.mockResolvedValue(film);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-shore');
+
+		expect(result).toMatchObject({ matched: true, tmdbId: 502 });
+	});
+
 	it('auto-matches a movie whose parsed title carries a trailing article and queries TMDB with the canonical form', async () => {
 		await insertRootFolder('rf-lion', '/media/movies', 'movie');
 		await insertUnmatchedFile({
@@ -740,6 +774,47 @@ describe('title matching hardening (issue #513 leftovers)', () => {
 
 		const [createdMovie] = await testDb.db.select().from(movies).where(eq(movies.tmdbId, 8587));
 		expect(createdMovie.languageProfileId).toBeNull();
+	});
+});
+
+describe('titles in another script', () => {
+	const film = (id: number, title: string, original: string, date: string) => ({
+		id,
+		title,
+		original_title: original,
+		release_date: date
+	});
+	const wrong = film(501, 'Far Light', 'Дальний Свет', '2002-03-01');
+	const right = film(502, 'Quiet Shore', 'Тихий Берег', '2002-09-01');
+
+	beforeEach(async () => {
+		await insertRootFolder('rf-script', '/media/movies', 'movie');
+		await insertUnmatchedFile({
+			id: 'uf-script',
+			path: '/media/movies/Тихий Берег (2002).mkv',
+			rootFolderId: 'rf-script',
+			mediaType: 'movie'
+		});
+	});
+
+	it('does not add another film of the same year', async () => {
+		mocks.searchMovies.mockResolvedValue({ results: [wrong] });
+		mocks.getMovie.mockResolvedValue(wrong);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-script');
+
+		expect(result.matched).toBe(false);
+		expect(await testDb.db.select().from(movies)).toEqual([]);
+	});
+
+	it('takes the film of that title, wherever TMDB ranks it', async () => {
+		mocks.searchMovies.mockResolvedValue({ results: [wrong, right] });
+		mocks.getMovie.mockResolvedValue(right);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-script');
+
+		expect(result.matched).toBe(true);
+		expect(result.tmdbId).toBe(502);
 	});
 });
 
@@ -1311,7 +1386,7 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 		expect(files[0].relativePath).toBe('Movie X (2020) (Bluray-2160p-x265 DTS7.1).mkv');
 	});
 
-	it("also removes the displaced file's .nfo sidecar, not just the video (no stale orphan)", async () => {
+	it("also removes the displaced file's .nfo and subtitles, not just the video (no stale orphans)", async () => {
 		const tmpRoot = await mkdtemp(join(tmpdir(), 'cinephage-627-nfo-'));
 		try {
 			await insertRootFolder('rf-627nfo', tmpRoot, 'movie');
@@ -1335,9 +1410,11 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 			const movieDir = join(tmpRoot, 'Movie Nfo (2020)');
 			const oldFilePath = join(movieDir, oldRelativePath);
 			const oldNfoPath = join(movieDir, 'Movie Nfo (2020) (Bluray-2160p-HDR10 DTS-X-7.1 x265).nfo');
+			const oldSubtitlePath = oldNfoPath.replace(/nfo$/, 'en.srt');
 			mkdirSync(movieDir, { recursive: true });
 			writeFileSync(oldFilePath, 'old video bytes');
 			writeFileSync(oldNfoPath, '<movie></movie>');
+			writeFileSync(oldSubtitlePath, 'old subtitles');
 
 			await insertUnmatchedFile({
 				id: 'uf627nfo',
@@ -1354,6 +1431,7 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 			await mediaMatcherService.acceptMatch('uf627nfo', 62710, 'movie', { allowReplace: true });
 
 			await expect(access(oldNfoPath)).rejects.toThrow();
+			await expect(access(oldSubtitlePath)).rejects.toThrow();
 		} finally {
 			await rm(tmpRoot, { recursive: true, force: true });
 		}
@@ -1432,8 +1510,14 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 		expect(files).toHaveLength(2);
 	});
 
-	it('retires the old episode file when a deliberate match covers the same episode under a new name', async () => {
-		await insertRootFolder('rf-627d', '/mnt/tv-627d', 'tv');
+	it('retires the old episode file and its subtitles when a deliberate match covers the same episode under a new name', async () => {
+		const tmpRoot = await mkdtemp(join(tmpdir(), 'cinephage-627-tv-'));
+		onTestFinished(() => rm(tmpRoot, { recursive: true, force: true }));
+		const seasonDir = join(tmpRoot, 'Show X (2020)', 'Season 1');
+		const oldSubtitlePath = join(seasonDir, 'Show X - S01E01 - Old Name.en.srt');
+		mkdirSync(seasonDir, { recursive: true });
+		writeFileSync(oldSubtitlePath, 'old subtitles');
+		await insertRootFolder('rf-627d', tmpRoot, 'tv');
 		await testDb.db.insert(series).values({
 			id: 's627d',
 			tmdbId: 6274,
@@ -1463,9 +1547,15 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 			relativePath: 'Season 1/Show X - S01E01 - Old Name.mkv',
 			size: 500
 		});
+		await testDb.db.insert(subtitles).values({
+			episodeId: ep1.id,
+			relativePath: 'Show X - S01E01 - Old Name.en.srt',
+			language: 'en',
+			format: 'srt'
+		});
 		await insertUnmatchedFile({
 			id: 'uf627d',
-			path: '/mnt/tv-627d/Show X (2020)/Season 1/Show X - S01E01 - New Name.mkv',
+			path: join(seasonDir, 'Show X - S01E01 - New Name.mkv'),
 			rootFolderId: 'rf-627d',
 			mediaType: 'tv',
 			parsedSeason: 1,
@@ -1499,6 +1589,8 @@ describe('duplicate-file replacement on deliberate (re-)match (issue #627)', () 
 			.where(eq(episodeFiles.seriesId, 's627d'));
 		expect(files).toHaveLength(1);
 		expect(files[0].relativePath).toBe(join('Season 1', 'Show X - S01E01 - New Name.mkv'));
+		await expect(access(oldSubtitlePath)).rejects.toThrow();
+		expect(await testDb.db.select().from(subtitles)).toHaveLength(0);
 	});
 });
 

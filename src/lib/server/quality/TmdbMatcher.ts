@@ -5,9 +5,11 @@
  * and external ID caching
  */
 
+import { findKnownTitles } from '#lib/server/library/known-titles.js';
+import { titleWords } from '#lib/utils/title-words.js';
 import type { ParsedRelease } from '../indexers/parser/types.js';
 import { extractExternalIds } from '../indexers/parser/ReleaseParser.js';
-import { tmdb } from '../tmdb.js';
+import { tmdb, type SearchResult } from '../tmdb.js';
 import { db } from '../db/index.js';
 import { externalIdCache } from '../db/schema.js';
 import { eq, and } from 'drizzle-orm';
@@ -333,12 +335,12 @@ export class TmdbMatcher {
 					if (resultNoYear.results.length === 0) {
 						return null;
 					}
-					return this.findBestMatch(resultNoYear.results, title, year, mediaType);
+					return await this.findBestMatch(resultNoYear.results, title, year, mediaType);
 				}
 				return null;
 			}
 
-			return this.findBestMatch(result.results, title, year, mediaType);
+			return await this.findBestMatch(result.results, title, year, mediaType);
 		} catch (error) {
 			logger.error(
 				{ err: error, ...{ title, year, mediaType } },
@@ -351,22 +353,13 @@ export class TmdbMatcher {
 	/**
 	 * Find the best match from search results using fuzzy matching
 	 */
-	private findBestMatch(
-		results: Array<{
-			id: number;
-			title?: string;
-			name?: string;
-			original_title?: string;
-			original_name?: string;
-			release_date?: string;
-			first_air_date?: string;
-			poster_path: string | null;
-			overview: string;
-		}>,
+	private async findBestMatch(
+		results: SearchResult['results'],
 		searchTitle: string,
 		searchYear: number | undefined,
 		mediaType: 'movie' | 'tv'
-	): TmdbMatch | null {
+	): Promise<TmdbMatch | null> {
+		const known = await findKnownTitles(searchTitle, searchYear, results, mediaType);
 		let bestMatch: TmdbMatch | null = null;
 		let bestScore = 0;
 
@@ -381,7 +374,7 @@ export class TmdbMatcher {
 			const originalTitleSim = itemOriginalTitle
 				? this.titleSimilarity(searchTitle, itemOriginalTitle)
 				: 0;
-			const maxTitleSim = Math.max(titleSim, originalTitleSim);
+			const maxTitleSim = known.has(item.id) ? 1 : Math.max(titleSim, originalTitleSim);
 
 			// Year matching bonus
 			let yearBonus = 0;
@@ -437,11 +430,12 @@ export class TmdbMatcher {
 	 * Normalize a title for comparison
 	 */
 	private normalizeTitle(title: string): string {
+		// Punctuation inside a word goes without splitting it: "Don't" is "dont"
 		return title
-			.toLowerCase()
-			.replace(/[^\w\s]/g, '') // Remove punctuation
-			.replace(/\s+/g, ' ') // Normalize whitespace
-			.trim();
+			.split(/\s+/)
+			.map((word) => titleWords(word).join(''))
+			.filter(Boolean)
+			.join(' ');
 	}
 
 	/**

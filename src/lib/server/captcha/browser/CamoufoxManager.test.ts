@@ -147,6 +147,20 @@ describe('CamoufoxManager', () => {
 		});
 	});
 
+	describe('Window size', () => {
+		it('hands over a browser that never confirms its size', async () => {
+			// What a fake screen zoomed to 125% does: the page is 1366.4 px wide, never 1366.
+			mockPage.setViewportSize = vi.fn(() => new Promise<void>(() => {}));
+			const manager = new CamoufoxManager({ maxBrowsers: 1, viewportTimeoutMs: 20 });
+
+			const managed = await manager.createBrowser({ headless: true });
+			expect(managed.page).toBe(mockPage);
+
+			await manager.closeBrowser(managed);
+			expect(manager.getAcquiredSlotCount()).toBe(0);
+		});
+	});
+
 	describe('createBrowser', () => {
 		it('should throw when browser is not available', async () => {
 			(Camoucat as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Not available'));
