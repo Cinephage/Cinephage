@@ -105,6 +105,8 @@
 		rejected?: boolean;
 		rejections?: string[];
 		rejectionReason?: string;
+		/** Music only: the folder and name of a single Soulseek file, as the peer has them. */
+		peerFile?: string;
 	}
 
 	interface Props {
@@ -359,6 +361,11 @@
 						{#if release.rejections.length > 1}+{release.rejections.length - 1}{/if}
 					</span>
 				{/if}
+				{#if release.peerFile}
+					<span class="max-w-full text-xs break-all text-base-content/60" title={release.peerFile}>
+						{release.peerFile}
+					</span>
+				{/if}
 			</div>
 
 			<!-- Line 3: metadata + secondary actions -->
@@ -431,6 +438,14 @@
 							{#if release.rejections.length > 1}
 								+{release.rejections.length - 1}
 							{/if}
+						</span>
+					{/if}
+					{#if release.peerFile}
+						<span
+							class="max-w-full text-xs break-all text-base-content/60"
+							title={release.peerFile}
+						>
+							{release.peerFile}
 						</span>
 					{/if}
 				</div>
@@ -568,6 +583,9 @@
 	{#if expanded}
 		<div class="border-t border-base-300 bg-base-100 p-4">
 			<p class="mb-3 text-xs break-all text-base-content/70 sm:hidden">{release.title}</p>
+			{#if release.peerFile}
+				<p class="mb-3 text-xs break-all text-base-content/70 sm:hidden">{release.peerFile}</p>
+			{/if}
 			<!-- Score breakdown section -->
 			{#if release.scoringResult?.breakdown}
 				<div class="mb-4">
