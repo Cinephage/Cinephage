@@ -3053,14 +3053,18 @@ export class ImportService extends EventEmitter {
 		// date on its row.
 		const grabbedAt = Date.parse(queueItem.addedAt ?? '');
 		const libraryFiles = await db
-			.select({ id: episodeFiles.id, dateAdded: episodeFiles.dateAdded })
+			.select({
+				id: episodeFiles.id,
+				dateAdded: episodeFiles.dateAdded,
+				episodeIds: episodeFiles.episodeIds
+			})
 			.from(episodeFiles)
 			.where(eq(episodeFiles.seriesId, seriesData.id));
-		const ownedBeforeGrabIds = new Set(
-			libraryFiles
-				.filter((file) => Date.parse(file.dateAdded ?? '') <= grabbedAt)
-				.map((file) => file.id)
+		const ownedBeforeGrab = libraryFiles.filter(
+			(file) => Date.parse(file.dateAdded ?? '') <= grabbedAt
 		);
+		const ownedBeforeGrabIds = new Set(ownedBeforeGrab.map((file) => file.id));
+		const episodesBeforeGrab = new Set(ownedBeforeGrab.flatMap((file) => file.episodeIds ?? []));
 
 		for (const videoFile of videoFiles) {
 			try {
@@ -3333,9 +3337,12 @@ export class ImportService extends EventEmitter {
 		// improve are requested as well, and such a pack would be taken each time
 		// it comes again. Asked last: a verdict on the scope or the audio says
 		// more, and a refused or held file, or one that failed for a real reason,
-		// leaves the release to its check.
+		// leaves the release to its check. The name of a copy can cover an episode
+		// that had no file: that episode has one now, which is something new.
 		const wasThereBeforeGrab = (file: ImportResult) =>
-			file.transferMode === 'skip-duplicate' && ownedBeforeGrabIds.has(file.fileId ?? '');
+			file.transferMode === 'skip-duplicate' &&
+			ownedBeforeGrabIds.has(file.fileId ?? '') &&
+			(file.episodeIds ?? []).every((id) => episodesBeforeGrab.has(id));
 		if (
 			result.success &&
 			queueItem.isAutomatic &&

@@ -1242,6 +1242,33 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 				expect(await blocklistEntries(seriesId)).toHaveLength(0);
 			});
 
+			it.each([{ requested: [3] }, { requested: WHOLE_SEASON }])(
+				'does not blocklist it when a copy gives an episode its first file, for $requested',
+				async ({ requested }) => {
+					const { seriesId, insertedEpisodes, insertedQueueItem } =
+						await seedCourPackScenario(requested);
+					// The library has this very file, as E02 alone.
+					await rename(
+						join(downloadDir, 'Solo.Leveling.S01E02.1080p.BluRay.x265.DarQ-HONE.mkv'),
+						join(downloadDir, 'Solo.Leveling.S01E02E03.1080p.BluRay.x265.DarQ-HONE.mkv')
+					);
+
+					const result = await runImportSeries(insertedQueueItem);
+
+					expect(result.importedFiles.map((f) => f.transferMode)).toEqual([
+						'skip-duplicate',
+						'skip-duplicate'
+					]);
+					const third = testDb.db
+						.select()
+						.from(episodes)
+						.where(eq(episodes.id, insertedEpisodes[2]!.id))
+						.get();
+					expect(third?.hasFile).toBe(true);
+					expect(await blocklistEntries(seriesId)).toHaveLength(0);
+				}
+			);
+
 			it('does not blocklist it for files an earlier try of the same download imported', async () => {
 				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON);
 				// The download was grabbed before the library got the two files.
