@@ -86,6 +86,7 @@ import {
 	type MediaNamingInfo
 } from '#lib/server/library/naming/NamingService.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
+import { movieVersionFileName } from '#lib/server/library/naming/version-file-name.js';
 import { resolveAudioLanguages } from '#lib/server/library/naming/preview-metadata.js';
 import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/localization.js';
 import { createChildLogger, runWithLogContext } from '#lib/logging/index.js';
@@ -1971,9 +1972,19 @@ export class ImportService extends EventEmitter {
 			.from(movieFiles)
 			.where(eq(movieFiles.movieId, movie.id));
 
+		const importedMetadata = this.buildImportedMetadata(queueItem, mainFile.path, mediaInfo);
+		const newResolution = importedMetadata.quality?.resolution as Resolution | undefined;
+		const { multiQuality } = await resolveMovieMultiQuality(
+			movie.desiredQualities,
+			movie.scoringProfileId
+		);
+
+		const fileName = await this.buildMovieFileName(movie, mainFile.path, queueItem, mediaInfo);
 		const destFileName = recordedSpelling(
 			existingFiles,
-			await this.buildMovieFileName(movie, mainFile.path, queueItem, mediaInfo)
+			multiQuality
+				? movieVersionFileName(fileName, newResolution, existingFiles, movieFolder)
+				: fileName
 		);
 		let destPath = join(movieFolder, destFileName);
 
@@ -1996,13 +2007,6 @@ export class ImportService extends EventEmitter {
 		if (duplicateOf) {
 			destPath = join(movieFolder, duplicateOf.relativePath);
 		}
-
-		const importedMetadata = this.buildImportedMetadata(queueItem, mainFile.path, mediaInfo);
-		const newResolution = importedMetadata.quality?.resolution as Resolution | undefined;
-		const { multiQuality } = await resolveMovieMultiQuality(
-			movie.desiredQualities,
-			movie.scoringProfileId
-		);
 
 		// Audio guard, before anything of an existing file is touched: the
 		// transfer overwrites a file at the destination path, and the files
