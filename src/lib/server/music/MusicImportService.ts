@@ -313,6 +313,7 @@ export class MusicImportService {
 	 * The one file of an aria2 torrent lies directly in the folder aria2 was to
 	 * download into: the client's download or category folder, or the one aria2
 	 * names for this download. A torrent with more files has a folder of its own.
+	 * That folder can have the name of the category, so aria2 is asked first.
 	 */
 	private async liesInDownloadFolder(
 		queueRow: typeof downloadQueue.$inferSelect,
@@ -320,11 +321,16 @@ export class MusicImportService {
 		file: string
 	): Promise<boolean> {
 		const isParent = (folder: string) => path.relative(folder, path.dirname(file)) === '';
-		if (getUnsafeRecoveryRoots(client).some(isParent)) return true;
 		const instance = await getDownloadClientManager().getClientInstance(client.id);
 		const download = await instance
 			?.getDownload(queueRow.infoHash ?? queueRow.downloadId)
 			.catch(() => null);
+		if (download?.contentPath) {
+			const content = this.mapClientPath(download.contentPath, client);
+			// aria2 names a folder, and the file is one of those in it.
+			if (path.relative(content, file) !== '' && isSameOrDescendant(file, content)) return false;
+		}
+		if (getUnsafeRecoveryRoots(client).some(isParent)) return true;
 		return !!download?.savePath && isParent(this.mapClientPath(download.savePath, client));
 	}
 

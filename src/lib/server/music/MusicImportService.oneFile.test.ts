@@ -9,7 +9,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../test/db-helper.js';
 import { callHandler } from '../../../test/api-helper.js';
@@ -178,6 +178,9 @@ async function write(path: string, content: Buffer | string = wavBytes()): Promi
 	await writeFile(path, content);
 	return path;
 }
+
+/** How aria2 for Windows and the path mapping write a path. */
+const slashed = (path: string) => (sep === '/' ? path : path.replaceAll(sep, '/'));
 
 function insertRow(values: Partial<typeof downloadQueue.$inferInsert>) {
 	testDb.db
@@ -518,9 +521,13 @@ describe('an aria2 torrent', () => {
 		];
 		insertRow(grabbed);
 
-		await pollAria2(fileName, 'single', [file]);
+		await pollAria2(fileName, 'single', [slashed(file)]);
 
-		expect(readRow()).toMatchObject({ status: 'imported', errorMessage: null, outputPath: file });
+		expect(readRow()).toMatchObject({
+			status: 'imported',
+			errorMessage: null,
+			outputPath: slashed(file)
+		});
 		expect(await readdir(albumFolder)).toEqual([fileName]);
 		expect(indexed()).toEqual([[fileName, trackId]]);
 		for (const path of [file, ...others]) await expect(access(path)).resolves.toBeUndefined();
@@ -532,9 +539,12 @@ describe('an aria2 torrent', () => {
 		await write(join(complete, 'Other.Album', '01 - Other.wav'), wavBytes(24));
 		insertRow(grabbed);
 
-		await pollAria2(JOB, 'multi', [first, second]);
+		await pollAria2(JOB, 'multi', [first, second].map(slashed));
 
-		expect(readRow()).toMatchObject({ status: 'imported', outputPath: join(complete, JOB) });
+		expect(readRow()).toMatchObject({
+			status: 'imported',
+			outputPath: slashed(join(complete, JOB))
+		});
 		expect(await readdir(albumFolder)).toEqual(['01 - One.wav', '02 - Two.wav']);
 	});
 
@@ -546,9 +556,9 @@ describe('an aria2 torrent', () => {
 		];
 		insertRow(grabbed);
 
-		await pollAria2('Example Artist - What? Live: 2020', 'multi', paths);
+		await pollAria2('Example Artist - What? Live: 2020', 'multi', paths.map(slashed));
 
-		expect(readRow()).toMatchObject({ status: 'imported', outputPath: folder });
+		expect(readRow()).toMatchObject({ status: 'imported', outputPath: slashed(folder) });
 		expect(await readdir(albumFolder)).toEqual(['01 - One.wav', '02 - Two.wav']);
 	});
 });
@@ -625,7 +635,9 @@ describe('Retry import of an aria2 download stored by one of its files', () => {
 		const { status, data } = await failThenRetry();
 
 		expect(status).toBe(500);
-		expect(data).toMatchObject({ success: false, error: `Not a folder: ${first}` });
+		// The path mapping writes "/" on every system.
+		const path = separator ? slashed(first) : first;
+		expect(data).toMatchObject({ success: false, error: `Not a folder: ${path}` });
 		expect(readRow().status).toBe('failed');
 		expect(indexed()).toEqual([]);
 		expect(testDb.db.select().from(blocklist).all()).toEqual([]);
@@ -671,6 +683,34 @@ describe('Retry import of an aria2 download stored by one of its files', () => {
 		expect(status).toBe(200);
 		expect(data).toMatchObject({ importStatus: 'imported' });
 		expect(indexed()).toEqual([['01 - One.wav', 'track-1']]);
+	});
+
+	it('is refused when the folder of the torrent has the name of the category', async () => {
+		testDb.db
+			.update(downloadClients)
+			.set({ categoryMap: { music: 'music' } })
+			.run();
+		const first = await write(join(complete, 'music', '01 - One.wav'));
+		await write(join(complete, 'music', '02 - Two.wav'));
+		const entry = torrentEntry({
+			dir: complete,
+			bittorrent: { info: { name: 'music' }, mode: 'multi' },
+			files: ['01 - One.wav', '02 - Two.wav'].map((name, index) => ({
+				index: String(index + 1),
+				path: `${complete}/music/${name}`,
+				length: '1',
+				completedLength: '1',
+				selected: 'true'
+			}))
+		});
+		vi.stubGlobal('fetch', vi.fn(fakeAria2([entry]).fetch));
+		insertRow({ ...aria2Row, outputPath: first });
+
+		const { status, data } = await failThenRetry();
+
+		expect(status).toBe(500);
+		expect(data).toMatchObject({ error: `Not a folder: ${first}` });
+		expect(indexed()).toEqual([]);
 	});
 
 	it.each(['/', '\\'])(
