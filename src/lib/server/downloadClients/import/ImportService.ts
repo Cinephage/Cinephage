@@ -25,7 +25,8 @@ import {
 	episodeFiles,
 	rootFolders,
 	downloadClients,
-	importOperations
+	importOperations,
+	unmatchedFiles
 } from '#lib/server/db/schema.js';
 import { eq, and, or, ne, inArray, gte } from 'drizzle-orm';
 import { downloadMonitor } from '../monitoring/DownloadMonitorService';
@@ -2215,6 +2216,9 @@ export class ImportService extends EventEmitter {
 			fileId = row.id;
 		}
 
+		// A scan during the transfer may have listed the partial file as unmatched (#1054).
+		await db.delete(unmatchedFiles).where(eq(unmatchedFiles.path, destPath));
+
 		// Update movie hasFile flag, and clear the consecutive-failure counter
 		// (FailureCapSpecification) now that a search has actually succeeded.
 		await db
@@ -3951,6 +3955,9 @@ export class ImportService extends EventEmitter {
 			}
 			fileId = inserted[0].id;
 		}
+
+		// See the movie import path above for why this exists.
+		await db.delete(unmatchedFiles).where(eq(unmatchedFiles.path, destPath));
 
 		// Update episode hasFile flags, and clear the consecutive-failure counter
 		// (FailureCapSpecification) now that a search has actually succeeded.

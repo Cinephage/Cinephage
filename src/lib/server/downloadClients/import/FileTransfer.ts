@@ -41,6 +41,9 @@ import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
+/** Destinations that are being written right now, and so hold a partial file. */
+const copiesInProgress = new Set<string>();
+
 /**
  * Copy a file without preserving the source mode bits. Node's built-in
  * copyFile performs an implicit fchmod on the destination after the data copy,
@@ -49,7 +52,18 @@ const logger = createChildLogger({ logDomain: 'imports' as const });
  * permission handling is owned by applyFilePermissions where requested.
  */
 async function copyFileNoChmod(source: string, dest: string): Promise<void> {
-	await pipeline(createReadStream(source), createWriteStream(dest));
+	const destination = resolve(dest);
+	copiesInProgress.add(destination);
+	try {
+		await pipeline(createReadStream(source), createWriteStream(dest));
+	} finally {
+		copiesInProgress.delete(destination);
+	}
+}
+
+/** Whether `filePath` is the unfinished destination of a running copy. */
+export function isCopyInProgress(filePath: string): boolean {
+	return copiesInProgress.has(resolve(filePath));
 }
 
 /**
