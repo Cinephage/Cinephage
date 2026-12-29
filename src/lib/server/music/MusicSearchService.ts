@@ -168,7 +168,8 @@ export function musicSearchQuery(...parts: string[]): string {
 /**
  * When the indexers are asked a second time, with the accented letters of the
  * query written plain: when they found nothing at all, or when the release a
- * person picked is not among what they returned.
+ * person picked is not among what they returned. The built-in library indexer
+ * offers a stream of any album, which says nothing about the others.
  */
 export type AskPlain = 'if-nothing-found' | { unlessListed: string };
 
@@ -188,19 +189,20 @@ async function searchIndexers(
 	const plain = askPlain && plainSpelling(criteria.query);
 	if (!plain) return result;
 
+	const isFound = (release: { protocol: string }) => release.protocol !== 'streaming';
 	const askAgain =
 		askPlain === 'if-nothing-found'
 			? // A failed search is left as it is: it is not known what it would have
 				// found. An answer from the cache names no indexer and is never empty.
 				result.indexerResults.length > 0 &&
-				result.indexerResults.every((answer) => !answer.error && answer.results.length === 0)
+				result.indexerResults.every((answer) => !answer.error && !answer.results.some(isFound))
 			: !result.releases.some((release) => release.guid === askPlain.unlessListed);
 	if (!askAgain) return result;
 
 	try {
 		const second = await manager.search({ ...criteria, query: plain }, options);
 		// Without a release from it, report the search for the name as it is.
-		return second.releases.length > 0 ? second : result;
+		return second.releases.some(isFound) ? second : result;
 	} catch (error) {
 		logger.warn(
 			{ query: plain, error: error instanceof Error ? error.message : String(error) },

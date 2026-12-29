@@ -324,6 +324,42 @@ describe('the second spelling', () => {
 		expect(searched).toEqual([`${artist} ${title}`, `${artist} ${title}`]);
 	});
 
+	it('is asked when nothing but the stream of the built-in library indexer came back', async () => {
+		addAlbum(ARTIST, 'Éclats');
+		stored = [PLAIN];
+		const ask = search.getMockImplementation()!;
+		search.mockImplementation(async (criteria, options) => {
+			const result = await ask(criteria, options);
+			const stream = {
+				guid: 'stream-music-album',
+				title: `${ARTIST} - Éclats (2020) [Streaming]`,
+				downloadUrl: 'stream://music/album/album',
+				publishDate: new Date(),
+				size: 100,
+				indexerId: 'library',
+				indexerName: 'Cinephage Library',
+				protocol: 'streaming' as const,
+				categories: [3000]
+			};
+			return {
+				...result,
+				releases: [...result.releases, stream],
+				indexerResults: [
+					...result.indexerResults,
+					{
+						indexerId: 'library',
+						indexerName: 'Cinephage Library',
+						results: [stream],
+						searchTimeMs: 1
+					}
+				]
+			};
+		});
+
+		expect(await listed()).toContain(PLAIN);
+		expect(searched).toEqual([ASKED, RESPELLED]);
+	});
+
 	it.each([
 		['the profile rejects', 'Zoë.Märkel-Éclats-2020-OPUS'],
 		['is of another album', 'Zoë.Märkel-Éclats-Autre.Chose-2020-MP3']
