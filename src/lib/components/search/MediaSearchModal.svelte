@@ -264,6 +264,8 @@
 		expectedEpisodeCount={meta.episodeCount ?? undefined}
 		year={meta.year ?? undefined}
 		mediaType={movieId ? 'movie' : 'tv'}
+		{movieId}
+		{seriesId}
 		scoringProfileId={meta.scoringProfileId ?? undefined}
 		{season}
 		{episode}

@@ -30,6 +30,8 @@ services:
     # with `user:`, also add the group of /dev/dri/renderD128 under `group_add:`.
     # devices:
     #   - /dev/dri:/dev/dri
+    # Video conversion on an NVIDIA card. The host needs the NVIDIA Container Toolkit.
+    # gpus: all
     volumes:
       - ./config:/config
       - /path/to/media:/media

@@ -31,6 +31,7 @@ import {
 	calculateTitleSimilarity,
 	normalizeTitleForMatch
 } from '#lib/server/library/title-matching.js';
+import { inSharedScripts, isTelling } from '#lib/utils/shared-scripts.js';
 import { gradeMusicRelease, type MusicQualityProfile } from '../parse-release.js';
 import { musicProfileService } from '../MusicProfileService.js';
 import type { MusicReleaseCandidate } from '../MusicSearchService.js';
@@ -261,6 +262,17 @@ export interface GroupMatch {
 	matched: number;
 }
 
+/** 0-1: how surely a file is named after the track. */
+function nameScore(filename: string, trackTitle: string): number {
+	const [title, fileTitle] = inSharedScripts(trackTitle, trackNameFromFile(filename));
+	const wanted = normalizeTitleForMatch(title);
+	const name = normalizeTitleForMatch(fileTitle);
+	if (!wanted || !name) return 0;
+	if (name === wanted) return 1;
+	const score = calculateTitleSimilarity(name, wanted);
+	return isTelling(wanted) && name.includes(wanted) ? Math.max(score, 0.95) : score;
+}
+
 /**
  * Match a peer's files to the album's tracklist, each file to one track.
  *
@@ -274,17 +286,11 @@ export function matchAlbumFiles(group: PeerGroup, albumTracks: AlbumTrack[]): Gr
 	const result: Array<SlskdSearchFile | null> = [];
 
 	for (const track of albumTracks) {
-		const wanted = normalizeTitleForMatch(track.title);
 		let bestIndex = -1;
 		let bestScore = 0;
 		files.forEach((file, index) => {
 			if (taken.has(index)) return;
-			const name = normalizeTitleForMatch(trackNameFromFile(file.filename));
-			if (!name) return;
-			let score = name === wanted ? 1 : calculateTitleSimilarity(name, wanted);
-			if (name.length >= 3 && wanted.length >= 3 && name.includes(wanted)) {
-				score = Math.max(score, 0.95);
-			}
+			let score = nameScore(file.filename, track.title);
 			// A duration that disagrees by more than 15 s is a different recording
 			// (a live take, a remix) - keep the name match but stop trusting it.
 			if (track.duration && file.length && Math.abs(track.duration - file.length) > 15) {
@@ -328,9 +334,6 @@ export function rankTrackFiles(
 	responses: SlskdSearchResponse[],
 	track: { title: string; duration: number | null }
 ): TrackFileCandidate[] {
-	const wanted = normalizeTitleForMatch(track.title);
-	if (!wanted) return [];
-
 	const seen = new Set<string>();
 	const candidates: TrackFileCandidate[] = [];
 	for (const response of responses ?? []) {
@@ -340,12 +343,7 @@ export function rankTrackFiles(
 			const key = `${response.username}\u0000${file.filename}`;
 			if (seen.has(key)) continue;
 
-			const name = normalizeTitleForMatch(trackNameFromFile(file.filename));
-			if (!name) continue;
-			let score = name === wanted ? 1 : calculateTitleSimilarity(name, wanted);
-			if (name.length >= 3 && wanted.length >= 3 && name.includes(wanted)) {
-				score = Math.max(score, 0.95);
-			}
+			let score = nameScore(file.filename, track.title);
 			// A different running time is a different recording (live, remix) - the
 			// penalty has to land before the floor decides, or a confidently named
 			// file with the wrong length still passes.

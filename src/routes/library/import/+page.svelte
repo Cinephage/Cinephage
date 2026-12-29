@@ -18,6 +18,8 @@
 	} from '#lib/components/library/import/index.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { detectedEpisodeEnd } from '#lib/utils/episode-range.js';
+	import { areDifferentTitles } from '#lib/utils/title-mismatch.js';
+	import { titleWords } from '#lib/utils/title-words.js';
 	import {
 		getRootFolders,
 		getLibraryClassificationSettings,
@@ -276,13 +278,8 @@
 			return false;
 		}
 
-		const normalizedParsedTitle = normalizeTitleForComparison(group.parsedTitle || '');
-		const normalizedContextTitle = normalizeTitleForComparison(context.title);
-		if (!normalizedParsedTitle || !normalizedContextTitle) {
-			return false;
-		}
-
-		if (normalizedParsedTitle !== normalizedContextTitle) {
+		if (!group.parsedTitle) return false;
+		if (areDifferentTitles(group.parsedTitle, context.title)) {
 			return true;
 		}
 
@@ -1481,18 +1478,7 @@
 	}
 
 	function normalizeGroupingKey(value: string): string {
-		return value
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, ' ')
-			.trim()
-			.replace(/\s+/g, '-');
-	}
-
-	function normalizeTitleForComparison(value: string): string {
-		return value
-			.toLowerCase()
-			.replace(/^(?:the|an?)\s+/, '') // Remove leading articles before stripping spaces
-			.replace(/[^a-z0-9]/g, '');
+		return titleWords(value).join('-');
 	}
 
 	function buildTvSeasonSections(items: DetectionGroup[]): TvSeasonSection[] {

@@ -20,6 +20,7 @@
  *   entirely.
  */
 
+import { titleWords } from '#lib/utils/title-words.js';
 import { foldAccents, normalizeForEpisodeTitle } from './title-matching.js';
 
 export interface SpecialEpisodeLike {
@@ -58,10 +59,9 @@ interface SpecialCandidate<T> {
 }
 
 function tokenize(value: string): string[] {
-	return foldAccents(value)
-		.toLowerCase()
-		.split(/[^a-z0-9]+/)
-		.filter((token) => token.length > 0 && !STOP_WORDS.has(token) && !/^(19|20)\d{2}$/.test(token));
+	return titleWords(foldAccents(value)).filter(
+		(token) => !STOP_WORDS.has(token) && !/^(19|20)\d{2}$/.test(token)
+	);
 }
 
 function airYear(airDate: string | null | undefined): number | undefined {

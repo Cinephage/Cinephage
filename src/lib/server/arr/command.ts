@@ -25,10 +25,11 @@ import {
 } from '#lib/server/metadata/metadata-refresh.js';
 import { RenamePreviewService } from '#lib/server/library/naming/RenamePreviewService.js';
 import { db } from '#lib/server/db/index.js';
-import { movies, series, blocklist } from '#lib/server/db/schema.js';
-import { eq } from 'drizzle-orm';
-import { getEntityIdForArrId } from './ArrIdMappingService.js';
+import { movies, series, episodes, blocklist } from '#lib/server/db/schema.js';
+import { and, eq } from 'drizzle-orm';
+import { getEntityIdForArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import { searchOnAdd } from '#lib/server/library/searchOnAdd/index.js';
+import { todayDateString } from '#lib/utils/format.js';
 import type { ArrAppName } from './systemStatus.js';
 
 const logger = createChildLogger({ module: 'ArrCompatCommand', logDomain: 'system' });
@@ -40,6 +41,8 @@ interface CommandRecord {
 	name: string;
 	commandName: string;
 	message: string;
+	/** What the command acts on; clients read it to tell which media a search covers. */
+	body: Record<string, unknown>;
 	priority: string;
 	status: 'started' | 'completed' | 'failed';
 	queued: string;
@@ -151,6 +154,24 @@ function collectIds(body: Record<string, unknown>, single: string, plural: strin
 }
 
 /**
+ * The ids of a command as real Radarr/Sonarr report them. Built from the
+ * parsed ids rather than echoed: a client that reads the list with typed
+ * models fails on the whole list when one entry holds a string or null.
+ */
+function buildCommandBody(body: Record<string, unknown>): Record<string, unknown> {
+	const movieIds = collectIds(body, 'movieId', 'movieIds');
+	const episodeIds = collectIds(body, 'episodeId', 'episodeIds');
+	const [seriesId] = collectIds(body, 'seriesId', 'seriesIds');
+	const seasonNumber = toArrId(body.seasonNumber);
+	return {
+		...(movieIds.length > 0 ? { movieIds } : {}),
+		...(episodeIds.length > 0 ? { episodeIds } : {}),
+		...(seriesId !== undefined ? { seriesId } : {}),
+		...(seasonNumber !== null ? { seasonNumber } : {})
+	};
+}
+
+/**
  * Targeted per-entity searches. Arr clients send command bodies with explicit
  * movieId/seriesId/episodeId(s); honoring them prevents a requested
  * single-entity search from launching a global library sweep.
@@ -216,6 +237,39 @@ async function searchMissingEpisodesOfSeries(seriesArrIds: number[]): Promise<vo
 	}
 }
 
+/**
+ * SeasonSearch: the monitored, aired episodes of one season, as in real Sonarr
+ * (`missingOnly` is off there): request apps send it for each season they want
+ * of a series that is already in the library. What is missing takes the
+ * pack-first search, which may bring a pack that also holds wanted episodes with
+ * a file. It searches neither those nor specials, so they follow one by one: the
+ * upgrade check decides what may replace a file, and no episode takes a pack,
+ * or a season could end up with as many packs as episodes. Upgrades by a pack
+ * are left to the scheduled upgrade search, which weighs it for all episodes.
+ */
+async function searchSeason(seriesArrId: number, seasonNumber: number): Promise<void> {
+	const seriesId = await getEntityIdForArrId('series', seriesArrId);
+	if (!seriesId) return;
+	const today = todayDateString();
+	const wanted = (
+		await db
+			.select()
+			.from(episodes)
+			.where(and(eq(episodes.seriesId, seriesId), eq(episodes.seasonNumber, seasonNumber)))
+	).filter(({ monitored, airDate }) => monitored && airDate && airDate <= today);
+
+	const missing = seasonNumber === 0 ? [] : wanted.filter((episode) => !episode.hasFile);
+	if (missing.length > 0) {
+		await searchOnAdd.searchForMissingEpisodes(seriesId, undefined, {
+			episodeIds: new Set(wanted.map((episode) => episode.id))
+		});
+	}
+	for (const episode of wanted) {
+		if (missing.includes(episode)) continue;
+		await searchOnAdd.searchForEpisode({ episodeId: episode.id, withoutPacks: true });
+	}
+}
+
 async function searchTargetedEpisodes(episodeArrIds: number[]): Promise<void> {
 	for (const arrId of episodeArrIds) {
 		const entityId = await getEntityIdForArrId('episode', arrId);
@@ -242,6 +296,7 @@ export function handleCommand(
 		name,
 		commandName: name,
 		message: `Command ${name} accepted`,
+		body: buildCommandBody(body),
 		priority: 'normal',
 		status: 'completed',
 		queued: now,
@@ -281,6 +336,14 @@ export function handleCommand(
 				);
 			} else {
 				fireAndForget(name, () => monitoringSearchService.searchMissingEpisodes(), record);
+			}
+			break;
+		}
+		case 'SeasonSearch': {
+			const seriesId = toArrId(body.seriesId);
+			const seasonNumber = toArrId(body.seasonNumber);
+			if (seriesId !== null && seasonNumber !== null) {
+				fireAndForget(name, () => searchSeason(seriesId, seasonNumber), record);
 			}
 			break;
 		}
@@ -375,6 +438,27 @@ export function handleCommand(
 
 	recordCommand(record);
 	return record as unknown as Record<string, unknown>;
+}
+
+/**
+ * Search the movie or episodes of a download again, as a command of its own:
+ * a client that marked the download as failed polls GET /command for it.
+ */
+export async function searchMediaFromArr(
+	appName: ArrAppName,
+	media: { movieId: string | null; episodeIds: string[] | null }
+): Promise<void> {
+	const isRadarr = appName === 'Radarr';
+	const ids = isRadarr ? (media.movieId ? [media.movieId] : []) : (media.episodeIds ?? []);
+	// Without ids the command would search the whole library.
+	if (ids.length === 0) return;
+	const arrIds = [...(await getOrAssignArrIds(isRadarr ? 'movie' : 'episode', ids)).values()];
+	handleCommand(
+		appName,
+		isRadarr
+			? { name: 'MoviesSearch', movieIds: arrIds }
+			: { name: 'EpisodeSearch', episodeIds: arrIds }
+	);
 }
 
 /** GET /command - real command history, so a polling client sees actual
