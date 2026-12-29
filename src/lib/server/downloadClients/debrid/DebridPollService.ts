@@ -6,6 +6,7 @@ import {
 	albums,
 	downloadQueue,
 	episodes,
+	movieFiles,
 	movies,
 	rootFolders,
 	series
@@ -15,6 +16,7 @@ import { AUDIO_EXTENSIONS, DEBRID_STAGING_DIR } from '#lib/server/music/audio-fo
 import { sanitizeMusicSegment } from '#lib/server/music/paths.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import { isImportedQueueStatus } from '#lib/types/queue.js';
+import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { NamingService } from '#lib/server/library/naming/NamingService.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
 import { getDownloadClientManager } from '../DownloadClientManager';
@@ -550,6 +552,10 @@ export class DebridPollService implements BackgroundService {
 				.where(eq(rootFolders.id, movie.rootFolderId))
 				.limit(1);
 			if (!root) return;
+			const { multiQuality } = await resolveMovieMultiQuality(
+				movie.desiredQualities,
+				movie.scoringProfileId
+			);
 			return {
 				mediaType: 'movie' as const,
 				rootPath: root.path,
@@ -563,6 +569,15 @@ export class DebridPollService implements BackgroundService {
 						tmdbId: movie.tmdbId,
 						imdbId: movie.imdbId ?? null,
 						collectionName: movie.collectionName ?? null,
+						versions: multiQuality
+							? {
+									resolution: row.quality?.resolution,
+									existingFiles: await db
+										.select()
+										.from(movieFiles)
+										.where(eq(movieFiles.movieId, movie.id))
+								}
+							: undefined,
 						path: movie.path
 					}
 				}
