@@ -34,18 +34,18 @@
 	{#if searchable}
 		<div class="group relative">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"
 				placeholder={m.discover_filter_searchList()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={query}
 			/>
 			{#if query}
 				<button
 					type="button"
-					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 					onclick={() => (query = '')}
 					aria-label={m.action_clear()}
 				>
@@ -56,7 +56,7 @@
 	{/if}
 
 	{#if visibleItems.length === 0}
-		<p class="py-4 text-center text-sm text-base-content/50">
+		<p class="py-4 text-center text-sm text-base-content/60">
 			{items.length === 0 ? m.discover_noResultsFound() : m.discover_filter_noMatches()}
 		</p>
 	{:else}
@@ -83,7 +83,7 @@
 									class="h-8 w-12"
 								/>
 							{:else}
-								<span class="truncate text-xs font-bold text-base-content/50">{item.name}</span>
+								<span class="truncate text-xs font-bold text-base-content/60">{item.name}</span>
 							{/if}
 						</span>
 						<span class="min-w-0 flex-1 truncate text-sm font-medium">{item.name}</span>

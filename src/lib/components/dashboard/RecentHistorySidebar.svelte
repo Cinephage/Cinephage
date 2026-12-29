@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Activity, Clapperboard, Tv, Clock, ArrowRight, EighthNotes } from '@lucide/svelte';
+	import { Activity, Clock, ArrowRight } from '@lucide/svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { formatBytes } from '#lib/utils/format.js';
@@ -8,10 +8,8 @@
 	import {
 		statusConfig,
 		getCompactStatusLabel,
-		getMobileCompactStatusLabel,
 		formatRelativeTime
 	} from '#lib/components/activity/activity-display-utils.js';
-	import ActivityStatusPopover from '#lib/components/activity/ActivityStatusPopover.svelte';
 	import type { UnifiedActivity } from '#lib/types/activity.js';
 
 	interface Props {
@@ -20,124 +18,101 @@
 	}
 
 	let { activities, isLoading }: Props = $props();
+
+	/** More would leave the cards beside this one far behind; the rest is on the activity page. */
+	const ROWS = 10;
+
+	/** The green check says enough about these; every other status is spelled out. */
+	const QUIET = new Set(['imported', 'streaming', 'seeding', 'grabbed']);
+
+	const TONES: Record<string, string> = {
+		'badge-success': 'text-success',
+		'badge-info': 'text-info',
+		'badge-warning': 'text-warning',
+		'badge-error': 'text-error'
+	};
 </script>
 
-<div class="card bg-base-200">
-	<div class="card-body">
-		<div class="flex items-center justify-between">
-			<h2 class="card-title">
-				<Activity class="h-5 w-5" />
-				{m.dashboard_recentHistory_title()}
-			</h2>
-			<a href={resolvePath('/activity?tab=history')} class="btn gap-1 btn-ghost btn-xs">
-				{m.dashboard_recentHistory_viewAll()}
-				<ArrowRight class="h-3 w-3" />
-			</a>
-		</div>
-		{#if isLoading}
-			<div class="-mx-4 overflow-x-auto">
-				<table class="table table-xs">
-					<thead>
-						<tr>
-							<th>{m.dashboard_recentHistory_colStatus()}</th>
-							<th>{m.dashboard_recentHistory_colMedia()}</th>
-							<th>{m.common_size()}</th>
-							<th>{m.dashboard_recentHistory_colTime()}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each Array.from({ length: 6 }, (_, index) => index) as index (index)}
-							<tr>
-								<td><Skeleton variant="text" class="w-16" /></td>
-								<td><Skeleton variant="text" class="w-24" /></td>
-								<td><Skeleton variant="text" class="w-10" /></td>
-								<td><Skeleton variant="text" class="w-10" /></td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{:else if activities.length > 0}
-			<div class="-mx-4 overflow-x-auto">
-				<table class="table table-xs">
-					<thead>
-						<tr>
-							<th>{m.dashboard_recentHistory_colStatus()}</th>
-							<th>{m.dashboard_recentHistory_colMedia()}</th>
-							<th>{m.common_size()}</th>
-							<th>{m.dashboard_recentHistory_colTime()}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each activities as activity (activity.id)}
-							{const config = $derived(statusConfig[activity.status] || statusConfig.no_results)}
-							<tr class="hover">
-								<td>
-									<ActivityStatusPopover
-										{activity}
-										compactLabel={getCompactStatusLabel(activity, config.label)}
-										mobileCompactLabel={getMobileCompactStatusLabel(activity, config.label)}
-									/>
-									{#if activity.status === 'downloading' && activity.downloadProgress !== undefined}
-										<progress
-											class="progress mt-0.5 w-12 progress-info"
-											value={activity.downloadProgress}
-											max="100"
-										></progress>
-									{/if}
-								</td>
-								<td>
-									{#if canLinkToMedia(activity)}
-										<a
-											href={getMediaLink(activity)}
-											class="flex items-center gap-1 hover:text-primary"
-										>
-											{#if activity.mediaType === 'movie'}
-												<Clapperboard class="h-3 w-3 shrink-0" />
-											{:else if activity.mediaType === 'album'}
-												<EighthNotes class="h-3 w-3 shrink-0" />
-											{:else}
-												<Tv class="h-3 w-3 shrink-0" />
-											{/if}
-											<span class="max-w-24 truncate text-xs" title={activity.mediaTitle}>
-												{activity.mediaTitle}
-											</span>
-										</a>
-									{:else}
-										<div class="flex items-center gap-1">
-											{#if activity.mediaType === 'movie'}
-												<Clapperboard class="h-3 w-3 shrink-0" />
-											{:else if activity.mediaType === 'album'}
-												<EighthNotes class="h-3 w-3 shrink-0" />
-											{:else}
-												<Tv class="h-3 w-3 shrink-0" />
-											{/if}
-											<span class="max-w-24 truncate text-xs" title={activity.mediaTitle}>
-												{activity.mediaTitle}
-											</span>
-										</div>
-									{/if}
-								</td>
-								<td>
-									<span class="text-xs text-base-content/70">
-										{activity.size ? formatBytes(activity.size) : '-'}
-									</span>
-								</td>
-								<td>
-									<span class="text-xs text-base-content/50">
-										{formatRelativeTime(activity.startedAt)}
-									</span>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{:else}
-			<div class="py-8 text-center text-base-content/50">
-				<Clock class="mx-auto h-8 w-8 opacity-50" />
-				<p class="mt-2 text-sm">{m.dashboard_recentHistory_noActivity()}</p>
-			</div>
-		{/if}
+<section class="rounded-box bg-base-200 px-5 py-4">
+	<div class="flex items-center justify-between gap-2">
+		<h2 class="flex items-center gap-2 text-lg font-semibold">
+			<Activity class="h-5 w-5 shrink-0" />
+			{m.dashboard_recentHistory_title()}
+		</h2>
+		<a href={resolvePath('/activity?tab=history')} class="btn -mr-3 gap-1 btn-ghost btn-sm">
+			{m.dashboard_recentHistory_viewAll()}
+			<ArrowRight class="h-3.5 w-3.5" />
+		</a>
 	</div>
-</div>
+	{#if !isLoading && activities.length === 0}
+		<div class="py-8 text-center text-base-content/70">
+			<Clock class="mx-auto h-8 w-8" />
+			<p class="mt-2 text-sm">{m.dashboard_recentHistory_noActivity()}</p>
+		</div>
+	{:else}
+		<table class="mt-2 w-full text-sm">
+			<thead class="text-left text-xs text-base-content/70">
+				<tr>
+					<th class="w-7 py-1.5">
+						<span class="sr-only">{m.dashboard_recentHistory_colStatus()}</span>
+					</th>
+					<th class="py-1.5 font-medium">{m.dashboard_recentHistory_colMedia()}</th>
+					<th class="py-1.5 pl-3 text-right font-medium">{m.common_size()}</th>
+					<th class="py-1.5 pl-3 text-right font-medium">{m.dashboard_recentHistory_colTime()}</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-base-content/10 border-t border-base-content/10">
+				{#if isLoading}
+					{#each { length: 6 }, index (index)}
+						<tr>
+							<td class="py-2.5"><Skeleton variant="circle" class="h-4 w-4" /></td>
+							<td class="py-2.5"><Skeleton variant="text" class="w-24" /></td>
+							<td class="py-2.5 pl-3"><Skeleton variant="text" class="ml-auto w-10" /></td>
+							<td class="py-2.5 pl-3"><Skeleton variant="text" class="ml-auto w-10" /></td>
+						</tr>
+					{/each}
+				{:else}
+					{#each activities.slice(0, ROWS) as activity (activity.id)}
+						{const config = $derived(statusConfig[activity.status] || statusConfig.no_results)}
+						{const tone = $derived(TONES[config.variant] ?? 'text-base-content/70')}
+						{const label = $derived(getCompactStatusLabel(activity, config.label))}
+						{const spinning = $derived(
+							activity.status === 'downloading' || activity.status === 'searching'
+						)}
+						<tr>
+							<td class="py-2" title={label}>
+								<config.icon class={['h-4 w-4', tone, { 'animate-spin': spinning }]} />
+								{#if QUIET.has(activity.status)}<span class="sr-only">{label}</span>{/if}
+							</td>
+							<td class="py-2 wrap-anywhere">
+								{#if canLinkToMedia(activity)}
+									<a href={getMediaLink(activity)} class="font-medium hover:underline">
+										{activity.mediaTitle}
+									</a>
+								{:else}
+									<span class="font-medium">{activity.mediaTitle}</span>
+								{/if}
+								{#if !QUIET.has(activity.status)}
+									<span class="block text-xs {tone}">{label}</span>
+								{/if}
+								{#if activity.status === 'downloading' && activity.downloadProgress !== undefined}
+									<progress
+										class="progress mt-0.5 h-1 w-24"
+										value={activity.downloadProgress}
+										max="100"
+									></progress>
+								{/if}
+							</td>
+							<td class="py-2 pl-3 text-right whitespace-nowrap text-base-content/70 tabular-nums">
+								{activity.size ? formatBytes(activity.size) : '-'}
+							</td>
+							<td class="py-2 pl-3 text-right whitespace-nowrap text-base-content/70 tabular-nums">
+								{formatRelativeTime(activity.startedAt)}
+							</td>
+						</tr>
+					{/each}
+				{/if}
+			</tbody>
+		</table>
+	{/if}
+</section>

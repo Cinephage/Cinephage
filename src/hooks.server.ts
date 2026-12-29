@@ -23,6 +23,7 @@ import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
 import { originGuard } from '#lib/server/hooks/origin-guard.js';
+import { shouldPreload } from '#lib/server/http/preload.js';
 import { apiCompression } from '#lib/server/http/response-compression.js';
 import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
 import {
@@ -1022,7 +1023,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 
 			try {
 				const response = await resolve(event, {
-					preload: ({ type }) => type !== 'js'
+					preload: shouldPreload
 				});
 
 				response.headers.set('x-correlation-id', correlationId);

@@ -320,23 +320,23 @@
 
 							<!-- Password requirements -->
 							<div class="mt-2 space-y-1 text-xs">
-								<div class={passwordErrors.length ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.length ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.length ? '✓' : '○'}
 									{m.setup_passwordReqLength()}
 								</div>
-								<div class={passwordErrors.uppercase ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.uppercase ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.uppercase ? '✓' : '○'}
 									{m.setup_passwordReqUppercase()}
 								</div>
-								<div class={passwordErrors.lowercase ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.lowercase ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.lowercase ? '✓' : '○'}
 									{m.setup_passwordReqLowercase()}
 								</div>
-								<div class={passwordErrors.number ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.number ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.number ? '✓' : '○'}
 									{m.setup_passwordReqNumber()}
 								</div>
-								<div class={passwordErrors.special ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.special ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.special ? '✓' : '○'}
 									{m.setup_passwordReqSpecial()}
 								</div>
@@ -399,14 +399,14 @@
 					</div>
 					<h2 class="text-3xl font-bold">{m.setup_completeTitle()}</h2>
 					<p class="text-base-content/70">{m.setup_completeMessage()}</p>
-					<p class="text-sm text-base-content/50">{m.setup_redirecting()}</p>
+					<p class="text-sm text-base-content/60">{m.setup_redirecting()}</p>
 					<div class="mt-4 h-2 w-full rounded-full bg-base-200">
 						<div class="h-2 w-full animate-pulse rounded-full bg-success"></div>
 					</div>
 				</div>
 			{/if}
 
-			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/40">
+			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/60">
 				<span>{ensureVersionPrefix(data.version)}</span>
 				<a
 					href={DISCORD_URL}

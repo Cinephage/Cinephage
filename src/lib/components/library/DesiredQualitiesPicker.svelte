@@ -55,7 +55,7 @@
 			<button
 				type="button"
 				class={[
-					`btn border border-base-300 btn-sm ${selected ? 'btn-primary' : 'btn-ghost'}`,
+					`btn border border-base-300 btn-sm ${selected ? 'btn-selected' : 'btn-ghost'}`,
 					{ 'btn-disabled': !allowed, 'opacity-50': !allowed }
 				]}
 				aria-pressed={selected}

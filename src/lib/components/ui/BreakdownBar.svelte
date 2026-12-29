@@ -69,7 +69,7 @@
 </script>
 
 {#if normalizedSegments.length === 0}
-	<div class="text-xs text-base-content/40">{m.storage_noData()}</div>
+	<div class="text-xs text-base-content/60">{m.storage_noData()}</div>
 {:else}
 	<div class="flex flex-col gap-2">
 		<div class="flex {barHeightClass} w-full overflow-hidden rounded-full bg-base-300/60">
@@ -123,7 +123,7 @@
 						<a href={segment.href} class="inline-flex items-center gap-1.5 hover:underline">
 							<span class="inline-block h-2.5 w-2.5 rounded-full {segment.colorClass}"></span>
 							{segment.label}
-							<span class="text-base-content/50">({valueFormatter(segment.value)})</span>
+							<span class="text-base-content/60">({valueFormatter(segment.value)})</span>
 						</a>
 					{:else if onSegmentClick}
 						<span
@@ -135,18 +135,18 @@
 						>
 							<span class="inline-block h-2.5 w-2.5 rounded-full {segment.colorClass}"></span>
 							{segment.label}
-							<span class="text-base-content/50">({valueFormatter(segment.value)})</span>
+							<span class="text-base-content/60">({valueFormatter(segment.value)})</span>
 						</span>
 					{:else}
 						<span class="inline-flex items-center gap-1.5">
 							<span class="inline-block h-2.5 w-2.5 rounded-full {segment.colorClass}"></span>
 							{segment.label}
-							<span class="text-base-content/50">({valueFormatter(segment.value)})</span>
+							<span class="text-base-content/60">({valueFormatter(segment.value)})</span>
 						</span>
 					{/if}
 				{/each}
 				{#if totalLabel}
-					<span class="ml-auto text-base-content/50">{totalLabel}</span>
+					<span class="ml-auto text-base-content/60">{totalLabel}</span>
 				{/if}
 			</div>
 		{/if}

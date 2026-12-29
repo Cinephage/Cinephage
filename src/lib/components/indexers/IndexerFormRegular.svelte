@@ -466,7 +466,7 @@
 							: m.settings_indexers_authentication()}
 					</span>
 					{#if !authSettingsOpen}
-						<span class="ml-2 text-xs font-normal text-base-content/50">
+						<span class="ml-2 text-xs font-normal text-base-content/60">
 							{authSummary}
 						</span>
 					{/if}
@@ -499,7 +499,7 @@
 				<div class="min-w-0">
 					<span>{m.settings_indexers_torrentSettings()}</span>
 					{#if !torrentSettingsOpen}
-						<span class="ml-3 text-xs font-normal text-base-content/50">
+						<span class="ml-3 text-xs font-normal text-base-content/60">
 							{torrentSummary}
 						</span>
 					{/if}
@@ -611,7 +611,7 @@
 				<div class="min-w-0">
 					<span>{m.settings_indexers_usenetSettings()}</span>
 					{#if !usenetSettingsOpen}
-						<span class="ml-3 text-xs font-normal text-base-content/50">
+						<span class="ml-3 text-xs font-normal text-base-content/60">
 							{m.settings_indexers_minCompletionSummary({ percent: minimumCompletionPercentage })}
 						</span>
 					{/if}
@@ -682,7 +682,7 @@
 				<div class="min-w-0">
 					<span>{m.settings_indexers_categoryRestriction()}</span>
 					{#if !categoriesOpen}
-						<span class="ml-3 text-xs font-normal text-base-content/50">
+						<span class="ml-3 text-xs font-normal text-base-content/60">
 							{restrictionSummary}
 						</span>
 					{/if}
@@ -727,7 +727,7 @@
 									onchange={() => toggleParent(group)}
 								/>
 								<span class="text-sm font-medium">{group.name}</span>
-								<span class="text-xs text-base-content/40">({group.id})</span>
+								<span class="text-xs text-base-content/60">({group.id})</span>
 							</label>
 							<!-- Children grid -->
 							{#if group.children.length > 0}
@@ -746,7 +746,7 @@
 												{child.name.includes('/')
 													? child.name.split('/').slice(1).join('/')
 													: child.name}
-												<span class="text-xs text-base-content/40">({child.id})</span>
+												<span class="text-xs text-base-content/60">({child.id})</span>
 											</span>
 										</label>
 									{/each}

@@ -55,7 +55,7 @@
 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 	<div class="form-control">
 		<label class="label py-1" for="{id}-min">
-			<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			<span class="label-text text-xs font-medium text-base-content/60">
 				{minLabel}
 			</span>
 		</label>
@@ -73,7 +73,7 @@
 	</div>
 	<div class="form-control">
 		<label class="label py-1" for="{id}-max">
-			<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			<span class="label-text text-xs font-medium text-base-content/60">
 				{maxLabel}
 			</span>
 		</label>

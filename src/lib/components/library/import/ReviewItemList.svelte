@@ -60,7 +60,7 @@
 						? ''
 						: '-rotate-90'}"
 				/>
-				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+				<span class="text-[11px] font-bold text-base-content/90">
 					{m.common_movies()}
 				</span>
 			</span>
@@ -87,7 +87,7 @@
 										? `${groupMatch.title}${groupMatch.year ? ` (${groupMatch.year})` : ''}`
 										: group.displayName}
 								</div>
-								<div class="mt-0.5 flex items-center gap-1 truncate text-xs text-base-content/50">
+								<div class="mt-0.5 flex items-center gap-1 truncate text-xs text-base-content/60">
 									<span class="truncate">{group.fileName}</span>
 									{#if !groupMatch && !importedGroupIds.includes(group.id) && !skippedGroupIds.includes(group.id)}
 										<span class="shrink-0">· {m.library_import_noMatchFoundInline()}</span>
@@ -139,7 +139,7 @@
 						? ''
 						: '-rotate-90'}"
 				/>
-				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+				<span class="text-[11px] font-bold text-base-content/90">
 					{m.nav_music()}
 				</span>
 			</span>
@@ -200,7 +200,7 @@
 						? ''
 						: '-rotate-90'}"
 				/>
-				<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+				<span class="text-[11px] font-bold text-base-content/90">
 					{m.common_tvShows()}
 				</span>
 			</span>

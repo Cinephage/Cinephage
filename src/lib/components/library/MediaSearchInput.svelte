@@ -114,7 +114,7 @@
 
 <div class="relative w-full" bind:this={containerEl}>
 	<label class="input-bordered input flex items-center gap-2">
-		<Search class="h-4 w-4 shrink-0 text-base-content/50" />
+		<Search class="h-4 w-4 shrink-0 text-base-content/60" />
 		<input
 			type="text"
 			class="grow bg-transparent outline-none"
@@ -164,14 +164,14 @@
 							/>
 						{:else}
 							<div class="flex h-16 w-10 shrink-0 items-center justify-center rounded bg-base-300">
-								<span class="text-xs text-base-content/20">N/A</span>
+								<span class="text-xs text-base-content/60">N/A</span>
 							</div>
 						{/if}
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-sm font-medium">
 								{item.title || item.name || ''}
 							</div>
-							<div class="flex items-center gap-2 text-xs text-base-content/50">
+							<div class="flex items-center gap-2 text-xs text-base-content/60">
 								{#if formatYear(item)}
 									<span>{formatYear(item)}</span>
 								{/if}
