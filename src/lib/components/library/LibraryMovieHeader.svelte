@@ -4,6 +4,7 @@
 	import type { MovieDetails, ReleaseDate } from '#lib/types/tmdb.js';
 	import { displayTitle } from '#lib/types/library.js';
 	import { pickBestMovieFile } from '#lib/shared/best-file.js';
+	import SceneTitle from '#lib/components/scene/SceneTitle.svelte';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
 	import CrewList from '#lib/components/tmdb/CrewList.svelte';
 	import WatchProviders from '#lib/components/tmdb/WatchProviders.svelte';
@@ -371,7 +372,7 @@
 
 	{#snippet metaPanel()}
 		{#if tmdbMovie}
-			<div class="grid grid-cols-2 gap-x-4 gap-y-3">
+			<div class="grid grid-cols-2 gap-x-4 gap-y-3 md:max-xl:grid-cols-4">
 				<div class="col-span-2">
 					<div class="text-xs text-base-content/60">{m.hero_metadata_status()}</div>
 					{#if smartRelease}
@@ -467,238 +468,209 @@
 		{/if}
 	{/snippet}
 
-	<!-- Hero card -->
-	<div class="relative w-full overflow-hidden rounded-xl bg-base-200 shadow-xl">
-		<!-- Backdrop -->
-		<div class="absolute inset-0 h-full w-full">
-			{#if movie.backdropPath}
+	<div
+		class="flex flex-col gap-6 pb-2 md:flex-row md:flex-wrap md:gap-8 md:pt-6 xl:flex-nowrap {movie.backdropPath
+			? 'pt-[36vw]'
+			: 'pt-2'}"
+	>
+		<!-- Poster -->
+		<div class="hidden shrink-0 flex-col gap-2 sm:flex">
+			<div data-title-poster class="w-48 overflow-hidden rounded-lg shadow-2xl md:w-56 xl:w-66">
 				<TmdbImage
-					path={movie.backdropPath}
-					size="original"
+					path={movie.posterPath}
+					size="w342"
 					alt={movie.title}
-					class="h-full w-full object-cover opacity-40"
+					class="h-auto w-full object-cover"
 				/>
+			</div>
+			{#if !readOnly}
+				<span
+					class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
+								{movie.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/60'}"
+				>
+					{#if movie.monitored}
+						<Eye size={13} />
+						{m.common_monitored()}
+					{:else}
+						<EyeOff size={13} />
+						{m.common_unmonitored()}
+					{/if}
+				</span>
 			{/if}
-			<div
-				class="absolute inset-0 bg-linear-to-t from-base-200 via-base-200/60 to-transparent"
-			></div>
-			<div
-				class="absolute inset-0 bg-linear-to-r from-base-200 via-base-200/60 to-transparent"
-			></div>
 		</div>
 
-		<!-- Content -->
-		<div class="relative z-10">
-			<div class="flex flex-col gap-6 p-6 md:flex-row md:p-8">
-				<!-- Poster -->
-				<div class="hidden shrink-0 flex-col gap-2 sm:flex">
-					<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
-						<TmdbImage
-							path={movie.posterPath}
-							size="w342"
-							alt={movie.title}
-							class="h-auto w-full object-cover"
-						/>
-					</div>
-					{#if !readOnly}
-						<span
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
-								{movie.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/60'}"
-						>
-							{#if movie.monitored}
-								<Eye size={13} />
-								{m.common_monitored()}
-							{:else}
-								<EyeOff size={13} />
-								{m.common_unmonitored()}
-							{/if}
+		<!-- Main Info -->
+		<div class="flex min-w-0 flex-1 flex-col gap-4">
+			<div class="min-w-0">
+				<SceneTitle title={displayTitle(movie, preferOriginalTitleDefault)} year={movie.year} />
+				<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
+					{#if tmdbMovie?.vote_average}
+						<span class="flex items-center gap-1 font-semibold text-warning">
+							★ {tmdbMovie.vote_average.toFixed(1)}
 						</span>
 					{/if}
+					{#if movie.runtime}
+						{#if tmdbMovie?.vote_average}<span class="hidden sm:inline">•</span>{/if}
+						<span>{formatRuntime(movie.runtime)}</span>
+					{/if}
+					{#if movie.genres && movie.genres.length > 0}
+						<span>•</span>
+						<span>{movie.genres.slice(0, 3).join(', ')}</span>
+					{/if}
 				</div>
+			</div>
 
-				<!-- Main Info -->
-				<div class="flex min-w-0 flex-1 flex-col gap-4">
-					<div class="min-w-0">
-						<h1 class="text-2xl font-bold md:text-3xl">
-							{displayTitle(movie, preferOriginalTitleDefault)}
-							{#if movie.year}
-								<span class="font-normal text-base-content/60">({movie.year})</span>
-							{/if}
-						</h1>
-						<div
-							class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70"
-						>
-							{#if tmdbMovie?.vote_average}
-								<span class="flex items-center gap-1 font-semibold text-warning">
-									★ {tmdbMovie.vote_average.toFixed(1)}
-								</span>
-							{/if}
-							{#if movie.runtime}
-								{#if tmdbMovie?.vote_average}<span class="hidden sm:inline">•</span>{/if}
-								<span>{formatRuntime(movie.runtime)}</span>
-							{/if}
-							{#if movie.genres && movie.genres.length > 0}
-								<span>•</span>
-								<span>{movie.genres.slice(0, 3).join(', ')}</span>
-							{/if}
-						</div>
-					</div>
+			{#if tmdbMovie?.tagline}
+				<p class="max-w-2xl text-lg text-base-content/80 italic">
+					{tmdbMovie.tagline}
+				</p>
+			{/if}
 
-					{#if tmdbMovie?.tagline}
-						<p class="text-base text-base-content/70 italic">
-							{tmdbMovie.tagline}
-						</p>
-					{/if}
-
-					{#if overview}
-						<div>
-							<p
-								class="text-base leading-relaxed text-base-content/90 {overviewExpanded
-									? ''
-									: 'line-clamp-3 sm:line-clamp-none'}"
-							>
-								{overview}
-							</p>
-							<button
-								class="mt-1 text-sm text-primary sm:hidden"
-								onclick={() => (overviewExpanded = !overviewExpanded)}
-							>
-								{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
-							</button>
-						</div>
-					{/if}
-
-					{#if tmdbMovie?.credits?.crew?.length}
-						<div class="text-sm">
-							<CrewList crew={tmdbMovie.credits.crew} />
-						</div>
-					{/if}
-
-					{#if tmdbMovie?.credits?.cast?.length}
-						<div>
-							<div class="mb-2 text-sm text-base-content/60">{m.livetv_epgGuide_cast()}</div>
-							<div class="flex gap-3 overflow-x-auto pb-1">
-								{#each tmdbMovie.credits.cast.slice(0, 8) as actor (actor.credit_id)}
-									<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
-										<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
-											{#if actor.profile_path}
-												<TmdbImage
-													path={actor.profile_path}
-													size="w185"
-													alt={actor.name}
-													class="h-full w-full object-cover"
-												/>
-											{:else}
-												<div
-													class="flex h-full w-full items-center justify-center text-lg text-base-content/60"
-												>
-													{actor.name.charAt(0)}
-												</div>
-											{/if}
-										</div>
-										<div class="text-center">
-											<div class="line-clamp-2 text-xs leading-tight font-medium">{actor.name}</div>
-											{#if actor.character}
-												<div class="line-clamp-1 text-xs leading-tight text-base-content/60">
-													{actor.character}
-												</div>
-											{/if}
-										</div>
-									</div>
-								{/each}
-							</div>
-						</div>
-					{/if}
-
-					<!-- Status badges and external links -->
-					<div
-						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
+			{#if overview}
+				<div>
+					<p
+						class="max-w-2xl text-base leading-relaxed text-base-content/90 {overviewExpanded
+							? ''
+							: 'line-clamp-3 sm:line-clamp-none'}"
 					>
-						<div class="flex flex-wrap items-center gap-2">
-							<StatusIndicator
-								status={isStreamerProfile && fileStatus === 'downloaded' ? 'streaming' : fileStatus}
-							/>
-							{#if showUnreleasedBadge}
-								<div
-									class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ring-1 {unreleasedBadgeStyle}"
-								>
-									<Clock size={16} />
-									<span class="font-medium">{unreleasedLabel}</span>
+						{overview}
+					</p>
+					<button
+						class="mt-1 text-sm text-primary sm:hidden"
+						onclick={() => (overviewExpanded = !overviewExpanded)}
+					>
+						{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
+					</button>
+				</div>
+			{/if}
+
+			{#if tmdbMovie?.credits?.crew?.length}
+				<div class="text-sm">
+					<CrewList crew={tmdbMovie.credits.crew} />
+				</div>
+			{/if}
+
+			{#if tmdbMovie?.credits?.cast?.length}
+				<div>
+					<div class="mb-2 text-sm text-base-content/60">{m.livetv_epgGuide_cast()}</div>
+					<div class="flex gap-3 overflow-x-auto pb-1">
+						{#each tmdbMovie.credits.cast.slice(0, 8) as actor (actor.credit_id)}
+							<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
+								<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
+									{#if actor.profile_path}
+										<TmdbImage
+											path={actor.profile_path}
+											size="w185"
+											alt={actor.name}
+											class="h-full w-full object-cover"
+										/>
+									{:else}
+										<div
+											class="flex h-full w-full items-center justify-center text-lg text-base-content/60"
+										>
+											{actor.name.charAt(0)}
+										</div>
+									{/if}
 								</div>
-							{/if}
-							{#if movie.hasFile && bestFile}
-								{#if !isStreamerProfile}
-									<QualityBadge
-										quality={bestFile.quality}
-										mediaInfo={bestFile.mediaInfo}
-										size="md"
-									/>
-									<ScoreBadge
-										score={scoreInfo?.score ?? null}
-										isAtCutoff={scoreInfo?.isAtCutoff ?? false}
-										upgradesAllowed={scoreInfo?.upgradesAllowed ?? true}
-										loading={scoreLoading}
-										size="md"
-										onclick={onScoreClick}
-									/>
-								{/if}
-							{/if}
-							{#if subtitleProgress}
-								<SubtitleRequirementBadge progress={subtitleProgress} size="md" showCutoff={true} />
-							{/if}
-						</div>
-						<div
-							class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
-						>
-							{#if movie.tmdbId}
-								<a
-									href="https://www.themoviedb.org/movie/{movie.tmdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									{m.library_movieHeader_tmdbLink()}<ExternalLink size={12} />
-								</a>
-							{/if}
-							{#if movie.imdbId}
-								<a
-									href="https://www.imdb.com/title/{movie.imdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									{m.library_movieHeader_imdbLink()}<ExternalLink size={12} />
-								</a>
-							{/if}
-							{#each providerLinks as providerLink (providerLink.label)}
-								<a
-									href={providerLink.href}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									{providerLink.label}<ExternalLink size={12} />
-								</a>
-							{/each}
-							{#if hasTrailer}
-								<button class="btn shrink-0 gap-1 btn-ghost btn-xs" onclick={openTrailer}>
-									<Play size={12} />{m.hero_trailer()}
-								</button>
-							{/if}
-						</div>
+								<div class="text-center">
+									<div class="line-clamp-2 text-xs leading-tight font-medium">{actor.name}</div>
+									{#if actor.character}
+										<div class="line-clamp-1 text-xs leading-tight text-base-content/60">
+											{actor.character}
+										</div>
+									{/if}
+								</div>
+							</div>
+						{/each}
 					</div>
 				</div>
+			{/if}
 
-				<!-- Right side metadata panel (desktop) -->
-				{#if tmdbMovie}
-					<div
-						class="hidden w-56 shrink-0 rounded-lg bg-base-100/30 p-4 backdrop-blur-sm md:block lg:w-64 lg:p-5"
-					>
-						{@render metaPanel()}
-					</div>
-				{/if}
+			<!-- Status badges and external links -->
+			<div
+				class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
+			>
+				<div class="flex flex-wrap items-center gap-2">
+					<StatusIndicator
+						status={isStreamerProfile && fileStatus === 'downloaded' ? 'streaming' : fileStatus}
+					/>
+					{#if showUnreleasedBadge}
+						<div
+							class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ring-1 {unreleasedBadgeStyle}"
+						>
+							<Clock size={16} />
+							<span class="font-medium">{unreleasedLabel}</span>
+						</div>
+					{/if}
+					{#if movie.hasFile && bestFile}
+						{#if !isStreamerProfile}
+							<QualityBadge quality={bestFile.quality} mediaInfo={bestFile.mediaInfo} size="md" />
+							<ScoreBadge
+								score={scoreInfo?.score ?? null}
+								isAtCutoff={scoreInfo?.isAtCutoff ?? false}
+								upgradesAllowed={scoreInfo?.upgradesAllowed ?? true}
+								loading={scoreLoading}
+								size="md"
+								onclick={onScoreClick}
+							/>
+						{/if}
+					{/if}
+					{#if subtitleProgress}
+						<SubtitleRequirementBadge progress={subtitleProgress} size="md" showCutoff={true} />
+					{/if}
+				</div>
+				<div
+					class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
+				>
+					{#if movie.tmdbId}
+						<a
+							href="https://www.themoviedb.org/movie/{movie.tmdbId}"
+							target="_blank"
+							rel="noopener noreferrer"
+							class="btn shrink-0 gap-1 btn-ghost btn-xs"
+						>
+							{m.library_movieHeader_tmdbLink()}<ExternalLink size={12} />
+						</a>
+					{/if}
+					{#if movie.imdbId}
+						<a
+							href="https://www.imdb.com/title/{movie.imdbId}"
+							target="_blank"
+							rel="noopener noreferrer"
+							class="btn shrink-0 gap-1 btn-ghost btn-xs"
+						>
+							{m.library_movieHeader_imdbLink()}<ExternalLink size={12} />
+						</a>
+					{/if}
+					{#each providerLinks as providerLink (providerLink.label)}
+						<a
+							href={providerLink.href}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="btn shrink-0 gap-1 btn-ghost btn-xs"
+						>
+							{providerLink.label}<ExternalLink size={12} />
+						</a>
+					{/each}
+					{#if hasTrailer}
+						<button class="btn shrink-0 gap-1 btn-ghost btn-xs" onclick={openTrailer}>
+							<Play size={12} />{m.hero_trailer()}
+						</button>
+					{/if}
+				</div>
 			</div>
 		</div>
+
+		<!-- Right side metadata panel (desktop) -->
+		{#if tmdbMovie}
+			<div
+				class="hidden w-full shrink-0 rounded-lg p-4 md:block lg:p-5 xl:w-64 {movie.backdropPath
+					? 'self-end bg-base-100/80'
+					: 'self-start bg-base-200'}"
+			>
+				{@render metaPanel()}
+			</div>
+		{/if}
 	</div>
 </div>
 

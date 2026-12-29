@@ -1,4 +1,6 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
+	import { tmdbPicture } from '#lib/components/scene/film-color.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { PageData } from './$types';
@@ -151,13 +153,19 @@
 			loadingMore = false;
 		}
 	}
+
+	const photo = $derived(
+		data.person.profile_path ? tmdbPicture(data.person.profile_path, 'w342') : null
+	);
 </script>
 
 <svelte:head>
 	<title>{m.discover_person_pageTitle({ name: data.person.name })}</title>
 </svelte:head>
 
-<div class="flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
+<TitleScene covers={[photo]} />
+
+<div class="relative flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
 	<!-- Hero Section -->
 	<div class="flex flex-col gap-3">
 		<div class="flex items-center justify-between">

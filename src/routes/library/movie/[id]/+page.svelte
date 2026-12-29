@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { formatBytes } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
@@ -904,7 +905,11 @@
 	/>
 </svelte:head>
 
-<div class="flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8">
+<TitleScene backdropPath={movie.backdropPath} posterPath={movie.posterPath} />
+
+<div
+	class="relative flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8"
+>
 	<!-- Header -->
 	<LibraryMovieHeader
 		{movie}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import { setContext } from 'svelte';
@@ -1856,8 +1857,10 @@
 	/>
 </svelte:head>
 
+<TitleScene backdropPath={series.backdropPath} posterPath={series.posterPath} />
+
 <div
-	class="flex w-full flex-col gap-4 px-4 pb-20 sm:pb-0 md:gap-6 md:overflow-x-hidden md:px-6 lg:px-8"
+	class="relative flex w-full flex-col gap-4 px-4 pb-20 sm:pb-0 md:gap-6 md:overflow-x-hidden md:px-6 lg:px-8"
 >
 	<!-- Header -->
 	<LibrarySeriesHeader

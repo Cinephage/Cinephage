@@ -2,7 +2,7 @@
 	import { stripBase, withBase } from '#lib/paths.js';
 	import './layout.css';
 	import { browser } from '$app/env';
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto, onNavigate, refreshAll } from '$app/navigation';
 	import type { ReadonlyURL } from '$app/state';
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
@@ -14,6 +14,7 @@
 	import { createSSE } from '#lib/sse/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { theme } from '#lib/theme.svelte.js';
+	import { posterTransition } from '#lib/components/scene/poster-transition.js';
 
 	import { page, navigating } from '$app/state';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -642,6 +643,8 @@
 		}
 	);
 
+	onNavigate(posterTransition);
+
 	// An installed app has no browser bar: its status bar follows the header.
 	let headerColor = $state('');
 	$effect(() => {
@@ -693,7 +696,14 @@
 			class="drawer-toggle"
 			bind:checked={isMobileDrawerOpen}
 		/>
-		<div class="drawer-content flex min-h-screen flex-col bg-base-100 text-base-content">
+		<div
+			class={[
+				'relative drawer-content flex min-h-screen flex-col bg-base-100 text-base-content',
+				{ 'film-tint': layoutState.filmColor }
+			]}
+			style:--film-hue={layoutState.filmColor?.hue}
+			style:--film-strength={layoutState.filmColor?.strength}
+		>
 			<!-- Both headers render and swap via CSS (SSR ships the right one
 			     with no hydration flash); the notification bell mounts in each
 			     but only the breakpoint-active instance opens its SSE stream. -->
@@ -709,10 +719,10 @@
 						<Menu class="h-6 w-6" />
 					</label>
 				</div>
-				<div class="mx-2 flex min-w-0 flex-1 items-center gap-2 px-2">
+				<div class="flex min-w-0 flex-1 items-center gap-2 sm:mx-2 sm:px-2">
 					<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
 					<div class="relative min-w-0">
-						<span class="block truncate pr-10 text-xl leading-tight font-bold">
+						<span class="block truncate pr-10 text-lg leading-tight font-bold sm:text-xl">
 							{m.common_appName()}
 						</span>
 

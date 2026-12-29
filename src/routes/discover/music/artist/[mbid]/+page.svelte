@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -273,7 +274,9 @@
 
 <svelte:head><title>{artist.name} · Cinephage</title></svelte:head>
 
-<div class="w-full px-4 pt-4 pb-20 md:px-6 lg:px-8">
+<TitleScene covers={[heroArt]} />
+
+<div class="relative w-full px-4 pt-4 pb-20 md:px-6 lg:px-8">
 	<ArtistHero
 		artist={{
 			...artist,
