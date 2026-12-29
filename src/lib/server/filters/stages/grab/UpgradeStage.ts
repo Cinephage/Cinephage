@@ -201,6 +201,10 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 				newEpisodes++;
 				continue;
 			}
+			if (ctx.keptEpisodeIds?.has(episodeId)) {
+				unchanged++;
+				continue;
+			}
 
 			const closesGap = closesAudioGap(existing.audioGap, release, episodeIdSet.size);
 			const result = await compareWithLibraryFile('episode', existing, release.title, profile, {

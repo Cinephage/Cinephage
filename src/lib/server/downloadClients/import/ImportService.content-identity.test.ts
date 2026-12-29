@@ -1043,7 +1043,8 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 				rootFolderId: TV_ROOT_FOLDER_ID,
 				seasonFolder: true
 			});
-			await testDb.db.insert(seasons).values({ seriesId, seasonNumber: 1 });
+			const seasonId = randomUUID();
+			await testDb.db.insert(seasons).values({ id: seasonId, seriesId, seasonNumber: 1 });
 
 			const insertedEpisodes: Array<typeof episodes.$inferSelect> = [];
 			for (let episodeNumber = 1; episodeNumber <= 4; episodeNumber++) {
@@ -1051,6 +1052,7 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 					.insert(episodes)
 					.values({
 						seriesId,
+						seasonId,
 						seasonNumber: 1,
 						episodeNumber,
 						title: `Episode ${episodeNumber}`,
