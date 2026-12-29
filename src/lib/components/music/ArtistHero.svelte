@@ -359,7 +359,7 @@
 						<span
 							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium {artist.monitored
 								? 'bg-success/10 text-success'
-								: 'bg-base-content/5 text-base-content/40'}"
+								: 'bg-base-content/5 text-base-content/60'}"
 						>
 							{#if artist.monitored}
 								<Eye size={13} />
@@ -390,9 +390,9 @@
 										{m.library_seasonAccordion_completeBadge()}
 									</span>
 								{:else if albumProgressPercent > 0}
-									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
+									<span class="badge badge-ghost badge-sm">{albumProgressPercent}%</span>
 								{:else}
-									<span class="text-base-content/50">
+									<span class="text-base-content/60">
 										{m.music_inLibraryCount({ count: inLibraryCount })}
 									</span>
 								{/if}
@@ -418,7 +418,7 @@
 												/>
 											{:else}
 												<div
-													class="flex h-full w-full items-center justify-center text-lg text-base-content/40"
+													class="flex h-full w-full items-center justify-center text-lg text-base-content/60"
 												>
 													{similar.name.charAt(0)}
 												</div>
@@ -451,10 +451,10 @@
 										{m.library_seasonAccordion_completeBadge()}
 									</span>
 								{:else if albumProgressPercent > 0}
-									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
+									<span class="badge badge-ghost badge-sm">{albumProgressPercent}%</span>
 								{/if}
 								{#if fileStats?.sizeBytes}
-									<span class="badge badge-sm badge-info">{formatBytes(fileStats.sizeBytes)}</span>
+									<span class="badge badge-ghost badge-sm">{formatBytes(fileStats.sizeBytes)}</span>
 								{/if}
 							{/if}
 							{#if downloadsFor}
@@ -526,12 +526,12 @@
 					<div class="grid grid-cols-2 gap-x-4 gap-y-3">
 						{#if artist.added}
 							<div class="col-span-2">
-								<div class="text-xs text-base-content/50">{m.common_added()}</div>
+								<div class="text-xs text-base-content/60">{m.common_added()}</div>
 								<div class="font-medium">{formatDisplayDateShort(artist.added)}</div>
 							</div>
 						{/if}
 						<div>
-							<div class="text-xs text-base-content/50">
+							<div class="text-xs text-base-content/60">
 								{listedReleases ? m.music_releases() : m.music_tabAlbums()}
 							</div>
 							<div class="font-medium">{albumCount}</div>
@@ -539,23 +539,23 @@
 
 						{#if artist.added}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_tabSongs()}</div>
+								<div class="text-xs text-base-content/60">{m.music_tabSongs()}</div>
 								<div class="font-medium">{songCount}</div>
 							</div>
 						{/if}
 
 						{#if fileStats}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_tracksPresentLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_tracksPresentLabel()}</div>
 								<div class="font-medium">{fileStats.count}</div>
 							</div>
 							<div>
-								<div class="text-xs text-base-content/50">{m.common_size()}</div>
+								<div class="text-xs text-base-content/60">{m.common_size()}</div>
 								<div class="font-medium">{formatBytes(fileStats.sizeBytes)}</div>
 							</div>
 							{#if fileStats.durationSeconds > 0}
 								<div>
-									<div class="text-xs text-base-content/50">{m.music_totalDurationLabel()}</div>
+									<div class="text-xs text-base-content/60">{m.music_totalDurationLabel()}</div>
 									<div class="font-medium">{formatDuration(fileStats.durationSeconds * 1000)}</div>
 								</div>
 							{/if}
@@ -563,7 +563,7 @@
 
 						{#if artist.fans}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_fansLabel()}</div>
 								<div class="font-medium">{artist.fans.toLocaleString()}</div>
 							</div>
 						{/if}

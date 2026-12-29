@@ -62,9 +62,9 @@
 			case 'request_approved_auto':
 				return { icon: CheckCircle2, cls: 'bg-info/15 text-info' };
 			case 'request_declined':
-				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/60' };
 			case 'request_expired':
-				return { icon: TimerOff, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: TimerOff, cls: 'bg-base-content/5 text-base-content/60' };
 			case 'request_failed':
 				return { icon: XCircle, cls: 'bg-error/15 text-error' };
 			case 'request_fulfilled':
@@ -74,13 +74,13 @@
 			case 'report_resolved':
 				return { icon: CheckCircle2, cls: 'bg-success/15 text-success' };
 			case 'report_dismissed':
-				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/60' };
 			case 'cleanup_scheduled':
 				return { icon: Trash2, cls: 'bg-warning/15 text-warning' };
 			case 'watchlist_changed':
 				return { icon: ListChecks, cls: 'bg-info/15 text-info' };
 			default:
-				return { icon: Bell, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: Bell, cls: 'bg-base-content/5 text-base-content/60' };
 		}
 	};
 
@@ -183,7 +183,7 @@
 				{#if notifications.feed.length === 0}
 					<div class="flex flex-col items-center gap-2 py-10 text-center">
 						<Inbox class="h-8 w-8 text-base-content/20" />
-						<p class="text-sm text-base-content/50">{m.requests_notifEmpty()}</p>
+						<p class="text-sm text-base-content/60">{m.requests_notifEmpty()}</p>
 					</div>
 				{:else}
 					{#each notifications.feed.slice(0, UNREAD_PREVIEW_LIMIT * 3) as notification (notification.id)}
@@ -216,12 +216,12 @@
 								</span>
 								<span class="block text-xs text-base-content/60">{eventText(notification)}</span>
 								{#if notification.payload?.reason}
-									<span class="block truncate text-xs text-base-content/40">
+									<span class="block truncate text-xs text-base-content/60">
 										{String(notification.payload.reason)}
 									</span>
 								{/if}
 							</span>
-							<span class="shrink-0 pt-0.5 text-xs text-base-content/40">
+							<span class="shrink-0 pt-0.5 text-xs text-base-content/60">
 								{formatDisplayDateShort(notification.createdAt)}
 							</span>
 							<!-- One dot per item the badge counts. -->

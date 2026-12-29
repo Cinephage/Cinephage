@@ -144,7 +144,7 @@
 		{#if row.tag}
 			<span class="mt-0.5 badge badge-outline badge-xs">{row.tag}</span>
 		{:else if row.subtitle}
-			<span class="mt-0.5 block max-w-xs truncate text-xs text-base-content/50">
+			<span class="mt-0.5 block max-w-xs truncate text-xs text-base-content/60">
 				{row.subtitle}
 			</span>
 		{/if}
@@ -205,7 +205,7 @@
 				{/each}
 			</div>
 		{:else}
-			<span class="text-base text-base-content/40">-</span>
+			<span class="text-base text-base-content/60">-</span>
 		{/if}
 	</td>
 

@@ -386,7 +386,7 @@
 					{#if !readOnly}
 						<span
 							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
-								{series.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/40'}"
+								{series.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/60'}"
 						>
 							{#if series.monitored}
 								<Eye size={13} />
@@ -434,7 +434,7 @@
 					</div>
 
 					{#if tmdbSeries?.tagline}
-						<p class="border-l-2 border-primary pl-3 text-base text-base-content/50 italic">
+						<p class="text-base text-base-content/70 italic">
 							{tmdbSeries.tagline}
 						</p>
 					{/if}
@@ -449,7 +449,7 @@
 								{overview}
 							</p>
 							<button
-								class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
+								class="mt-1 text-sm text-primary sm:hidden"
 								onclick={() => (overviewExpanded = !overviewExpanded)}
 							>
 								{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
@@ -482,7 +482,7 @@
 												/>
 											{:else}
 												<div
-													class="flex h-full w-full items-center justify-center text-lg text-base-content/30"
+													class="flex h-full w-full items-center justify-center text-lg text-base-content/60"
 												>
 													{actor.name.charAt(0)}
 												</div>
@@ -491,7 +491,7 @@
 										<div class="text-center">
 											<div class="line-clamp-2 text-xs leading-tight font-medium">{actor.name}</div>
 											{#if actor.character}
-												<div class="line-clamp-1 text-xs leading-tight text-base-content/50">
+												<div class="line-clamp-1 text-xs leading-tight text-base-content/60">
 													{actor.character}
 												</div>
 											{/if}
@@ -517,10 +517,10 @@
 										{m.library_seriesHeader_complete()}
 									</span>
 								{:else if percentComplete > 0}
-									<span class="badge badge-sm badge-primary">{percentComplete}%</span>
+									<span class="badge badge-ghost badge-sm">{percentComplete}%</span>
 								{/if}
 								{#if totalSeriesSize > 0}
-									<span class="badge badge-sm badge-info">{formatBytes(totalSeriesSize)}</span>
+									<span class="badge badge-ghost badge-sm">{formatBytes(totalSeriesSize)}</span>
 								{/if}
 								{#if downloadingCount > 0}
 									<span class="badge badge-sm font-semibold badge-success">
@@ -597,18 +597,18 @@
 					>
 						<div class="grid grid-cols-2 gap-x-4 gap-y-2 lg:gap-x-6 lg:gap-y-3">
 							<div>
-								<div class="text-xs text-base-content/50">{m.hero_metadata_status()}</div>
+								<div class="text-xs text-base-content/60">{m.hero_metadata_status()}</div>
 								<div class="font-medium">{formatSeriesStatus(tmdbSeries.status)}</div>
 							</div>
 
 							<div>
-								<div class="text-xs text-base-content/50">{m.hero_metadata_language()}</div>
+								<div class="text-xs text-base-content/60">{m.hero_metadata_language()}</div>
 								<div class="font-medium">{localLanguageName(tmdbSeries.original_language)}</div>
 							</div>
 
 							{#if contentRating}
 								<div>
-									<div class="text-xs text-base-content/50">{m.hero_metadata_rated()}</div>
+									<div class="text-xs text-base-content/60">{m.hero_metadata_rated()}</div>
 									<div>
 										<span class="badge badge-outline badge-sm">{contentRating}</span>
 									</div>
@@ -616,34 +616,34 @@
 							{/if}
 
 							<div>
-								<div class="text-xs text-base-content/50">{m.hero_metadata_released()}</div>
+								<div class="text-xs text-base-content/60">{m.hero_metadata_released()}</div>
 								<div class="font-medium">{formatDisplayDateShort(tmdbSeries.first_air_date)}</div>
 							</div>
 
 							{#if tmdbSeries.last_air_date}
 								<div>
-									<div class="text-xs text-base-content/50">{m.library_header_lastAired()}</div>
+									<div class="text-xs text-base-content/60">{m.library_header_lastAired()}</div>
 									<div class="font-medium">{formatDisplayDateShort(tmdbSeries.last_air_date)}</div>
 								</div>
 							{/if}
 
 							{#if tmdbSeries.type}
 								<div>
-									<div class="text-xs text-base-content/50">{m.common_type()}</div>
+									<div class="text-xs text-base-content/60">{m.common_type()}</div>
 									<div class="font-medium">{formatShowType(tmdbSeries.type)}</div>
 								</div>
 							{/if}
 
 							{#if tmdbSeries.number_of_seasons}
 								<div>
-									<div class="text-xs text-base-content/50">{m.common_seasons()}</div>
+									<div class="text-xs text-base-content/60">{m.common_seasons()}</div>
 									<div class="font-medium">{tmdbSeries.number_of_seasons}</div>
 								</div>
 							{/if}
 
 							{#if tmdbSeries.networks && tmdbSeries.networks.length > 0}
 								<div>
-									<div class="text-xs text-base-content/50">{m.common_network()}</div>
+									<div class="text-xs text-base-content/60">{m.common_network()}</div>
 									<div class="font-medium">
 										{tmdbSeries.networks
 											.slice(0, 2)
@@ -655,14 +655,14 @@
 
 							{#if tmdbSeries.number_of_episodes}
 								<div>
-									<div class="text-xs text-base-content/50">{m.common_episodes()}</div>
+									<div class="text-xs text-base-content/60">{m.common_episodes()}</div>
 									<div class="font-medium">{tmdbSeries.number_of_episodes}</div>
 								</div>
 							{/if}
 
 							{#if avgEpisodeRuntime}
 								<div>
-									<div class="text-xs text-base-content/50">{m.common_runtime()}</div>
+									<div class="text-xs text-base-content/60">{m.common_runtime()}</div>
 									<div class="font-medium">
 										{m.library_header_perEpisode({ minutes: avgEpisodeRuntime })}
 									</div>
@@ -671,7 +671,7 @@
 
 							{#if isAnimated && tmdbSeries.production_companies?.length}
 								<div class="col-span-2">
-									<div class="text-xs text-base-content/50">{m.hero_metadata_studio()}</div>
+									<div class="text-xs text-base-content/60">{m.hero_metadata_studio()}</div>
 									<div class="font-medium">
 										{tmdbSeries.production_companies
 											.slice(0, 2)
@@ -684,7 +684,7 @@
 
 						{#if tmdbSeries['watch/providers']}
 							<div class="mt-4 border-t border-base-content/10 pt-4">
-								<div class="mb-2 text-xs text-base-content/50">
+								<div class="mb-2 text-xs text-base-content/60">
 									{m.hero_metadata_whereToWatch()}
 								</div>
 								<WatchProviders

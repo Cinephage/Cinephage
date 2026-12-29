@@ -86,7 +86,7 @@
 		<ChevronDown class="h-4 w-4 transition-transform group-open:rotate-180" />
 	</summary>
 	<div class="space-y-4 border-t border-base-300 px-4 py-4 text-sm">
-		<p class="text-xs text-base-content/50">
+		<p class="text-xs text-base-content/60">
 			{m.settings_cinephage_identityTelemetryHint()}
 		</p>
 
@@ -100,7 +100,7 @@
 						{#if config.latestCommit}({config.latestCommit}){/if}
 					</span>
 				{:else}
-					<span class="text-base-content/40">-</span>
+					<span class="text-base-content/60">-</span>
 				{/if}
 			</span>
 			<button class="btn btn-ghost btn-xs" onclick={handleFetchRelease} disabled={fetchingRelease}>
@@ -116,7 +116,7 @@
 			<label class="flex cursor-pointer items-center gap-2 text-xs">
 				<input
 					type="checkbox"
-					class="toggle toggle-xs"
+					class="toggle toggle-primary toggle-xs"
 					checked={config.autoUpdate}
 					onchange={handleToggleAutoUpdate}
 				/>
@@ -126,7 +126,7 @@
 
 		<!-- Manual overrides -->
 		<div class="space-y-2">
-			<p class="text-xs text-base-content/50">{m.settings_cinephage_overrideHint()}</p>
+			<p class="text-xs text-base-content/60">{m.settings_cinephage_overrideHint()}</p>
 			<div class="flex flex-wrap items-end gap-3">
 				<label class="form-control max-w-xs">
 					<span class="label-text text-xs">{m.settings_cinephage_versionOverride()}</span>

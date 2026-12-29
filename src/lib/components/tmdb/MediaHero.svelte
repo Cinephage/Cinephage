@@ -405,7 +405,7 @@
 			</div>
 
 			{#if item.tagline}
-				<p class="border-l-2 border-primary pl-3 text-base text-base-content/50 italic">
+				<p class="text-base text-base-content/70 italic">
 					{item.tagline}
 				</p>
 			{/if}
@@ -490,7 +490,7 @@
 										</div>
 									</div>
 									<div class="mt-1 truncate text-xs text-base-content/70">{item.data.name}</div>
-									<div class="text-xs text-base-content/40">
+									<div class="text-xs text-base-content/60">
 										{VIDEO_TYPE_LABELS[item.data.type]?.() ?? item.data.type}
 									</div>
 								</button>
@@ -560,10 +560,10 @@
 							>
 								<Play
 									size={18}
-									class="text-base-content/40 transition-colors group-hover:text-base-content/70"
+									class="text-base-content/60 transition-colors group-hover:text-base-content/70"
 								/>
 								<span
-									class="text-center text-xs leading-tight text-base-content/40 transition-colors group-hover:text-base-content/70"
+									class="text-center text-xs leading-tight text-base-content/60 transition-colors group-hover:text-base-content/70"
 								>
 									{m.hero_trailer()}
 								</span>
@@ -582,7 +582,7 @@
 			<!-- Mobile-only: Where to Watch -->
 			{#if item['watch/providers']}
 				<div class="border-b border-base-content/10 pb-3 md:hidden">
-					<div class="mb-1.5 text-xs text-base-content/50">{m.hero_metadata_whereToWatch()}</div>
+					<div class="mb-1.5 text-xs text-base-content/60">{m.hero_metadata_whereToWatch()}</div>
 					<WatchProviders providers={item['watch/providers']} {countryCode} />
 				</div>
 			{/if}
@@ -625,7 +625,7 @@
 							{/if}
 						{:else}
 							<div
-								class="flex items-center gap-2 rounded-lg bg-base-content/10 px-3 py-1.5 text-sm text-base-content/50"
+								class="flex items-center gap-2 rounded-lg bg-base-content/10 px-3 py-1.5 text-sm text-base-content/60"
 							>
 								<EyeOff class="h-4 w-4" />
 								<span>{m.common_unmonitored()}</span>
@@ -740,7 +740,7 @@
 			<div class="grid grid-cols-2 gap-x-4 gap-y-2 lg:gap-x-6 lg:gap-y-3">
 				{#if smartRelease}
 					<div class="col-span-2">
-						<div class="text-sm text-base-content/50">{m.hero_metadata_status()}</div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_status()}</div>
 						<div
 							class="font-medium {smartRelease.variant === 'released'
 								? 'text-success'
@@ -755,13 +755,13 @@
 					</div>
 				{:else}
 					<div>
-						<div class="text-sm text-base-content/50">{m.hero_metadata_status()}</div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_status()}</div>
 						<div class="font-medium">{statusLabel}</div>
 					</div>
 				{/if}
 
 				<div>
-					<div class="text-sm text-base-content/50">{m.hero_metadata_language()}</div>
+					<div class="text-sm text-base-content/60">{m.hero_metadata_language()}</div>
 					<div class="font-medium">
 						{item.original_language ? localLanguageName(item.original_language) : ''}
 					</div>
@@ -772,7 +772,7 @@
 
 					{#if releaseInfo?.certification}
 						<div>
-							<div class="text-sm text-base-content/50">{m.hero_metadata_rated()}</div>
+							<div class="text-sm text-base-content/60">{m.hero_metadata_rated()}</div>
 							<div>
 								<span class="badge badge-outline badge-sm">{releaseInfo.certification}</span>
 							</div>
@@ -782,7 +782,7 @@
 					{#if releaseInfo?.releases && releaseInfo.releases.length > 0}
 						{#each releaseInfo.releases as release (release.type)}
 							<div>
-								<div class="text-sm text-base-content/50">{release.type}</div>
+								<div class="text-sm text-base-content/60">{release.type}</div>
 								<div class="font-medium {release.isPast ? '' : 'text-primary'}">
 									{release.date}
 								</div>
@@ -790,7 +790,7 @@
 						{/each}
 					{:else}
 						<div>
-							<div class="text-sm text-base-content/50">
+							<div class="text-sm text-base-content/60">
 								{m.hero_releaseType_theatrical()}
 							</div>
 							<div class="font-medium">{formatDisplayDateShort(movie.release_date)}</div>
@@ -799,14 +799,14 @@
 
 					{#if movie.budget > 0}
 						<div>
-							<div class="text-sm text-base-content/50">{m.hero_metadata_budget()}</div>
+							<div class="text-sm text-base-content/60">{m.hero_metadata_budget()}</div>
 							<div class="font-medium">{formatCurrency(movie.budget)}</div>
 						</div>
 					{/if}
 
 					{#if movie.revenue > 0}
 						<div>
-							<div class="text-sm text-base-content/50">{m.hero_metadata_revenue()}</div>
+							<div class="text-sm text-base-content/60">{m.hero_metadata_revenue()}</div>
 							<div class="font-medium">{formatCurrency(movie.revenue)}</div>
 						</div>
 					{/if}
@@ -815,38 +815,38 @@
 
 					{#if tvRating}
 						<div>
-							<div class="text-sm text-base-content/50">{m.hero_metadata_rated()}</div>
+							<div class="text-sm text-base-content/60">{m.hero_metadata_rated()}</div>
 							<div><span class="badge badge-outline badge-sm">{tvRating}</span></div>
 						</div>
 					{/if}
 
 					{#if tv.networks && tv.networks.length > 0}
 						<div>
-							<div class="text-sm text-base-content/50">{m.hero_metadata_network()}</div>
+							<div class="text-sm text-base-content/60">{m.hero_metadata_network()}</div>
 							<div class="font-medium">{tv.networks[0].name}</div>
 						</div>
 					{/if}
 
 					<div>
-						<div class="text-sm text-base-content/50">{m.hero_metadata_seasons()}</div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_seasons()}</div>
 						<div class="font-medium">{tv.number_of_seasons}</div>
 					</div>
 
 					<div>
-						<div class="text-sm text-base-content/50">{m.hero_metadata_episodes()}</div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_episodes()}</div>
 						<div class="font-medium">{tv.number_of_episodes}</div>
 					</div>
 
 					{#if tv.first_air_date}
 						<div>
-							<div class="text-sm text-base-content/50">{m.hero_metadata_firstAired()}</div>
+							<div class="text-sm text-base-content/60">{m.hero_metadata_firstAired()}</div>
 							<div class="font-medium">{formatDisplayDateShort(tv.first_air_date)}</div>
 						</div>
 					{/if}
 
 					{#if tv.next_episode_to_air}
 						<div>
-							<div class="text-sm text-base-content/50">{m.hero_metadata_nextEpisode()}</div>
+							<div class="text-sm text-base-content/60">{m.hero_metadata_nextEpisode()}</div>
 							<div class="font-medium text-primary">
 								S{tv.next_episode_to_air.season_number}E{tv.next_episode_to_air.episode_number}
 							</div>
@@ -856,7 +856,7 @@
 
 				{#if item.production_companies && item.production_companies.length > 0}
 					<div class="col-span-2">
-						<div class="text-sm text-base-content/50">{m.hero_metadata_studio()}</div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_studio()}</div>
 						<div class="font-medium">{item.production_companies[0].name}</div>
 					</div>
 				{/if}
@@ -864,7 +864,7 @@
 
 			{#if item['watch/providers']}
 				<div class="mt-4 border-t border-base-content/10 pt-4">
-					<div class="mb-2 text-sm text-base-content/50">{m.hero_metadata_whereToWatch()}</div>
+					<div class="mb-2 text-sm text-base-content/60">{m.hero_metadata_whereToWatch()}</div>
 					<WatchProviders providers={item['watch/providers']} {countryCode} />
 				</div>
 			{/if}

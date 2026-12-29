@@ -220,7 +220,7 @@
 					{m.settings_integrations_notConfigured()}
 				</div>
 			{/if}
-			<button onclick={openTmdbModal} class="btn gap-1 btn-primary btn-sm">
+			<button onclick={openTmdbModal} class="btn gap-1 btn-sm">
 				{data.tmdb.hasApiKey ? m.action_update() : m.action_configure()}
 				<ChevronRight class="h-4 w-4" />
 			</button>
@@ -261,7 +261,7 @@
 					{m.settings_integrations_notConfigured()}
 				</div>
 			{/if}
-			<button onclick={openTvdbModal} class="btn gap-1 btn-primary btn-sm">
+			<button onclick={openTvdbModal} class="btn gap-1 btn-sm">
 				{data.tvdb.hasApiKey ? m.action_update() : m.action_configure()}
 				<ChevronRight class="h-4 w-4" />
 			</button>
@@ -287,6 +287,7 @@
 	</SettingsSection>
 
 	<SettingsSection
+		startsSecondColumn
 		title={m.settings_integrations_omdbTitle()}
 		description={m.settings_integrations_omdbDescription()}
 	>
@@ -302,7 +303,7 @@
 					{m.settings_integrations_notConfigured()}
 				</div>
 			{/if}
-			<button onclick={openOmdbModal} class="btn gap-1 btn-primary btn-sm">
+			<button onclick={openOmdbModal} class="btn gap-1 btn-sm">
 				{data.omdb.hasApiKey ? m.action_update() : m.action_configure()}
 				<ChevronRight class="h-4 w-4" />
 			</button>
@@ -343,7 +344,7 @@
 					{m.common_disabled()}
 				</div>
 			{/if}
-			<button onclick={openEnrichmentModal} class="btn gap-1 btn-primary btn-sm">
+			<button onclick={openEnrichmentModal} class="btn gap-1 btn-sm">
 				{m.action_configure()}
 				<ChevronRight class="h-4 w-4" />
 			</button>

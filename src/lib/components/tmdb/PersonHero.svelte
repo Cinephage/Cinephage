@@ -114,7 +114,7 @@
 					</p>
 				</div>
 			{:else}
-				<p class="text-base-content/50 italic">{m.person_noBiography()}</p>
+				<p class="text-base-content/60 italic">{m.person_noBiography()}</p>
 			{/if}
 
 			<!-- External links -->
@@ -182,7 +182,7 @@
 			<div class="grid gap-y-3">
 				{#if person.birthday}
 					<div>
-						<div class="text-sm text-base-content/50">{m.person_born()}</div>
+						<div class="text-sm text-base-content/60">{m.person_born()}</div>
 						<div class="font-medium">{formatDisplayDate(person.birthday)}</div>
 						{#if age && !person.deathday}
 							<div class="text-sm text-base-content/60">{m.person_ageYears({ age })}</div>
@@ -192,7 +192,7 @@
 
 				{#if person.deathday}
 					<div>
-						<div class="text-sm text-base-content/50">{m.person_died()}</div>
+						<div class="text-sm text-base-content/60">{m.person_died()}</div>
 						<div class="font-medium">{formatDisplayDate(person.deathday)}</div>
 						{#if age}
 							<div class="text-sm text-base-content/60">{m.person_ageAtDeath({ age })}</div>
@@ -202,21 +202,21 @@
 
 				{#if person.place_of_birth}
 					<div>
-						<div class="text-sm text-base-content/50">{m.person_birthplace()}</div>
+						<div class="text-sm text-base-content/60">{m.person_birthplace()}</div>
 						<div class="font-medium">{person.place_of_birth}</div>
 					</div>
 				{/if}
 
 				{#if genderLabel}
 					<div>
-						<div class="text-sm text-base-content/50">{m.person_gender()}</div>
+						<div class="text-sm text-base-content/60">{m.person_gender()}</div>
 						<div class="font-medium">{genderLabel}</div>
 					</div>
 				{/if}
 
 				{#if person.also_known_as && person.also_known_as.length > 0}
 					<div>
-						<div class="text-sm text-base-content/50">{m.person_alsoKnownAs()}</div>
+						<div class="text-sm text-base-content/60">{m.person_alsoKnownAs()}</div>
 						<div class="text-sm">{person.also_known_as.slice(0, 3).join(', ')}</div>
 					</div>
 				{/if}

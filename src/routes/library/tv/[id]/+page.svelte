@@ -1896,22 +1896,10 @@
 		readOnly={!isAdminUser}
 	/>
 
-	<!-- Subtitle requirements (series-level fallback for all episodes) -->
-	<SubtitleRequirementsSection
-		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
-		source={data.effectiveSubtitleRequirements?.source ?? null}
-		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
-		audioShortfall={data.series.languageShortfall ?? false}
-		editable={isAdminUser}
-		saving={savingRequirements || searchingRequirements}
-		onSave={handleRequirementsSave}
-		onSearch={handleRequirementSearch}
-	/>
-
 	<!-- Main Content -->
-	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
-		<!-- Seasons (takes 2 columns) -->
-		<div class="min-w-0 space-y-4 md:col-span-2 lg:col-span-2">
+	<div class="flex flex-col gap-4 md:gap-6">
+		<!-- Seasons -->
+		<div class="min-w-0 space-y-4">
 			<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-3">
 					<h2 class="text-lg font-semibold">{m.library_tvDetail_seasonsHeading()}</h2>
@@ -1997,13 +1985,27 @@
 			{/if}
 		</div>
 
-		<!-- Sidebar -->
-		<TVSeriesSidebar
-			series={seriesForDisplay}
-			{qualityProfileName}
-			configuredProviders={data.configuredMetadataProviders}
-			onResolveProviderRef={openProviderLinkModal}
-		/>
+		<!-- Details and subtitle languages, side by side under the seasons -->
+		<div class="grid min-w-0 gap-4 md:gap-6 lg:grid-cols-2">
+			<TVSeriesSidebar
+				series={seriesForDisplay}
+				{qualityProfileName}
+				configuredProviders={data.configuredMetadataProviders}
+				onResolveProviderRef={openProviderLinkModal}
+			/>
+
+			<!-- Subtitle requirements (series-level fallback for all episodes) -->
+			<SubtitleRequirementsSection
+				requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
+				source={data.effectiveSubtitleRequirements?.source ?? null}
+				profileName={data.effectiveLanguageProfile?.profile.name ?? null}
+				audioShortfall={data.series.languageShortfall ?? false}
+				editable={isAdminUser}
+				saving={savingRequirements || searchingRequirements}
+				onSave={handleRequirementsSave}
+				onSearch={handleRequirementSearch}
+			/>
+		</div>
 	</div>
 </div>
 

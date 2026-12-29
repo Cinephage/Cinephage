@@ -231,7 +231,7 @@
 		</div>
 	{:else}
 		<div
-			class="mt-5 rounded-xl border border-dashed border-base-content/15 px-6 py-12 text-center text-sm text-base-content/55"
+			class="mt-5 rounded-xl border border-dashed border-base-content/15 px-6 py-12 text-center text-sm text-base-content/60"
 		>
 			{m.music_noTracks()}
 		</div>

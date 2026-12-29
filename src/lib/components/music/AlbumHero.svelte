@@ -282,7 +282,7 @@
 						<span
 							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium {album.monitored
 								? 'bg-success/10 text-success'
-								: 'bg-base-content/5 text-base-content/40'}"
+								: 'bg-base-content/5 text-base-content/60'}"
 							title={album.artistMonitored === false
 								? m.music_artistUnmonitoredTooltip()
 								: undefined}
@@ -325,7 +325,7 @@
 					</div>
 
 					<div class="flex flex-wrap items-baseline gap-x-2">
-						<span class="text-xs font-medium tracking-wide text-base-content/45 uppercase">
+						<span class="text-xs font-medium text-base-content/60">
 							{m.music_tabArtist()}
 						</span>
 						{#if artistHref}
@@ -358,7 +358,7 @@
 												/>
 											{:else}
 												<div
-													class="flex h-full w-full items-center justify-center text-lg text-base-content/40"
+													class="flex h-full w-full items-center justify-center text-lg text-base-content/60"
 												>
 													{similar.name.charAt(0)}
 												</div>
@@ -388,10 +388,10 @@
 										{m.library_seasonAccordion_completeBadge()}
 									</span>
 								{:else if progress.percent > 0}
-									<span class="badge badge-sm badge-primary">{progress.percent}%</span>
+									<span class="badge badge-ghost badge-sm">{progress.percent}%</span>
 								{/if}
 								{#if album.sizeBytes}
-									<span class="badge badge-sm badge-info">{formatBytes(album.sizeBytes)}</span>
+									<span class="badge badge-ghost badge-sm">{formatBytes(album.sizeBytes)}</span>
 								{/if}
 							{:else if album.hasFile && album.trackCount}
 								<span class="badge badge-outline badge-sm">
@@ -467,55 +467,55 @@
 					<div class="grid grid-cols-2 gap-x-4 gap-y-3">
 						{#if album.trackCount}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_tracksLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_tracksLabel()}</div>
 								<div class="font-medium">{album.trackCount}</div>
 							</div>
 						{/if}
 						{#if runtime}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_durationLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_durationLabel()}</div>
 								<div class="font-medium">{runtime}</div>
 							</div>
 						{/if}
 						{#if album.firstReleaseDate}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_releaseDateLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_releaseDateLabel()}</div>
 								<div class="font-medium">{formatDisplayDateShort(album.firstReleaseDate)}</div>
 							</div>
 						{/if}
 						{#if album.fans}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_fansLabel()}</div>
 								<div class="font-medium">{album.fans.toLocaleString()}</div>
 							</div>
 						{/if}
 						{#if album.labelName}
 							<div class="col-span-2">
-								<div class="text-xs text-base-content/50">{m.music_labelLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_labelLabel()}</div>
 								<div class="font-medium">{album.labelName}</div>
 							</div>
 						{/if}
 						{#if album.catalogNumber}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_catalogNumber()}</div>
+								<div class="text-xs text-base-content/60">{m.music_catalogNumber()}</div>
 								<div class="font-mono text-xs">{album.catalogNumber}</div>
 							</div>
 						{/if}
 						{#if album.barcode}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_barcode()}</div>
+								<div class="text-xs text-base-content/60">{m.music_barcode()}</div>
 								<div class="font-mono text-xs">{album.barcode}</div>
 							</div>
 						{/if}
 						{#if album.country}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_country()}</div>
+								<div class="text-xs text-base-content/60">{m.music_country()}</div>
 								<div class="font-medium">{album.country}</div>
 							</div>
 						{/if}
 						{#if album.mediaCount && album.mediaCount > 1}
 							<div>
-								<div class="text-xs text-base-content/50">{m.music_discsLabel()}</div>
+								<div class="text-xs text-base-content/60">{m.music_discsLabel()}</div>
 								<div class="font-medium">{album.mediaCount}</div>
 							</div>
 						{/if}

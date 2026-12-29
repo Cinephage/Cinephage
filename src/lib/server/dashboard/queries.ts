@@ -56,6 +56,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		pausedDownloads,
 		downloadThroughput,
 		completedDownloads24h,
+		failedDownloads,
+		[failedCount],
 		[unmatchedCount],
 		[movieSizeResult],
 		[episodeSizeResult],
@@ -167,6 +169,14 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 					sql`COALESCE(${downloadHistory.importedAt}, ${downloadHistory.completedAt}, ${downloadHistory.createdAt}) >= ${oneDayAgoIso}`
 				)
 			),
+		// Failed downloads still in the queue (2 queries)
+		db
+			.select({ id: downloadQueue.id, title: downloadQueue.title })
+			.from(downloadQueue)
+			.where(eq(downloadQueue.status, 'failed'))
+			.orderBy(desc(downloadQueue.addedAt))
+			.limit(50),
+		db.select({ count: count() }).from(downloadQueue).where(eq(downloadQueue.status, 'failed')),
 		// Unmatched files + storage (3 queries)
 		db.select({ count: count() }).from(unmatchedFiles),
 		db.select({ total: sql<number>`COALESCE(SUM(${movieFiles.size}), 0)` }).from(movieFiles),
@@ -306,6 +316,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 		),
 		movingDownloads: downloadThroughput?.[0]?.movingCount || 0,
 		completedDownloadsLast24h: completedDownloads24h?.[0]?.count || 0,
+		failedDownloads: { count: failedCount?.count || 0, items: failedDownloads },
 		unmatchedFiles: unmatchedCount?.count || 0,
 		missingRootFolders:
 			(missingMovieRoots?.[0]?.count || 0) + (missingSeriesRoots?.[0]?.count || 0),

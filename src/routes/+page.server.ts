@@ -25,7 +25,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 	try {
 		// Fetch critical stats immediately (blocks SSR)
-		const [stats, setupState] = await Promise.all([getDashboardStats(), getSetupState()]);
+		const [stats, setupState, layout] = await Promise.all([
+			getDashboardStats(),
+			getSetupState(),
+			getUserPreference(locals.user.id, 'dashboard')
+		]);
 
 		// Stream non-critical data using SvelteKit's streaming
 		const recentlyAddedPromise = getRecentlyAdded().catch((error) => {
@@ -87,6 +91,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 		return {
 			setupPending: setupState.status === 'pending',
+			layout,
 			stats,
 			recentlyAdded: recentlyAddedPromise,
 			missingEpisodes: missingEpisodesPromise,
@@ -101,6 +106,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		);
 		return {
 			setupPending: false,
+			layout: [],
 			stats: {
 				movies: {
 					total: 0,
@@ -130,6 +136,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 				downloadAvgProgress: 0,
 				movingDownloads: 0,
 				completedDownloadsLast24h: 0,
+				failedDownloads: { count: 0, items: [] },
 				unmatchedFiles: 0,
 				missingRootFolders: 0,
 				storage: {

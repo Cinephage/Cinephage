@@ -119,6 +119,11 @@ export interface DashboardStats {
 	downloadAvgProgress: number;
 	movingDownloads: number;
 	completedDownloadsLast24h: number;
+	/** The most recent failures still in the queue; `items` stops at 50. */
+	failedDownloads: {
+		count: number;
+		items: { id: string; title: string }[];
+	};
 	unmatchedFiles: number;
 	missingRootFolders: number;
 	storage: {

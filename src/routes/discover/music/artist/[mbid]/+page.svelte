@@ -311,7 +311,7 @@
 	<div class="mt-6">
 		<div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div class="flex items-center gap-3">
-				<h2 class="text-sm font-semibold tracking-wide text-base-content/50 uppercase">
+				<h2 class="text-sm font-semibold text-base-content/60">
 					{m.music_discography()}
 				</h2>
 			</div>
@@ -319,18 +319,18 @@
 				{#if discography.length > 5}
 					<div class="group relative w-full max-w-xs">
 						<Search
-							class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+							class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 						/>
 						<input
 							type="text"
-							class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+							class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 							placeholder={m.music_filterDiscography()}
 							bind:value={filter}
 							aria-label={m.music_filterDiscography()}
 						/>
 						{#if filter}
 							<button
-								class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+								class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 								onclick={() => (filter = '')}
 								aria-label={m.action_clear()}
 							>
@@ -342,7 +342,7 @@
 				{#if isAdminUser && !nothingToAdd}
 					<button
 						class="btn btn-circle btn-sm {selectMode
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'border border-base-300 btn-ghost'}"
 						onclick={toggleSelectMode}
 						title={selectMode ? m.discover_exitSelectMode() : m.discover_selectMode()}
@@ -359,18 +359,18 @@
 		</div>
 
 		{#if discography.length === 0}
-			<p class="text-sm text-base-content/55">{m.music_noResults()}</p>
+			<p class="text-sm text-base-content/60">{m.music_noResults()}</p>
 		{:else if filteredDiscography.length === 0}
-			<p class="text-sm text-base-content/55">{m.music_noResults()}</p>
+			<p class="text-sm text-base-content/60">{m.music_noResults()}</p>
 		{:else}
 			{#each sections as section (section.key)}
 				{const collapsible = $derived(section.key === 'other' && sections.length > 1)}
 				{const open = $derived(section.key !== 'other' || showOther)}
 				<section class="mb-6">
-					<h3 class="mb-2 text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+					<h3 class="mb-2 text-xs font-semibold text-base-content/60">
 						{#if collapsible}
 							<button
-								class="flex cursor-pointer items-center gap-1 uppercase hover:text-base-content"
+								class="flex cursor-pointer items-center gap-1 hover:text-base-content"
 								onclick={() => (otherOpen = !otherOpen)}
 								aria-expanded={open}
 							>
@@ -382,7 +382,7 @@
 						{/if}
 					</h3>
 					{#if open}
-						<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+						<div class="grid grid-cols-3 gap-2 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 							{#each section.groups as group (rowKey(group))}
 								{const item = $derived(rowItem(group))}
 								<MusicRowCard

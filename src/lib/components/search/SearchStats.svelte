@@ -216,7 +216,7 @@
 								<div
 									class="flex justify-between {meta.filterBreakdown.afterCategory <
 									meta.filterBreakdown.afterSeasonEpisode
-										? 'text-error/70'
+										? 'text-error'
 										: ''}"
 								>
 									<span>&#9500; {m.search_afterCategory()}</span>
@@ -225,7 +225,7 @@
 								<div
 									class="flex justify-between {meta.filterBreakdown.afterNonVideo <
 									meta.filterBreakdown.afterCategory
-										? 'text-error/70'
+										? 'text-error'
 										: ''}"
 								>
 									<span>&#9500; {m.search_afterNonVideo()}</span>
@@ -234,7 +234,7 @@
 								<div
 									class="flex justify-between {meta.filterBreakdown.afterIdTitle <
 									meta.filterBreakdown.afterNonVideo
-										? 'text-error/70'
+										? 'text-error'
 										: ''}"
 								>
 									<span>&#9492; {m.search_afterIdTitle()}</span>
@@ -262,7 +262,7 @@
 						{#if Object.keys(rejectionBreakdown).length}
 							<div class="ml-6 space-y-0.5">
 								{#each Object.entries(rejectionBreakdown) as [reason, count] (reason)}
-									<div class="flex justify-between text-xs text-warning/70">
+									<div class="flex justify-between text-xs text-warning">
 										<span class="truncate">{reason}</span>
 										<span class="font-mono">{count}</span>
 									</div>
@@ -370,7 +370,7 @@
 		<div class="mt-2 rounded-lg bg-base-300 p-3">
 			<div class="mb-2 flex gap-2">
 				<button
-					class="btn btn-xs {selectedDebugRelease === null ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-xs {selectedDebugRelease === null ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => onSelectDebugRelease(null)}
 				>
 					{m.search_debugAllReleases({ count: releases.length })}

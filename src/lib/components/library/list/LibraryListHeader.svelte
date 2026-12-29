@@ -78,14 +78,10 @@
 	<div class="flex h-16 items-center gap-2 px-4 sm:gap-3">
 		<!-- Left: Title -->
 		<div class="flex min-w-0 items-center gap-2 sm:gap-3">
-			<h1
-				class="min-w-0 truncate bg-linear-to-r from-primary to-secondary bg-clip-text text-xl font-bold text-transparent sm:text-2xl"
-			>
-				{title}
-			</h1>
+			<h1 class="min-w-0 truncate text-xl font-bold sm:text-2xl">{title}</h1>
 			<span class="badge shrink-0 badge-ghost badge-sm sm:badge-lg">{total}</span>
 			{#if total !== totalUnfiltered}
-				<span class="hidden text-sm text-base-content/50 sm:inline">
+				<span class="hidden text-sm text-base-content/60 sm:inline">
 					{ofTotalLabel}
 				</span>
 			{/if}
@@ -96,17 +92,17 @@
 		<div class="hidden flex-1 items-center justify-center gap-2 md:flex">
 			<div class="group relative w-full max-w-lg">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+					class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 				<input
 					type="text"
 					placeholder={searchPlaceholder}
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					bind:value={searchQuery}
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+						class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 						onclick={() => (searchQuery = '')}
 						aria-label={clearSearchLabel}
 					>
@@ -115,7 +111,7 @@
 				{/if}
 			</div>
 			{#if searchQuery && searchMatches !== null && searchSource !== null && searchMatches !== searchSource}
-				<span class="shrink-0 text-xs text-base-content/50">
+				<span class="shrink-0 text-xs text-base-content/60">
 					{searchMatches}/{searchSource}
 				</span>
 			{/if}
@@ -144,7 +140,7 @@
 
 			<!-- Options Drawer Button -->
 			<button
-				class="btn gap-1.5 btn-sm {activeFilterCount > 0 ? 'btn-primary' : 'btn-ghost'}"
+				class="btn gap-1.5 btn-sm {activeFilterCount > 0 ? 'btn-selected' : 'btn-ghost'}"
 				onclick={onOpenFilters}
 				aria-label={filterLabel}
 			>
@@ -167,17 +163,17 @@
 	<MobileSearchPanel search={mobileSearch}>
 		<div class="group relative w-full">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"
 				placeholder={searchPlaceholder}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={searchQuery}
 			/>
 			{#if searchQuery}
 				<button
-					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 					onclick={() => (searchQuery = '')}
 					aria-label={clearSearchLabel}
 				>
@@ -186,7 +182,7 @@
 			{/if}
 		</div>
 		{#if searchQuery && searchMatches !== null && searchSource !== null && searchMatches !== searchSource}
-			<span class="shrink-0 text-xs text-base-content/50">
+			<span class="shrink-0 text-xs text-base-content/60">
 				{searchMatches}/{searchSource}
 			</span>
 		{/if}

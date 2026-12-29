@@ -38,7 +38,7 @@
 
 <button
 	bind:this={toggle}
-	class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm {mode ? 'btn-primary' : ''}"
+	class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm {mode ? 'btn-selected' : ''}"
 	aria-label={!mode
 		? m.library_selectToggle_start()
 		: !allSelected
