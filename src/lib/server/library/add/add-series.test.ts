@@ -416,7 +416,8 @@ describe('addSeriesToLibrary', () => {
 				);
 			});
 			/** Adds the show with files numbered as in these seasons of TMDB episode ids. */
-			const addWithFiles = (...seasonsOfFiles: number[][]) =>
+			const addWithFiles = (...seasonsOfFiles: number[][]) => addWith(seasonsOfFiles, () => true);
+			const addWith = (seasonsOfFiles: number[][], hasFile: (id: number) => boolean) =>
 				addSeriesToLibrary(
 					{ ...baseInput },
 					{
@@ -425,18 +426,27 @@ describe('addSeriesToLibrary', () => {
 							ids.map((id, index) => ({
 								seasonNumber: season + 1,
 								episodeNumber: index + 1,
-								airDate: airDates[id]
+								airDate: airDates[id],
+								hasFile: hasFile(id)
 							}))
 						)
 					}
 				);
+			const tmdbIdOf = (seasonNumber: number, episodeNumber: number) =>
+				testDb.db
+					.select()
+					.from(episodes)
+					.all()
+					.find((row) => row.seasonNumber === seasonNumber && row.episodeNumber === episodeNumber)
+					?.tmdbId;
 			const inTmdbOrder = {
 				ordering: 'tmdb',
 				group: null,
 				numbers: ['1x1', '1x2', '2x1', '2x2']
 			};
-			const warned = () =>
-				mockLogger.warn.mock.calls.some(([, text]) => String(text).includes('[SeriesAdd] TMDB'));
+			const warnings = () =>
+				mockLogger.warn.mock.calls.filter(([, text]) => String(text).includes('[SeriesAdd] TMDB'));
+			const warned = () => warnings().length > 0;
 
 			it('asks for no group when the listing of TMDB has their numbers', async () => {
 				offer([first, [second[0]], [second[1]]]);
@@ -448,7 +458,7 @@ describe('addSeriesToLibrary', () => {
 				expect(warned()).toBe(false);
 			});
 
-			it('takes the group when only that has their numbers', async () => {
+			it('takes the group when only that has their numbers, and names the files to check', async () => {
 				offer([[one[0]], [one[1], ...two]]);
 
 				await addWithFiles([101], [102, 201, 202]);
@@ -458,12 +468,46 @@ describe('addSeriesToLibrary', () => {
 					group: 'parts',
 					numbers: ['1x1', '2x1', '2x2', '2x3']
 				});
-				const row = testDb.db
-					.select()
-					.from(episodes)
-					.all()
-					.find((episode) => episode.seasonNumber === 2 && episode.episodeNumber === 1);
-				expect(row?.tmdbId).toBe(102);
+				expect(tmdbIdOf(2, 1)).toBe(102);
+				expect(warnings()).toEqual([
+					[
+						expect.objectContaining({
+							ordering: { source: 'tmdb_group', groupId: 'parts' },
+							files: ['S02E01', 'S02E02', 'S02E03']
+						}),
+						expect.any(String)
+					]
+				]);
+			});
+
+			it('warns when dates of other episodes at TMDB move a file it has right', async () => {
+				// TMDB dates 102 and 201 as the files date 201 and 202.
+				const wrongDates: Record<number, string> = { 102: airDates[201], 201: airDates[202] };
+				const [wrongOne, wrongTwo] = [one, two].map((list) =>
+					list.map((episode) => ({
+						...episode,
+						air_date: wrongDates[episode.id] ?? (episode.id === 202 ? null : episode.air_date)
+					}))
+				);
+				tmdbMock.tmdb.getSeason.mockImplementation(async (_id: number, season: number) => ({
+					episodes: season === 1 ? wrongOne : wrongTwo
+				}));
+				offer([[wrongOne[0]], [wrongOne[1], ...wrongTwo]]);
+
+				await addWithFiles([101], [201, 202]);
+
+				expect(tmdbIdOf(2, 1)).toBe(102);
+				expect(warnings()).toEqual([
+					[expect.objectContaining({ files: ['S02E01', 'S02E02'] }), expect.any(String)]
+				]);
+			});
+
+			it('does not warn about a group that gives no file another episode', async () => {
+				offer([[one[0]], [one[1], ...two]]);
+
+				await addWith([[101], [102, 201, 202]], (id) => id === 101);
+
+				expect(stored()).toMatchObject({ ordering: 'tmdb_group' });
 				expect(warned()).toBe(false);
 			});
 

@@ -23,6 +23,7 @@ import {
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
 import type { FileEpisode, ListedEpisode } from '#lib/server/metadata/file-numbering.js';
+import { formatEpisodePointerToken } from '#lib/server/downloads/episode-pointer.js';
 import { orderingToColumns, TMDB_ORDERING } from '#lib/server/metadata/ordering/types.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { NamingService, type MediaNamingInfo } from '#lib/server/library/naming/NamingService.js';
@@ -237,6 +238,15 @@ export async function addSeriesToLibrary(
 		logger.warn(
 			{ seriesId, tmdbId, reason: resolution.fallbackReason },
 			'[SeriesAdd] TMDB numbers this show differently from its files; files can be linked to other episodes'
+		);
+	}
+	if (resolution.kind === 'alternate-ordering' && resolution.movedFiles?.length) {
+		const files = resolution.movedFiles.map(({ seasonNumber, episodeNumber }) =>
+			formatEpisodePointerToken(seasonNumber, episodeNumber)
+		);
+		logger.warn(
+			{ seriesId, tmdbId, ordering: resolution.ordering, files },
+			'[SeriesAdd] TMDB numbers this show differently from its files; an episode group was taken by the air dates, so check that these files have the right episodes'
 		);
 	}
 	const orderingColumns = orderingToColumns(

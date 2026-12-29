@@ -41,6 +41,7 @@ import {
 	type SeriesExternalIds
 } from '#lib/server/metadata/ordering/types.js';
 import {
+	findMoved,
 	isMisnumbered,
 	isNumberedLikeFiles,
 	type FileEpisode,
@@ -92,6 +93,8 @@ export type EpisodePlanResolution =
 			plan: SeriesEpisodePlan;
 			/** TVmaze id found by lookup while resolving; callers persist it. */
 			tvmazeId?: number;
+			/** Files of the caller that get another episode than TMDB's own listing has for them. */
+			movedFiles?: FileEpisode[];
 	  }
 	| { kind: 'default-ordering'; fallbackReason?: GroupFallbackReason; tvmazeId?: number }
 	/** Stored ordering unusable for now under 'stored-only': caller must keep the current rows. */
@@ -344,7 +347,9 @@ export async function resolveEpisodeOrderingPlan(
 			if (files && !isNumberedLikeFiles(files.episodes, result.plan.episodes, listing)) {
 				return { kind: 'default-ordering', fallbackReason: 'group-not-as-files', tvmazeId };
 			}
-			return { kind: 'alternate-ordering', ordering, plan: result.plan, tvmazeId };
+			const withFile = files?.episodes.filter(({ hasFile }) => hasFile !== false);
+			const movedFiles = withFile && findMoved(withFile, result.plan.episodes, listing);
+			return { kind: 'alternate-ordering', ordering, plan: result.plan, tvmazeId, movedFiles };
 		}
 		const reason: GroupFallbackReason =
 			result.reason === 'group-empty' || result.reason === 'group-numbering-conflict'

@@ -16,6 +16,7 @@ export interface NumberedEpisode {
 }
 
 export interface FileEpisode extends NumberedEpisode {
+	/** Unset when the caller does not know. */
 	hasFile?: boolean;
 }
 
@@ -73,6 +74,18 @@ function fits(files: FileEpisode[], order: ListedEpisode[], listing: ListedEpiso
 	);
 }
 
+/** The files under whose number an order has another episode than TMDB's own listing. */
+export function findMoved(
+	files: FileEpisode[],
+	order: ListedEpisode[],
+	listing: ListedEpisode[]
+): FileEpisode[] {
+	const [listed, ordered] = [byNumber(listing), byNumber(order)];
+	return files.filter(
+		(file) => listed.get(keyOf(file))?.tmdbId !== ordered.get(keyOf(file))?.tmdbId
+	);
+}
+
 /**
  * Whether the dates say so for every number under which an order has another
  * episode than the listing: the file and that episode are of the same day, and
@@ -80,10 +93,8 @@ function fits(files: FileEpisode[], order: ListedEpisode[], listing: ListedEpiso
  * the same sequence, such as those of a season released at once.
  */
 function isEveryMoveDated(files: FileEpisode[], order: ListedEpisode[], listing: ListedEpisode[]) {
-	const [listed, ordered] = [byNumber(listing), byNumber(order)];
-	const moved = files.filter(
-		(file) => listed.get(keyOf(file))?.tmdbId !== ordered.get(keyOf(file))?.tmdbId
-	);
+	const ordered = byNumber(order);
+	const moved = findMoved(files, order, listing);
 	// A daily show has an episode on the day before and after as well, so another
 	// day only counts for a show of which TMDB has none of the days themselves.
 	const offsets = files.some(({ airDate }) => countOn(listing, airDate) > 0) ? [0] : [1, -1];
@@ -126,10 +137,8 @@ export function isNumberedLikeFiles(
 	order: ListedEpisode[],
 	listing: ListedEpisode[]
 ): boolean {
-	const [listed, ordered] = [byNumber(listing), byNumber(order)];
-	const keepsSpecials = files
-		.filter((file) => !isRegular(file) && file.hasFile)
-		.every((file) => listed.get(keyOf(file))?.tmdbId === ordered.get(keyOf(file))?.tmdbId);
+	const specials = files.filter((file) => !isRegular(file) && file.hasFile);
+	const keepsSpecials = findMoved(specials, order, listing).length === 0;
 	const regular = regularFiles(files);
 	return (
 		keepsSpecials &&
