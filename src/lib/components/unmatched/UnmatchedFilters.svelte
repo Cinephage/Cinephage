@@ -70,32 +70,32 @@
 	}
 </script>
 
-<div class="flex flex-col gap-4">
-	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+<div class="flex flex-col gap-3 xl:flex-row xl:items-center">
+	<div class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 		<!-- Filters -->
-		<div class="flex gap-2">
+		<div class="flex flex-wrap gap-2">
 			<button
-				class="btn btn-sm {filter === 'all' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn btn-sm {filter === 'all' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => setFilter('all')}
 			>
 				{m.unmatched_filters_all()}
 			</button>
 			<button
-				class="btn btn-sm {filter === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn btn-sm {filter === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => setFilter('movie')}
 			>
 				<Clapperboard class="h-4 w-4" />
 				{m.unmatched_filters_movies()}
 			</button>
 			<button
-				class="btn btn-sm {filter === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn btn-sm {filter === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => setFilter('tv')}
 			>
 				<Tv class="h-4 w-4" />
 				{m.unmatched_filters_tvShows()}
 			</button>
 			<button
-				class="btn btn-sm {filter === 'music' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn btn-sm {filter === 'music' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => setFilter('music')}
 			>
 				<Music class="h-4 w-4" />
@@ -107,14 +107,14 @@
 			<!-- View Mode + Selection Toggle -->
 			<div class="flex gap-1 rounded-lg bg-base-200 p-1">
 				<button
-					class="btn btn-sm {viewMode === 'list' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {viewMode === 'list' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => setViewMode('list')}
 					title={m.unmatched_filters_listView()}
 				>
 					<List class="h-4 w-4" />
 				</button>
 				<button
-					class="btn btn-sm {viewMode === 'folder' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {viewMode === 'folder' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => setViewMode('folder')}
 					title={m.unmatched_filters_folderView()}
 				>
@@ -123,7 +123,7 @@
 				{#if viewMode === 'list'}
 					<div class="mx-0.5 w-px self-stretch bg-base-content/10"></div>
 					<button
-						class="btn btn-sm {showCheckboxes ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-sm {showCheckboxes ? 'btn-selected' : 'btn-ghost'}"
 						onclick={toggleCheckboxes}
 						disabled={unmatchedFilesStore.files.length === 0}
 						title={m.unmatched_filters_selectFiles()}
@@ -140,9 +140,9 @@
 	</div>
 
 	<!-- Action buttons row -->
-	<div class="flex justify-end gap-2">
+	<div class="flex flex-wrap gap-2 sm:justify-end">
 		<button
-			class="btn btn-outline btn-sm"
+			class="btn btn-sm"
 			onclick={reprocessAll}
 			disabled={isProcessing || unmatchedFilesStore.pagination.total === 0}
 		>

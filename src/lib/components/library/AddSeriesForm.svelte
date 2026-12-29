@@ -111,7 +111,7 @@
 			/>
 		{:else}
 			<div class="flex h-24 w-16 items-center justify-center rounded-md bg-base-300">
-				<span class="text-xs text-base-content/30">{m.library_add_noImage()}</span>
+				<span class="text-xs text-base-content/60">{m.library_add_noImage()}</span>
 			</div>
 		{/if}
 		<div>

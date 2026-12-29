@@ -101,7 +101,7 @@
 		</div>
 	{:else}
 		<div class="flex justify-center py-6">
-			<span class="loading loading-spinner text-base-content/30"></span>
+			<span class="loading loading-spinner text-base-content/60"></span>
 		</div>
 	{/if}
 </SettingsSection>

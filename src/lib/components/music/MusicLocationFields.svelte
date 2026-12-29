@@ -96,7 +96,7 @@
 						class="tooltip tooltip-right before:z-10 before:max-w-48 after:z-10 sm:before:max-w-xs"
 						data-tip={m.music_location_folderHelp()}
 					>
-						<Info class="h-3 w-3 text-base-content/40" />
+						<Info class="h-3 w-3 text-base-content/60" />
 					</span>
 				</span>
 			</label>
@@ -131,7 +131,7 @@
 				</div>
 			{/if}
 			{#if selectedRoot && folderPath.trim()}
-				<p class="mt-1 font-mono text-xs break-all text-base-content/50">
+				<p class="mt-1 font-mono text-xs break-all text-base-content/60">
 					{selectedRoot.path}/{folderPath.trim()}
 				</p>
 			{/if}

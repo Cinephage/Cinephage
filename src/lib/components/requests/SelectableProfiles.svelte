@@ -19,7 +19,7 @@
 </script>
 
 {#if profiles.length === 0}
-	<p class="text-sm text-base-content/50">{m.requestsSettings_noProfiles()}</p>
+	<p class="text-sm text-base-content/60">{m.requestsSettings_noProfiles()}</p>
 {:else}
 	<div class="grid gap-2 sm:grid-cols-2">
 		{#each profiles as profile (profile.id)}
@@ -41,7 +41,7 @@
 						{/if}
 					</span>
 					{#if profile.description}
-						<span class="mt-0.5 block text-xs text-base-content/50">
+						<span class="mt-0.5 block text-xs text-base-content/60">
 							{profile.description}
 						</span>
 					{/if}

@@ -68,19 +68,19 @@
 				return {
 					icon: Ban,
 					label: m.requests_status_declined(),
-					cls: 'bg-base-content/5 text-base-content/50 border-base-content/15'
+					cls: 'bg-base-content/5 text-base-content/60 border-base-content/15'
 				};
 			case 'expired':
 				return {
 					icon: TimerOff,
 					label: m.requests_status_expired(),
-					cls: 'bg-base-content/5 text-base-content/50 border-base-content/15'
+					cls: 'bg-base-content/5 text-base-content/60 border-base-content/15'
 				};
 			case 'cancelled':
 				return {
 					icon: Ban,
 					label: m.requests_status_cancelled(),
-					cls: 'bg-base-content/5 text-base-content/50 border-base-content/15'
+					cls: 'bg-base-content/5 text-base-content/60 border-base-content/15'
 				};
 			case 'fulfilled':
 				return {

@@ -1,10 +1,10 @@
 import { browser } from '$app/env';
-import type { Theme } from './themes';
+import { defaultTheme, type Theme } from './themes';
 
 const THEME_KEY = 'theme';
 
 class ThemeStore {
-	current = $state<Theme>('dark');
+	current = $state<Theme>('cinephage');
 
 	constructor() {
 		if (browser) {
@@ -17,12 +17,9 @@ class ThemeStore {
 			if (stored) {
 				this.current = stored;
 				this.apply(stored);
-			} else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-				this.current = 'dark';
-				this.apply('dark');
 			} else {
-				this.current = 'light';
-				this.apply('light');
+				this.current = defaultTheme(window.matchMedia('(prefers-color-scheme: dark)').matches);
+				this.apply(this.current);
 			}
 		}
 	}

@@ -18,12 +18,12 @@
 	<div class="flex items-center gap-2 border-b border-base-300 p-4">
 		<HardDrive class="h-4 w-4" />
 		<h3 class="font-semibold">{m.nav_rootFolders()}</h3>
-		<span class="ml-auto text-sm text-base-content/50">
+		<span class="ml-auto text-sm text-base-content/60">
 			{m.storage_totalCount({ count: rootFolders.length })}
 		</span>
 	</div>
 	{#if rootFolders.length === 0}
-		<div class="p-4 text-sm text-base-content/50">{m.storage_noRootFolders()}</div>
+		<div class="p-4 text-sm text-base-content/60">{m.storage_noRootFolders()}</div>
 	{:else}
 		<div class="divide-y divide-base-300">
 			{#each rootFolders as folder (folder.id)}
@@ -46,7 +46,7 @@
 									{getRootFolderScanLabel(folder)}
 								</span>
 							</div>
-							<div class="mt-0.5 truncate text-xs text-base-content/50">{folder.path}</div>
+							<div class="mt-0.5 truncate text-xs text-base-content/60">{folder.path}</div>
 						</div>
 						<div class="flex shrink-0 gap-1">
 							{#if onScanRootFolder}
@@ -76,7 +76,7 @@
 							{m.storage_used({ size: formatBytes(folder.usedBytes) })}
 						</span>
 						{#if folder.freeSpaceBytes !== null && folder.freeSpaceBytes !== undefined}
-							<span class="text-base-content/40">
+							<span class="text-base-content/60">
 								{m.storage_free({ size: formatBytes(folder.freeSpaceBytes) })}
 							</span>
 						{/if}

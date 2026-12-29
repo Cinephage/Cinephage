@@ -208,7 +208,7 @@
 											{/if}
 										</div>
 									{:else}
-										<span class="text-base-content/40">-</span>
+										<span class="text-base-content/60">-</span>
 									{/if}
 								</td>
 							</tr>

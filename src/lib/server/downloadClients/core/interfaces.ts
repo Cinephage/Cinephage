@@ -229,6 +229,9 @@ export interface IDownloadClient {
 	/** Set by torrent clients whose removeDownload() ignores deleteFiles. */
 	readonly keepsFilesOnRemoval?: boolean;
 
+	/** Set by clients without categories: none can be asked of them. */
+	readonly hasNoCategories?: boolean;
+
 	/**
 	 * Extend the file selection of an existing torrent without clearing files
 	 * that are already wanted. Used when a later episode is grabbed from the

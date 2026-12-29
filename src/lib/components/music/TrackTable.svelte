@@ -43,7 +43,7 @@
 			{#each tracks as track (track.id)}
 				{const availability = $derived(trackAvailability(track))}
 				<tr class="border-base-content/5 hover:bg-base-200/40">
-					<td class="text-right font-mono text-xs text-base-content/40">
+					<td class="text-right font-mono text-xs text-base-content/60">
 						{#if track.trackNumber === null}
 							–
 						{:else if (track.discNumber ?? 1) > 1}
@@ -55,7 +55,7 @@
 					<td class="max-w-0">
 						<p class="truncate font-medium" title={track.title}>{track.title}</p>
 						{#if track.artistCredit && track.artistCredit !== track.artistName}
-							<p class="truncate text-xs text-base-content/45">{track.artistCredit}</p>
+							<p class="truncate text-xs text-base-content/60">{track.artistCredit}</p>
 						{/if}
 					</td>
 					{#if showArtist}
@@ -69,7 +69,7 @@
 						</td>
 					{/if}
 					{#if showAlbum}
-						<td class="hidden max-w-0 truncate text-base-content/55 md:table-cell">
+						<td class="hidden max-w-0 truncate text-base-content/60 md:table-cell">
 							{#if linkAlbums}
 								<a href={resolvePath(`/library/music/${track.albumId}`)} class="hover:text-primary">
 									{track.albumTitle}
@@ -79,7 +79,7 @@
 							{/if}
 						</td>
 					{/if}
-					<td class="text-right font-mono text-xs text-base-content/55 tabular-nums">
+					<td class="text-right font-mono text-xs text-base-content/60 tabular-nums">
 						{clock(track.duration)}
 					</td>
 					<td>
@@ -93,7 +93,7 @@
 							</span>
 						{:else}
 							<span
-								class="badge gap-1 border-none bg-base-content/10 badge-sm text-base-content/50"
+								class="badge gap-1 border-none bg-base-content/10 badge-sm text-base-content/60"
 							>
 								<CircleDashed class="h-3 w-3" />{m.common_missing()}
 							</span>
@@ -107,7 +107,7 @@
 	{#if tracks.length === 0}
 		<div class="flex flex-col items-center gap-2 px-6 py-12 text-center">
 			<EighthNotes class="h-8 w-8 text-base-content/20" />
-			<p class="text-sm text-base-content/55">{m.music_noSongs()}</p>
+			<p class="text-sm text-base-content/60">{m.music_noSongs()}</p>
 		</div>
 	{/if}
 </div>
