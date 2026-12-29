@@ -118,11 +118,11 @@ import { ImportWorker, workerManager } from '#lib/server/workers/index.js';
 import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/index.js';
 import { notifyMovieDownload, notifySeriesDownload } from '#lib/server/arr/notifications.js';
 import { publishImport } from '#lib/server/notifications/core/app-events.js';
-import { getOrAssignArrId } from '#lib/server/arr/ArrIdMappingService.js';
 import { getSidecarSettings } from '#lib/server/library/sidecar/sidecarSettings.js';
 import {
 	buildMovieNfo,
@@ -2362,6 +2362,7 @@ export class ImportService extends EventEmitter {
 			releaseGroup: fileData.releaseGroup,
 			quality: fileData.quality,
 			transferMode: transferResult.mode,
+			importedFiles: result.importedFiles,
 			statusReason
 		});
 
@@ -2406,7 +2407,19 @@ export class ImportService extends EventEmitter {
 		// Tell any arr-compat clients (Pulsarr, Notifiarr, ...) that registered
 		// a webhook - never let a slow/unreachable third-party endpoint delay
 		// the import response.
-		notifyMovieDownload({ title: movie.title, tmdbId: movie.tmdbId }, wasUpgrade).catch((err) => {
+		notifyMovieDownload(
+			{ title: movie.title, tmdbId: movie.tmdbId, folderPath: dirname(destPath) },
+			{
+				fileId,
+				relativePath,
+				path: destPath,
+				quality:
+					[fileData.quality?.resolution, fileData.quality?.source].filter(Boolean).join(' ') ||
+					'Unknown',
+				size: transferResult.sizeBytes ?? 0
+			},
+			wasUpgrade
+		).catch((err) => {
 			logger.warn(
 				{ movieId: movie.id, err: err instanceof Error ? err.message : String(err) },
 				'Failed to notify arr-compat webhooks'
@@ -2593,7 +2606,7 @@ export class ImportService extends EventEmitter {
 
 	/**
 	 * Look for another release after a proven mislabel, through the same gates
-	 * and limits as after a download that the client failed.
+	 * as after a download that the client failed, at most once a day.
 	 */
 	private async planRetry(
 		queueItem: typeof downloadQueue.$inferSelect,
@@ -2604,7 +2617,9 @@ export class ImportService extends EventEmitter {
 		try {
 			const plan = await downloadMonitor.planResearchAfterMislabel(
 				{
+					id: queueItem.id,
 					title: queueItem.title,
+					protocol: queueItem.protocol,
 					movieId: queueItem.movieId,
 					seriesId: queueItem.seriesId,
 					episodeIds: queueItem.episodeIds?.length
@@ -3482,6 +3497,7 @@ export class ImportService extends EventEmitter {
 				releaseGroup: representativeImport?.releaseGroup,
 				quality: representativeImport?.quality,
 				transferMode: representativeImport?.transferMode,
+				importedFiles: result.importedFiles,
 				// The note about a partial import is not part of the notification: it
 				// names a folder on the server.
 				statusReason: this.joinReasons(statusReason, partialImportMessage)
@@ -4059,9 +4075,8 @@ export class ImportService extends EventEmitter {
 		);
 
 		// See the movie import path above for why this exists.
-		const episodeFileArrId = await getOrAssignArrId('episodeFile', fileId);
 		notifySeriesDownload(
-			{ title: seriesData.title, tvdbId: seriesData.tvdbId },
+			{ title: seriesData.title, tvdbId: seriesData.tvdbId, path: seriesFolder },
 			matchingEpisodes.map((ep) => ({
 				episodeNumber: ep.episodeNumber,
 				seasonNumber: ep.seasonNumber,
@@ -4070,8 +4085,9 @@ export class ImportService extends EventEmitter {
 				airDate: ep.airDate
 			})),
 			{
-				id: episodeFileArrId,
+				fileId,
 				relativePath,
+				path: destPath,
 				quality:
 					[fileData.quality?.resolution, fileData.quality?.source].filter(Boolean).join(' ') ||
 					'Unknown',
@@ -5168,6 +5184,13 @@ export class ImportService extends EventEmitter {
 				);
 			}
 
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { movieId }
+			});
+
 			// Delete database record
 			await db.delete(movieFiles).where(eq(movieFiles.id, fileId));
 
@@ -5276,6 +5299,13 @@ export class ImportService extends EventEmitter {
 					'Failed to delete/recycle .nfo sidecar (non-fatal)'
 				);
 			}
+
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: fullPath,
+				rootFolderPath: rootFolder.path,
+				recycleEnabled: !!recycleEnabled,
+				owner: { episodeIds: fileRecord.episodeIds ?? [] }
+			});
 
 			// Delete database record
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, fileId));
@@ -5438,6 +5468,7 @@ export class ImportService extends EventEmitter {
 			releaseGroup?: string;
 			quality?: typeof downloadQueue.$inferSelect.quality;
 			transferMode?: TransferMode;
+			importedFiles?: ImportResult[];
 		} = {}
 	): Promise<void> {
 		// Get download client name
@@ -5481,6 +5512,10 @@ export class ImportService extends EventEmitter {
 			movieFileId: extras.movieFileId,
 			episodeFileIds: extras.episodeFileIds,
 			transferMode: extras.transferMode,
+			importedFiles: extras.importedFiles?.flatMap(
+				({ sourcePath, destPath, fileId, episodeIds }) =>
+					destPath && fileId ? [{ sourcePath, destPath, fileId, episodeIds }] : []
+			),
 			grabbedAt: queueItem.addedAt,
 			completedAt: queueItem.completedAt,
 			releaseGroup: extras.releaseGroup ?? queueItem.releaseGroup,

@@ -63,6 +63,7 @@ export class MusicGrabService {
 		album: { id: string; mediaItemId: string },
 		chosen: MusicReleaseCandidate,
 		isAutomatic: boolean,
+		isUpgrade: boolean,
 		grabReason: GrabReason
 	): Promise<MusicGrabResult> {
 		const result = await new DebridHandler().handle(
@@ -77,7 +78,7 @@ export class MusicGrabService {
 					indexerName: chosen.indexerName ?? undefined,
 					size: chosen.size ?? undefined
 				},
-				options: { isAutomatic, grabReason }
+				options: { isAutomatic, isUpgrade, grabReason }
 			},
 			{ mediaItemId: album.mediaItemId, quality: this.qualityFromCandidate(chosen) ?? {} }
 		);
@@ -105,7 +106,7 @@ export class MusicGrabService {
 	}
 
 	/** A queue row already in flight for this album, if any. */
-	private activeQueueForMediaItem(mediaItemId: string): string | null {
+	activeQueueForMediaItem(mediaItemId: string): string | null {
 		const row = db
 			.select({ id: downloadQueue.id })
 			.from(downloadQueue)
@@ -308,7 +309,7 @@ export class MusicGrabService {
 		const requested = options.acquisitionProtocol ?? (options.isAutomatic ? 'default' : 'torrent');
 		const via = requested === 'default' ? getDefaultAcquisitionProtocol() : requested;
 		if (protocol === 'torrent' && via === 'debrid') {
-			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic), grabReason);
+			return this.grabViaDebrid(album, chosen, Boolean(options.isAutomatic), isUpgrade, grabReason);
 		}
 		const clientResult = await getDownloadClientManager().getClientForProtocol(protocol);
 		if (!clientResult) {

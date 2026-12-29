@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('#lib/server/install-count/InstallCountService.js', () => mocks);
 
-const { PUT } = await import('./+server.js');
+const { GET, PUT } = await import('./+server.js');
 
 const status: InstallCountStatus = {
 	enabled: false,
@@ -86,6 +86,16 @@ describe('install count API', () => {
 		expect((await answer({ id: 'u', role: 'user' })).status).toBe(403);
 		expect(mocks.setInstallCountEnabled).not.toHaveBeenCalled();
 		expect(mocks.setInstallCountOmitted).not.toHaveBeenCalled();
+	});
+
+	it('shows the report to an administrator only', async () => {
+		const read = (user: unknown) => GET({ locals: { user, session: user ? {} : null } } as never);
+		expect((await read(null)).status).toBe(401);
+		expect((await read({ id: 'u', role: 'user' })).status).toBe(403);
+		expect(mocks.getInstallCountStatus).not.toHaveBeenCalled();
+
+		const response = await read({ id: 'a', role: 'admin' });
+		expect(await response.json()).toEqual({ success: true, status });
 	});
 
 	it('saves the answer of an administrator and returns the fresh status', async () => {

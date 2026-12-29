@@ -13,6 +13,7 @@ import {
 	removeEmptyDirectories,
 	fileExists,
 	deletePhysicalFile,
+	isRootFolderAvailable,
 	applyFileMode,
 	resolvePermissionMode,
 	transferFileWithMode,
@@ -191,6 +192,20 @@ describe('moveFile safety guards', () => {
 			const s = await stat(dest);
 			expect(s.size).toBe(17);
 		});
+	});
+});
+
+describe('isRootFolderAvailable', () => {
+	it('tells a folder with content from an empty mount point and a missing one', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'cinephage-root-available-'));
+		try {
+			expect(await isRootFolderAvailable(root)).toBe(false);
+			await mkdir(join(root, 'Movie (2020)'));
+			expect(await isRootFolderAvailable(root)).toBe(true);
+			expect(await isRootFolderAvailable(join(root, 'missing'))).toBe(false);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
 	});
 });
 

@@ -141,7 +141,9 @@ async function collectPlayback(omitted: Set<TelemetryOmittableField>): Promise<{
 	}
 	return {
 		playback: {
-			transcode_acceleration: settings.transcodeAcceleration,
+			// The counter does not know Quick Sync, which works on top of VA-API.
+			transcode_acceleration:
+				settings.transcodeAcceleration === 'qsv' ? 'vaapi' : settings.transcodeAcceleration,
 			hardware_decode: settings.transcodeHardwareDecode,
 			hardware_tonemap: settings.transcodeHardwareTonemap,
 			adaptive_bitrate: settings.adaptiveBitrate

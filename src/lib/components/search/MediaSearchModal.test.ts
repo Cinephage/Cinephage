@@ -171,4 +171,84 @@ describe('MediaSearchModal', () => {
 			})
 		);
 	});
+
+	/** Blocks the only search result from the dialog and returns what was posted. */
+	async function blockTheOnlyRelease(media: {
+		movieId?: string;
+		seriesId?: string;
+		season?: number;
+		episode?: number;
+	}) {
+		searchReleasesMock.mockResolvedValue({
+			releases: [
+				{
+					guid: 'release-1',
+					title: 'Example.Title.2020.1080p.WEB-DL-GROUP',
+					infoHash: 'abc123',
+					size: 2_000_000_000,
+					publishDate: new Date().toISOString(),
+					indexerId: 'indexer-1',
+					indexerName: 'Test Indexer',
+					protocol: 'torrent'
+				}
+			],
+			meta: { totalResults: 1, searchTimeMs: 1 }
+		});
+		const fallback = globalThis.fetch;
+		const posted = vi.fn();
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string, init?: RequestInit) => {
+				if (url.includes('/api/settings/blocklist')) {
+					posted(JSON.parse(init!.body as string));
+					return new Response(JSON.stringify({ success: true, id: 'entry-1' }), { status: 200 });
+				}
+				return fallback(url, init);
+			})
+		);
+
+		render(MediaSearchModal, { props: { open: true, ...media, onClose: vi.fn() } });
+
+		// Each result row renders its block button twice (narrow and wide layout).
+		await waitFor(() => expect(screen.getAllByTitle('Block').length).toBeGreaterThan(0));
+		await fireEvent.click(screen.getAllByTitle('Block')[0]);
+		// The confirm button is the one that carries the word as its text.
+		await fireEvent.click(screen.getByText('Block', { selector: 'button' }));
+
+		await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+		return posted.mock.calls[0][0];
+	}
+
+	const blockRequest = {
+		title: 'Example.Title.2020.1080p.WEB-DL-GROUP',
+		infoHash: 'abc123',
+		indexerId: 'indexer-1',
+		size: 2_000_000_000,
+		protocol: 'torrent',
+		reason: 'manual',
+		expiresInHours: 24
+	};
+
+	it('blocks a release for the film that was searched', async () => {
+		getMovieMock.mockResolvedValue({
+			success: true,
+			movie: {
+				title: 'Example Title',
+				tmdbId: 456,
+				imdbId: null,
+				year: 2020,
+				scoringProfileId: null
+			}
+		});
+
+		const body = await blockTheOnlyRelease({ movieId: 'movie-1' });
+
+		expect(body).toStrictEqual({ ...blockRequest, movieId: 'movie-1' });
+	});
+
+	it('blocks a release for the series when one episode was searched', async () => {
+		const body = await blockTheOnlyRelease({ seriesId: SERIES_ID, season: 1, episode: 2 });
+
+		expect(body).toStrictEqual({ ...blockRequest, seriesId: SERIES_ID });
+	});
 });
