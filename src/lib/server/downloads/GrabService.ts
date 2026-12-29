@@ -31,6 +31,10 @@ import { getDefaultAcquisitionProtocol } from '#lib/server/settings/acquisition.
 import { createChildLogger, getRequestId } from '#lib/logging/index.js';
 import { grabRejectionLogLevel } from './grab-rejection-log-level.js';
 import { resolveInfoHash } from '#lib/server/downloadClients/utils/hashUtils.js';
+import {
+	findUnmonitoredEpisodes,
+	keepsUnmonitoredFiles
+} from '#lib/server/downloadClients/import/unmonitored-episodes.js';
 import { normalizeIdentityTitle } from '#lib/server/releases/release-identity.js';
 import type { TargetIdentityInfo } from '#lib/server/filters/stages/grab/types.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
@@ -656,19 +660,40 @@ class GrabServiceImpl {
 	}
 
 	private async decide(request: GrabRequest, resolved: ResolvedContext) {
+		const existingFiles = await this.getExistingFiles(request);
 		const ctx: GrabDecisionContext = {
 			release: request.release,
 			target: request.target,
-			existingFiles: await this.getExistingFiles(request),
+			existingFiles,
 			profile: resolved.profile,
 			options: request.options,
 			desiredQualities: resolved.desiredQualities,
 			maxResolution: resolved.maxResolution,
 			requestMaxResolution: resolved.requestMaxResolution,
 			targetInfo: resolved.targetInfo,
+			keptEpisodeIds: await this.getKeptEpisodeIds(request, existingFiles),
 			computed: {}
 		};
 		return grabDecisionPipeline.evaluate(ctx);
+	}
+
+	/**
+	 * The import of an automatic pack leaves the files of unmonitored episodes
+	 * alone, so they are no gain. Counted as one, they would have the same pack
+	 * downloaded again and again: their files never get better. A streaming
+	 * placeholder is replaced by any real file.
+	 */
+	private async getKeptEpisodeIds(
+		{ target, options }: GrabRequest,
+		existingFiles: ExistingFile[]
+	): Promise<ReadonlySet<string> | undefined> {
+		if (!('episodeIds' in target) || !keepsUnmonitoredFiles(options)) return undefined;
+		const withFile = new Set(
+			existingFiles
+				.filter((file) => !file.isPlaceholder && !file.relativePath.toLowerCase().endsWith('.strm'))
+				.flatMap((file) => file.episodeIds ?? [])
+		);
+		return findUnmonitoredEpisodes(target.episodeIds.filter((id) => withFile.has(id)));
 	}
 
 	private async getExistingFiles(request: GrabRequest): Promise<ExistingFile[]> {
