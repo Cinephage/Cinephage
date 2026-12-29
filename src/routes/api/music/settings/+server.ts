@@ -5,6 +5,10 @@ import { parseBody } from '#lib/server/api/validate.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import {
+	setSkipsSongsAlreadyInLibrary,
+	skipsSongsAlreadyInLibrary
+} from '#lib/server/music/song-in-library.js';
+import {
 	refusesOtherArtistImports,
 	setRefusesOtherArtistImports
 } from '#lib/server/music/tagged-other-artist.js';
@@ -12,16 +16,23 @@ import {
 const patchSchema = z
 	.object({
 		defaultProfileId: z.string().min(1).optional(),
-		refuseOtherArtistImports: z.boolean().optional()
+		refuseOtherArtistImports: z.boolean().optional(),
+		skipSongsAlreadyInLibrary: z.boolean().optional()
 	})
 	.refine(
-		(body) => body.defaultProfileId !== undefined || body.refuseOtherArtistImports !== undefined,
-		{ message: 'defaultProfileId or refuseOtherArtistImports is required' }
+		(body) =>
+			body.defaultProfileId !== undefined ||
+			body.refuseOtherArtistImports !== undefined ||
+			body.skipSongsAlreadyInLibrary !== undefined,
+		{
+			message: 'defaultProfileId, refuseOtherArtistImports or skipSongsAlreadyInLibrary is required'
+		}
 	);
 
 /**
  * GET /api/music/settings - which music profile unassigned items inherit, and
- * whether downloads tagged as another artist are refused.
+ * whether downloads tagged as another artist are refused, and whether automatic
+ * downloads leave out songs the library already has.
  */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
@@ -37,14 +48,16 @@ export const GET: RequestHandler = async (event) => {
 		success: true,
 		defaultProfileId: musicProfileService.getDefaultId(),
 		effectiveProfile: { id: effective.id, name: effective.name },
-		refuseOtherArtistImports: refusesOtherArtistImports()
+		refuseOtherArtistImports: refusesOtherArtistImports(),
+		skipSongsAlreadyInLibrary: skipsSongsAlreadyInLibrary()
 	});
 };
 
 /**
  * PATCH /api/music/settings - set the default music profile, and/or whether the
  * import of a finished download is refused when its files are tagged as another
- * artist and name other songs.
+ * artist and name other songs, and/or whether the import of an automatic
+ * download leaves out songs the library already has.
  */
 export const PATCH: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
@@ -59,13 +72,21 @@ export const PATCH: RequestHandler = async (event) => {
 			{ status: 400 }
 		);
 	}
-	const { defaultProfileId, refuseOtherArtistImports } = input;
+	const { defaultProfileId, refuseOtherArtistImports, skipSongsAlreadyInLibrary } = input;
 	if (defaultProfileId !== undefined && !musicProfileService.setDefault(defaultProfileId)) {
 		return Response.json({ error: 'Profile not found' }, { status: 404 });
 	}
 	if (refuseOtherArtistImports !== undefined) {
 		setRefusesOtherArtistImports(refuseOtherArtistImports);
 	}
+	if (skipSongsAlreadyInLibrary !== undefined) {
+		setSkipsSongsAlreadyInLibrary(skipSongsAlreadyInLibrary);
+	}
 
-	return Response.json({ success: true, defaultProfileId, refuseOtherArtistImports });
+	return Response.json({
+		success: true,
+		defaultProfileId,
+		refuseOtherArtistImports,
+		skipSongsAlreadyInLibrary
+	});
 };

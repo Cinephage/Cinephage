@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, writeFile, rm, access, stat, truncate } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm, access, stat, truncate, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -1029,7 +1029,10 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 		 * download dedup-skips against E01-E02, the queue item used to close
 		 * as cleanly imported, and the search re-grabbed the pack forever.
 		 */
-		async function seedCourPackScenario(targetedEpisodeNumbers: number[]) {
+		async function seedCourPackScenario(
+			targetedEpisodeNumbers: number[],
+			ownedEpisodeNumbers: number[] = [1, 2]
+		) {
 			const seriesId = randomUUID();
 			await testDb.db.insert(series).values({
 				id: seriesId,
@@ -1061,7 +1064,7 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 			// Library already holds E01 and E02 from this exact pack, as rows
 			// and as files: the guard only skips for a file that is really there.
 			await mkdir(join(tvRootDir, 'Solo Leveling (2024)', 'Season 01'), { recursive: true });
-			for (const episodeNumber of [1, 2]) {
+			for (const episodeNumber of ownedEpisodeNumbers) {
 				const ep = insertedEpisodes[episodeNumber - 1]!;
 				const relativePath = `Season 01/Solo Leveling (2024) - S01E${String(episodeNumber).padStart(2, '0')} - Episode ${episodeNumber}.mkv`;
 				await testDb.db.insert(episodeFiles).values({
@@ -1172,16 +1175,212 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 		});
 
 		it('does not blocklist when the pack delivers at least one targeted episode', async () => {
-			const { seriesId, insertedQueueItem } = await seedCourPackScenario([1, 3]);
+			// E01 is missing and in the pack; E02 is in the library already.
+			const { seriesId, insertedQueueItem } = await seedCourPackScenario([1, 3], [2]);
 
 			const result = await runImportSeries(insertedQueueItem);
 
 			expect(result.success).toBe(true);
+			expect(result.importedFiles.map((file) => file.transferMode).sort()).toEqual([
+				'hardlink',
+				'skip-duplicate'
+			]);
 			const entries = await testDb.db
 				.select()
 				.from(blocklist)
 				.where(eq(blocklist.seriesId, seriesId));
 			expect(entries).toHaveLength(0);
+		});
+
+		/**
+		 * The upgrade search takes a pack for every aired episode of the season,
+		 * so the episodes whose file it cannot improve are requested as well.
+		 */
+		describe('a pack taken for the whole season', () => {
+			const WHOLE_SEASON = [1, 2, 3, 4];
+
+			async function blocklistEntries(seriesId: string) {
+				return testDb.db.select().from(blocklist).where(eq(blocklist.seriesId, seriesId));
+			}
+
+			it('blocklists it when the library already had every file it holds', async () => {
+				const { seriesId, insertedQueueItem, targetedEpisodeIds } =
+					await seedCourPackScenario(WHOLE_SEASON);
+
+				const result = await runImportSeries(insertedQueueItem);
+
+				expect(result.success).toBe(true);
+				expect(result.importedFiles.every((f) => f.transferMode === 'skip-duplicate')).toBe(true);
+				const entries = await blocklistEntries(seriesId);
+				expect(entries).toHaveLength(1);
+				expect(entries[0].reason).toBe('bad_release');
+				expect(entries[0].episodeIds).toEqual(targetedEpisodeIds);
+				expect(entries[0].expiresAt).not.toBeNull();
+				expect(entries[0].message).toContain('had nothing new for the 4 requested episodes');
+				expect(entries[0].message).toContain('2 file(s) mapped to episodes already in the library');
+			});
+
+			it('does not blocklist it when it brings one episode the library lacked', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON, [2]);
+
+				const result = await runImportSeries(insertedQueueItem);
+
+				expect(result.success).toBe(true);
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+			});
+
+			it('does not blocklist it when it brings an episode that was not asked for', async () => {
+				// An episode without an air date is not among the aired ones. E02 is left out here.
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario([1, 3, 4], [1]);
+
+				const result = await runImportSeries(insertedQueueItem);
+
+				expect(result.importedFiles.map((f) => f.transferMode).sort()).toEqual([
+					'hardlink',
+					'skip-duplicate'
+				]);
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+			});
+
+			it.each([{ requested: [3] }, { requested: WHOLE_SEASON }])(
+				'does not blocklist it when a copy gives an episode its first file, for $requested',
+				async ({ requested }) => {
+					const { seriesId, insertedEpisodes, insertedQueueItem } =
+						await seedCourPackScenario(requested);
+					// The library has this very file, as E02 alone.
+					await rename(
+						join(downloadDir, 'Solo.Leveling.S01E02.1080p.BluRay.x265.DarQ-HONE.mkv'),
+						join(downloadDir, 'Solo.Leveling.S01E02E03.1080p.BluRay.x265.DarQ-HONE.mkv')
+					);
+
+					const result = await runImportSeries(insertedQueueItem);
+
+					expect(result.importedFiles.map((f) => f.transferMode)).toEqual([
+						'skip-duplicate',
+						'skip-duplicate'
+					]);
+					const third = testDb.db
+						.select()
+						.from(episodes)
+						.where(eq(episodes.id, insertedEpisodes[2]!.id))
+						.get();
+					expect(third?.hasFile).toBe(true);
+					expect(await blocklistEntries(seriesId)).toHaveLength(0);
+				}
+			);
+
+			it('does not blocklist it for files an earlier try of the same download imported', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON);
+				// The download was grabbed before the library got the two files.
+				const grabbed = { ...insertedQueueItem, addedAt: '2020-01-01T00:00:00.000Z' };
+
+				const result = await runImportSeries(grabbed);
+
+				expect(result.importedFiles.every((f) => f.transferMode === 'skip-duplicate')).toBe(true);
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+			});
+
+			it('does not blocklist it when a file in the library has no date', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON);
+				await testDb.db
+					.update(episodeFiles)
+					.set({ dateAdded: null })
+					.where(eq(episodeFiles.seriesId, seriesId));
+
+				await runImportSeries(insertedQueueItem);
+
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+			});
+
+			it('blocklists it when it holds a second file for an episode the library had', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON);
+				// Skipping the first copy of E01 writes today's date onto its row.
+				const second = join(
+					downloadDir,
+					'Solo.Leveling.S01E01.PROPER.1080p.BluRay.x265.DarQ-HONE.mkv'
+				);
+				await writeFile(second, Buffer.alloc(1, 1));
+				await truncate(second, 61 * 1024 * 1024);
+
+				const result = await runImportSeries(insertedQueueItem);
+
+				expect(result.importedFiles.map((f) => f.transferMode)).toEqual([
+					'skip-duplicate',
+					'skip-duplicate',
+					'skip-duplicate'
+				]);
+				expect(await blocklistEntries(seriesId)).toHaveLength(1);
+			});
+
+			it('blocklists it when the files are dated at the very moment of the grab', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON);
+				await testDb.db
+					.update(episodeFiles)
+					.set({ dateAdded: insertedQueueItem.addedAt })
+					.where(eq(episodeFiles.seriesId, seriesId));
+
+				await runImportSeries(insertedQueueItem);
+
+				expect(await blocklistEntries(seriesId)).toHaveLength(1);
+			});
+
+			it('does not blocklist it when the download has no date', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON);
+
+				await runImportSeries({ ...insertedQueueItem, addedAt: null });
+
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+			});
+
+			it('does not blocklist it when it replaces the file of one episode', async () => {
+				const { seriesId, insertedEpisodes, insertedQueueItem } =
+					await seedCourPackScenario(WHOLE_SEASON);
+				// E01 of the library is another release, so the pack's file is no copy
+				// of it. It lies where the import writes: its row gets the new file.
+				const seriesFolder = join(tvRootDir, 'Solo Leveling (2024)');
+				const destination =
+					'Season 01/Solo Leveling (2024) - S01E01 - Episode 1 [Bluray-1080p][DD+ 5.1][x265]-HONE.mkv';
+				const filesOfSeries = () =>
+					testDb.db.select().from(episodeFiles).where(eq(episodeFiles.seriesId, seriesId));
+				const old = (await filesOfSeries()).find((file) =>
+					file.episodeIds?.includes(insertedEpisodes[0]!.id)
+				)!;
+				await rename(join(seriesFolder, old.relativePath), join(seriesFolder, destination));
+				await truncate(join(seriesFolder, destination), 10 * 1024 * 1024);
+				await testDb.db
+					.update(episodeFiles)
+					.set({ relativePath: destination, infoHash: 'an-older-release', size: 10 * 1024 * 1024 })
+					.where(eq(episodeFiles.id, old.id));
+
+				const result = await runImportSeries(insertedQueueItem);
+
+				expect(result.importedFiles.map((f) => f.transferMode).sort()).toEqual([
+					'hardlink',
+					'skip-duplicate'
+				]);
+				const replaced = (await filesOfSeries()).find((file) => file.id === old.id);
+				expect(replaced?.size).toBe(60 * 1024 * 1024);
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+			});
+
+			it('does not blocklist it when the download names no episodes', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario([]);
+
+				const result = await runImportSeries(insertedQueueItem);
+
+				expect(result.importedFiles.every((f) => f.transferMode === 'skip-duplicate')).toBe(true);
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+			});
+
+			it('says nothing about a manual grab', async () => {
+				const { seriesId, insertedQueueItem } = await seedCourPackScenario(WHOLE_SEASON);
+				const historyId = await seedFailedHistory(insertedQueueItem);
+
+				await runImportSeries({ ...insertedQueueItem, isAutomatic: false });
+
+				expect(await blocklistEntries(seriesId)).toHaveLength(0);
+				expect((await historyRow(historyId)).statusReason).toBeNull();
+			});
 		});
 
 		it('does not auto-blocklist a manual grab, even on zero delivery', async () => {
@@ -1250,7 +1449,7 @@ describe('ImportService content-identity guard end-to-end (#598)', () => {
 		});
 
 		it('drops the failure reason when the converting import has no reason of its own', async () => {
-			const { insertedQueueItem } = await seedCourPackScenario([1, 3]);
+			const { insertedQueueItem } = await seedCourPackScenario([1, 3], [2]);
 			const historyId = await seedFailedHistory(insertedQueueItem);
 
 			await runImportSeries(insertedQueueItem);
