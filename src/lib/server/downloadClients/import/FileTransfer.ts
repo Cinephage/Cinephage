@@ -340,12 +340,40 @@ async function entryOf(path: string): Promise<string> {
 }
 
 /**
+ * Whether two paths lead to one file that has a single name on its disk. No
+ * path shows this for a disk that is mounted twice, or for the short name that
+ * Windows gives a file. A file with several hard links does not count: there
+ * the destination can be another link, which may be replaced.
+ */
+async function isOnlyNameOfSource(source: string, dest: string): Promise<boolean> {
+	try {
+		const [a, b] = await Promise.all([
+			stat(source, { bigint: true }),
+			lstat(dest, { bigint: true })
+		]);
+		return (
+			b.isFile() &&
+			b.nlink === 1n &&
+			b.ino !== 0n &&
+			a.dev === b.dev &&
+			a.ino === b.ino &&
+			a.size === b.size &&
+			a.mtimeNs === b.mtimeNs
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Whether removing the destination removes the source: both name one entry,
  * as written or through a linked folder, the source is a link to the
- * destination, or the two are spellings of one name on a case-insensitive
- * disk. A hard link of the source is another file.
+ * destination, the two are spellings of one name on a case-insensitive disk,
+ * or both lead to a file that has no other name. A hard link of the source is
+ * another file.
  */
 async function isSameFile(source: string, dest: string): Promise<boolean> {
+	if (await isOnlyNameOfSource(source, dest)) return true;
 	try {
 		const [from, to] = [await entryOf(source), await entryOf(dest)];
 		if (from === to || (await isOtherSpelling(from, to))) return true;
@@ -429,6 +457,18 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
 		// the source, and neither removing it nor copying it onto itself keeps the data.
 		if (await isOtherSpelling(resolvedSource, resolvedDest)) {
 			await rename(source, dest);
+			return {
+				success: true,
+				sourcePath: source,
+				destPath: dest,
+				mode: 'move',
+				sizeBytes
+			};
+		}
+
+		// The same for a file that has both paths through a second mount or a linked
+		// folder. It is where it should be.
+		if (await isOnlyNameOfSource(resolvedSource, resolvedDest)) {
 			return {
 				success: true,
 				sourcePath: source,

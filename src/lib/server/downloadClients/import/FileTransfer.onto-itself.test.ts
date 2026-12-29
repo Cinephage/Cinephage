@@ -5,7 +5,7 @@
  * destination when the source is gone.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	link,
 	lstat,
@@ -17,6 +17,7 @@ import {
 	symlink,
 	writeFile
 } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
@@ -26,6 +27,17 @@ import {
 	transferFileWithMode,
 	type TransferOptions
 } from './FileTransfer.js';
+
+/** A linked folder that hides where it leads, as a second mount of a disk does. */
+const secondMount = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock('fs/promises', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('fs/promises')>();
+	return {
+		...actual,
+		realpath: async (path: string) =>
+			secondMount.path && path.startsWith(secondMount.path) ? path : actual.realpath(path)
+	};
+});
 
 const CONTENT = 'the only copy';
 const NAME = 'Example Film (2020).mkv';
@@ -66,6 +78,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	secondMount.path = null;
 	await rm(work, { recursive: true, force: true });
 });
 
@@ -150,6 +163,52 @@ describe('a file that is transferred onto itself', () => {
 			await expectUntouched();
 		}
 	);
+
+	describe.each([
+		{ side: 'source', paths: (mounted: string) => [mounted, file] },
+		{ side: 'destination', paths: (mounted: string) => [file, mounted] }
+	])('with the $side on a second mount of the disk', ({ paths }) => {
+		let from: string;
+		let to: string;
+
+		beforeEach(async () => {
+			secondMount.path = join(work, 'mounted');
+			await symlink(library, secondMount.path);
+			[from, to] = paths(join(secondMount.path, NAME));
+		});
+
+		it.each(MODES)('is refused: $name', async ({ options }) => {
+			const result = await transferFileWithMode(from, to, options);
+
+			expectRefused(result);
+			await expectUntouched();
+		});
+
+		it('stays where it is when it is moved', async () => {
+			const result = await transferFileWithMode(from, to, { importMode: ImportMode.Move });
+
+			expect(result).toMatchObject({ success: true, mode: 'move' });
+			await expectUntouched();
+		});
+	});
+
+	it('is refused under the short name that Windows gives it', async ({ skip }) => {
+		if (process.platform !== 'win32') skip('Only Windows has short names');
+		const command = `for %I in ("${file}") do @echo %~snxI`;
+		const shortName = spawnSync('cmd.exe', ['/d', '/c', command], {
+			encoding: 'utf8',
+			windowsVerbatimArguments: true
+		}).stdout.trim();
+		if (shortName === NAME) skip('This disk has no short names');
+
+		const result = await transferFileWithMode(file, join(library, shortName), {
+			importMode: ImportMode.Auto,
+			canMoveFiles: true
+		});
+
+		expectRefused(result);
+		await expectUntouched();
+	});
 
 	it.each(MODES)('is refused when the source is a link to it: $name', async ({ options }) => {
 		const downloads = join(work, 'downloads');
