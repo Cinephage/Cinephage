@@ -80,9 +80,10 @@ async function grabFirstRow(track: { trackId?: string; trackTitle?: string }) {
 
 /**
  * The album page keeps one dialog for the album and its songs. The search of
- * `first` answers after the dialog was closed and opened for `second`.
+ * `first` answers after the dialog was closed and opened for `second`, and
+ * before the search of `second` does.
  */
-async function grabFromLateList(
+async function grabAfterLateList(
 	first: { trackId?: string; trackTitle?: string },
 	second: { trackId?: string; trackTitle?: string }
 ) {
@@ -95,7 +96,11 @@ async function grabFromLateList(
 	await rerender({ open: false });
 	await rerender({ open: true, trackId: undefined, trackTitle: undefined, ...second });
 	await waitFor(() => expect(pending).toHaveLength(2));
-	pending[0](answer(candidate()));
+	pending[0](answer(candidate({ guid: 'guid-late', title: 'A late answer' })));
+	// Long enough for the dialog to read the answer
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(screen.queryAllByText('A late answer')).toEqual([]);
+	pending[1](answer(candidate()));
 	await screen.findAllByText(TITLE);
 	return (await clickGrab(container)).body;
 }
@@ -119,17 +124,17 @@ describe('MusicSearchModal', () => {
 
 	const song = { trackId: 'track-2', trackTitle: 'Paper Boats' };
 
-	it('names no track for a row of the album list that answers in the dialog of a song', async () => {
-		expect(await grabFromLateList({}, song)).toEqual({
+	it('leaves the album list that answers in the dialog of a song out', async () => {
+		expect(await grabAfterLateList({}, song)).toEqual({
 			releaseGuid: 'guid-1',
+			trackId: 'track-2',
 			acquisitionProtocol: 'torrent'
 		});
 	});
 
-	it('names the song for a row of its list that answers in the dialog of the album', async () => {
-		expect(await grabFromLateList(song, {})).toEqual({
+	it('leaves the list of a song that answers in the dialog of the album out', async () => {
+		expect(await grabAfterLateList(song, {})).toEqual({
 			releaseGuid: 'guid-1',
-			trackId: 'track-2',
 			acquisitionProtocol: 'torrent'
 		});
 	});

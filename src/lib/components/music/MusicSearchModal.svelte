@@ -110,6 +110,8 @@
 
 	$effect(() => {
 		if (!open) {
+			latestSearch++;
+			searching = false;
 			releases = [];
 			meta = null;
 			searchError = null;
@@ -169,10 +171,13 @@
 		};
 	}
 
-	/** The track whose list `releases` is; an earlier search can answer after the dialog moved on. */
+	/** The track whose list `releases` is; the dialog can move on before the next list is there. */
 	let listTrackId: string | undefined;
+	/** The dialog shows the answer of this search only, not of one before it. */
+	let latestSearch = 0;
 
 	async function performSearch() {
+		const search = ++latestSearch;
 		const searchedTrackId = trackId;
 		searching = true;
 		searchError = null;
@@ -186,6 +191,7 @@
 				body: JSON.stringify({ soulseek: true })
 			});
 			const body = await response.json().catch(() => ({}));
+			if (search !== latestSearch) return;
 			if (!response.ok) {
 				searchError = body.details ?? body.error ?? m.music_searchFailed();
 				releases = [];
@@ -196,11 +202,12 @@
 			meta = (body.meta as SearchMeta) ?? null;
 			listTrackId = searchedTrackId;
 		} catch (err) {
+			if (search !== latestSearch) return;
 			searchError = err instanceof Error ? err.message : m.music_searchFailed();
 			releases = [];
 			meta = null;
 		} finally {
-			searching = false;
+			if (search === latestSearch) searching = false;
 		}
 	}
 

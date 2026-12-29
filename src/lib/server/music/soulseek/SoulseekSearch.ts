@@ -419,6 +419,9 @@ export class SoulseekSearchService {
 		for (const [guid, entry] of this.requests) {
 			if (entry.at < cutoff) this.requests.delete(guid);
 		}
+		for (const [id, entry] of this.cached) {
+			if (entry.at < cutoff) this.cached.delete(id);
+		}
 	}
 
 	/**
@@ -471,6 +474,7 @@ export class SoulseekSearchService {
 		);
 		const result = this.buildCandidates(albumId, row, albumTracks, responses, quality);
 
+		this.pruneRequests();
 		this.cached.set(albumId, { at: Date.now(), result });
 		return result;
 	}
@@ -686,6 +690,7 @@ export class SoulseekSearchService {
 			'[Soulseek] track candidates'
 		);
 		const result = { candidates, requests };
+		this.pruneRequests();
 		this.cached.set(trackId, { at: Date.now(), result });
 		return result;
 	}
