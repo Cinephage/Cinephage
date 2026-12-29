@@ -10,6 +10,7 @@
  */
 
 import { foldedTitleWords } from '#lib/utils/title-words.js';
+import { normalizeMusicName } from './audio-folder.js';
 
 export interface TrackRef {
 	id: string;
@@ -81,6 +82,65 @@ export function coreTitle(text: string): string {
 		.replace(DECORATIONS, ' ')
 		.replace(/\s+/g, ' ')
 		.trim();
+}
+
+const BRACKETED = /\([^)]*\)|\[[^\]]*\]/g;
+const FEATURED = /\b(?:feat|ft|featuring)\b.*/;
+const REMASTER = /\b(?:(?:19|20)\d{2} )?remaster(?:ed)?(?: (?:19|20)\d{2})?\b/g;
+/** What can be a note beside the title: a bracket, or the end after a dash. */
+const NOTE = /\([^)]*\)|\[[^\]]*\]|\s[-\u2010-\u2015]\s[^-\u2010-\u2015([]*$/g;
+/** The "pt" of "Pt. 1" and "Pt. II". */
+const SHORT_PART = /\bpt(s?) ?(?=\d|[ivx]+\b)/g;
+
+/** A title down to its letters and digits. */
+const letters = (text: string) => normalizeMusicName(text).replaceAll(' ', '');
+
+/** The same without guests and edition wording. */
+function bareTitle(text: string): string {
+	return normalizeMusicName(text)
+		.replace(FEATURED, '')
+		.replace(REMASTER, '')
+		.replace(DECORATIONS, '')
+		.replaceAll(' ', '');
+}
+
+/**
+ * The words of a title in their order, in brackets or not, without a remaster
+ * note. Every other note stays: it can name another recording.
+ */
+function titleWords(text: string): string {
+	const song = text.replace(NOTE, (note) =>
+		normalizeMusicName(note).replace(REMASTER, '') === '' ? ' ' : note
+	);
+	return normalizeMusicName(song).replace(SHORT_PART, 'part$1 ');
+}
+
+/**
+ * Whether two titles say that they are different songs. A file is deleted or
+ * kept on the answer, so it has to hold for titles in any script and for two
+ * parts told apart in brackets, which `coreTitle` drops. A bracket that only
+ * one of them has says nothing: it can be the edition. Nor does a blank title.
+ */
+export function isAnotherSong(a: string, b: string): boolean {
+	// One tagger writes "(Part 1)" and the next ", Part 1".
+	if (letters(a) === letters(b)) return false;
+	// And the next one ", Pt. 1 (2015 Remaster)".
+	const words = titleWords(a);
+	if (words && words === titleWords(b)) return false;
+
+	const [first, second] = [a, b].map((title) => {
+		const outside = title.replace(BRACKETED, ' ');
+		const note = (title.match(BRACKETED) ?? []).map(bareTitle).join('');
+		// A song can be called "Anniversary", or have its whole title in brackets.
+		return { name: bareTitle(outside) || letters(outside) || note, note };
+	});
+	const differ = (left: string, right: string) => left !== '' && right !== '' && left !== right;
+	return differ(first.name, second.name) || differ(first.note, second.note);
+}
+
+/** Whether a title tag names no song: it is blank, or a ripper had no title to write. */
+export function isPlaceholderTitle(tag: string | null): boolean {
+	return /^(?:(?:(?:audio ?)?track|unknown) ?\d*)?$/.test(normalizeMusicName(tag));
 }
 
 /**

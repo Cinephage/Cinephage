@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.js';
-import { blocklist } from '#lib/server/db/schema.js';
-import { eq, or, and, gt, isNull, lte, inArray, notInArray, count } from 'drizzle-orm';
+import { blocklist, indexers } from '#lib/server/db/schema.js';
+import { eq, ne, or, and, gt, isNull, lte, inArray, notInArray, count } from 'drizzle-orm';
 
 export type BlocklistReason =
 	| 'download_failed'
@@ -183,32 +183,44 @@ class BlocklistService {
 				or(eq(blocklist.indexerId, release.indexerId), isNull(blocklist.indexerId))!
 			);
 
-		db.delete(blocklist)
-			.where(and(...dedupConditions))
-			.run();
+		// Queue and history rows keep the id of an indexer after it is deleted
+		const indexer = release.indexerId
+			? db
+					.select({ id: indexers.id })
+					.from(indexers)
+					.where(eq(indexers.id, release.indexerId))
+					.get()
+			: undefined;
 
-		const [entry] = db
-			.insert(blocklist)
-			.values({
-				title: release.title,
-				infoHash: release.infoHash ?? null,
-				indexerId: release.indexerId ?? null,
-				movieId: options.movieId ?? null,
-				seriesId: options.seriesId ?? null,
-				albumId: options.albumId ?? null,
-				episodeIds: options.episodeIds ?? null,
-				reason: options.reason,
-				message: options.message ?? null,
-				sourceTitle: release.title,
-				quality: release.quality ?? null,
-				size: release.size ?? null,
-				protocol: release.protocol ?? null,
-				expiresAt
-			})
-			.returning()
-			.all();
+		// Both writes or neither: a failure must not lose the earlier entry or leave it beside the new one
+		return db.transaction((tx) => {
+			const [entry] = tx
+				.insert(blocklist)
+				.values({
+					title: release.title,
+					infoHash: release.infoHash ?? null,
+					indexerId: indexer?.id ?? null,
+					movieId: options.movieId ?? null,
+					seriesId: options.seriesId ?? null,
+					albumId: options.albumId ?? null,
+					episodeIds: options.episodeIds ?? null,
+					reason: options.reason,
+					message: options.message ?? null,
+					sourceTitle: release.title,
+					quality: release.quality ?? null,
+					size: release.size ?? null,
+					protocol: release.protocol ?? null,
+					expiresAt
+				})
+				.returning()
+				.all();
 
-		return entry.id;
+			tx.delete(blocklist)
+				.where(and(...dedupConditions, ne(blocklist.id, entry.id)))
+				.run();
+
+			return entry.id;
+		});
 	}
 
 	async removeFromBlocklist(id: string): Promise<void> {
