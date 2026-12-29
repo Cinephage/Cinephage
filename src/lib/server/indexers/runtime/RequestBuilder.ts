@@ -14,6 +14,7 @@ import {
 	categoryMatchesSearchType,
 	getCategoriesForSearchType,
 	isMovieSearch,
+	isMusicSearch,
 	isTvSearch
 } from '../types';
 import { TemplateEngine } from '../engine/TemplateEngine';
@@ -374,13 +375,13 @@ export class RequestBuilder {
 	 *
 	 * A server may keep releases in categories outside the standard list (e.g.
 	 * 2145) and does not return them for the parent ID. Only a search for the
-	 * whole type is extended, recognised by the parent ID (2000, 5000) among the
-	 * requested categories; a narrower request stays as narrow as it is. Only
-	 * movie and TV searches are extended.
+	 * whole type is extended, recognised by the parent ID (2000, 3000, 5000)
+	 * among the requested categories; a narrower request stays as narrow as it is.
+	 * Book searches are left alone: the definition maps no book categories.
 	 */
 	private getServerCategoriesFor(criteria: SearchCriteria): string[] {
 		const { searchType, categories } = criteria;
-		if (!isMovieSearch(criteria) && !isTvSearch(criteria)) return [];
+		if (!isMovieSearch(criteria) && !isTvSearch(criteria) && !isMusicSearch(criteria)) return [];
 
 		const [parentId] = getCategoriesForSearchType(searchType);
 		const requested: number[] | undefined = categories;

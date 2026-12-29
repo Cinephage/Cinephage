@@ -1,11 +1,9 @@
+import { titleWords } from '#lib/utils/title-words.js';
 import type { DownloadQueueRecord, DownloadHistoryRecord } from './types.js';
 
 export function normalizeReleaseKey(value: string | null | undefined): string {
 	if (!value) return '';
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '')
-		.trim();
+	return titleWords(value).join('');
 }
 
 export function toEpisodeIdList(value: unknown): string[] {

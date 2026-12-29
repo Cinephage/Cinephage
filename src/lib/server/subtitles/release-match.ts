@@ -9,6 +9,7 @@
  * release group and cut.
  */
 
+import { titleWords } from '#lib/utils/title-words.js';
 import { extractSource } from '#lib/server/indexers/parser/patterns/source.js';
 import { extractReleaseGroup } from '#lib/server/indexers/parser/patterns/releaseGroup.js';
 
@@ -99,7 +100,7 @@ export function videoReleaseFacts(file: {
 
 function sameGroup(a?: string, b?: string): boolean | undefined {
 	if (!a || !b) return undefined;
-	const norm = (g: string) => g.toLowerCase().replace(/[^a-z0-9]/g, '');
+	const norm = (g: string) => titleWords(g).join('');
 	return norm(a) === norm(b);
 }
 

@@ -15,5 +15,5 @@ export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 
-	return Response.json(await buildDownloadClients());
+	return Response.json(await buildDownloadClients('Sonarr'));
 };

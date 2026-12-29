@@ -848,7 +848,9 @@ export class UnifiedIndexer implements IIndexer {
 			return;
 		}
 
-		if (!forceFreshLogin && this.isLoggedIn && Object.keys(this.cookies).length > 0) {
+		// No cookie is needed here: a login that only checks an API key leaves none,
+		// and repeating it before every search spends the site's request limit.
+		if (!forceFreshLogin && this.isLoggedIn) {
 			return;
 		}
 

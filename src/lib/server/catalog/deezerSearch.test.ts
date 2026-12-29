@@ -153,6 +153,8 @@ describe('deezer music search', () => {
 		expect(titleRelevance('Channel Orange', 'blonde')).toBe(0);
 		expect(titleRelevance('Blonde', 'blonde frank ocean')).toBeGreaterThan(0);
 		expect(titleRelevance('Beyoncé', 'BEYONCE')).toBe(100);
+		expect(titleRelevance('Тихий Берег', 'тихий берег')).toBe(100);
+		expect(titleRelevance('Дальний Свет', 'тихий берег')).toBe(0);
 	});
 
 	it('caps how many rows each kind contributes', () => {
@@ -212,5 +214,18 @@ describe('deezer music search', () => {
 		const rows = await createDeezerSearch({ fetchImpl })('daft punk');
 		expect(rows.filter((row) => row.musicKind === 'album')).toHaveLength(1);
 		expect(rows.some((row) => row.musicKind === 'artist')).toBe(false);
+	});
+
+	it('keeps every artist, album and song named in another script', () => {
+		const artists = ['Тихий Берег', 'Дальний Свет', '静かな海'];
+		const rows = mergeMusicRows(
+			artists.map((name, id) => ({ id, name, nb_album: 2 })),
+			artists.map((name, id) => ({ id, title: '白い夜', artist: { name } })),
+			artists.map((title, id) => ({ id, title, artist: { name: '遠い光' } })),
+			'Тихий Берег'
+		);
+		const count = (kind: string) => rows.filter((row) => row.musicKind === kind).length;
+		// Two artists is all a search shows.
+		expect([count('artist'), count('album'), count('song')]).toEqual([2, 3, 3]);
 	});
 });
