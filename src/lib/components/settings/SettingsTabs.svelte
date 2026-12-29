@@ -21,7 +21,7 @@
 	let { tabs, active, onSelect, ariaLabel }: Props = $props();
 </script>
 
-<div class="mb-2 max-w-full overflow-x-auto">
+<div class="max-w-full overflow-x-auto">
 	<div
 		class="tabs-box tabs w-max max-w-full flex-nowrap bg-base-200 p-1"
 		role="tablist"
@@ -33,7 +33,7 @@
 					role="tab"
 					aria-selected={active === tab.id}
 					href={resolvePath(tab.href)}
-					class="tab gap-1.5 whitespace-nowrap {active === tab.id
+					class="tab shrink-0 flex-nowrap gap-1.5 whitespace-nowrap {active === tab.id
 						? 'tab-active font-semibold'
 						: 'text-base-content/70'}"
 				>
@@ -50,7 +50,7 @@
 					type="button"
 					role="tab"
 					aria-selected={active === tab.id}
-					class="tab gap-1.5 whitespace-nowrap {active === tab.id
+					class="tab shrink-0 flex-nowrap gap-1.5 whitespace-nowrap {active === tab.id
 						? 'tab-active font-semibold'
 						: 'text-base-content/70'}"
 					onclick={() => onSelect?.(tab.id)}

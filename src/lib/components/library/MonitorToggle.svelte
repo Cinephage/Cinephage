@@ -37,7 +37,7 @@
 	}
 
 	const colorClass = $derived(
-		monitored ? (partiallyMonitored ? 'text-warning' : 'text-success') : 'text-base-content/50'
+		monitored ? (partiallyMonitored ? 'text-warning' : 'text-success') : 'text-base-content/60'
 	);
 
 	const tooltip = $derived(

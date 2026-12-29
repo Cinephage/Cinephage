@@ -90,6 +90,8 @@
 	},
 	"dependencies": {
 		"@better-auth/api-key": "1.7.32",
+		"@fontsource-variable/sofia-sans": "^6.0.0",
+		"@fontsource-variable/sofia-sans-extra-condensed": "^6.0.0",
 		"@parcel/watcher": "^2.6.0",
 		"adm-zip": "^0.7.0",
 		"better-auth": "1.7.32",

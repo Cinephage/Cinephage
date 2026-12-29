@@ -138,9 +138,9 @@
 						<div class="flex min-w-0 items-start gap-3">
 							<div class="mt-0.5 h-4 w-4 flex-none">
 								{#if profile.isBuiltIn}
-									<Lock class="h-4 w-4 text-base-content/40" />
+									<Lock class="h-4 w-4 text-base-content/60" />
 								{:else}
-									<Settings class="h-4 w-4 text-base-content/40" />
+									<Settings class="h-4 w-4 text-base-content/60" />
 								{/if}
 							</div>
 							<div class="min-w-0">
@@ -194,7 +194,7 @@
 
 					<div class="grid grid-cols-2 gap-3 text-sm">
 						<div>
-							<div class="text-xs tracking-wide text-base-content/50 uppercase">
+							<div class="text-xs text-base-content/60">
 								{isMusic ? m.profiles_tiers() : m.common_movieSize()}
 							</div>
 							<div class="font-mono">
@@ -202,7 +202,7 @@
 							</div>
 						</div>
 						<div>
-							<div class="text-xs tracking-wide text-base-content/50 uppercase">
+							<div class="text-xs text-base-content/60">
 								{isMusic ? m.profiles_albumSize() : m.common_episodeSize()}
 							</div>
 							<div class="font-mono">
@@ -262,9 +262,9 @@
 						<td class="w-[40%]">
 							<div class="flex items-center gap-3">
 								{#if profile.isBuiltIn}
-									<Lock class="h-4 w-4 text-base-content/40" />
+									<Lock class="h-4 w-4 text-base-content/60" />
 								{:else}
-									<Settings class="h-4 w-4 text-base-content/40" />
+									<Settings class="h-4 w-4 text-base-content/60" />
 								{/if}
 								<div>
 									<div class="flex flex-wrap items-center gap-2">

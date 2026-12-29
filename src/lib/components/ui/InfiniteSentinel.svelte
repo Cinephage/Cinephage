@@ -21,7 +21,7 @@
 {#if hasMore}
 	<div bind:this={target} class="flex items-center justify-center py-8" aria-live="polite">
 		<span
-			class="loading loading-md loading-spinner text-base-content/40"
+			class="loading loading-md loading-spinner text-base-content/60"
 			aria-label={m.common_loadingMore()}
 		></span>
 	</div>

@@ -12,8 +12,6 @@
 
 <SettingsPage title={m.settings_ia_dataRetention()} subtitle={m.settings_ia_dataRetentionDesc()}>
 	<HistoryRetentionSettings />
-	<div class="grid items-start gap-6 lg:grid-cols-2">
-		<LogRetentionSettings />
-		<ActivityRetentionSettings />
-	</div>
+	<LogRetentionSettings />
+	<ActivityRetentionSettings />
 </SettingsPage>

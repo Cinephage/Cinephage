@@ -143,16 +143,16 @@
 	{/snippet}
 
 	{#if profiles.length === 0}
-		<div class="card bg-base-100 shadow-xl">
+		<div class="card bg-base-200">
 			<div class="card-body items-center text-center">
 				<Globe class="h-12 w-12 text-base-content/30" />
 				<p class="text-base-content/70">
 					{m.settings_languages_profiles_noProfiles()}
 				</p>
-				<p class="text-sm text-base-content/50">
+				<p class="text-sm text-base-content/60">
 					{m.settings_languages_profiles_noProfilesHint()}
 				</p>
-				<button class="btn mt-2 gap-2 btn-primary btn-sm" onclick={openAddModal}>
+				<button class="btn mt-2 gap-2 btn-sm" onclick={openAddModal}>
 					<Plus class="h-4 w-4" />
 					{m.settings_languages_createFirst()}
 				</button>
@@ -161,7 +161,7 @@
 	{:else}
 		<div class="grid gap-3 sm:gap-4">
 			{#each profiles as profile (profile.id)}
-				<div class="card bg-base-100 shadow-xl">
+				<div class="card bg-base-200">
 					<div class="card-body gap-3 p-4 sm:p-6">
 						<div class="flex items-start justify-between gap-3">
 							<div class="min-w-0 flex-1">

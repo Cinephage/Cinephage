@@ -75,7 +75,7 @@
 </script>
 
 <div class="form-control">
-	<span class="label text-sm font-bold tracking-wide text-base-content/70 uppercase">
+	<span class="label text-sm font-bold text-base-content/70">
 		<span>{facet.label}</span>
 		{#if selectedKeywords.length > 0}
 			<span class="badge badge-sm badge-primary">{selectedKeywords.length}</span>

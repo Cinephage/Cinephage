@@ -111,7 +111,7 @@
 	<td class="w-10">
 		{#if reorderMode}
 			<div class="flex justify-center">
-				<GripVertical class="h-4 w-4 cursor-grab text-base-content/50" />
+				<GripVertical class="h-4 w-4 cursor-grab text-base-content/60" />
 			</div>
 		{:else}
 			<input
