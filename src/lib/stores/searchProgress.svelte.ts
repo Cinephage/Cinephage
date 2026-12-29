@@ -55,8 +55,25 @@ export interface SearchResults {
 	seasonPacks?: unknown[];
 }
 
+export interface StartSearchOptions {
+	/**
+	 * Wait while the server is busy with another search for the same item (409)
+	 * and start afterwards, instead of failing.
+	 */
+	waitWhileBusy?: boolean;
+}
+
+/** How often a search that found the server busy asks again. */
+const BUSY_RETRY_MS = 3_000;
+/** Give up waiting for the other search after this long. */
+const BUSY_TIMEOUT_MS = 15 * 60_000;
+
 /**
  * Create a reactive search progress store
+ *
+ * The store shows one search at a time. A search started while another one runs
+ * waits in line; the line is kept here rather than on the server, because every
+ * waiting request would hold one of the few connections a browser opens per host.
  */
 export function createSearchProgress() {
 	let state = $state<SearchState>({
@@ -68,11 +85,53 @@ export function createSearchProgress() {
 
 	let results = $state<SearchResults | null>(null);
 	let eventSource = $state<EventSource | null>(null);
+	/** Settles when the last search in line is done. */
+	let line: Promise<unknown> = Promise.resolve();
 
 	/**
-	 * Start a search with SSE streaming
+	 * Start a search with SSE streaming, after the ones already in line
 	 */
-	async function startSearch(url: string, options?: RequestInit): Promise<SearchResults> {
+	function startSearch(
+		url: string,
+		options?: RequestInit,
+		{ waitWhileBusy = false }: StartSearchOptions = {}
+	): Promise<SearchResults> {
+		const search = line.then(() => runSearch(url, options, waitWhileBusy));
+		// The caller reads the results and resets the store when its search settles.
+		// The next one starts in a later task, so it does not lose its state to that.
+		line = search
+			.catch(() => undefined)
+			.then(() => new Promise((resolve) => setTimeout(resolve, 0)));
+		return search;
+	}
+
+	/** Send the request, asking again while another search holds the item. */
+	async function request(
+		url: string,
+		options: RequestInit | undefined,
+		waitWhileBusy: boolean
+	): Promise<Response> {
+		const giveUpAt = Date.now() + BUSY_TIMEOUT_MS;
+		while (true) {
+			const response = await fetch(url, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json'
+				},
+				...options
+			});
+			if (response.status !== 409 || !waitWhileBusy || Date.now() >= giveUpAt) return response;
+
+			state.message = 'Waiting for another search to finish...';
+			await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+		}
+	}
+
+	function runSearch(
+		url: string,
+		options: RequestInit | undefined,
+		waitWhileBusy: boolean
+	): Promise<SearchResults> {
 		return new Promise((resolve, reject) => {
 			// Reset state
 			state = {
@@ -90,13 +149,7 @@ export function createSearchProgress() {
 
 			// For POST requests with SSE response, we need to use fetch + ReadableStream
 			// instead of EventSource since EventSource only supports GET
-			fetch(url, {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
-				...options
-			})
+			request(url, options, waitWhileBusy)
 				.then(async (response) => {
 					if (!response.ok) {
 						const error = await response.json();
