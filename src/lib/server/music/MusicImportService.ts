@@ -14,6 +14,7 @@ import {
 	trackFiles,
 	tracks
 } from '#lib/server/db/schema.js';
+import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { mapClientPathToLocal } from '#lib/server/downloadClients/monitoring/PathMapping.js';
 import {
 	getUnsafeRecoveryRoots,
@@ -270,8 +271,7 @@ export class MusicImportService {
 	/**
 	 * A download that is one file can be reported as that file: SABnzbd does so,
 	 * and a torrent client for a single-file torrent. Only that file is read,
-	 * because the folder around it can hold other downloads. aria2 names the first
-	 * file of every torrent, so a file from it does not stand for the download.
+	 * because the folder around it can hold other downloads.
 	 */
 	private async importDownload(
 		albumId: string,
@@ -282,12 +282,18 @@ export class MusicImportService {
 		const isFile = (await fs.stat(source).catch(() => null))?.isFile();
 		const client = queueRow.downloadClientId
 			? db
-					.select({ implementation: downloadClients.implementation })
+					.select()
 					.from(downloadClients)
 					.where(eq(downloadClients.id, queueRow.downloadClientId))
 					.get()
 			: undefined;
-		if (!isFile || client?.implementation === 'aria2') {
+		// The stored path can be the first file of an aria2 torrent with more files.
+		// Importing that alone would pass for the whole album.
+		if (
+			!isFile ||
+			(client?.implementation === 'aria2' &&
+				!(await this.liesInDownloadFolder(queueRow, client, source)))
+		) {
 			return this.importFolder(albumId, source, options);
 		}
 		// The same files are left out as in a walk of a folder
@@ -302,6 +308,31 @@ export class MusicImportService {
 			onlyFilePath: source,
 			releaseNamed
 		});
+	}
+
+	/**
+	 * The one file of an aria2 torrent lies directly in the folder aria2 was to
+	 * download into: the client's download or category folder, or the one aria2
+	 * names for this download. A torrent with more files has a folder of its own.
+	 * That folder can have the name of the category, so aria2 is asked first.
+	 */
+	private async liesInDownloadFolder(
+		queueRow: typeof downloadQueue.$inferSelect,
+		client: typeof downloadClients.$inferSelect,
+		file: string
+	): Promise<boolean> {
+		const isParent = (folder: string) => path.relative(folder, path.dirname(file)) === '';
+		const instance = await getDownloadClientManager().getClientInstance(client.id);
+		const download = await instance
+			?.getDownload(queueRow.infoHash ?? queueRow.downloadId)
+			.catch(() => null);
+		if (download?.contentPath) {
+			const content = this.mapClientPath(download.contentPath, client);
+			// aria2 names a folder, and the file is one of those in it.
+			if (path.relative(content, file) !== '' && isSameOrDescendant(file, content)) return false;
+		}
+		if (getUnsafeRecoveryRoots(client).some(isParent)) return true;
+		return !!download?.savePath && isParent(this.mapClientPath(download.savePath, client));
 	}
 
 	/**

@@ -295,7 +295,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.success).toBe(true);
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles).toHaveLength(0);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
@@ -344,7 +344,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.failedFiles.map((file) => file.sourcePath).sort()).toEqual(leftBehind);
 
 		// These are not transfer failures: as before, the folder goes.
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
@@ -381,7 +381,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.success).toBe(true);
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles.map((file) => file.sourcePath)).toEqual([extra]);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
@@ -431,7 +431,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 
 		expect(result.importedFiles).toHaveLength(1);
 		expect(result.failedFiles).toHaveLength(1);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		const history = await historyFor(queueItem);
 		expect(history).toHaveLength(1);
@@ -468,7 +468,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 			'move',
 			'skip-duplicate'
 		]);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 	});
@@ -507,7 +507,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.success).toBe(true);
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles).toHaveLength(2);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 		const [history] = await historyFor(queueItem);
