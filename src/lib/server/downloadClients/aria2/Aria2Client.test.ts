@@ -352,6 +352,97 @@ describe('Aria2Client', () => {
 			expect(await contentPath(single)).toBe(path);
 		});
 
+		describe('on aria2 for Windows', () => {
+			// As the Windows build of aria2 1.37.0 sends it: the directory as it was
+			// given, with "\", the file paths with "/", and some characters of the
+			// name as %XX in the file paths only.
+			const multi = (name: string, dir: string, folder: string) =>
+				torrentEntry({
+					bittorrent: { info: { name }, mode: 'multi' },
+					dir,
+					files: [{ path: `${folder}/CD1/01 - One.flac` }, { path: `${folder}/02 - Two.flac` }]
+				});
+
+			it.each([
+				{
+					dir: 'Z:\\winrig\\dl',
+					sent: 'Z:/winrig/dl/Example Album',
+					is: 'Z:/winrig/dl/Example Album'
+				},
+				{ dir: 'C:\\music\\', sent: 'C:/music//Example Album', is: 'C:/music/Example Album' },
+				{ dir: 'C:/music/', sent: 'C:/music//Example Album', is: 'C:/music/Example Album' },
+				{
+					dir: '\\\\server\\share\\dl',
+					sent: '//server/share/dl/Example Album',
+					is: '//server/share/dl/Example Album'
+				},
+				{
+					dir: '\\\\server\\share\\dl\\',
+					sent: '//server/share/dl//Example Album',
+					is: '//server/share/dl/Example Album'
+				}
+			])('is the folder below $dir', async ({ dir, sent, is }) => {
+				expect(await contentPath(multi('Example Album', dir, sent))).toBe(is);
+			});
+
+			it('is the folder with ":" and "?" of the name written as %XX', async () => {
+				const name = 'Example Artist - What? Live: 2020';
+				const folder = 'C:/music/Example Artist - What%3F Live%3A 2020';
+
+				expect(await contentPath(multi(name, 'C:\\music', folder))).toBe(folder);
+			});
+
+			it('is the folder with the other characters aria2 escapes', async () => {
+				// util::escapePath in aria2's source: " * : < > ? \ | of the name.
+				const name = 'Example Show: "What?" <1*2> a\\b|c';
+				const folder = 'C:/music/Example Show%3A %22What%3F%22 %3C1%2A2%3E a%5Cb%7Cc';
+
+				expect(await contentPath(multi(name, 'C:\\music', folder))).toBe(folder);
+			});
+
+			it('is the file of a single-file torrent', async () => {
+				const path = 'C:/music/Example%3A Single%3F.flac';
+				const single = torrentEntry({
+					bittorrent: { info: { name: 'Example: Single?.flac' }, mode: 'single' },
+					dir: 'C:\\music',
+					files: [{ path }]
+				});
+
+				expect(await contentPath(single)).toBe(path);
+			});
+		});
+
+		it('is the folder of a name with ":" and "?" where aria2 writes them as they are', async () => {
+			const folder = '/downloads/Example Artist - What? Live: 2020';
+			const plain = torrentEntry({
+				bittorrent: { info: { name: 'Example Artist - What? Live: 2020' }, mode: 'multi' },
+				files: [{ path: `${folder}/01 - One.flac` }]
+			});
+
+			expect(await contentPath(plain)).toBe(folder);
+		});
+
+		it('keeps a backslash that is part of a folder name', async () => {
+			const folder = '/downloads/a\\b/Example Album';
+			const plain = torrentEntry({
+				bittorrent: { info: { name: 'Example Album' }, mode: 'multi' },
+				dir: '/downloads/a\\b',
+				files: [{ path: `${folder}/01 - One.flac` }]
+			});
+
+			expect(await contentPath(plain)).toBe(folder);
+		});
+
+		it('is the folder of a name with a percent sign of its own', async () => {
+			const folder = '/downloads/Example 100%3A Show';
+			const plain = torrentEntry({
+				bittorrent: { info: { name: 'Example 100%3A Show' }, mode: 'multi' },
+				files: [{ path: `${folder}/Example.S01E01.mkv` }]
+			});
+
+			expect(await contentPath(plain)).toBe(folder);
+		});
+
 		it('stays the first file when the files are not in the torrent folder', async () => {
 			const moved = torrentEntry({ files: [{ path: '/elsewhere/episode.mkv' }] });
 

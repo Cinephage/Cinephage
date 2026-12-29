@@ -413,6 +413,13 @@ describe('findTitleMoves', () => {
 	it('leaves a file whose name is that of another song', () => {
 		expect(moves([file('Glass Harbour', { fileName: '01 - Opening Bell.flac' })])).toEqual([]);
 		expect(moves([file('Glass Harbour', { fileName: 'track.flac' })])).toEqual([]);
+		// "Welcome" ends with the letters of "Come", but it is another song.
+		expect(
+			moves([file('Come', { fileName: '01 - Welcome.flac' })], albumOf('Opening', 'Paper', 'Come'))
+		).toEqual([]);
+		expect(
+			moves([file('Come', { fileName: '01 - Come.flac' })], albumOf('Opening', 'Paper', 'Come'))
+		).toHaveLength(1);
 		// The name says which recording it is, and the title does not.
 		expect(moves([file('Glass Harbour', { fileName: '01 - Glass Harbour (Demo).flac' })])).toEqual(
 			[]

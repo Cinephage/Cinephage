@@ -338,5 +338,11 @@ function isCalledLike(file: AudioFileRef, title: string, numbered: TrackRef | un
 	// its year and format.
 	return file.releaseNamed
 		? mentions(name, title) && !(numbered && mentions(name, numbered.title))
-		: letters(name).endsWith(letters(title));
+		: endsWithWords(name, title);
+}
+
+/** Whether a name ends with these words, however they are divided. "Welcome" does not end with "Come". */
+function endsWithWords(name: string, ending: string): boolean {
+	const words = normalizeMusicName(name).split(' ');
+	return words.some((_, start) => words.slice(start).join('') === letters(ending));
 }

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { LIBRARY_MOVIE } from './movies.js';
 import { BASE_URL, VIEWER_STATE } from './support.js';
 
@@ -7,8 +7,8 @@ test.use({ storageState: VIEWER_STATE });
 /** Length of fixtures/clip.webm. */
 const CLIP_SECONDS = 10;
 
-test('a movie found on disk plays and seeks in the browser', async ({ page, playwright }) => {
-	// The scan starts when the root folder is added and runs in the background.
+/** The file of the movie on disk. The scan starts when the root folder is added, in the background. */
+async function movieFile(page: Page): Promise<string> {
 	let fileId = '';
 	await expect(async () => {
 		const response = await page.request.get('/api/library/movies');
@@ -17,13 +17,21 @@ test('a movie found on disk plays and seeks in the browser', async ({ page, play
 		expect(movie?.files).toHaveLength(1);
 		fileId = movie.files[0].id;
 	}).toPass({ timeout: 20_000 });
+	return `/api/streaming/library/movie/${fileId}`;
+}
+
+test('a movie found on disk plays and seeks in the browser', async ({ page, browserName }) => {
+	test.skip(
+		browserName === 'webkit' && process.platform === 'win32',
+		'The WebKit build for Windows plays no media; the one for Linux does.'
+	);
+	const stream = await movieFile(page);
 
 	await page.goto('/library/movies');
 	await expect(page.getByText(LIBRARY_MOVIE.title).first()).toBeVisible();
 
 	// The web app has no movie player of its own, so the test adds a <video> to
 	// one of its pages: same cookies and same content security policy.
-	const stream = `/api/streaming/library/movie/${fileId}`;
 	await page.evaluate((src) => {
 		const video = document.createElement('video');
 		video.id = 'e2e-video';
@@ -44,6 +52,13 @@ test('a movie found on disk plays and seeks in the browser', async ({ page, play
 		(element as HTMLVideoElement).currentTime = 7;
 	});
 	await expect.poll(() => read('currentTime')).toBeGreaterThan(7.2);
+});
+
+test('a movie file is served in parts, and only to signed-in people', async ({
+	page,
+	playwright
+}) => {
+	const stream = await movieFile(page);
 
 	// Browsers seek in a large file by asking for a part of it.
 	const part = await page.request.get(stream, { headers: { Range: 'bytes=100-199' } });
