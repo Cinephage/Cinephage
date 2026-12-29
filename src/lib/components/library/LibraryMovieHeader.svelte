@@ -590,7 +590,7 @@
 												/>
 											{:else}
 												<div
-													class="flex h-full w-full items-center justify-center text-lg text-base-content/30"
+													class="flex h-full w-full items-center justify-center text-lg text-base-content/60"
 												>
 													{actor.name.charAt(0)}
 												</div>

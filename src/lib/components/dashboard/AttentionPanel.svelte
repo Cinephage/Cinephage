@@ -44,7 +44,7 @@
 
 {#snippet row(Icon: typeof CircleX, tone: string, label: string, count: number, detail: string)}
 	<Icon class="h-5 w-5 shrink-0 {tone}" />
-	<div class="min-w-0 flex-1">
+	<div class="min-w-0 grow basis-44">
 		<p class="font-medium">
 			{label}
 			<span class="ml-1 text-base-content/70 tabular-nums">{count}</span>
@@ -63,7 +63,7 @@
 	{:else}
 		<ul class="divide-y divide-base-content/10">
 			{#if stats.failedDownloads.count > 0}
-				<li class="flex items-center gap-3 py-2.5">
+				<li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
 					{@render row(
 						CircleX,
 						'text-error',
@@ -74,14 +74,19 @@
 							.map((item) => item.title)
 							.join(', ')
 					)}
-					<button type="button" class="btn btn-sm" disabled={retrying} onclick={retryFailed}>
+					<button
+						type="button"
+						class="btn ml-auto btn-sm"
+						disabled={retrying}
+						onclick={retryFailed}
+					>
 						{#if retrying}<span class="loading loading-xs loading-spinner"></span>{/if}
 						{m.common_retry()}
 					</button>
 				</li>
 			{/if}
 			{#if missingEpisodes > 0}
-				<li class="flex items-center gap-3 py-2.5">
+				<li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
 					{@render row(
 						CalendarX2,
 						'text-warning',
@@ -89,13 +94,13 @@
 						missingEpisodes,
 						m.dashboard_stats_airedNotDownloaded()
 					)}
-					<a href={resolve('settings/monitoring/tasks')} class="btn btn-sm">
+					<a href={resolve('settings/monitoring/tasks')} class="btn ml-auto btn-sm">
 						{m.dashboard_quickActions_searchMissing()}
 					</a>
 				</li>
 			{/if}
 			{#if stats.unmatchedFiles > 0}
-				<li class="flex items-center gap-3 py-2.5">
+				<li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
 					{@render row(
 						FileQuestion,
 						'text-warning',
@@ -103,13 +108,13 @@
 						stats.unmatchedFiles,
 						m.dashboard_stats_filesNeedAttention()
 					)}
-					<a href={resolve('library/unmatched')} class="btn btn-sm">
+					<a href={resolve('library/unmatched')} class="btn ml-auto btn-sm">
 						{m.dashboard_attention_match()}
 					</a>
 				</li>
 			{/if}
 			{#if stats.missingRootFolders > 0}
-				<li class="flex items-center gap-3 py-2.5">
+				<li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
 					{@render row(
 						FolderX,
 						'text-warning',
@@ -117,7 +122,7 @@
 						stats.missingRootFolders,
 						m.dashboard_attention_noRootFolder()
 					)}
-					<a href={resolve('library/unmatched')} class="btn btn-sm">{m.action_view()}</a>
+					<a href={resolve('library/unmatched')} class="btn ml-auto btn-sm">{m.action_view()}</a>
 				</li>
 			{/if}
 		</ul>

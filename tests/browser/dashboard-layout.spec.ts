@@ -8,7 +8,8 @@ test('arranging the home page', async ({ page }) => {
 	// The button is there before the page can answer a click.
 	const startEditing = () =>
 		expect(async () => {
-			await customize.click({ timeout: 1000 });
+			// A slow page may answer after the check below: a second click finds the button off.
+			if (await done.isHidden()) await customize.click({ timeout: 1000 });
 			await expect(done).toBeVisible({ timeout: 1000 });
 		}).toPass();
 	const top = async (name: string) => (await card(name).boundingBox())!.y;

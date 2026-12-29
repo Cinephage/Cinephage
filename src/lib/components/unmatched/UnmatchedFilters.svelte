@@ -73,7 +73,7 @@
 <div class="flex flex-col gap-3 xl:flex-row xl:items-center">
 	<div class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 		<!-- Filters -->
-		<div class="flex gap-2">
+		<div class="flex flex-wrap gap-2">
 			<button
 				class="btn btn-sm {filter === 'all' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => setFilter('all')}
@@ -140,7 +140,7 @@
 	</div>
 
 	<!-- Action buttons row -->
-	<div class="flex justify-end gap-2">
+	<div class="flex flex-wrap gap-2 sm:justify-end">
 		<button
 			class="btn btn-sm"
 			onclick={reprocessAll}
