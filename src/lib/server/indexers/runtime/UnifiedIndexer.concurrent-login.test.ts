@@ -134,6 +134,16 @@ describe('concurrent login', () => {
 		expect(loginMock).toHaveBeenCalledTimes(1);
 	});
 
+	it('checks an API key once when the site sets no cookie', async () => {
+		loginMock.mockResolvedValue({ success: true, cookies: {} });
+
+		const indexer = createIndexer();
+		await ensureLoggedIn(indexer);
+		await ensureLoggedIn(indexer);
+
+		expect(loginMock).toHaveBeenCalledTimes(1);
+	});
+
 	it('runs a fresh login after the shared one failed', async () => {
 		loginMock.mockResolvedValueOnce({ success: false, cookies: {}, error: 'challenge' });
 		loginMock.mockResolvedValueOnce({ success: true, cookies: { bb_session: 'session' } });
