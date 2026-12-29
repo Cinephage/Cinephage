@@ -33,6 +33,12 @@ import { downloadMonitor } from '../monitoring/DownloadMonitorService';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { computeMovieReplacement, computeEpisodeReplacement } from './replacement.js';
 import { arrivedSinceGrab, isOwnLeftover, HELD_BACK } from './newer-library-file.js';
+import {
+	findUnmonitoredEpisodes,
+	keepsUnmonitoredFiles,
+	RETRY_WHEN_MONITORED
+} from './unmonitored-episodes.js';
+import { checkEpisodeUpgrade } from './episode-upgrade.js';
 import { normalizeFilename } from '#lib/server/library/duplicates/DuplicateDetectionService.js';
 import { contentAlreadyPresent } from '#lib/server/library/content-identity.js';
 import { resolveSeasonYear } from '#lib/server/library/naming/season-year.js';
@@ -53,6 +59,7 @@ import {
 	moveToRecycleBin,
 	deletePhysicalFile,
 	copyExtraFiles,
+	isRootFolderAvailable,
 	ImportMode,
 	type TransferResult,
 	type TransferMode
@@ -65,7 +72,7 @@ import {
 } from '../monitoring/import-recovery.js';
 import { mapClientPathToLocalWithResult } from '../monitoring/PathMapping.js';
 import { ARCHIVE_ONLY_IMPORT_ERROR, containsArchives } from './archive-content.js';
-import { libraryFileProblem } from './library-file-on-disk.js';
+import { libraryFileIsThere, libraryFileProblem } from './library-file-on-disk.js';
 import { unlink, rm, rmdir, writeFile } from 'fs/promises';
 import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -276,6 +283,12 @@ export interface ImportResult {
 	noMatchingEpisode?: boolean;
 	/** Left alone: the library got a newer file, see arrivedSinceGrab(). */
 	heldBack?: boolean;
+	/** Left alone: its episodes are not monitored and each of them has a file. */
+	notMonitored?: boolean;
+	/** Left alone: no better than the library file, see checkEpisodeUpgrade(). */
+	notUpgrade?: boolean;
+	/** Left alone although one of its episodes would gain. */
+	keptGain?: boolean;
 }
 
 /** A fault of the release, and the files that prove it. */
@@ -1753,6 +1766,8 @@ export class ImportService extends EventEmitter {
 					expected:
 						result.failureReason === 'audio_language_loss' ||
 						result.failureReason === 'newer_library_file' ||
+						result.failureReason === 'not_monitored' ||
+						result.failureReason === 'not_upgrade' ||
 						result.failureReason === 'release_fault'
 				});
 				// Persist import failure for diagnostic reports (fire-and-forget)
@@ -2706,7 +2721,7 @@ export class ImportService extends EventEmitter {
 		} catch (blocklistError) {
 			logger.warn(
 				{ queueId: queueItem.id, title: queueItem.title, reason, err: blocklistError },
-				'Failed to blocklist release because of its audio'
+				'Failed to blocklist a release after its import'
 			);
 			return false;
 		}
@@ -2800,14 +2815,18 @@ export class ImportService extends EventEmitter {
 		worker: ImportWorker,
 		result: ImportJobResult,
 		/** Files of a pack that the audio guard refused as well. */
-		refusedFiles: ImportResult[] = []
+		refusedFiles: ImportResult[] = [],
+		/** What else to say about the pack. */
+		note?: string
 	): Promise<void> {
 		const held =
 			`${HELD_BACK}, and the library got a newer file since it was grabbed. "Retry import"` +
 			' tries it again and can replace that file';
 		const losses = refusedFiles.flatMap((file) => file.audioLoss ?? []);
-		const message =
-			losses.length > 0 ? `${held}. Also refused: ${this.describeRefusedFiles(losses)}` : held;
+		const message = this.joinReasons(
+			losses.length > 0 ? `${held}. Also refused: ${this.describeRefusedFiles(losses)}` : held,
+			note
+		)!;
 		worker.log('warn', message);
 		logger.info(
 			{
@@ -2840,14 +2859,18 @@ export class ImportService extends EventEmitter {
 	private async failRefusedImport(
 		queueItem: typeof downloadQueue.$inferSelect,
 		worker: ImportWorker,
-		result: ImportJobResult
+		result: ImportJobResult,
+		/** Files left alone for another reason: evidence for the verdict as well. */
+		keptFiles: ImportResult[] = [],
+		/** What else to say about the pack. */
+		note?: string
 	): Promise<void> {
 		const losses = result.failedFiles.flatMap((file) => file.audioLoss ?? []);
 		const episodeIds = result.failedFiles.flatMap((file) => file.episodeIds ?? []);
 		const mislabelled = await this.blocklistMislabelledRelease(
 			queueItem,
 			worker,
-			result.failedFiles.map((file) => file.refusedMediaInfo ?? null),
+			[...result.failedFiles, ...keptFiles].map((file) => file.refusedMediaInfo ?? null),
 			episodeIds,
 			losses
 		);
@@ -2879,7 +2902,7 @@ export class ImportService extends EventEmitter {
 			countsAsFailure: true,
 			episodeIds
 		});
-		result.error = this.joinReasons(message, retry?.message) ?? message;
+		result.error = this.joinReasons(message, retry?.message, note) ?? message;
 		result.failureStage = 'transfer';
 		result.failureReason = 'audio_language_loss';
 		await downloadMonitor.markFailed(queueItem.id, result.error, { terminalImport: true });
@@ -2971,6 +2994,10 @@ export class ImportService extends EventEmitter {
 			worker.log('error', 'Root folder is read-only, cannot import files');
 			return result;
 		}
+
+		// Read before this import writes into the folder, see importEpisodeFile. The
+		// path as the import writes below it: join() drops a `..`, readdir follows it.
+		const libraryIsReadable = await isRootFolderAvailable(resolve(rootFolder.path));
 
 		// Get download path
 		const downloadPath = queueItem.outputPath || queueItem.clientDownloadPath;
@@ -3070,6 +3097,10 @@ export class ImportService extends EventEmitter {
 
 		// Process each video file
 		const importedFileIds: string[] = [];
+		// Left alone because nobody monitors their episodes or the library has a
+		// file that is as good. No failures: a pack is judged as if it did not
+		// have them.
+		const keptFiles: ImportResult[] = [];
 
 		// What the library had before this download was grabbed, for the check of
 		// what it brought below. A file that came later is what an earlier try of
@@ -3125,7 +3156,8 @@ export class ImportService extends EventEmitter {
 					importOptions,
 					deferRetirement,
 					notifications.files,
-					deferredImportedFileIds
+					deferredImportedFileIds,
+					libraryIsReadable
 				);
 
 				if (importResult.success) {
@@ -3147,6 +3179,9 @@ export class ImportService extends EventEmitter {
 							basename(importResult.destPath || resolvedFile.path)
 						);
 					}
+				} else if (importResult.notMonitored || importResult.notUpgrade) {
+					keptFiles.push(importResult);
+					worker.log('info', `Left alone: ${basename(videoFile.path)} - ${importResult.error}`);
 				} else {
 					result.failedFiles.push(importResult);
 					worker.fileProcessed(basename(videoFile.path), false, importResult.error);
@@ -3194,6 +3229,31 @@ export class ImportService extends EventEmitter {
 		const unmatchedFiles = result.failedFiles.filter((file) => file.noMatchingEpisode);
 		const failedOtherwise = result.failedFiles.filter((file) => !file.noMatchingEpisode);
 
+		const notUpgradeFiles = keptFiles.filter((file) => file.notUpgrade);
+		const notMonitoredFiles = keptFiles.filter((file) => file.notMonitored);
+		const describeKept = (files: ImportResult[], why: string) =>
+			files.length > 0
+				? `${files.length} of ${videoFiles.length} files not imported: ${why}: ` +
+					files.map((file) => basename(file.sourcePath)).join(', ')
+				: undefined;
+		let keptMessage = this.joinReasons(
+			describeKept(notUpgradeFiles, 'no upgrade for the library files of their episodes'),
+			describeKept(notMonitoredFiles, 'their episodes are not monitored and already have a file')
+		);
+		// The next search would count the gain of these files once more, whichever
+		// indexer offers the release.
+		const hasKeptGain = notUpgradeFiles.some((file) => file.keptGain);
+		if (hasKeptGain) {
+			keptMessage += ' - automatic searches will skip this release';
+			this.blocklistForAudio(
+				{ ...queueItem, indexerId: null },
+				'bad_release',
+				keptMessage!,
+				ImportService.UNDELIVERED_SCOPE_BLOCKLIST_HOURS
+			);
+		}
+		if (keptMessage) worker.log('info', keptMessage);
+
 		// Held back for a newer library file: a decision too, see importMovie.
 		const heldFiles = result.failedFiles.filter((file) => file.heldBack);
 		if (
@@ -3201,12 +3261,12 @@ export class ImportService extends EventEmitter {
 			heldFiles.length > 0 &&
 			failedOtherwise.every((file) => file.heldBack || file.audioLoss)
 		) {
-			await this.holdBackImport(queueItem, worker, result, refusedFiles);
+			await this.holdBackImport(queueItem, worker, result, refusedFiles, keptMessage);
 			return result;
 		}
 
 		if (refusedFiles.length > 0 && nothingFailed && !result.success) {
-			await this.failRefusedImport(queueItem, worker, result);
+			await this.failRefusedImport(queueItem, worker, result, keptFiles, keptMessage);
 			return result;
 		}
 
@@ -3244,7 +3304,16 @@ export class ImportService extends EventEmitter {
 		// of a season. Without this check the queue
 		// item closes as imported, the targeted episodes stay missing, and the
 		// next missing-content search re-grabs the identical release forever.
-		const targetedEpisodeIds = queueItem.episodeIds ?? [];
+		//
+		// An automatic pack is grabbed for every aired episode of the season. Once
+		// files of unmonitored episodes were left alone, only the monitored ones
+		// say whether it brought what it was wanted for.
+		let targetedEpisodeIds = queueItem.episodeIds ?? [];
+		if (keptFiles.length > 0) {
+			const unmonitored = await findUnmonitoredEpisodes(targetedEpisodeIds);
+			targetedEpisodeIds = targetedEpisodeIds.filter((id) => !unmonitored.has(id));
+		}
+		const nothingButKept = !result.success && keptFiles.length > 0 && failedOtherwise.length === 0;
 		const deliveredAnyTargetEpisode = targetedEpisodeIds.some(
 			(id) => deferredEpisodeIds.has(id) || refusedEpisodeIds.includes(id)
 		);
@@ -3254,14 +3323,17 @@ export class ImportService extends EventEmitter {
 		// release is not judged then. A file without an episode in the library can
 		// deliver none: the same release would end the same way next time.
 		if (
-			result.success &&
+			(result.success || nothingButKept) &&
 			failedOtherwise.length === refusedFiles.length &&
 			targetedEpisodeIds.length > 0 &&
 			!deliveredAnyTargetEpisode
 		) {
 			undeliveredScopeMessage =
-				`Release did not contain any of the ${targetedEpisodeIds.length} requested episodes` +
-				` (${result.importedFiles.length + refusedFiles.length} file(s) mapped to episodes already in the library)` +
+				(notUpgradeFiles.length > 0
+					? 'Release has nothing that the library needs for'
+					: 'Release did not contain any of') +
+				` the ${targetedEpisodeIds.length} requested episodes` +
+				` (${result.importedFiles.length + refusedFiles.length + keptFiles.length} file(s) mapped to episodes already in the library)` +
 				' - automatic searches will skip this release';
 			worker.log('warn', undeliveredScopeMessage);
 			logger.warn(
@@ -3283,7 +3355,8 @@ export class ImportService extends EventEmitter {
 						{
 							title: queueItem.title,
 							infoHash: queueItem.infoHash ?? undefined,
-							indexerId: queueItem.indexerId ?? undefined,
+							// This entry takes the place of the one for a kept gain.
+							indexerId: (hasKeptGain ? null : queueItem.indexerId) ?? undefined,
 							size: queueItem.size ?? undefined,
 							protocol: queueItem.protocol
 						},
@@ -3335,7 +3408,7 @@ export class ImportService extends EventEmitter {
 					worker,
 					[
 						...importedFiles.map((file) => file.mediaInfo),
-						...refusedFiles.map((file) => file.refusedMediaInfo ?? null)
+						...[...refusedFiles, ...keptFiles].map((file) => file.refusedMediaInfo ?? null)
 					],
 					[...deferredEpisodeIds, ...refusedEpisodeIds]
 				);
@@ -3346,6 +3419,24 @@ export class ImportService extends EventEmitter {
 					'Failed to check the audio claim of an imported release'
 				);
 			}
+		}
+
+		// Nothing in the library was touched and the download stays where it is.
+		// Terminal, as for a newer library file: the poll does not take the row up
+		// again, and the release did not fail.
+		if (nothingButKept) {
+			result.error = this.joinReasons(
+				undeliveredScopeMessage,
+				notMonitoredFiles.length > 0 ? `${keptMessage}. ${RETRY_WHEN_MONITORED}` : keptMessage
+			)!;
+			result.failureStage = 'transfer';
+			result.failureReason = notUpgradeFiles.length > 0 ? 'not_upgrade' : 'not_monitored';
+			await downloadMonitor.markFailed(queueItem.id, result.error, {
+				terminalImport: true,
+				heldBack: true
+			});
+			searchForUndelivered?.();
+			return result;
 		}
 
 		let heldMessage: string | undefined;
@@ -3439,6 +3530,7 @@ export class ImportService extends EventEmitter {
 				undeliveredScopeMessage ?? mislabelled?.message,
 				refusedMessage,
 				heldMessage,
+				keptMessage,
 				retry?.message,
 				manualLosses.length > 0 ? this.reportManualLoss(worker, manualLosses) : undefined
 			);
@@ -3600,8 +3692,11 @@ export class ImportService extends EventEmitter {
 				await this.failForReleaseFault(queueItem, fault, result, canMoveFiles, importOptions);
 				return result;
 			}
-			result.error =
-				'Failed to import any episodes' + (refusedMessage ? `; ${refusedMessage}` : '');
+			result.error = this.joinReasons(
+				'Failed to import any episodes',
+				refusedMessage,
+				keptMessage
+			)!;
 			await downloadMonitor.markFailed(queueItem.id, result.error);
 		}
 
@@ -3661,7 +3756,9 @@ export class ImportService extends EventEmitter {
 		/** Receives the notification about the import, for the caller to send. */
 		notifications: ImportNotification[] = [],
 		/** Files this run has put in the library: never a reason to hold one back. */
-		ownFileIds: ReadonlySet<string> = new Set()
+		ownFileIds: ReadonlySet<string> = new Set(),
+		/** Whether a file that is missing can be believed, see isRootFolderAvailable(). */
+		libraryIsReadable = true
 	): Promise<ImportResult> {
 		const normalizedSeriesType =
 			seriesData.seriesType === 'anime' || seriesData.seriesType === 'daily'
@@ -3851,17 +3948,56 @@ export class ImportService extends EventEmitter {
 
 		// Compared with every file that covers one of these episodes: which of
 		// them is retired may only be decided after the last file of a pack.
-		const filesAtStake = existingFiles.filter(
+		const filesOfEpisodes = existingFiles.filter(
 			(file) =>
-				file.id !== duplicateOf?.id &&
 				!this.isStreamingPlaceholder(file) &&
 				(file.relativePath === relativePath ||
 					file.episodeIds?.some((id) => episodeIds.includes(id)))
 		);
-		const othersAtStake = filesAtStake.filter(
-			(file) =>
-				!ownFileIds.has(file.id) && !isOwnLeftover(queueItem, file, relativePath, videoFile.size)
-		);
+		const isFromElsewhere = (file: (typeof existingFiles)[number]) =>
+			!ownFileIds.has(file.id) && !isOwnLeftover(queueItem, file, relativePath, videoFile.size);
+
+		// A scan can list an old file just like a leftover. Only one that was added
+		// after the grab can come from this download.
+		const grabbedAt = Date.parse(queueItem.addedAt ?? '');
+		const wasThereBefore = (file: (typeof existingFiles)[number]) =>
+			!ownFileIds.has(file.id) && !(Date.parse(file.dateAdded ?? '') > grabbedAt);
+
+		// A row can outlive its file, and then the download has the only copy. A
+		// share that is not mounted looks the same, and there the rows are believed.
+		const presentFiles: typeof existingFiles = [];
+		for (const file of filesOfEpisodes) {
+			if (!isFromElsewhere(file) && !wasThereBefore(file)) continue;
+			const isThere = await libraryFileIsThere(join(seriesFolder, file.relativePath));
+			if (isThere || !libraryIsReadable) presentFiles.push(file);
+		}
+		// Every episode of the file needs one: left alone or left out, a file that
+		// also brings an episode without a file would go with the download folder.
+		// In a folder that cannot be read the rows are all there is: importing
+		// there would cost the row of a file that is on the share.
+		const bringsEpisode =
+			libraryIsReadable &&
+			!episodeIds.every((id) => presentFiles.some((file) => file.episodeIds?.includes(id)));
+
+		// Also when the library has this very file: its row would be written anew.
+		if (
+			keepsUnmonitoredFiles(queueItem) &&
+			presentFiles.length > 0 &&
+			!bringsEpisode &&
+			(await findUnmonitoredEpisodes(episodeIds)).size === episodeIds.length
+		) {
+			return {
+				success: false,
+				sourcePath: videoFile.path,
+				episodeIds,
+				error: 'not monitored, and the library already has a file',
+				notMonitored: true,
+				refusedMediaInfo: mediaInfo
+			};
+		}
+
+		const filesAtStake = filesOfEpisodes.filter((file) => file.id !== duplicateOf?.id);
+		const othersAtStake = filesAtStake.filter(isFromElsewhere);
 		if (arrivedSinceGrab(queueItem, othersAtStake)) {
 			return {
 				success: false,
@@ -3872,14 +4008,35 @@ export class ImportService extends EventEmitter {
 			};
 		}
 
-		// Audio guard, see importMovie.
+		const upgrade =
+			keepsUnmonitoredFiles(queueItem) &&
+			!bringsEpisode &&
+			!acquisitionService.wasForced(queueItem.id)
+				? await checkEpisodeUpgrade(
+						seriesData,
+						{
+							title: queueItem.title,
+							path: videoFile.path,
+							mediaInfo,
+							size: videoFile.size,
+							protocol: queueItem.protocol,
+							episodeIds,
+							duplicateOf: duplicateOf?.id
+						},
+						presentFiles
+					)
+				: undefined;
+
+		// Audio guard, see importMovie. It comes first: it also judges the release.
 		const audioLoss = await findLostAudio({
 			mediaType: 'series',
 			itemId: seriesData.id,
 			isAutomatic: Boolean(queueItem.isAutomatic),
 			existing: filesAtStake.map((file) => this.guardedFile('episode', file, queueItem)),
 			incoming: mediaInfo,
-			takenFor: this.languagesTakenFor(queueItem)
+			takenFor: [
+				...new Set([...this.languagesTakenFor(queueItem), ...(upgrade?.languagesToProve ?? [])])
+			]
 		});
 		if (audioLoss && queueItem.isAutomatic) {
 			return {
@@ -3888,6 +4045,17 @@ export class ImportService extends EventEmitter {
 				episodeIds,
 				error: this.describeRefusedFiles([audioLoss]),
 				audioLoss,
+				refusedMediaInfo: mediaInfo
+			};
+		}
+		if (upgrade?.keptReason) {
+			return {
+				success: false,
+				sourcePath: videoFile.path,
+				episodeIds,
+				error: `no upgrade for the library file: ${upgrade.keptReason}`,
+				notUpgrade: true,
+				keptGain: upgrade.keptGain,
 				refusedMediaInfo: mediaInfo
 			};
 		}

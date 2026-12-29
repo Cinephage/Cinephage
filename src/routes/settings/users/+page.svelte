@@ -152,7 +152,11 @@
 	<SettingsTabs {tabs} active={activeTab} onSelect={selectTab} />
 
 	{#if activeTab === 'accounts'}
-		<SettingsSection title={m.users_accountsTitle()} description={m.users_accountsDescription()}>
+		<SettingsSection
+			variant="flat"
+			title={m.users_accountsTitle()}
+			description={m.users_accountsDescription()}
+		>
 			{#snippet actions()}
 				<button class="btn gap-1.5 btn-ghost btn-sm" onclick={() => (importOpen = true)}>
 					<Users class="h-4 w-4" />
@@ -198,7 +202,7 @@
 										<div class="min-w-0">
 											<div class="font-medium">{userRow.username ?? userRow.email}</div>
 											{#if userRow.displayUsername && userRow.displayUsername !== userRow.username}
-												<div class="text-xs text-base-content/50">{userRow.displayUsername}</div>
+												<div class="text-xs text-base-content/60">{userRow.displayUsername}</div>
 											{/if}
 										</div>
 									</div>
@@ -262,7 +266,7 @@
 									<span class="text-sm text-base-content/70">{userRow.sessionCount}</span>
 								</td>
 								<td>
-									<ChevronRight class="h-4 w-4 text-base-content/40" />
+									<ChevronRight class="h-4 w-4 text-base-content/60" />
 								</td>
 							</tr>
 						{/each}
@@ -343,7 +347,7 @@
 					{m.users_generatePassword()}
 				</button>
 			</div>
-			<p class="mt-1 text-xs text-base-content/50">{m.users_passwordHint()}</p>
+			<p class="mt-1 text-xs text-base-content/60">{m.users_passwordHint()}</p>
 		</div>
 		<div>
 			<span class="label-text">{m.users_formRole()}</span>
@@ -367,7 +371,7 @@
 					<span class="label-text">{m.users_roleAdmin()}</span>
 				</label>
 			</div>
-			<p class="mt-1 text-xs text-base-content/50">{m.users_roleHint()}</p>
+			<p class="mt-1 text-xs text-base-content/60">{m.users_roleHint()}</p>
 		</div>
 	</div>
 	<ModalFooter

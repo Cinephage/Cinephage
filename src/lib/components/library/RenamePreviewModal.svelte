@@ -439,7 +439,7 @@
 															</code>
 														</div>
 														<div class="flex items-center gap-2">
-															<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
+															<ArrowRight class="h-3 w-3 shrink-0 text-base-content/60" />
 															<code
 																class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
 															>
@@ -479,7 +479,7 @@
 																</code>
 															</div>
 															<div class="flex items-center gap-2">
-																<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
+																<ArrowRight class="h-3 w-3 shrink-0 text-base-content/60" />
 																<code
 																	class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
 																>

@@ -696,9 +696,7 @@
 		class="sticky top-14 z-30 -mx-4 border-b border-base-200 bg-base-100/80 backdrop-blur-md max-md:-mt-4 md:top-16 lg:top-0 lg:mx-0"
 	>
 		<div class="flex h-16 w-full items-center gap-4 px-4">
-			<h1
-				class="flex-1 bg-linear-to-r from-primary to-secondary bg-clip-text text-2xl font-bold text-transparent"
-			>
+			<h1 class="flex-1 text-2xl font-bold">
 				{isSearchMode ? m.discover_headingSearch() : m.discover_heading()}
 			</h1>
 
@@ -718,7 +716,7 @@
 				{#if isAdminUser && capabilities.bulkAdd}
 					<button
 						class="btn btn-circle btn-sm {selectMode
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'border border-base-300 btn-ghost'}"
 						onclick={toggleSelectMode}
 						title={selectMode ? m.discover_exitSelectMode() : m.discover_selectMode()}
@@ -736,7 +734,7 @@
 					<!-- Hide In Library Toggle -->
 					<button
 						class="btn btn-circle btn-sm {excludeInLibrary
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'border border-base-300 btn-ghost'}"
 						onclick={toggleExcludeInLibrary}
 						title={excludeInLibrary
@@ -764,10 +762,7 @@
 					</button>
 				{/if}
 
-				<button
-					class="btn gap-2 shadow-lg shadow-primary/20 btn-primary btn-sm"
-					onclick={() => (isFilterOpen = true)}
-				>
+				<button class="btn gap-2 btn-sm" onclick={() => (isFilterOpen = true)}>
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						class="h-4 w-4"
@@ -802,7 +797,7 @@
 				{#each [{ value: 'all', label: m.common_all() }, { value: 'movie', label: m.common_movies() }, { value: 'tv', label: m.common_tvShows() }, { value: 'music', label: m.nav_music() }] as tab (tab.value)}
 					<button
 						class="btn join-item btn-sm {type === tab.value
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'border-base-300/60 bg-base-200/40 btn-outline'}"
 						aria-pressed={type === tab.value}
 						onclick={() => handleTypeChange(tab.value)}
@@ -912,7 +907,7 @@
 					</h2>
 				</div>
 
-				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+				<div class="grid grid-cols-3 gap-2 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 					{#each searchResults as item (item.id + (item.media_type || ''))}
 						{#if isMusicRow(item)}
 							<!-- Music search rows carry their MusicBrainz ids; the card links or resolves. -->
@@ -948,7 +943,7 @@
 					{#if isSearching}
 						<span class="loading loading-lg loading-dots text-primary"></span>
 					{:else if searchPagination && searchPagination.page >= searchPagination.total_pages && searchResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+						<span class="text-sm text-base-content/60">
 							{m.common_endOfResults()}
 						</span>
 					{/if}
@@ -973,7 +968,7 @@
 								? `${activeGenreName} · ${shelfLabel(shelf.id)}`
 								: shelfLabel(shelf.id)}
 						</h2>
-						<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+						<div class="grid grid-cols-3 gap-2 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 							{#each shelf.rows as item (item.id)}
 								<MusicRowCard
 									{item}
@@ -1104,7 +1099,7 @@
 							{/if}
 						</h2>
 						{#if isFilteredTrending}
-							<p class="text-sm text-base-content/50">
+							<p class="text-sm text-base-content/60">
 								{m.discover_resultsCount({ count: view.pagination.total_results.toLocaleString() })}
 							</p>
 						{/if}
@@ -1117,7 +1112,7 @@
 					{/if}
 				</div>
 
-				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+				<div class="grid grid-cols-3 gap-2 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 					{#each allResults as item (`${item.id}-${item.media_type ?? ''}`)}
 						{#if isMusicRow(item)}
 							<!-- Rows arrive as loose fetch JSON; the card owns the typed shape. -->
@@ -1163,7 +1158,7 @@
 					{#if isLoadingMore}
 						<span class="loading loading-lg loading-dots text-primary"></span>
 					{:else if currentPage >= view.pagination.total_pages && allResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+						<span class="text-sm text-base-content/60">
 							{m.common_endOfResults()}
 						</span>
 					{/if}
@@ -1183,13 +1178,13 @@
 					{/if}
 				</div>
 				{#if filteredOutResults.length > 0}
-					<div class="grid grid-cols-3 gap-2 opacity-60 sm:gap-3 lg:grid-cols-6">
+					<div class="grid grid-cols-3 gap-2 gap-y-5 opacity-60 sm:gap-x-3 lg:grid-cols-6">
 						{#each filteredOutResults as item (item.id + (item.media_type || ''))}
 							<MediaCard item={item as unknown as TmdbMediaItem} onAddToLibrary={addHandler} />
 						{/each}
 					</div>
 				{:else if !debugLoading}
-					<p class="text-sm text-base-content/50">{m.discover_noneFiltered()}</p>
+					<p class="text-sm text-base-content/60">{m.discover_noneFiltered()}</p>
 				{/if}
 			</section>
 		{/if}

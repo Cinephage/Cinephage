@@ -36,12 +36,12 @@
 	}: Props = $props();
 </script>
 
-<div class="space-y-4 lg:sticky lg:top-4">
+<div class="space-y-7 lg:sticky lg:top-4">
 	<!-- Review Outcome -->
-	<div class="card bg-base-200">
-		<div class="card-body p-4">
+	<div class="settings-section">
+		<div>
 			<div class="flex items-center justify-between gap-3">
-				<h2 class="card-title text-base">{m.settings_naming_reviewOutcome()}</h2>
+				<h2 class="text-lg font-semibold">{m.settings_naming_reviewOutcome()}</h2>
 				{#if validatingFormats}
 					<div class="flex items-center gap-2 text-xs text-base-content/60">
 						<RefreshCw class="h-3.5 w-3.5 animate-spin text-primary" />
@@ -50,7 +50,7 @@
 				{/if}
 			</div>
 			<div class="mt-4 space-y-3 text-sm text-base-content/70">
-				<div class="rounded-xl border border-base-300 bg-base-100 p-3">
+				<div>
 					<p class="font-medium">{m.settings_naming_draftVsSaved()}</p>
 					<p class="mt-1">
 						{#if hasChanges}
@@ -60,7 +60,7 @@
 						{/if}
 					</p>
 				</div>
-				<div class="rounded-xl border border-base-300 bg-base-100 p-3">
+				<div>
 					<p class="font-medium">{m.settings_naming_formatValidation()}</p>
 					{#if invalidFormatFields.length > 0}
 						<ul class="mt-2 space-y-1 text-sm text-error">
@@ -82,7 +82,7 @@
 						<p class="mt-1">{m.settings_naming_allFieldsClean()}</p>
 					{/if}
 				</div>
-				<div class="rounded-xl border border-base-300 bg-base-100 p-3">
+				<div>
 					<p class="font-medium">{m.settings_naming_nextStep()}</p>
 					<p class="mt-1">
 						{m.settings_naming_nextStepDesc()}
@@ -93,10 +93,10 @@
 	</div>
 
 	<!-- Token Picker -->
-	<div class="card bg-base-200">
-		<div class="card-body p-4">
+	<div class="settings-section">
+		<div>
 			<div class="mb-4 flex items-center justify-between gap-3">
-				<h2 class="card-title text-base">{m.settings_naming_tokenBrowser()}</h2>
+				<h2 class="text-lg font-semibold">{m.settings_naming_tokenBrowser()}</h2>
 				{#if loadingPreviews}
 					<div class="flex items-center gap-2 text-xs text-base-content/60">
 						<RefreshCw class="h-3.5 w-3.5 animate-spin text-primary" />

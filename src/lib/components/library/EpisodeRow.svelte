@@ -334,9 +334,9 @@
 						<button
 							class="btn btn-square btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
 								? monitorDisabled
-									? 'text-success/60'
+									? 'text-success/70'
 									: 'text-success'
-								: 'text-base-content/40'}"
+								: 'text-base-content/60'}"
 							onclick={handleMonitorClick}
 							disabled={monitorDisabled}
 							title={monitorTooltip}
@@ -463,7 +463,7 @@
 			</div>
 			{#if episode.file}
 				<span
-					class="wrap-break-words block max-w-full text-xs text-base-content/50 sm:whitespace-normal"
+					class="wrap-break-words block max-w-full text-xs text-base-content/60 sm:whitespace-normal"
 					title={episode.file.relativePath}
 				>
 					{getFileName(episode.file.relativePath)}
@@ -471,7 +471,7 @@
 			{/if}
 			<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/60 sm:hidden">
 				<span>{airDateWithTime(episode.airDate)}</span>
-				<span class="text-base-content/40">•</span>
+				<span class="text-base-content/60">•</span>
 				{#if hasEpisodeFile}
 					<span class="text-success">{m.library_episodeRow_downloaded()}</span>
 				{:else if isDownloading}
@@ -479,9 +479,9 @@
 				{:else if isAired(episode.airDate)}
 					<span class="text-error">{m.library_episodeRow_missing()}</span>
 				{:else}
-					<span class="text-base-content/50">{m.library_episodeRow_notAired()}</span>
+					<span class="text-base-content/60">{m.library_episodeRow_notAired()}</span>
 				{/if}
-				<span class="text-base-content/40">•</span>
+				<span class="text-base-content/60">•</span>
 				<span>
 					{#if episode.file?.size}
 						{formatBytes(episode.file.size)}
@@ -509,7 +509,7 @@
 								<Captions
 									size={12}
 									aria-hidden="true"
-									class={missingSubtitles ? 'text-warning' : 'text-base-content/50'}
+									class={missingSubtitles ? 'text-warning' : 'text-base-content/60'}
 								/>
 								<span class="inline-flex min-w-0">
 									<SubtitleDisplay
@@ -555,7 +555,7 @@
 	<td class="hidden text-sm text-base-content/70 sm:table-cell">
 		<div class="whitespace-nowrap">{formatAirDate(episode.airDate)}</div>
 		{#if airTimeLabel(episode.airDate)}
-			<div class="text-xs whitespace-nowrap text-base-content/50 tabular-nums">
+			<div class="text-xs whitespace-nowrap text-base-content/60 tabular-nums">
 				{airTimeLabel(episode.airDate)}
 			</div>
 		{/if}
@@ -587,7 +587,7 @@
 							<Captions
 								size={12}
 								aria-hidden="true"
-								class={missingSubtitles ? 'text-warning' : 'text-base-content/50'}
+								class={missingSubtitles ? 'text-warning' : 'text-base-content/60'}
 							/>
 							<span class="inline-flex max-w-38 min-w-0">
 								<SubtitleDisplay
@@ -606,8 +606,8 @@
 									{m.library_episodeRow_subtitlesMissingLabel()}
 								</span>
 							{:else}
-								<CaptionsOff size={12} aria-hidden="true" class="text-base-content/50" />
-								<span class="text-xs text-base-content/40">
+								<CaptionsOff size={12} aria-hidden="true" class="text-base-content/60" />
+								<span class="text-xs text-base-content/60">
 									{m.library_episodeRow_subtitlesNoneLabel()}
 								</span>
 							{/if}
@@ -643,7 +643,7 @@
 				<span class="text-sm">{m.library_episodeRow_missing()}</span>
 			</div>
 		{:else}
-			<span class="text-sm text-base-content/50">{m.library_episodeRow_notAired()}</span>
+			<span class="text-sm text-base-content/60">{m.library_episodeRow_notAired()}</span>
 		{/if}
 	</td>
 
@@ -664,9 +664,9 @@
 				<button
 					class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
 						? monitorDisabled
-							? 'text-success/60'
+							? 'text-success/70'
 							: 'text-success'
-						: 'text-base-content/40'}"
+						: 'text-base-content/60'}"
 					onclick={handleMonitorClick}
 					disabled={monitorDisabled}
 					title={monitorTooltip}

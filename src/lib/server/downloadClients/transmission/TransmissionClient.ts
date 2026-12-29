@@ -168,6 +168,7 @@ function mapTransmissionStatus(
 	switch (status) {
 		case 4:
 			return 'downloading';
+		case 5: // Finished, waits for a free seeding slot
 		case 6:
 			return 'seeding';
 		case 0:
@@ -175,7 +176,6 @@ function mapTransmissionStatus(
 		case 1:
 		case 2:
 		case 3:
-		case 5:
 			return 'queued';
 		default:
 			return progress >= 1 ? 'completed' : 'downloading';

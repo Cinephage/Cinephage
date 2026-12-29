@@ -55,7 +55,7 @@
 		{#if tooltip}
 			<span class="label-text-alt">
 				<div class="tooltip" data-tip={tooltip}>
-					<Info class="h-4 w-4 text-base-content/50" />
+					<Info class="h-4 w-4 text-base-content/60" />
 				</div>
 			</span>
 		{/if}

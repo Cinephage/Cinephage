@@ -66,7 +66,7 @@
 				max="100"
 			></progress>
 			{#if quota.days}
-				<p class="mt-1.5 text-xs text-base-content/45">
+				<p class="mt-1.5 text-xs text-base-content/60">
 					{m.requests_quotaWindow({ days: quota.days })}
 				</p>
 			{/if}

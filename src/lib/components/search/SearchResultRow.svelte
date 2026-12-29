@@ -369,7 +369,7 @@
 			</div>
 
 			<!-- Line 3: metadata + secondary actions -->
-			<div class="mt-1 flex items-center gap-2 text-xs text-base-content/50">
+			<div class="mt-1 flex items-center gap-2 text-xs text-base-content/60">
 				<span class="h-1.5 w-1.5 shrink-0 rounded-full {getProtocolColor()}"></span>
 				<span class="truncate">{release.indexerName}</span>
 				{#if release.size > 0}<span class="shrink-0">{formatBytes(release.size)}</span>{/if}
@@ -380,7 +380,7 @@
 				<div class="ml-auto flex shrink-0 items-center gap-0.5 border-l border-base-300 pl-2">
 					{#if onBlock && !blocked}
 						<button
-							class="btn btn-ghost text-error/70 btn-xs hover:text-error"
+							class="btn btn-ghost text-error btn-xs"
 							onclick={() => onBlock(release)}
 							title={m.search_blockRelease()}
 						>
@@ -479,7 +479,7 @@
 						<div class="flex items-center gap-1">
 							<ArrowUpCircle size={12} class="text-success" />
 							<span class="text-success">{availability.seeders}</span>
-							<span class="text-base-content/30">/</span>
+							<span class="text-base-content/60">/</span>
 							<ArrowDownCircle size={12} class="text-error" />
 							<span class="text-error">{availability.leechers}</span>
 						</div>
@@ -589,7 +589,7 @@
 			<!-- Score breakdown section -->
 			{#if release.scoringResult?.breakdown}
 				<div class="mb-4">
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-base-content/50 uppercase">
+					<h4 class="mb-2 text-xs font-medium text-base-content/60">
 						{m.search_scoreBreakdown()}
 					</h4>
 					<div class="flex flex-wrap gap-2">
@@ -640,7 +640,7 @@
 			<!-- Rejection reasons -->
 			{#if release.rejected && release.rejections?.length}
 				<div class="mb-4">
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-error uppercase">
+					<h4 class="mb-2 text-xs font-medium text-error">
 						{m.search_rejectionReasons()}
 						<div class="flex flex-wrap gap-1">
 							{#each release.rejections as reason (reason)}
@@ -667,7 +667,7 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				<!-- Left: technical details -->
 				<div>
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-base-content/50 uppercase">
+					<h4 class="mb-2 text-xs font-medium text-base-content/60">
 						{m.search_technicalDetails()}
 					</h4>
 					<dl class="space-y-1.5 text-sm">
@@ -730,7 +730,7 @@
 
 				<!-- Right: torrent/indexer info -->
 				<div>
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-base-content/50 uppercase">
+					<h4 class="mb-2 text-xs font-medium text-base-content/60">
 						{m.search_indexerAndTorrent()}
 					</h4>
 					<dl class="space-y-1.5 text-sm">
