@@ -1,0 +1,170 @@
+---
+# Orpheus (OPS) - private music tracker, Gazelle JSON API
+# API: GET ajax.php?action=browse, header "Authorization: token <key>".
+# Each result is an album (group) with one row per torrent. Downloads are
+# ajax.php?action=download&id={torrentId} and need the same header, which the
+# engine takes from search.headers.
+#
+# Site rules this definition follows:
+# - 5.2: no scraping of HTML pages, and at most 5 API requests in 10 seconds.
+#   The API itself is stricter. Its answers count a budget of 60000 per minute:
+#   10000 for a search and 15000 for the key check. requestdelay: 12 keeps it at
+#   5 searches per minute.
+# - 5.3: no automatic snatching of freeleech torrents. Freeleech rows are left
+#   out by default, there is no "freeleech only" option and no token is spent.
+# - No minimum seed time or fixed ratio: the required ratio (0 to 0.60) falls
+#   with the number of torrents that seed. minimumratio and minimumseedtime are
+#   absent on purpose, since Cinephage hands them to the download client as the
+#   point where seeding stops.
+#
+# Music only: the other categories have no torrents list and nothing in Cinephage
+# uses them.
+id: orpheus
+name: Orpheus (OPS)
+description: A private torrent tracker for music (direct API)
+type: private
+language: en-US
+encoding: UTF-8
+protocol: torrent
+requestdelay: 12
+
+links:
+  - https://orpheus.network/
+
+caps:
+  modes:
+    search: [q]
+    music-search: [q]
+  categorymappings:
+    - { id: 1, cat: Audio, desc: Music }
+
+settings:
+  - name: apikey
+    type: password
+    label: API Key
+    required: true
+  - name: info_key
+    type: info
+    label: About your API key
+    default: 'On Orpheus, open your account settings, then Access Settings > Create a new token.'
+  - name: hide_freeleech
+    type: checkbox
+    label: Leave out freeleech torrents
+    default: true
+  - name: info_freeleech
+    type: info
+    label: Freeleech rule
+    default: 'Orpheus forbids downloading freeleech torrents automatically (rule 5.3). Only show them if Cinephage never searches for music by itself.'
+  - name: info_seeding
+    type: info
+    label: Seeding
+    default: 'Your required ratio goes down with the number of torrents you seed. Leave the seed ratio and seed time empty to keep seeding.'
+  - name: info_activity
+    type: info
+    label: Account Inactivity
+    default: 'Seeding does not count as activity: sign in and browse the site at least once every 120 days.'
+
+login:
+  method: get
+  path: ajax.php?action=index
+  headers:
+    Authorization:
+      - 'token {{ .Config.apikey }}'
+  # A refused key is answered with HTTP 200 and {"status":"failure","error":"invalid token"}.
+  error:
+    - selector: ':root:contains("invalid token")'
+      message:
+        text: 'The API key was not accepted by Orpheus.'
+    - selector: ':root:contains("\"status\":\"failure\"")'
+
+search:
+  paths:
+    - path: 'ajax.php?action=browse&searchstr={{ .Keywords }}'
+      method: get
+      response:
+        type: json
+      inputs:
+        filter_cat[1]: '1'
+        order_by: time
+        order_way: desc
+
+  headers:
+    Authorization:
+      - 'token {{ .Config.apikey }}'
+
+  rows:
+    selector: response.results
+    multiple: torrents
+
+  fields:
+    category:
+      text: '1'
+    _log:
+      selector: hasLog
+      optional: true
+      case:
+        'true': ' / Log ({{ .Result.logScore }}%)'
+        '*': ''
+    _cue:
+      selector: hasCue
+      optional: true
+      case:
+        'true': ' / Cue'
+        '*': ''
+    _freeleech:
+      selector: isFreeleech
+      optional: true
+      case:
+        'true': '1'
+        '*': ''
+    _neutral:
+      selector: isNeutralLeech
+      optional: true
+      case:
+        'true': '1'
+        '*': ''
+    _personal:
+      selector: isPersonalFreeleech
+      optional: true
+      case:
+        'true': '1'
+        '*': ''
+    _public_leech:
+      text: '{{ if .Result._freeleech }}1{{ else }}{{ if .Result._neutral }}1{{ end }}{{ end }}'
+    _release:
+      text: '{{ .Result.artist }} - {{ .Result.groupName }} ({{ .Result.groupYear }}){{ if .Result.releaseType }} [{{ .Result.releaseType }}]{{ end }}{{ if .Result.remasterTitle }} [{{ .Result.remasterTitle }} {{ .Result.remasterYear }}]{{ end }} [{{ .Result.format }} {{ .Result.encoding }} / {{ .Result.media }}{{ .Result._log }}{{ .Result._cue }}]'
+      filters:
+        - name: htmldecode
+    title:
+      # A row without a title is dropped.
+      text: '{{ if .Config.hide_freeleech }}{{ if .Result._public_leech }}{{ else }}{{ .Result._release }}{{ end }}{{ else }}{{ .Result._release }}{{ end }}'
+    guid:
+      text: 'Orpheus-{{ .Result.torrentId }}'
+    details:
+      text: 'torrents.php?id={{ .Result.groupId }}&torrentid={{ .Result.torrentId }}'
+    download:
+      text: 'ajax.php?action=download&id={{ .Result.torrentId }}'
+    size:
+      selector: size
+    seeders:
+      selector: seeders
+      optional: true
+    leechers:
+      selector: leechers
+      optional: true
+    grabs:
+      selector: snatches
+      optional: true
+    date:
+      # UTC, without saying so
+      selector: time
+      optional: true
+      filters:
+        - name: append
+          args: 'Z'
+        - name: dateparse
+          args: 'YYYY-MM-DD HH:mm:ssZ'
+    downloadvolumefactor:
+      text: '{{ if .Result._public_leech }}0{{ else }}{{ if .Result._personal }}0{{ else }}1{{ end }}{{ end }}'
+    uploadvolumefactor:
+      text: '{{ if .Result._neutral }}0{{ else }}1{{ end }}'
