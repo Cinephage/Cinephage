@@ -97,9 +97,7 @@
 					{#if listSourceType === 'tmdb-discover'}
 						<div class="form-control">
 							<label class="label py-1" for="sortBy">
-								<span
-									class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-								>
+								<span class="label-text text-xs font-medium text-base-content/60">
 									{m.smartlists_settings_sortBy()}
 								</span>
 							</label>
@@ -116,9 +114,7 @@
 					{/if}
 					<div class="form-control">
 						<label class="label py-1" for="itemLimit">
-							<span
-								class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-							>
+							<span class="label-text text-xs font-medium text-base-content/60">
 								{m.smartlists_settings_maxItems()}
 							</span>
 						</label>
@@ -137,7 +133,7 @@
 			<!-- Refresh Interval -->
 			<div class="form-control">
 				<label class="label py-1" for="refreshInterval">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+					<span class="label-text text-xs font-medium text-base-content/60">
 						{m.smartlists_settings_refreshInterval()}
 					</span>
 				</label>
@@ -165,7 +161,7 @@
 			{/if}
 
 			<!-- Auto Search Section -->
-			<div class="divider my-1 text-xs text-base-content/50">
+			<div class="divider my-1 text-xs text-base-content/60">
 				<div class="flex items-center gap-1">
 					<Zap class="h-3 w-3" />
 					{m.smartlists_settings_autoSearch()}
@@ -174,7 +170,7 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="autoAdd">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+					<span class="label-text text-xs font-medium text-base-content/60">
 						{m.smartlists_settings_autoSearch()}
 					</span>
 				</label>
@@ -193,9 +189,7 @@
 				<div class="space-y-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
 					<div class="form-control">
 						<label class="label py-1" for="rootFolder">
-							<span
-								class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-							>
+							<span class="label-text text-xs font-medium text-base-content/60">
 								{m.smartlists_settings_rootFolder()}
 							</span>
 						</label>
@@ -225,9 +219,7 @@
 
 					<div class="form-control">
 						<label class="label py-1" for="scoringProfile">
-							<span
-								class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-							>
+							<span class="label-text text-xs font-medium text-base-content/60">
 								{m.smartlists_settings_scoringProfile()}
 							</span>
 						</label>

@@ -9,7 +9,13 @@ import type {
 	ConnectionTestResult,
 	NntpServerConfig
 } from '#lib/server/downloadClients/core/interfaces.js';
-import type { JsonRpcResponse, NzbgetGroup, NzbgetHistory, NzbgetStatus } from './types';
+import type {
+	JsonRpcResponse,
+	NzbgetConfigItem,
+	NzbgetGroup,
+	NzbgetHistory,
+	NzbgetStatus
+} from './types';
 
 export class NZBGetClient implements IDownloadClient {
 	readonly implementation = 'nzbget';
@@ -90,16 +96,22 @@ export class NZBGetClient implements IDownloadClient {
 		}
 	}
 
+	/** NZBGet answers `config` with a list of name and value pairs */
+	private async getConfig(): Promise<Record<string, string>> {
+		const options = await this.request<NzbgetConfigItem[]>('config');
+		return Object.fromEntries(options.map(({ Name, Value }) => [Name, Value]));
+	}
+
 	async test(): Promise<ConnectionTestResult> {
 		try {
 			const _status = await this.request<NzbgetStatus>('status');
 			const version = await this.request<string>('version');
 
-			// Try to get MainDir from config
+			// The folder for finished downloads, which Cinephage has to reach
 			let savePath = '';
 			try {
-				const configMap = await this.request<Record<string, string>>('config');
-				savePath = configMap['MainDir'] || '';
+				const configMap = await this.getConfig();
+				savePath = configMap['DestDir'] || '';
 			} catch {
 				// Ignore config fetch error, not critical
 			}
@@ -306,8 +318,8 @@ export class NZBGetClient implements IDownloadClient {
 
 	async getDefaultSavePath(): Promise<string> {
 		try {
-			const configMap = await this.request<Record<string, string>>('config');
-			return configMap['MainDir'] || '';
+			const configMap = await this.getConfig();
+			return configMap['DestDir'] || '';
 		} catch {
 			return '';
 		}
@@ -337,7 +349,7 @@ export class NZBGetClient implements IDownloadClient {
 	 */
 	async getNntpServers(): Promise<NntpServerConfig[]> {
 		try {
-			const configMap = await this.request<Record<string, string>>('config');
+			const configMap = await this.getConfig();
 			const servers: NntpServerConfig[] = [];
 
 			// Find all unique server indices (Server1, Server2, etc.)
@@ -353,24 +365,37 @@ export class NZBGetClient implements IDownloadClient {
 			for (const idx of Array.from(serverIndices).sort((a, b) => a - b)) {
 				const prefix = `Server${idx}`;
 				const host = configMap[`${prefix}.Host`];
+				const port = configMap[`${prefix}.Port`];
+				const connections = configMap[`${prefix}.Connections`];
 
-				// Skip if no host configured
-				if (!host) continue;
+				// NZBGet itself refuses an entry without host, port or connections
+				if (!host || !port || !connections) continue;
 
-				// Parse encryption setting (0=none, 1=TLS, 2=TLS forced)
-				const encryption = parseInt(configMap[`${prefix}.Encryption`] || '0', 10);
+				// A server NZBGet has switched off is left out: the sync into Cinephage
+				// keeps one server per host, and this one could take the place of a
+				// server in use. NZBGet uses a server that has no Active line.
+				if (configMap[`${prefix}.Active`] === 'no') continue;
+
+				// A restricted NZBGet user gets "***" in place of user name and password.
+				// Whether the server needs a login cannot be known then, so it is
+				// imported switched off.
+				const credentials = [configMap[`${prefix}.Username`], configMap[`${prefix}.Password`]];
+				const masked = credentials.includes('***');
+				const [username, password] = credentials.map((value) =>
+					value === '***' ? undefined : value || undefined
+				);
 
 				servers.push({
 					name: configMap[`${prefix}.Name`] || `Server ${idx}`,
 					host,
-					port: parseInt(configMap[`${prefix}.Port`] || '563', 10),
-					useSsl: encryption > 0,
-					username: configMap[`${prefix}.Username`] || undefined,
-					password: configMap[`${prefix}.Password`] || undefined,
-					maxConnections: parseInt(configMap[`${prefix}.Connections`] || '8', 10),
+					port: parseInt(port, 10),
+					useSsl: configMap[`${prefix}.Encryption`] === 'yes',
+					username,
+					password,
+					maxConnections: parseInt(connections, 10),
 					// Level is priority (0 = main, higher = backup)
 					priority: parseInt(configMap[`${prefix}.Level`] || '0', 10),
-					enabled: configMap[`${prefix}.Active`] === 'yes'
+					enabled: !masked
 				});
 			}
 
@@ -390,7 +415,7 @@ export class NZBGetClient implements IDownloadClient {
 	private mapPriority(priority?: 'normal' | 'high' | 'force'): number {
 		switch (priority) {
 			case 'force':
-				return 100; // Force
+				return 900; // Force: downloaded even while NZBGet is paused
 			case 'high':
 				return 50; // High
 			case 'normal':

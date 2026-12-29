@@ -123,6 +123,31 @@
 				message: m.livetv_epgStatusPanel_noEpgDataMessage()
 			})) ?? []
 	);
+
+	const summary = $derived(
+		status
+			? [
+					{
+						label: m.livetv_epgStatus_programsLabel(),
+						value: status.totalPrograms.toLocaleString(undefined),
+						icon: Database,
+						color: 'text-primary'
+					},
+					{
+						label: m.livetv_epgStatusPanel_lastSync(),
+						value: formatRelativeTime(status.lastSyncAt),
+						icon: Check,
+						color: 'text-success'
+					},
+					{
+						label: m.livetv_epgStatusPanel_nextSync(),
+						value: formatFutureTime(status.nextSyncAt),
+						icon: Clock,
+						color: 'text-info'
+					}
+				]
+			: []
+	);
 </script>
 
 <div class="space-y-6">
@@ -131,52 +156,16 @@
 			<Loader2 class="h-8 w-8 animate-spin text-primary" />
 		</div>
 	{:else if status}
-		<!-- Summary cards -->
-		<div class="grid gap-4 sm:grid-cols-3">
-			<div class="card bg-base-200">
-				<div class="card-body p-4">
-					<div class="flex items-center gap-3">
-						<div class="rounded-lg bg-primary/10 p-2">
-							<Database class="h-5 w-5 text-primary" />
-						</div>
-						<div>
-							<div class="text-2xl font-bold">{status.totalPrograms.toLocaleString(undefined)}</div>
-							<div class="text-sm text-base-content/60">
-								{m.livetv_epgStatus_programsLabel()}
-							</div>
-						</div>
-					</div>
+		<!-- Summary -->
+		<dl class="grid gap-2 sm:grid-cols-3">
+			{#each summary as { label, value, icon: Icon, color } (label)}
+				<div class="flex items-center gap-2 rounded-lg bg-base-200 px-4 py-3">
+					<Icon class="h-4 w-4 {color}" />
+					<dt class="text-sm text-base-content/70">{label}</dt>
+					<dd class="ml-auto font-semibold tabular-nums">{value}</dd>
 				</div>
-			</div>
-
-			<div class="card bg-base-200">
-				<div class="card-body p-4">
-					<div class="flex items-center gap-3">
-						<div class="rounded-lg bg-success/10 p-2">
-							<Check class="h-5 w-5 text-success" />
-						</div>
-						<div>
-							<div class="text-lg font-bold">{formatRelativeTime(status.lastSyncAt)}</div>
-							<div class="text-sm text-base-content/60">{m.livetv_epgStatusPanel_lastSync()}</div>
-						</div>
-					</div>
-				</div>
-			</div>
-
-			<div class="card bg-base-200">
-				<div class="card-body p-4">
-					<div class="flex items-center gap-3">
-						<div class="rounded-lg bg-info/10 p-2">
-							<Clock class="h-5 w-5 text-info" />
-						</div>
-						<div>
-							<div class="text-lg font-bold">{formatFutureTime(status.nextSyncAt)}</div>
-							<div class="text-sm text-base-content/60">{m.livetv_epgStatusPanel_nextSync()}</div>
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
+			{/each}
+		</dl>
 
 		{#if syncErrors.length > 0 || syncWarnings.length > 0}
 			<div class="space-y-2">
@@ -321,7 +310,7 @@
 									})}
 								</div>
 								{#if account.lastEpgSyncAt}
-									<div class="text-sm text-base-content/50">
+									<div class="text-sm text-base-content/60">
 										{m.livetv_epgStatusPanel_syncedRelative({
 											time: formatRelativeTime(account.lastEpgSyncAt)
 										})}
@@ -358,11 +347,11 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="py-8 text-center text-base-content/50">
+			<div class="py-8 text-center text-base-content/60">
 				{m.livetv_epgStatusPanel_noAccounts()}
 			</div>
 		{/if}
 	{:else}
-		<div class="py-8 text-center text-base-content/50">{m.livetv_epgStatus_unableToLoad()}</div>
+		<div class="py-8 text-center text-base-content/60">{m.livetv_epgStatus_unableToLoad()}</div>
 	{/if}
 </div>

@@ -310,7 +310,7 @@
 	<!-- List Source Dropdown -->
 	<div class="form-control">
 		<label class="label py-1" for="listSource">
-			<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			<span class="label-text text-xs font-medium text-base-content/60">
 				{m.smartlists_label_listSource()}
 			</span>
 		</label>
@@ -456,7 +456,7 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="csvImportFile">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+					<span class="label-text text-xs font-medium text-base-content/60">
 						{m.smartlists_csvImport_chooseFile()}
 					</span>
 				</label>
@@ -552,7 +552,7 @@
 			<!-- URL Input -->
 			<div class="form-control">
 				<label class="label py-1" for="customUrl">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+					<span class="label-text text-xs font-medium text-base-content/60">
 						{m.smartlists_label_jsonUrl()}
 					</span>
 				</label>
@@ -572,7 +572,7 @@
 			<!-- Headers (optional) -->
 			<div class="form-control">
 				<label class="label py-1" for="customHeaders">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+					<span class="label-text text-xs font-medium text-base-content/60">
 						{m.smartlists_label_customHeaders()}
 					</span>
 				</label>

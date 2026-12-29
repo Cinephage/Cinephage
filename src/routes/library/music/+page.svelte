@@ -1075,7 +1075,10 @@
 				<span class="hidden text-xs text-warning sm:inline">{m.music_noRootFolder()}</span>
 			{/if}
 			{#if data.scanIssueCount > 0}
-				<a class="text-xs text-warning hover:underline" href={resolve('library/music/scan-issues')}>
+				<a
+					class="hidden text-xs text-warning hover:underline sm:inline"
+					href={resolve('library/music/scan-issues')}
+				>
 					{m.music_scanIssuesBanner({ count: data.scanIssueCount })}
 				</a>
 			{/if}
@@ -1167,6 +1170,16 @@
 			</div>
 		{/snippet}
 	</LibraryListHeader>
+
+	<!-- On a phone the header has no room left for it: it hid the title. -->
+	{#if data.scanIssueCount > 0}
+		<a
+			class="block px-4 pt-3 text-sm text-warning hover:underline sm:hidden"
+			href={resolve('library/music/scan-issues')}
+		>
+			{m.music_scanIssuesBanner({ count: data.scanIssueCount })}
+		</a>
+	{/if}
 
 	<!-- Main content -->
 	<main class="w-full px-4 pt-4 pb-8 md:py-8">

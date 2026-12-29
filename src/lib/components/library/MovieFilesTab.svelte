@@ -3,7 +3,6 @@
 	import type { MovieFile } from '#lib/types/library.js';
 	import FileCard from './FileCard.svelte';
 	import { FileX, Search } from '@lucide/svelte';
-	import { formatBytes } from '#lib/utils/format.js';
 	import type { SubtitleRequirementProgress } from '#lib/utils/subtitle-status-display.js';
 
 	interface Subtitle {
@@ -43,9 +42,6 @@
 		onSubtitleAutoSearch,
 		subtitleAutoSearching = false
 	}: Props = $props();
-
-	// Calculate total size for display
-	const totalSize = $derived(files.reduce((sum, f) => sum + (f.size || 0), 0));
 </script>
 
 <div class="space-y-4">
@@ -80,16 +76,6 @@
 					autoSearching={subtitleAutoSearching}
 				/>
 			{/each}
-		</div>
-
-		<!-- Summary -->
-		<div class="rounded-lg bg-base-200 p-3 text-sm text-base-content/70">
-			{m.library_movieFilesTab_fileCount({ count: files.length })} •
-			{#if totalSize > 0}
-				{formatBytes(totalSize)} {m.common_size().toLowerCase()}
-			{:else}
-				{m.library_movieFilesTab_unknownTotalSize()}
-			{/if}
 		</div>
 	{/if}
 </div>

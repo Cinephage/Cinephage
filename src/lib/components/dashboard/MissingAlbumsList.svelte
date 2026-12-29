@@ -14,66 +14,58 @@
 	let { albums, isLoading }: Props = $props();
 </script>
 
-{#if isLoading}
-	<div class="card bg-base-200">
-		<div class="card-body">
-			<h2 class="card-title">
-				<EighthNotes class="h-5 w-5" />
+{#if isLoading || albums.length > 0}
+	<section class="rounded-box bg-base-200 px-5 py-4">
+		<div class="flex min-h-8 items-center justify-between gap-2">
+			<h2 class="flex items-center gap-2 text-lg font-semibold">
+				<EighthNotes class="h-5 w-5 shrink-0" />
 				{m.dashboard_missingAlbums_title()}
 			</h2>
-			<div class="divide-y divide-base-300">
-				{#each Array.from({ length: 5 }, (_, index) => index) as index (index)}
-					<div class="flex items-center gap-3 py-2">
+			<a
+				href={resolve('library/music') + '?type=albums&file=missing'}
+				class="btn -mr-3 btn-ghost btn-sm"
+			>
+				{m.dashboard_recentMovies_viewAll()}
+			</a>
+		</div>
+		<ul class="mt-2 space-y-1">
+			{#if isLoading}
+				{#each { length: 5 }, index (index)}
+					<li class="flex items-center gap-3 py-1.5">
 						<Skeleton variant="rect" class="h-12 w-12 shrink-0" />
 						<div class="min-w-0 flex-1">
 							<Skeleton variant="text" class="mb-1 w-32" />
 							<Skeleton variant="text" class="w-24" />
 						</div>
-					</div>
+					</li>
 				{/each}
-			</div>
-		</div>
-	</div>
-{:else if albums.length > 0}
-	<div class="card bg-base-200">
-		<div class="card-body">
-			<div class="flex items-center justify-between">
-				<h2 class="card-title">
-					<EighthNotes class="h-5 w-5" />
-					{m.dashboard_missingAlbums_title()}
-				</h2>
-				<a
-					href={resolve('library/music') + '?type=albums&file=missing'}
-					class="btn btn-ghost btn-sm"
-				>
-					{m.dashboard_recentMovies_viewAll()}
-				</a>
-			</div>
-			<div class="divide-y divide-base-300">
+			{:else}
 				{#each albums.slice(0, 5) as album (album.id)}
-					<a
-						href={resolve(`library/music/${album.id}`)}
-						class="flex items-center gap-3 py-2 transition-colors hover:bg-base-300/50"
-					>
-						<div class="h-12 w-12 shrink-0 overflow-hidden rounded bg-base-300">
-							<AlbumCover
-								albumId={album.id}
-								hasCover={album.hasCover}
-								alt={album.title}
-								placeholderTextClass="text-[0.5rem]"
-							/>
-						</div>
-						<div class="min-w-0 flex-1">
-							<p class="truncate font-medium">{album.title}</p>
-							<p class="truncate text-sm text-base-content/70">
-								{album.artistName}{album.year ? ` · ${album.year}` : ''}{album.trackCount
-									? ` · ${m.music_tracksShort({ count: album.trackCount })}`
-									: ''}
-							</p>
-						</div>
-					</a>
+					<li>
+						<a
+							href={resolve(`library/music/${album.id}`)}
+							class="-mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-base-300"
+						>
+							<div class="h-12 w-12 shrink-0 overflow-hidden rounded bg-base-300">
+								<AlbumCover
+									albumId={album.id}
+									hasCover={album.hasCover}
+									alt=""
+									placeholderTextClass="text-[0.5rem]"
+								/>
+							</div>
+							<div class="min-w-0 flex-1">
+								<p class="truncate font-medium">{album.title}</p>
+								<p class="truncate text-sm text-base-content/70">
+									{album.artistName}{album.year ? ` · ${album.year}` : ''}{album.trackCount
+										? ` · ${m.music_tracksShort({ count: album.trackCount })}`
+										: ''}
+								</p>
+							</div>
+						</a>
+					</li>
 				{/each}
-			</div>
-		</div>
-	</div>
+			{/if}
+		</ul>
+	</section>
 {/if}

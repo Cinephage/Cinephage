@@ -31,7 +31,7 @@
 		<input
 			type="text"
 			placeholder={m.search_placeholder_filterResults()}
-			class="input w-full rounded-full border-base-content/20 bg-base-200/60 px-4 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none sm:w-48"
+			class="input w-full rounded-full border-base-content/20 bg-base-200/60 px-4 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none sm:w-48"
 			value={filterQuery}
 			oninput={(e) => onFilterChange(e.currentTarget.value)}
 		/>
@@ -69,7 +69,7 @@
 		<div class="join">
 			<button
 				class="btn join-item btn-xs {sortBy === 'score'
-					? 'btn-primary'
+					? 'btn-selected'
 					: 'border border-base-content/20 btn-ghost'}"
 				onclick={() => onSortByChange('score')}
 			>
@@ -77,7 +77,7 @@
 			</button>
 			<button
 				class="btn join-item btn-xs {sortBy === 'seeders'
-					? 'btn-primary'
+					? 'btn-selected'
 					: 'border border-base-content/20 btn-ghost'}"
 				onclick={() => onSortByChange('seeders')}
 			>
@@ -85,7 +85,7 @@
 			</button>
 			<button
 				class="btn join-item btn-xs {sortBy === 'size'
-					? 'btn-primary'
+					? 'btn-selected'
 					: 'border border-base-content/20 btn-ghost'}"
 				onclick={() => onSortByChange('size')}
 			>
@@ -93,7 +93,7 @@
 			</button>
 			<button
 				class="btn join-item btn-xs {sortBy === 'age'
-					? 'btn-primary'
+					? 'btn-selected'
 					: 'border border-base-content/20 btn-ghost'}"
 				onclick={() => onSortByChange('age')}
 			>

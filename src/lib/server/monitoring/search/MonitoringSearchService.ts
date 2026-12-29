@@ -19,9 +19,10 @@ import {
 	episodeFiles,
 	scoringProfiles,
 	downloadQueue,
+	monitoringHistory,
 	settings
 } from '#lib/server/db/schema.js';
-import { eq, and, lte, gte, inArray, isNotNull } from 'drizzle-orm';
+import { eq, and, desc, lte, gte, inArray, isNotNull } from 'drizzle-orm';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { getFeaturesByIndexerId, NO_INDEXER_FEATURES } from '#lib/server/indexers/features.js';
 import { AUTO_GRAB_MIN_SCORE } from '#lib/server/library/searchOnAdd/search-utils.js';
@@ -56,7 +57,8 @@ import { qualityFilter } from '#lib/server/quality/index.js';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import {
 	getFilledResolutions,
-	selectBestExistingFileInBucket
+	selectBestExistingFileInBucket,
+	unfilledBuckets
 } from '#lib/server/quality/buckets.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
@@ -1009,6 +1011,19 @@ export class MonitoringSearchService {
 		return results;
 	}
 
+	/** When a scheduled upgrade or cutoff search last asked the indexers about a movie. */
+	private async getLastUpgradeSearchTime(movieId: string): Promise<string | null> {
+		const last = await db.query.monitoringHistory.findFirst({
+			where: and(
+				eq(monitoringHistory.movieId, movieId),
+				inArray(monitoringHistory.taskType, ['upgrade', 'cutoffUnmet'])
+			),
+			orderBy: desc(monitoringHistory.executedAt),
+			columns: { executedAt: true }
+		});
+		return last?.executedAt ?? null;
+	}
+
 	/**
 	 * For movies in multi-quality mode, search for within-tier upgrades across
 	 * each filled resolution bucket. A single title-based search is run; the best
@@ -1023,8 +1038,8 @@ export class MonitoringSearchService {
 		effective: Resolution[],
 		options: {
 			signal?: AbortSignal;
-			ignoreCooldown?: boolean;
-			cooldownHours?: number;
+			/** False while a bucket is empty: that time belongs to the missing search then. */
+			stampSearchTime: boolean;
 			grabReason: GrabReason;
 			languageGrabs: LanguageGrabs;
 		}
@@ -1039,6 +1054,13 @@ export class MonitoringSearchService {
 		// Only buckets that are both desired and currently filled are upgrade targets
 		const upgradeTargets = effective.filter((r) => filled.includes(r));
 		if (upgradeTargets.length === 0) return results;
+
+		if (options.stampSearchTime) {
+			await db
+				.update(movies)
+				.set({ lastSearchTime: new Date().toISOString() })
+				.where(eq(movies.id, movie.id));
+		}
 
 		const [indexerManager, globalIncludeAdult] = await Promise.all([
 			getIndexerManager(),
@@ -1063,9 +1085,8 @@ export class MonitoringSearchService {
 			}
 		});
 
-		if (searchResult.releases.length === 0) return results;
-
 		const indexersQueried = searchResult.indexerResults?.length ?? 0;
+		let lastRefusal: GrabAttempt | undefined;
 		const blocklistSpec = new ReleaseBlocklistSpecification({ movieId: movie.id });
 		const judgedFiles = await markMislabelledFiles('movie', movie.id, existingFiles);
 
@@ -1133,7 +1154,26 @@ export class MonitoringSearchService {
 					indexerName: bestRelease.indexerName,
 					indexersQueried
 				});
+			} else {
+				lastRefusal = grabResult;
 			}
+		}
+
+		// Reported even without a grab: the history row is what the next upgrade
+		// search reads its cooldown from.
+		if (results.length === 0) {
+			results.push({
+				itemId: movie.id,
+				itemType: 'movie',
+				title: movie.title,
+				searched: true,
+				releasesFound: searchResult.releases.length,
+				grabbed: false,
+				...(lastRefusal?.rejectionType
+					? { notGrabbedReason: lastRefusal.error, rejectionType: lastRefusal.rejectionType }
+					: { error: lastRefusal?.error }),
+				indexersQueried
+			});
 		}
 
 		return results;
@@ -2098,31 +2138,29 @@ export class MonitoringSearchService {
 					continue;
 				}
 
-				// Multi-quality movies: evaluate each filled bucket for within-tier
-				// upgrades instead of a single best-file baseline. The dry-run preview
-				// still uses the best-file path below for simplicity. Runs after the
-				// checks above so that a paused movie or a read-only folder is
-				// respected here too.
-				if (!dryRun) {
-					const multiCtx = await resolveMovieMultiQuality(
-						movie.desiredQualities,
-						movie.scoringProfileId
-					);
-					if (multiCtx.multiQuality) {
-						const bucketResults = await this.searchMovieQualityBucketUpgrades(
-							movie,
-							existingFiles,
-							multiCtx.effective,
-							{ signal, ignoreCooldown, cooldownHours, grabReason, languageGrabs }
-						);
-						results.push(...bucketResults);
-						continue;
-					}
-				}
+				// Multi-quality movies are searched per filled bucket instead of against
+				// a single best file. The dry-run preview still uses the best-file path
+				// below for simplicity.
+				const multiCtx = dryRun
+					? undefined
+					: await resolveMovieMultiQuality(movie.desiredQualities, movie.scoringProfileId);
+				const hasEmptyBucket =
+					multiCtx?.multiQuality === true &&
+					unfilledBuckets(multiCtx.effective, getFilledResolutions(existingFiles)).length > 0;
 
 				// Check search cooldown (prevent hammering indexers) - skip in dry-run mode
 				if (!dryRun && !ignoreCooldown) {
-					const cooldownResult = await cooldownSpec.isSatisfied(context);
+					// The missing search stamps lastSearchTime too while a bucket is empty.
+					// Sharing it would let whichever search runs first keep the other out
+					// for good, for as long as no release fills that bucket.
+					const cooldownResult = await cooldownSpec.isSatisfied(
+						hasEmptyBucket
+							? {
+									...context,
+									movie: { ...movie, lastSearchTime: await this.getLastUpgradeSearchTime(movie.id) }
+								}
+							: context
+					);
 					if (!cooldownResult.accepted) {
 						results.push({
 							itemId: movie.id,
@@ -2157,6 +2195,17 @@ export class MonitoringSearchService {
 						});
 						continue;
 					}
+				}
+
+				if (multiCtx?.multiQuality) {
+					const bucketResults = await this.searchMovieQualityBucketUpgrades(
+						movie,
+						existingFiles,
+						multiCtx.effective,
+						{ signal, stampSearchTime: !hasEmptyBucket, grabReason, languageGrabs }
+					);
+					results.push(...bucketResults);
+					continue;
 				}
 
 				if (!dryRun) {

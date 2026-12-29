@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { LIBRARY_MOVIE } from './movies.js';
-import { VIEWER, VIEWER_STATE } from './support.js';
+import { pageStarted, VIEWER, VIEWER_STATE } from './support.js';
 
 test('an admin hides a library from a viewer and shows it again', async ({
 	page: admin,
@@ -19,12 +19,12 @@ test('an admin hides a library from a viewer and shows it again', async ({
 	const moviePage = `/library/movie/${movie!.id}`;
 	expect((await viewer.goto(moviePage))?.status()).toBe(200);
 
+	// Before the page's script has started, a click does nothing.
+	const usersStarted = pageStarted(admin);
 	await admin.goto('/settings/users');
-	// A click before the page's script has started does nothing: click until it does.
-	await expect(async () => {
-		await admin.getByRole('row').filter({ hasText: VIEWER.username }).click({ timeout: 1000 });
-		await expect(admin).toHaveURL(/\/settings\/users\/.+/, { timeout: 1000 });
-	}).toPass();
+	await usersStarted;
+	await admin.getByRole('row').filter({ hasText: VIEWER.username }).click();
+	await expect(admin).toHaveURL(/\/settings\/users\/.+/);
 	await expect(admin.getByRole('heading', { name: 'Visible libraries' })).toBeVisible();
 	const toggle = admin.getByRole('checkbox', { name: /^Movies/ }).first();
 	await expect(toggle).toBeChecked();
@@ -39,7 +39,10 @@ test('an admin hides a library from a viewer and shows it again', async ({
 	await admin.goto(moviePage);
 	await expect(admin.getByRole('heading', { name: LIBRARY_MOVIE.title }).first()).toBeVisible();
 
+	// Before the page's script has started, a click checks the box but saves nothing.
+	const started = pageStarted(admin);
 	await admin.goBack();
+	await started;
 	await expect(toggle).not.toBeChecked();
 	await toggle.click();
 	await expect(toggle).toBeChecked();

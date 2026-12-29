@@ -111,6 +111,8 @@ const { ImportWorker } = await import('#lib/server/workers/ImportWorker.js');
 
 const CLIENT_ID = 'dc-guard';
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The size of a file of the download, see addVideo(). */
+const NEW_SIZE = 60 * 1024 * 1024;
 const CLAIMING_MOVIE = 'Test.Movie.2026.German.DL.2160p.WEB.h265-NEW';
 const HONEST_MOVIE = 'Test.Movie.2026.2160p.WEB.h265-NEW';
 const CLAIMING_PACK = 'Test.Show.S01.German.DL.2160p.WEB.h265-NEW';
@@ -123,7 +125,7 @@ type QueueOverrides = Partial<typeof downloadQueue.$inferInsert>;
 interface ImportOutcome {
 	success: boolean;
 	failureReason?: string;
-	importedFiles: Array<{ destPath?: string }>;
+	importedFiles: Array<{ destPath?: string; transferMode?: string }>;
 	failedFiles: unknown[];
 }
 
@@ -378,9 +380,12 @@ describe('ImportService audio guard', () => {
 			/** `unprobed` for a file without a probe result. */
 			old: ReturnType<typeof probedLegacy> | 'unprobed' | null;
 			new: Audio | null;
+			/** The library file is this very file: of the same size, with the same probe result. */
+			isCopy?: boolean;
 			strm?: boolean;
 			/** What a probe of an unprobed file finds; `null` when it fails. */
 			onDisk?: Audio | null;
+			monitored?: boolean;
 		}>,
 		queue: QueueOverrides = {},
 		episodeOverrides: Partial<typeof episodes.$inferInsert> = {}
@@ -412,6 +417,7 @@ describe('ImportService audio guard', () => {
 					episodeNumber: index + 1,
 					title: 'Episode',
 					hasFile: episode.old !== null,
+					monitored: episode.monitored,
 					...episodeOverrides
 				})
 				.returning();
@@ -424,12 +430,13 @@ describe('ImportService audio guard', () => {
 					seasonNumber: 1,
 					episodeIds: [row.id],
 					relativePath,
-					size: 3,
+					size: episode.isCopy ? NEW_SIZE : 3,
 					mediaInfo: (episode.old === 'unprobed'
 						? null
 						: episode.old) as typeof episodeFiles.$inferInsert.mediaInfo
 				});
 				await addLibraryFile(paths[index]);
+				if (episode.isCopy) await truncate(paths[index], NEW_SIZE);
 			}
 			await addVideo(`Test.Show.S01E0${index + 1}.mkv`);
 		}
@@ -906,6 +913,29 @@ describe('ImportService audio guard', () => {
 			expect(await exists(path)).toBe(true);
 		});
 
+		it('leaves a pack to the guard when it has a refused file next to a copy', async () => {
+			const { result, entries } = await upgradeShow([
+				{ old: german(), new: ['eng'] },
+				{ old: german(), new: ['ger'], isCopy: true }
+			]);
+
+			expect(result.importedFiles.map((file) => file.transferMode)).toEqual(['skip-duplicate']);
+			// Not "nothing new" (#653): the refused file is a requested episode.
+			expect(entries).toHaveLength(1);
+			expect(entries[0].reason).toBe('import_failed');
+		});
+
+		it('judges a pack of copies by its audio claim first', async () => {
+			const { result, entries, history } = await upgradeShow([
+				{ old: english(), new: ['eng'], isCopy: true }
+			]);
+
+			expect(result.importedFiles.map((file) => file.transferMode)).toEqual(['skip-duplicate']);
+			expect(entries).toHaveLength(1);
+			expect(entries[0].message).toContain('Release title claims German audio');
+			expect(history[0].statusReason).not.toContain('nothing new');
+		});
+
 		it('still notices that a pack has none of the requested episodes (#653)', async () => {
 			const plan = [
 				{ old: german(), new: ['eng'] },
@@ -1301,12 +1331,13 @@ describe('ImportService audio guard', () => {
 			expect(row.errorMessage).toMatch(/; no new search: automatic search is paused$/);
 		});
 
-		it.each<[string, Partial<typeof episodes.$inferInsert>]>([
-			['the episodes are not monitored', { monitored: false }],
+		it.each<[string, Partial<typeof episodes.$inferInsert>, QueueOverrides?]>([
+			// Only a search the user started gets this far for such an episode.
+			['the episodes are not monitored', { monitored: false }, { grabReason: 'manual' }],
 			['automatic search is paused for the episodes', { autoSearchPaused: true }],
 			['too many failed downloads in a row', { consecutiveFailureCount: 4 }]
-		])('is stopped for a series: %s', async (gate, episode) => {
-			const { row } = await upgradeShow([{ old: german(), new: ['eng'] }], {}, episode);
+		])('is stopped for a series: %s', async (gate, episode, queue = {}) => {
+			const { row } = await upgradeShow([{ old: german(), new: ['eng'] }], queue, episode);
 			expect(searchBulkEpisodes).not.toHaveBeenCalled();
 			expect(row.errorMessage).toContain(`; no new search: ${gate}`);
 		});
@@ -1318,6 +1349,24 @@ describe('ImportService audio guard', () => {
 			const { history } = await refuseMovie({}, queue);
 			expect(searchForMovie).not.toHaveBeenCalled();
 			expect(history[0].statusReason).not.toContain('new search');
+		});
+
+		it.each([
+			['imported', english()],
+			['refused', german()]
+		])('counts the audio of a file left alone: other file %s', async (outcome, old) => {
+			// Episode 2 keeps its file, but its download has the promised language.
+			const { filesOf, entries, row } = await upgradeShow([
+				{ old, new: ['eng'] },
+				{ old: english(), new: ['ger'], monitored: false }
+			]);
+			expect(filesOf(1)).toEqual(['Season 01/Old E02.mkv']);
+			expect(entries.map((entry) => entry.reason)).not.toContain('bad_release');
+			expect(row.status).toBe(outcome === 'refused' ? 'failed' : 'imported');
+			if (outcome === 'refused') {
+				expect(row.errorMessage).toMatch(/^Not imported: .*; 1 of 2 files not imported: /);
+			}
+			expect(searchBulkEpisodes).not.toHaveBeenCalled();
 		});
 
 		it('leaves an original-language claim alone without a language profile', async () => {

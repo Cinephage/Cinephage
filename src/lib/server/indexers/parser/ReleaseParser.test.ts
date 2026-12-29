@@ -1059,6 +1059,22 @@ describe('ReleaseParser', () => {
 			expect(result.episode?.episodes).toEqual([1]);
 		});
 
+		it.each([
+			['Chernobyl-2019-S01-1080p BluRay x265 SDR DDP 5.1 English-DarQ HONE', 'Chernobyl', 2019],
+			[
+				'Peaky Blinders-2013-S01-1080p BluRay x265 SDR DDP 2.0 English-DarQ HONE',
+				'Peaky Blinders',
+				2013
+			],
+			['Knives Out-2019-1080p BluRay x265 DDP 5.1-DarQ HONE', 'Knives Out', 2019],
+			['Spider-Man-2002-1080p BluRay x265 DDP 5.1-DarQ HONE', 'Spider-man', 2002],
+			['Blade Runner 2049-2017-1080p BluRay x265 DDP 5.1-DarQ HONE', 'Blade Runner 2049', 2017]
+		])('should cut a year between hyphens off the title: %s', (release, title, year) => {
+			const result = parseRelease(release);
+			expect(result.cleanTitle).toBe(title);
+			expect(result.year).toBe(year);
+		});
+
 		it('should handle releases with year in title', () => {
 			const result = parseRelease('2001.A.Space.Odyssey.1968.2160p.UHD.BluRay.x265-GROUP');
 
