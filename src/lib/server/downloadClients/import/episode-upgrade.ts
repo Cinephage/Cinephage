@@ -5,7 +5,9 @@
  * grab (UpgradeStage), but for the library as it is at the import.
  */
 
-import type { episodeFiles, series } from '#lib/server/db/schema.js';
+import { inArray } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.js';
+import { episodes, type episodeFiles, type series } from '#lib/server/db/schema.js';
 import {
 	RESOLUTION_ORDER,
 	type Codec,
@@ -47,6 +49,8 @@ interface MeasuredVideo {
 	videoBitDepth?: number | null;
 	videoHdrFormat?: string | null;
 	streams?: Pick<StreamInventory, 'video'> | null;
+	/** Seconds. */
+	runtime?: number | null;
 }
 
 const TIER_RESOLUTIONS: Record<ResolutionTier, Resolution> = {
@@ -79,6 +83,25 @@ const PROBED_CODECS: Partial<Record<string, Codec>> = {
 
 /** Codecs of cover art, as the probe names them. */
 const PICTURE_CODECS = ['MJPEG', 'PNG', 'BMP', 'GIF', 'WEBP'];
+
+/**
+ * An automatic download does not replace a file that it runs much shorter than:
+ * it may be cut off, or half of a double episode. The limit sits between that
+ * half, at 0.5, and a clean episode against a recording of it with adverts, at
+ * 0.66 to 0.73, which has to stay replaceable. A PAL speed-up (4 percent) and
+ * cut credits and recaps (10 to 15) are what is normal, far above it.
+ */
+const SHORTER_SHARE = 0.6;
+
+/**
+ * A download this close to the running time of its episodes in the metadata is
+ * whole, whatever the library file runs: that one can be the wrong one. The
+ * metadata is in whole minutes and often rounded.
+ */
+const EPISODE_TIME_ALLOWANCE = 0.2;
+
+/** A longer running time comes from broken timestamps. */
+const LONGEST_RUNTIME_SECONDS = 24 * 60 * 60;
 
 /** What the probe knows about the video, undefined if it did not look at one. */
 function probedVideo(media: MeasuredVideo | null | undefined) {
@@ -175,6 +198,50 @@ function describeFile(
 	return { attributes, contradiction: `the file is ${found.join(', ')}` };
 }
 
+/** The running time that the probe measured, undefined if it says nothing. */
+function measuredSeconds(media: MeasuredVideo | null | undefined) {
+	// Nothing about a .strm that was not probed was measured.
+	if (media?.containerFormat === 'strm') return undefined;
+	const seconds = media?.runtime;
+	return seconds && seconds > 0 && seconds <= LONGEST_RUNTIME_SECONDS ? seconds : undefined;
+}
+
+/**
+ * Why the download is too short to take the place of one of these files,
+ * undefined if it is not. Files are compared by their time for each episode.
+ */
+async function describeShortfall(
+	download: { mediaInfo?: MeasuredVideo | null; episodeIds: string[] },
+	files: EpisodeFile[]
+): Promise<string | undefined> {
+	const seconds = measuredSeconds(download.mediaInfo);
+	if (!seconds) return undefined;
+	const each = seconds / download.episodeIds.length;
+	const longer = files.flatMap((file) => {
+		const own = measuredSeconds(file.mediaInfo);
+		const covered = file.episodeIds?.length;
+		const ownEach = own && covered ? own / covered : undefined;
+		return ownEach && each < ownEach * SHORTER_SHARE ? [{ ownEach, covered }] : [];
+	})[0];
+	if (!longer) return undefined;
+
+	const rows = await db
+		.select({ minutes: episodes.runtime })
+		.from(episodes)
+		.where(inArray(episodes.id, download.episodeIds));
+	if (rows.every((row) => (row.minutes ?? 0) > 0)) {
+		const expected = rows.reduce((sum, row) => sum + row.minutes! * 60, 0);
+		if (Math.abs(seconds - expected) <= expected * EPISODE_TIME_ALLOWANCE) return undefined;
+	}
+
+	// Rounded apart, so that the numbers never contradict the limit they name.
+	const isShared = download.episodeIds.length > 1 || longer.covered! > 1;
+	return (
+		`${isShared ? 'for each episode ' : ''}it runs ${Math.ceil(longer.ownEach / 60)} minutes,` +
+		` the download ${Math.floor(each / 60)}: less than ${SHORTER_SHARE * 100} percent as long`
+	);
+}
+
 /** The profile that the grab decision uses for the series. */
 async function loadProfile(profileId: string | null): Promise<ScoringProfile | undefined> {
 	const profile = profileId ? await qualityFilter.getProfile(profileId) : null;
@@ -232,7 +299,8 @@ function describeComparison(
  * imported for all of them or not at all.
  *
  * The download is judged by what its title says and, where the probe found
- * otherwise, by what the file is. It has to be better both ways.
+ * otherwise, by what the file is. It has to be better both ways, and not run
+ * much shorter than what it replaces.
  *
  * @param download.title - of the release; `path` and `mediaInfo` are those of the one file
  * @param download.size - of the one file, which covers `episodeIds`
@@ -331,11 +399,17 @@ export async function checkEpisodeUpgrade(
 		};
 	}
 	// One episode that gains without the language is reason enough.
-	if (!gains.every(({ result }) => result.closesAudioGap)) return isBetter;
-	return {
-		...isBetter,
-		languagesToProve: gains.flatMap(({ files }) =>
-			files.flatMap((file) => languagesTakenFor(file.audioGap, download.title))
-		)
-	};
+	const languagesToProve = gains.every(({ result }) => result.closesAudioGap)
+		? gains.flatMap(({ files }) =>
+				files.flatMap((file) => languagesTakenFor(file.audioGap, download.title))
+			)
+		: [];
+	// The grab decision knows no running time, so it counts the gain again. The
+	// language has to be proven all the same: that keeps the download folder.
+	const tooShort = await describeShortfall(
+		download,
+		compared.flatMap(({ files }) => files)
+	);
+	if (tooShort) return { keptReason: tooShort, keptGain: true, languagesToProve };
+	return { ...isBetter, languagesToProve };
 }
