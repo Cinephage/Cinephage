@@ -55,7 +55,7 @@ npm run build && npm run test:browser
 - On a fresh clone, run a test or a build before `npm run check`. That generates `src/lib/paraglide/`, and the type check fails without it.
 - Before a pull request, `format`, `lint`, `check`, `test` and `build` must pass. Run `test:browser` too when you change a page, sign-in, requests or playback. It needs Chromium once: `npx playwright install chromium --only-shell`.
 - If a test already fails on `dev`, say so. Do not fix it in the same pull request.
-- On Windows, some tests about files and paths fail, and Prettier reports every file when Git converted the line endings. Compare with an unchanged `dev`, check formatting with `npx prettier --check --end-of-line auto .`, and format only the files you changed. The CI runs on Linux and decides.
+- On Windows, the tests must pass too; the few that cannot run there are skipped. If one times out on a busy machine, run its file alone. Prettier reports every file when Git converted the line endings: check formatting with `npx prettier --check --end-of-line auto .`, and format only the files you changed. The CI runs on Linux and decides.
 
 ## Where things are
 
@@ -119,9 +119,12 @@ Never edit a migration that is already on `dev`. If another pull request takes y
 
 ## Tests
 
+- **Test every change before you propose a pull request**, without waiting to be asked. Passing checks are not enough: run the app with `DATA_DIR` set to an empty folder, any test value of 32 characters or more in `BETTER_AUTH_SECRET`, and no `DATABASE_URL` or `AUTH_DATABASE_URL`, which take priority over `DATA_DIR`. Then use the change as a user would, including when things go wrong.
+- Test each branch on its own, as it will be merged.
+- If something cannot be tested here, tell the contributor before the pull request is opened, not only in its description.
 - Read [src/test/CONTRIBUTING.md](src/test/CONTRIBUTING.md) first. Tests sit next to the source as `*.test.ts`.
 - Use the fixtures in `src/test/fixtures/` and the in-memory database in `src/test/db-helper.ts` rather than a mocked one.
-- A bug fix comes with a test that fails without it. Test what the code does, not how it is written.
+- A new feature comes with tests of its main cases and of its failures. A bug fix comes with a test that fails without it. Test what the code does, not how it is written.
 - No network in tests.
 
 ## Commits and pull requests

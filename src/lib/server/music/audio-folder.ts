@@ -51,6 +51,9 @@ export interface TaggedAudioFile {
 	album: string | null;
 	albumArtist: string | null;
 	artist: string | null;
+	/** The codes and the MusicBrainz id of the recording, where the tags name it. */
+	isrcs?: string[];
+	recordingId?: string;
 	year: number | null;
 	format: string | null;
 	bitrateKbps: number | null;
@@ -58,6 +61,11 @@ export interface TaggedAudioFile {
 	sampleRateHz: number | null;
 	channels: number | null;
 	durationSeconds: number | null;
+	/**
+	 * Set when the tag reader failed on the file, found no audio in it or could not
+	 * tell what it is. Empty tags alone do not mean that.
+	 */
+	unreadable?: true;
 }
 
 /** One album's worth of files, wherever they sit under a library root. */
@@ -144,13 +152,19 @@ export async function readAudioTags(
 			album: common.album ?? null,
 			albumArtist: common.albumArtist ?? null,
 			artist: common.artist ?? null,
+			isrcs: common.isrcs,
+			recordingId: common.mbRecordingId,
 			year: common.year ?? null,
 			format: format.container ?? format.codec ?? null,
 			bitrateKbps: format.bitrate ? Math.round(format.bitrate / 1000) : null,
 			bitDepth: format.bitsPerSample ?? null,
 			sampleRateHz: format.sampleRate ?? null,
 			channels: format.numberOfChannels ?? null,
-			durationSeconds: format.duration ? Math.round(format.duration) : null
+			durationSeconds: format.duration ? Math.round(format.duration) : null,
+			// For some formats the reader does not throw on a file that is no audio, and
+			// for some it then still says there is audio, without naming a format. An MP4
+			// that names no brand has an empty container and a codec.
+			...(format.hasAudio && (format.container || format.codec) ? {} : { unreadable: true })
 		};
 	} catch (error) {
 		// An unreadable tag block must not lose the file: the matcher falls back
@@ -159,7 +173,7 @@ export async function readAudioTags(
 			{ file: fileName, err: error instanceof Error ? error.message : String(error) },
 			'[MusicImport] could not read tags'
 		);
-		return base;
+		return { ...base, unreadable: true };
 	}
 }
 
