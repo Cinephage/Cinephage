@@ -6,6 +6,7 @@
 	import { pickBestMovieFile } from '#lib/shared/best-file.js';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
 	import CrewList from '#lib/components/tmdb/CrewList.svelte';
+	import LibraryCastList from './LibraryCastList.svelte';
 	import WatchProviders from '#lib/components/tmdb/WatchProviders.svelte';
 	import DetailActionBar from './DetailActionBar.svelte';
 	import DetailMobileBar from './DetailMobileBar.svelte';
@@ -609,42 +610,6 @@
 						</div>
 					{/if}
 
-					{#if tmdbMovie?.credits?.cast?.length}
-						<div>
-							<div class="mb-2 text-sm text-base-content/60">{m.livetv_epgGuide_cast()}</div>
-							<div class="flex gap-3 overflow-x-auto pb-1">
-								{#each tmdbMovie.credits.cast.slice(0, 8) as actor (actor.credit_id)}
-									<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
-										<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
-											{#if actor.profile_path}
-												<TmdbImage
-													path={actor.profile_path}
-													size="w185"
-													alt={actor.name}
-													class="h-full w-full object-cover"
-												/>
-											{:else}
-												<div
-													class="flex h-full w-full items-center justify-center text-lg text-base-content/30"
-												>
-													{actor.name.charAt(0)}
-												</div>
-											{/if}
-										</div>
-										<div class="text-center">
-											<div class="line-clamp-2 text-xs leading-tight font-medium">{actor.name}</div>
-											{#if actor.character}
-												<div class="line-clamp-1 text-xs leading-tight text-base-content/50">
-													{actor.character}
-												</div>
-											{/if}
-										</div>
-									</div>
-								{/each}
-							</div>
-						</div>
-					{/if}
-
 					<!-- Status badges and external links -->
 					<div
 						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
@@ -735,6 +700,13 @@
 					</div>
 				{/if}
 			</div>
+
+			<!-- Cast: full width, so it also uses the space below the poster -->
+			{#if tmdbMovie?.credits?.cast?.length}
+				<div class="px-6 pb-6 md:px-8 md:pb-8">
+					<LibraryCastList cast={tmdbMovie.credits.cast} />
+				</div>
+			{/if}
 		</div>
 	</div>
 </div>
