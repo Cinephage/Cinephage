@@ -274,7 +274,12 @@ async function searchTargetedEpisodes(episodeArrIds: number[]): Promise<void> {
 	for (const arrId of episodeArrIds) {
 		const entityId = await getEntityIdForArrId('episode', arrId);
 		if (!entityId) continue;
-		await searchOnAdd.searchForEpisode({ episodeId: entityId, bypassMonitoring: true });
+		// The reason lets the import replace the file of an unmonitored episode.
+		await searchOnAdd.searchForEpisode({
+			episodeId: entityId,
+			bypassMonitoring: true,
+			grabReason: 'manual'
+		});
 	}
 }
 
