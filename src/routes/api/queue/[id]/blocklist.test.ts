@@ -86,6 +86,22 @@ describe('DELETE /api/queue/[id] with ?blocklist=true', () => {
 		expect(entries[0].infoHash).toBe('deadbeef');
 	});
 
+	it('blocklists a release whose indexer was deleted after the grab', async () => {
+		const id = await insertQueueRow({ indexerId: 'deleted-indexer' });
+
+		await api.delete(DELETE, undefined, {
+			params: { id },
+			url: `http://localhost/api/queue/${id}?removeFromClient=false&blocklist=true`
+		});
+
+		const entries = await testDb.db
+			.select()
+			.from(blocklist)
+			.where(eq(blocklist.title, 'Some.Release.2024'));
+		expect(entries).toHaveLength(1);
+		expect(entries[0].indexerId).toBeNull();
+	});
+
 	it('does not touch the blocklist when the flag is not set', async () => {
 		const id = await insertQueueRow();
 
