@@ -1,6 +1,9 @@
 import type { DecisionStage, StageResult } from '../../types.js';
 import type { GrabDecisionContext, ExistingFile, UpgradeStatus } from './types.js';
-import { compareWithLibraryFile } from '#lib/server/library/compare-library-file.js';
+import {
+	compareWithEpisodeFiles,
+	compareWithLibraryFile
+} from '#lib/server/library/compare-library-file.js';
 import { closesAudioGap, languagesTakenFor } from '#lib/server/languages/language-shortfall.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import {
@@ -77,11 +80,36 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 			}
 		}
 
-		if (target.type === 'movie' || target.type === 'episode') {
-			return this.evaluateSingleFile(ctx, existingFiles[0], existingFiles);
-		}
+		const result =
+			target.type === 'movie' || target.type === 'episode'
+				? await this.evaluateSingleFile(ctx, existingFiles[0], existingFiles)
+				: await this.evaluateMultiFile(ctx);
+		return result.accepted ? this.evaluateOneRelease(ctx, result) : result;
+	}
 
-		return this.evaluateMultiFile(ctx);
+	/**
+	 * A file of several episodes is imported for all of them or not at all, so an
+	 * episode that would lose by it turns the release down: it would be downloaded
+	 * for nothing.
+	 */
+	private async evaluateOneRelease(
+		ctx: GrabDecisionContext,
+		accepted: StageResult
+	): Promise<StageResult> {
+		const { release, profile, filesOfOneRelease = [] } = ctx;
+		for (const files of filesOfOneRelease) {
+			const { outcome } = await compareWithEpisodeFiles(files, release, profile, {
+				episodeCount: filesOfOneRelease.length
+			});
+			if (outcome !== 'downgraded') continue;
+			ctx.computed.upgradeStatus = 'rejected';
+			return {
+				accepted: false,
+				reason: 'Not an upgrade: it also has an episode for which the library is better',
+				details: { rejectionType: 'not_upgrade', upgradeStatus: 'rejected' }
+			};
+		}
+		return accepted;
 	}
 
 	/** @param replaced - every file the import would replace, `existing` included */
@@ -121,8 +149,14 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 			});
 
 		const closesGap = replaced.every((file) => closesAudioGap(file.audioGap, release));
-		let result = await compare(existing, closesGap);
-		if (result.closesAudioGap) {
+		let result =
+			kind === 'episode'
+				? await compareWithEpisodeFiles(replaced, release, profile, {
+						episodeCount: 1,
+						allowSidegrade: options.allowSidegrade
+					})
+				: await compare(existing, closesGap);
+		if (kind === 'movie' && result.closesAudioGap) {
 			// A swap for the language must not cost a better file next to this one.
 			for (const file of replaced) {
 				if ((await compare(file, true)).isUpgrade) continue;
@@ -174,11 +208,11 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 			target.type === 'season' || target.type === 'series' ? target.episodeIds : [];
 		const episodeIdSet = new Set(targetEpisodeIds);
 
-		const fileByEpisode = new Map<string, ExistingFile>();
+		const filesByEpisode = new Map<string, ExistingFile[]>();
 		for (const f of existingFiles) {
 			for (const eid of f.episodeIds ?? []) {
-				if (episodeIdSet.has(eid)) {
-					fileByEpisode.set(eid, f);
+				if (episodeIdSet.has(eid) && f.relativePath) {
+					filesByEpisode.set(eid, [...(filesByEpisode.get(eid) ?? []), f]);
 				}
 			}
 		}
@@ -195,9 +229,8 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		let unknownLanguages = 0;
 
 		for (const episodeId of episodeIdSet) {
-			const existing = fileByEpisode.get(episodeId);
-
-			if (!existing || !existing.relativePath) {
+			const files = filesByEpisode.get(episodeId);
+			if (!files) {
 				newEpisodes++;
 				continue;
 			}
@@ -206,23 +239,20 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 				continue;
 			}
 
-			const closesGap = closesAudioGap(existing.audioGap, release, episodeIdSet.size);
-			const result = await compareWithLibraryFile('episode', existing, release.title, profile, {
-				minimumImprovement: profile.minScoreIncrement,
-				allowSidegrade: options.allowSidegrade,
-				candidateSizeBytes: release.size,
-				existingSizeBytes: existing.size ?? undefined,
-				candidateProtocol: release.protocol,
-				closesAudioGap: closesGap
+			const result = await compareWithEpisodeFiles(files, release, profile, {
+				episodeCount: episodeIdSet.size,
+				allowSidegrade: options.allowSidegrade
 			});
-			everyFileGains &&= closesGap && result.isUpgrade;
+			everyFileGains &&=
+				result.isUpgrade &&
+				files.every((file) => closesAudioGap(file.audioGap, release, episodeIdSet.size));
 
 			if (result.possiblyLost) unknownLanguages++;
 			if (result.closesAudioGap) {
 				onlyForLanguage++;
-			} else if (result.isUpgrade) {
+			} else if (result.outcome === 'improved') {
 				improved++;
-			} else if (result.improvement < 0) {
+			} else if (result.outcome === 'downgraded') {
 				downgraded++;
 			} else {
 				unchanged++;
@@ -238,7 +268,10 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		const benefitCount = improved + newEpisodes;
 		const isMajorityBenefit = isMajority(benefitCount);
 		if (isMajorityBenefit && neededForLanguage) {
-			ctx.computed.takenForLanguages = languagesToProve([...fileByEpisode.values()], release.title);
+			ctx.computed.takenForLanguages = languagesToProve(
+				[...filesByEpisode.values()].flat(),
+				release.title
+			);
 		}
 
 		const upgradeStatus: UpgradeStatus = isMajorityBenefit ? 'upgrade' : 'rejected';

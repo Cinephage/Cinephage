@@ -35,6 +35,7 @@ import {
 	findUnmonitoredEpisodes,
 	keepsUnmonitoredFiles
 } from '#lib/server/downloadClients/import/unmonitored-episodes.js';
+import { isStreamingPlaceholder } from '#lib/server/library/compare-library-file.js';
 import { normalizeIdentityTitle } from '#lib/server/releases/release-identity.js';
 import type { TargetIdentityInfo } from '#lib/server/filters/stages/grab/types.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
@@ -418,7 +419,8 @@ class GrabServiceImpl {
 						reason: decision.reason,
 						scores: decision.scores,
 						upgradeStatus: decision.upgradeStatus,
-						takenForLanguages: decision.takenForLanguages
+						takenForLanguages: decision.takenForLanguages,
+						forced: request.options.force
 					}
 				: undefined,
 			source
@@ -672,6 +674,7 @@ class GrabServiceImpl {
 			requestMaxResolution: resolved.requestMaxResolution,
 			targetInfo: resolved.targetInfo,
 			keptEpisodeIds: await this.getKeptEpisodeIds(request, existingFiles),
+			filesOfOneRelease: await this.getFilesOfOneRelease(request),
 			computed: {}
 		};
 		return grabDecisionPipeline.evaluate(ctx);
@@ -690,10 +693,52 @@ class GrabServiceImpl {
 		if (!('episodeIds' in target) || !keepsUnmonitoredFiles(options)) return undefined;
 		const withFile = new Set(
 			existingFiles
-				.filter((file) => !file.isPlaceholder && !file.relativePath.toLowerCase().endsWith('.strm'))
+				.filter((file) => !isStreamingPlaceholder(file))
 				.flatMap((file) => file.episodeIds ?? [])
 		);
 		return findUnmonitoredEpisodes(target.episodeIds.filter((id) => withFile.has(id)));
+	}
+
+	/**
+	 * What the library has for the episodes of a release that is one file, such as
+	 * "S01E01E02", a list for each. A longer range ("S01E01-E06") mostly comes as a
+	 * file for each episode, and the import judges those one by one.
+	 *
+	 * Undefined when nothing speaks against the import: a person picked the release,
+	 * it is a debrid download or a stream, whose files the import does not compare,
+	 * or it brings a monitored episode that has no file.
+	 */
+	private async getFilesOfOneRelease(request: GrabRequest): Promise<ExistingFile[][] | undefined> {
+		const { release, target, options } = request;
+		if (target.type === 'movie' || !keepsUnmonitoredFiles(options)) return undefined;
+		const isStream =
+			release.protocol === 'streaming' || (release.protocol === 'usenet' && options.streamUsenet);
+		if (isStream || this.isDebridGrab(request)) return undefined;
+		const parsed = parseRelease(release.title).episode;
+		const numbers = parsed?.episodes ?? [];
+		if (parsed?.season === undefined) return undefined;
+		if (numbers.length !== 2 && (numbers.length !== 3 || parsed.isSeasonPack)) return undefined;
+
+		const named = await db.query.episodes.findMany({
+			where: and(
+				eq(episodes.seriesId, target.seriesId),
+				eq(episodes.seasonNumber, parsed.season),
+				inArray(episodes.episodeNumber, numbers)
+			),
+			columns: { id: true }
+		});
+		const episodeIds = named.map((episode) => episode.id);
+		const files = await this.loadExistingFiles({
+			...request,
+			target: { type: 'series', seriesId: target.seriesId, episodeIds }
+		});
+		const byEpisode = episodeIds.map((id) => ({
+			id,
+			files: files.filter((file) => !isStreamingPlaceholder(file) && file.episodeIds?.includes(id))
+		}));
+		const missing = byEpisode.filter((episode) => episode.files.length === 0).map(({ id }) => id);
+		if (missing.length > (await findUnmonitoredEpisodes(missing)).size) return undefined;
+		return byEpisode.map((episode) => episode.files).filter((list) => list.length > 0);
 	}
 
 	private async getExistingFiles(request: GrabRequest): Promise<ExistingFile[]> {
@@ -706,6 +751,16 @@ class GrabServiceImpl {
 		return files.map(({ audioGap, ...file }) =>
 			closesAudioGap(audioGap, release, episodeCount) ? { ...file, audioGapIgnored } : file
 		);
+	}
+
+	/** Whether an automatic grab of the release goes to the debrid service. */
+	private isDebridGrab({ release, options }: GrabRequest): boolean {
+		if (release.protocol !== 'torrent') return false;
+		const acquisition =
+			!options.acquisitionProtocol || options.acquisitionProtocol === 'default'
+				? getDefaultAcquisitionProtocol()
+				: options.acquisitionProtocol;
+		return acquisition === 'debrid';
 	}
 
 	/**
@@ -723,12 +778,8 @@ class GrabServiceImpl {
 		if (release.protocol === 'streaming' || options.streamUsenet) {
 			return 'the audio of a stream is not checked';
 		}
-		if (release.protocol === 'torrent') {
-			const acquisition =
-				!options.acquisitionProtocol || options.acquisitionProtocol === 'default'
-					? getDefaultAcquisitionProtocol()
-					: options.acquisitionProtocol;
-			if (acquisition === 'debrid') return 'the audio of a debrid download is not checked';
+		if (this.isDebridGrab({ release, target, options })) {
+			return 'the audio of a debrid download is not checked';
 		}
 		if (target.type === 'movie') return undefined;
 
