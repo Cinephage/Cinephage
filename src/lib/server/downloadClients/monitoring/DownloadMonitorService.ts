@@ -3555,7 +3555,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * Read the blocklist duration (in hours) applied to auto-removed stalled releases.
 	 * A value of 0 means the release is banned permanently (no expiry).
 	 */
-	private async getStalledBlocklistHours(): Promise<number> {
+	async getStalledBlocklistHours(): Promise<number> {
 		try {
 			const [row] = await db
 				.select({ value: monitoringSettings.value })
