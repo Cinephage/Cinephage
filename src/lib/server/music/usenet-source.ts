@@ -146,8 +146,13 @@ function comparableName(name: string): string {
 		.trim();
 }
 
+export interface FolderContents {
+	files: Array<{ file: string; isRegular: boolean }>;
+	directories: string[];
+}
+
 /** Everything under a folder, links not followed; directories deepest first. */
-export async function listContents(folder: string) {
+export async function listContents(folder: string): Promise<FolderContents> {
 	const entries = (await fs.readdir(folder, { recursive: true, withFileTypes: true })).map(
 		(entry) => ({ file: path.join(entry.parentPath, entry.name), entry })
 	);

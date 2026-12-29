@@ -65,7 +65,7 @@ import {
 import { mapClientPathToLocalWithResult } from '../monitoring/PathMapping.js';
 import { ARCHIVE_ONLY_IMPORT_ERROR, containsArchives } from './archive-content.js';
 import { libraryFileProblem } from './library-file-on-disk.js';
-import { unlink, rm, writeFile } from 'fs/promises';
+import { unlink, rm, rmdir, writeFile } from 'fs/promises';
 import { unlinkSync } from 'node:fs';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { mediaInfoService, MediaInfoService } from '#lib/server/library/media-info.js';
@@ -120,7 +120,8 @@ import {
 	BY_PRODUCTS,
 	jobFolderOf,
 	listContents,
-	whyShared
+	whyShared,
+	type FolderContents
 } from '#lib/server/music/usenet-source.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
@@ -2515,6 +2516,7 @@ export class ImportService extends EventEmitter {
 				.filter((file) => file.size * 2 >= videoFiles[0].size).length;
 			const leftDisc = await this.describeLeftDisc(queueItem.outputPath, false);
 			let note: string | undefined;
+			let content: FolderContents | undefined;
 			if (comparableCount > 0 || leftDisc) {
 				note =
 					(leftDisc
@@ -2534,12 +2536,12 @@ export class ImportService extends EventEmitter {
 					'Download holds more than was imported - keeping the usenet source'
 				);
 			} else {
-				note = await this.describeSharedSource(
+				({ note, content } = await this.describeSharedSource(
 					queueItem,
 					queueItem.outputPath,
 					result.importedFiles,
 					importOptions.jobName
-				);
+				));
 			}
 			if (note) {
 				worker.log('warn', note);
@@ -2550,7 +2552,7 @@ export class ImportService extends EventEmitter {
 					);
 				});
 			} else {
-				this.cleanupUsenetSource(queueItem.outputPath).catch((err) => {
+				this.cleanupUsenetSource(queueItem.outputPath, content).catch((err) => {
 					logger.warn(
 						{
 							outputPath: queueItem.outputPath,
@@ -3431,7 +3433,7 @@ export class ImportService extends EventEmitter {
 				partialImportMessage = this.joinReasons(partialImportMessage, note);
 			}
 
-			const sharedSource =
+			const { note: sharedSource, content: sourceContent } =
 				usenetSource && failedOtherwise.length === 0 && !leftDisc
 					? await this.describeSharedSource(
 							queueItem,
@@ -3439,7 +3441,7 @@ export class ImportService extends EventEmitter {
 							result.importedFiles,
 							importOptions.jobName
 						)
-					: undefined;
+					: {};
 			if (sharedSource) {
 				worker.log('warn', sharedSource);
 				partialImportMessage = this.joinReasons(partialImportMessage, sharedSource);
@@ -3488,7 +3490,7 @@ export class ImportService extends EventEmitter {
 			// Only once every candidate file is in the library, or only files with
 			// no library episode failed (as before: those are not kept)
 			if (usenetSource && failedOtherwise.length === 0 && !leftDisc && !sharedSource) {
-				this.cleanupUsenetSource(usenetSource).catch((err) => {
+				this.cleanupUsenetSource(usenetSource, sourceContent).catch((err) => {
 					logger.warn(
 						{
 							outputPath: queueItem.outputPath,
@@ -5565,28 +5567,30 @@ export class ImportService extends EventEmitter {
 	 * is its own. Not every setup keeps that name, so a folder without it goes too,
 	 * unless something is left in it that may belong to another download: a folder
 	 * this import took nothing from, or a file that is not a plain by-product.
+	 * `content` is what such a folder held when it was checked.
 	 */
 	private async describeSharedSource(
 		queueItem: typeof downloadQueue.$inferSelect,
 		sourcePath: string,
 		importedFiles: ImportResult[],
 		jobName: string | undefined
-	): Promise<string | undefined> {
+	): Promise<{ note?: string; content?: FolderContents }> {
 		const source = resolve(sourcePath);
 
 		let reason: string | null;
+		let content: FolderContents | undefined;
 		try {
 			const stats = await stat(source).catch((err: NodeJS.ErrnoException) => {
 				if (err.code === 'ENOENT') return null;
 				throw err;
 			});
 			// The import moved the one file the client reported.
-			if (!stats) return undefined;
+			if (!stats) return {};
 
 			const isOwn =
 				!stats.isDirectory() ||
 				[queueItem.title, jobName].some((name) => name && jobFolderOf(source, name));
-			const content = isOwn ? undefined : await listContents(source);
+			content = isOwn ? undefined : await listContents(source);
 			// An empty folder can be one that the client is about to fill.
 			const left = content && [
 				...content.files
@@ -5621,21 +5625,25 @@ export class ImportService extends EventEmitter {
 			);
 			reason = 'it could not be checked for other downloads';
 		}
-		if (!reason) return undefined;
+		if (!reason) return { content };
 
 		logger.warn(
 			{ queueId: queueItem.id, title: queueItem.title, keptSourcePath: sourcePath, reason },
 			'Usenet source may not belong to this download alone - keeping it'
 		);
-		return `download folder kept: ${sourcePath} (${reason})`;
+		return { note: `download folder kept: ${sourcePath} (${reason})` };
 	}
 
 	/**
 	 * Cleanup source folder for usenet downloads.
 	 * Usenet downloads don't need to be kept for seeding, so we can delete
 	 * the source folder after successful import to save disk space.
+	 *
+	 * Of a folder that does not have the name of the job, only the checked
+	 * `content` goes. A client can start to fill it for another download after the
+	 * check, and what it wrote then stays, because its folder is not empty.
 	 */
-	private async cleanupUsenetSource(sourcePath: string): Promise<void> {
+	private async cleanupUsenetSource(sourcePath: string, content?: FolderContents): Promise<void> {
 		try {
 			// Safety check: Don't delete paths that are too short or look like base directories
 			// A valid usenet download path should have the download name as a subfolder
@@ -5666,7 +5674,10 @@ export class ImportService extends EventEmitter {
 			// Check if it's a file or directory
 			const stats = await stat(sourcePath);
 
-			if (stats.isDirectory()) {
+			if (content) {
+				for (const { file } of content.files) await rm(file, { force: true });
+				for (const directory of content.directories) await rmdir(directory);
+			} else if (stats.isDirectory()) {
 				await rm(sourcePath, { recursive: true, force: true });
 			} else {
 				await unlink(sourcePath);

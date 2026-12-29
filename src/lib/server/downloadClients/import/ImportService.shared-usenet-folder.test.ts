@@ -489,6 +489,29 @@ describe('ImportService and the source of a finished usenet download', () => {
 		});
 	});
 
+	it.each(['film', 'episode'] as const)(
+		'of a %s: keeps what another download wrote after the folder was checked',
+		async (kind) => {
+			const folder = 'downloads/complete/all';
+			await addFile(`${folder}/${TITLES[kind]}.mkv`, 200);
+			await addFile(`${folder}/release.nfo`);
+			const cleanup = Reflect.get(ImportService.prototype, 'cleanupUsenetSource') as (
+				...args: unknown[]
+			) => Promise<void>;
+			cleanupUsenetSource.mockImplementationOnce(async (...args) => {
+				await addFile(`${folder}/Another.Release/${OTHER_VIDEO[kind]}`, 90);
+				await cleanup.apply(service, args);
+			});
+
+			await importFrom(kind, folder);
+
+			expect(await contentOf(folder)).toEqual([
+				'Another.Release',
+				`Another.Release/${OTHER_VIDEO[kind]}`
+			]);
+		}
+	);
+
 	it('keeps a folder when the first look at it fails with more than "not there"', async () => {
 		const folder = inWorkDir('downloads/complete/all');
 		await addFile(`downloads/complete/all/${OTHER_VIDEO.film}`, 90);
@@ -509,9 +532,9 @@ describe('ImportService and the source of a finished usenet download', () => {
 				sourcePath: string,
 				importedFiles: unknown[],
 				jobName: string | undefined
-			) => Promise<string | undefined>;
+			) => Promise<{ note?: string }>;
 		};
-		expect(await check.describeSharedSource(queueItem, folder, [], undefined)).toBe(
+		expect((await check.describeSharedSource(queueItem, folder, [], undefined)).note).toBe(
 			kept(
 				'downloads/complete/all',
 				`it still holds ${OTHER_VIDEO.film} and does not have the name of this download`
@@ -520,7 +543,7 @@ describe('ImportService and the source of a finished usenet download', () => {
 
 		staleMount.path = folder;
 
-		expect(await check.describeSharedSource(queueItem, folder, [], undefined)).toBe(
+		expect((await check.describeSharedSource(queueItem, folder, [], undefined)).note).toBe(
 			kept('downloads/complete/all', 'it could not be checked for other downloads')
 		);
 	});
