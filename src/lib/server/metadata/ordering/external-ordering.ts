@@ -39,6 +39,10 @@ const SOURCE_LABELS: Record<ExternalOrderingSource, string> = {
 const AIR_DATE_TOLERANCE_DAYS = 3;
 /** Share of dated pairs allowed to disagree before the mapping is rejected. */
 const AIR_DATE_DISAGREEMENT_RATIO = 0.1;
+/** Share of the provider's aired episodes that must find a TMDB date to pair by date. */
+const DATE_PAIRING_EXTERNAL_RATIO = 0.95;
+/** Share of TMDB's air dates that must find a provider episode to pair by date. */
+const DATE_PAIRING_TMDB_RATIO = 0.8;
 
 export function externalOrderingLabel(source: ExternalOrderingSource): string {
 	return SOURCE_LABELS[source];
@@ -84,13 +88,80 @@ function daysBetween(a: string, b: string): number | null {
 }
 
 /**
+ * Pair by air date a show whose episodes TMDB splits into their segments.
+ *
+ * Crayon Shin-chan airs one episode of two or three stories a week. Releases,
+ * TVDB and TVmaze number the broadcast, TMDB every story. Counting along both
+ * lists can never line those up, but all stories of a broadcast share its
+ * date. Each provider episode becomes one row, carried by its first segment;
+ * the other segments get no row, as they are in the same file.
+ *
+ * Only done when it is unambiguous: most broadcasts have several TMDB episodes,
+ * every provider date has a single one, and nearly all dates are known to both
+ * sides. TMDB episodes on a date the
+ * provider does not list are left out: there is no number to give them, and
+ * they are picked up once the provider lists the date.
+ */
+function pairSegmentsByAirDate(
+	tmdbMain: TmdbEpisodeRef[],
+	external: ProviderEpisode[],
+	today: string
+): MappedEpisode[] | null {
+	if (external.length >= tmdbMain.length) return null;
+
+	const externalDates = new Set<string>();
+	let externalAired = 0;
+	for (const ep of external) {
+		if (!ep.airDate) continue;
+		if (externalDates.has(ep.airDate)) return null;
+		externalDates.add(ep.airDate);
+		if (ep.airDate <= today) externalAired++;
+	}
+
+	const firstSegments = new Map<string, TmdbEpisodeRef>();
+	const splitDates = new Set<string>();
+	for (const ep of tmdbMain) {
+		if (!ep.airDate) continue;
+		if (firstSegments.has(ep.airDate)) splitDates.add(ep.airDate);
+		else firstSegments.set(ep.airDate, ep);
+	}
+	const tmdbAired = [...firstSegments.keys()].filter((date) => date <= today).length;
+
+	const mapped: MappedEpisode[] = [];
+	let airedPairs = 0;
+	let splitPairs = 0;
+	for (const extEp of external) {
+		const tmdbEp = extEp.airDate ? firstSegments.get(extEp.airDate) : undefined;
+		if (!extEp.airDate || !tmdbEp) continue;
+		if (extEp.airDate <= today) airedPairs++;
+		if (splitDates.has(extEp.airDate)) splitPairs++;
+		mapped.push({
+			tmdb: tmdbEp,
+			seasonNumber: extEp.seasonNumber,
+			episodeNumber: extEp.episodeNumber
+		});
+	}
+
+	if (
+		airedPairs === 0 ||
+		splitPairs * 2 <= mapped.length ||
+		airedPairs < externalAired * DATE_PAIRING_EXTERNAL_RATIO ||
+		airedPairs < tmdbAired * DATE_PAIRING_TMDB_RATIO
+	) {
+		return null;
+	}
+	return mapped;
+}
+
+/**
  * Pair TMDB's regular episodes with an external numbering.
  *
  * Both lists are walked in their own order: the n-th regular episode on TMDB
  * is the n-th regular episode on the provider. Air dates guard the pairing -
  * a merged double episode on one side shifts every later pair, which shows up
  * as dates drifting apart, and the mapping is rejected rather than renumbering
- * a series on a guess.
+ * a series on a guess. Before giving up, a show TMDB lists in segments is
+ * paired by date instead (see pairSegmentsByAirDate).
  *
  * Episodes only one side knows about:
  *  - External extras (announced elsewhere, not yet on TMDB) are ignored: no
@@ -151,6 +222,8 @@ export function mapExternalOrdering(
 
 	const allowedDisagreements = Math.max(1, Math.floor(datedPairs * AIR_DATE_DISAGREEMENT_RATIO));
 	if (disagreements.length > allowedDisagreements) {
+		const bySegments = pairSegmentsByAirDate(tmdbMain, external, today);
+		if (bySegments) return { ok: true, mapped: bySegments };
 		return {
 			ok: false,
 			reason: 'air-dates-disagree',
@@ -161,6 +234,8 @@ export function mapExternalOrdering(
 	const tmdbExtras = tmdbMain.slice(paired);
 	const airedExtras = tmdbExtras.filter((ep) => ep.airDate !== null && ep.airDate <= today);
 	if (airedExtras.length > 0) {
+		const bySegments = pairSegmentsByAirDate(tmdbMain, external, today);
+		if (bySegments) return { ok: true, mapped: bySegments };
 		return {
 			ok: false,
 			reason: 'unmatched-aired-episodes',
