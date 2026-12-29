@@ -370,7 +370,7 @@
 
 <ModalWrapper {open} {onClose} maxWidth="4xl" flexContent labelledBy="insight-detail-title">
 	<div class="flex min-h-0 flex-1 flex-col">
-		<div class="flex items-center justify-between border-b border-base-300 px-6 py-4">
+		<div class="flex items-center justify-between border-b border-base-300 py-4 sm:px-6">
 			<div class="min-w-0 flex-1">
 				<div class="flex items-center gap-2">
 					<span
@@ -412,7 +412,7 @@
 			</button>
 		</div>
 
-		<div class="flex-1 overflow-y-auto px-6 py-4">
+		<div class="flex-1 overflow-y-auto py-4 sm:px-6">
 			{#if loading}
 				<div class="flex items-center justify-center py-16">
 					<span class="loading loading-lg loading-dots text-base-content/60"></span>
@@ -463,7 +463,8 @@
 								}
 							}}
 						>
-							<div class="flex items-center gap-3">
+							<!-- On a phone the title has a line of its own, above its badges and buttons. -->
+							<div class="flex items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
 								{#if group.kind === 'movie'}
 									<Film class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'series'}
@@ -477,7 +478,7 @@
 								{:else}
 									<File class="h-4 w-4 shrink-0 text-base-content/60" />
 								{/if}
-								<div class="min-w-0 flex-1">
+								<div class="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]">
 									<div class="truncate text-sm font-medium text-base-content">
 										{group.label}
 									</div>
@@ -645,9 +646,9 @@
 											if (e.key === 'Enter') expandedItemId = isExpanded ? null : item.id;
 										}}
 									>
-										<div class="flex items-center gap-2">
+										<div class="flex items-center gap-2 max-sm:flex-wrap max-sm:gap-y-1">
 											<Monitor class="h-3.5 w-3.5 shrink-0 text-base-content/60" />
-											<div class="min-w-0 flex-1">
+											<div class="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]">
 												<div class="truncate text-xs font-medium text-base-content">
 													{item.title}
 												</div>
@@ -827,7 +828,7 @@
 			{/if}
 		</div>
 
-		<div class="flex items-center justify-between border-t border-base-300 px-6 py-3">
+		<div class="flex items-center justify-between border-t border-base-300 py-3 sm:px-6">
 			{#if insight && footerLink}
 				<a href={resolvePath(footerLink)} class="link text-sm link-hover">
 					{m.storage_insight_viewAllIn({ name: insightTypeLabel(insight.insightType) })}

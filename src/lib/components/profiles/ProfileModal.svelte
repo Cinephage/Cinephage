@@ -1511,7 +1511,7 @@
 	</div>
 
 	<!-- Footer -->
-	<div class="modal-action mt-6 border-t border-base-300 pt-4">
+	<div class="modal-action mt-6 flex-wrap border-t border-base-300 pt-4">
 		{#if !isMusic && profile?.isBuiltIn && mode !== 'view' && onReset}
 			<button
 				class="btn btn-ghost text-error"

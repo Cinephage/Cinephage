@@ -303,7 +303,7 @@
 			</div>
 		{/if}
 
-		<div class="grid gap-4 md:grid-cols-2">
+		<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
 			<div class="form-control">
 				<label class="label py-1" for="status-library-name">
 					<span class="label-text">{m.settings_general_libraryName()}</span>
