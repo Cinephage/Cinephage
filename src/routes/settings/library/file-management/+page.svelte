@@ -453,6 +453,7 @@
 	</SettingsSection>
 
 	<SettingsSection
+		startsSecondColumn
 		title={m.settings_fileManagement_extraFilesSectionTitle()}
 		description={m.settings_fileManagement_extraFilesSectionDescription()}
 	>

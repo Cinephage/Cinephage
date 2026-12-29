@@ -47,8 +47,8 @@
 	{#if href}
 		<a {href} class="absolute inset-0 z-0" aria-label={label}></a>
 	{/if}
-	<div class="card-body gap-1.5 p-3 sm:p-4">
-		<div class="flex items-center justify-between">
+	<div class="card-body gap-1.5 p-3 sm:px-4">
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 			<div class="flex items-center gap-2">
 				<div class={`rounded-lg p-1.5 ${iconClass}`}>
 					<Icon class="h-4 w-4" />
@@ -57,15 +57,15 @@
 					{label}
 				</span>
 			</div>
+			<span class="text-lg font-bold text-base-content">{value}</span>
+			{#if context}
+				<span class="ml-auto text-xs text-base-content/60">{context}</span>
+			{/if}
 			{#if statusDot}
 				<span class={`inline-block h-2.5 w-2.5 rounded-full ${dotColor}`} aria-label={statusDot}
 				></span>
 			{/if}
 		</div>
-		<div class="text-xl font-bold text-base-content">{value}</div>
-		{#if context}
-			<div class="text-xs text-base-content/60">{context}</div>
-		{/if}
 		{#if miniSegments && totalSegments > 0}
 			<div class="mt-1 flex h-1.5 overflow-hidden rounded-full bg-base-300/60">
 				{#each miniSegments as seg (seg.colorClass)}

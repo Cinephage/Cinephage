@@ -378,3 +378,28 @@
 .settings-item:has(~ .settings-item) {
 	padding-bottom: 1.75rem;
 }
+
+/* On wide screens the form sections of a page fill two columns. The page says
+   where the second one starts, so nothing jumps across when a section grows. */
+@media (width >= 88rem) {
+	.settings-flow:has(> .settings-second-column) {
+		columns: 2;
+		column-gap: 4rem;
+		column-rule: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+
+		> :not(.settings-split) {
+			column-span: all;
+		}
+
+		> .settings-split {
+			break-inside: avoid;
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		> .settings-second-column {
+			break-before: column;
+			border-top: 0;
+			padding-top: 0;
+		}
+	}
+}

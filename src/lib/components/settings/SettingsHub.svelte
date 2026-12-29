@@ -48,7 +48,7 @@
 		<p class="text-sm text-base-content/60">{m.settings_ia_noResults()}</p>
 	</div>
 {:else}
-	<div class="gap-4 xl:columns-2">
+	<div class="gap-4 xl:columns-2 min-[112rem]:columns-3">
 		{#each filteredGroups as group (group.id)}
 			<section class="card mb-4 break-inside-avoid bg-base-200">
 				<div class="card-body gap-1 p-3 sm:p-4">

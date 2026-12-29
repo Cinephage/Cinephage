@@ -448,6 +448,7 @@
 
 		<!-- Test Solver -->
 		<SettingsSection
+			startsSecondColumn
 			title={m.settings_integrations_captcha_testSolver()}
 			description={m.settings_integrations_captcha_testSolverDesc()}
 		>
@@ -488,8 +489,8 @@
 
 		<!-- Statistics -->
 		{#if health?.stats}
-			<SettingsSection variant="flat" title={m.settings_integrations_captcha_statistics()}>
-				<div class="stats w-full stats-vertical bg-base-100 shadow lg:stats-horizontal">
+			<SettingsSection title={m.settings_integrations_captcha_statistics()}>
+				<div class="stats grid w-full grid-flow-row grid-cols-2 bg-base-200">
 					<div class="stat">
 						<div class="stat-figure text-primary">
 							<Activity class="h-6 w-6" />

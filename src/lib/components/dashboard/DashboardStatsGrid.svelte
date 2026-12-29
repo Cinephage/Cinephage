@@ -81,14 +81,14 @@
 <!-- The 1px gap over the lighter background draws the separators, however the cells wrap. -->
 <div class="@container">
 	<div
-		class="grid gap-px overflow-hidden rounded-box bg-base-content/10 @xl:grid-cols-2 @5xl:grid-cols-4"
+		class="grid grid-cols-2 gap-px overflow-hidden rounded-box bg-base-content/10 @5xl:grid-cols-4"
 	>
 		{#each kinds as kind (kind.href)}
 			<a
 				href={kind.href}
-				class="flex flex-col bg-base-200 px-5 py-4 transition-colors hover:bg-base-300"
+				class="flex min-w-0 flex-col bg-base-200 px-4 py-3 transition-colors hover:bg-base-300 @xl:px-5 @xl:py-4"
 			>
-				<span class="flex items-center gap-2">
+				<span class="flex flex-wrap items-center gap-x-2">
 					<kind.icon class="h-5 w-5 shrink-0 {kind.tone}" />
 					<span class="text-xl font-bold tabular-nums">{kind.total}</span>
 					<span class="text-sm text-base-content/70">{kind.label}</span>
@@ -105,16 +105,16 @@
 
 		<a
 			href={resolve('settings/monitoring/status')}
-			class="flex flex-col bg-base-200 px-5 py-4 transition-colors hover:bg-base-300"
+			class="flex min-w-0 flex-col bg-base-200 px-4 py-3 transition-colors hover:bg-base-300 @xl:px-5 @xl:py-4"
 		>
-			<span class="flex items-center gap-2">
+			<span class="flex flex-wrap items-center gap-x-2">
 				<HardDrive class="h-5 w-5 shrink-0 text-base-content/70" />
 				<span class="text-xl font-bold whitespace-nowrap tabular-nums">
 					{formatBytes(stats.storage.totalBytes)}
 				</span>
 				<span class="text-sm text-base-content/70">{m.dashboard_stats_storage()}</span>
 			</span>
-			<span class="mt-1.5 mb-3 flex flex-wrap gap-x-3 text-sm text-base-content/70">
+			<span class="mt-1.5 mb-3 flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs text-base-content/70">
 				{#each storageParts as part (part.label)}
 					<span class="flex items-center gap-1.5 whitespace-nowrap">
 						<span class="h-2 w-2 rounded-xs {part.color}"></span>

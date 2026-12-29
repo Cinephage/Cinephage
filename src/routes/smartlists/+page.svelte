@@ -255,72 +255,72 @@
 	{:else}
 		<ul class="divide-y divide-base-content/10">
 			{#each data.lists as list (list.id)}
-				<li class="flex flex-wrap items-center gap-x-6 gap-y-2 py-4 first:pt-0">
-					<div class="min-w-0 flex-1 basis-72">
-						<div class="flex flex-wrap items-center gap-2">
-							<a
-								class="flex min-w-0 items-center gap-2 hover:text-primary"
-								href={resolvePath(`/smartlists/${list.id}`)}
-								data-sveltekit-preload-data="hover"
-							>
-								{#if list.mediaType === 'movie'}
-									<Film class="h-5 w-5 shrink-0 text-primary" />
-								{:else if list.mediaType === 'music'}
-									<Music class="h-5 w-5 shrink-0 text-accent" />
-								{:else}
-									<Tv class="h-5 w-5 shrink-0 text-secondary" />
-								{/if}
-								<h2 class="min-w-0 truncate font-semibold">{list.name}</h2>
-							</a>
-							{#if list.autoAddBehavior !== 'disabled'}
-								<div class="badge badge-sm badge-info">
-									{m.smartlists_autoAddBadge()}
+				<li
+					class="grid items-center gap-x-6 gap-y-2 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_15rem_auto]"
+				>
+					<div class="flex min-w-0 flex-wrap items-center gap-2">
+						<a
+							class="flex min-w-0 items-center gap-2 hover:text-primary"
+							href={resolvePath(`/smartlists/${list.id}`)}
+							data-sveltekit-preload-data="hover"
+						>
+							{#if list.mediaType === 'movie'}
+								<Film class="h-5 w-5 shrink-0 text-primary" />
+							{:else if list.mediaType === 'music'}
+								<Music class="h-5 w-5 shrink-0 text-accent" />
+							{:else}
+								<Tv class="h-5 w-5 shrink-0 text-secondary" />
+							{/if}
+							<h2 class="min-w-0 truncate font-semibold">{list.name}</h2>
+						</a>
+						{#if list.autoAddBehavior !== 'disabled'}
+							<div class="badge badge-sm badge-info">
+								{m.smartlists_autoAddBadge()}
+							</div>
+						{/if}
+						{#if list.listSourceType === 'external-json'}
+							{#if list.presetProvider === 'imdb-list'}
+								<div class="badge badge-ghost badge-sm">
+									{m.smartlists_source_imdb()}
+								</div>
+							{:else if list.presetProvider === 'tmdb-list'}
+								<div class="badge badge-ghost badge-sm">
+									{m.smartlists_source_tmdbList()}
+								</div>
+							{:else if list.presetProvider === 'trakt-list'}
+								<div class="badge badge-ghost badge-sm">
+									{m.smartlists_source_traktList()}
+								</div>
+							{:else if list.presetProvider === 'stevenlu'}
+								<div class="badge badge-ghost badge-sm">
+									{m.smartlists_source_stevenLu()}
+								</div>
+							{:else if list.presetProvider === 'csv-import'}
+								<div class="badge badge-ghost badge-sm">
+									{m.smartlists_csvImport_title()}
+								</div>
+							{:else}
+								<div class="badge badge-ghost badge-sm">
+									{m.smartlists_source_externalBadge()}
 								</div>
 							{/if}
-							{#if list.listSourceType === 'external-json'}
-								{#if list.presetProvider === 'imdb-list'}
-									<div class="badge badge-ghost badge-sm">
-										{m.smartlists_source_imdb()}
-									</div>
-								{:else if list.presetProvider === 'tmdb-list'}
-									<div class="badge badge-ghost badge-sm">
-										{m.smartlists_source_tmdbList()}
-									</div>
-								{:else if list.presetProvider === 'trakt-list'}
-									<div class="badge badge-ghost badge-sm">
-										{m.smartlists_source_traktList()}
-									</div>
-								{:else if list.presetProvider === 'stevenlu'}
-									<div class="badge badge-ghost badge-sm">
-										{m.smartlists_source_stevenLu()}
-									</div>
-								{:else if list.presetProvider === 'csv-import'}
-									<div class="badge badge-ghost badge-sm">
-										{m.smartlists_csvImport_title()}
-									</div>
-								{:else}
-									<div class="badge badge-ghost badge-sm">
-										{m.smartlists_source_externalBadge()}
-									</div>
-								{/if}
-							{:else if list.listSourceType === 'trakt-list'}
-								<div class="badge badge-ghost badge-sm">
-									{m.smartlists_source_trakt()}
-								</div>
-							{:else if list.listSourceType === 'custom-manual'}
-								<div class="badge badge-ghost badge-sm">{m.common_custom()}</div>
-							{:else if list.listSourceType === 'tmdb-discover'}
-								<div class="badge badge-ghost badge-sm">
-									{m.smartlists_source_tmdbDiscover()}
-								</div>
-							{/if}
-						</div>
-						<p class="mt-1 line-clamp-2 text-sm text-base-content/70">
-							{getDisplayDescription(list)}
-						</p>
+						{:else if list.listSourceType === 'trakt-list'}
+							<div class="badge badge-ghost badge-sm">
+								{m.smartlists_source_trakt()}
+							</div>
+						{:else if list.listSourceType === 'custom-manual'}
+							<div class="badge badge-ghost badge-sm">{m.common_custom()}</div>
+						{:else if list.listSourceType === 'tmdb-discover'}
+							<div class="badge badge-ghost badge-sm">
+								{m.smartlists_source_tmdbDiscover()}
+							</div>
+						{/if}
 					</div>
+					<p class="line-clamp-2 text-sm text-base-content/70 sm:col-start-1 xl:col-start-auto">
+						{getDisplayDescription(list)}
+					</p>
 
-					<div class="w-60 space-y-1 text-sm text-base-content/70">
+					<div class="space-y-1 text-sm text-base-content/70 sm:col-start-1 xl:col-start-auto">
 						<p class="tabular-nums">
 							{m.smartlists_itemsBadge({ count: list.cachedItemCount ?? 0 })} · {m.smartlists_inLibraryBadge(
 								{ count: list.itemsInLibrary ?? 0 }
@@ -340,7 +340,9 @@
 						</div>
 					</div>
 
-					<div class="ml-auto flex items-center gap-1">
+					<div
+						class="flex items-center justify-end gap-1 sm:col-start-2 sm:row-start-1 xl:col-start-4"
+					>
 						<a
 							class="btn btn-square btn-ghost btn-sm"
 							href={resolvePath(`/smartlists/${list.id}`)}

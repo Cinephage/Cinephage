@@ -77,6 +77,7 @@
 </script>
 
 <SettingsSection
+	startsSecondColumn
 	title={m.profile_notificationsTitle()}
 	description={m.profile_notificationsIntro()}
 >

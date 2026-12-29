@@ -152,35 +152,37 @@
 			<p class="leading-snug font-medium break-all" title={file.path}>
 				{formatPath(file.path, file.rootFolderPath)}
 			</p>
-			<p class="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-base-content/70">
-				<span>
-					{file.mediaType === 'movie'
-						? m.unmatched_file_movie()
-						: file.mediaType === 'music'
-							? m.nav_music()
-							: m.unmatched_file_tv()}{#if episodeCode}&nbsp;{episodeCode}{/if}
-				</span>
-				{#if file.parsedTitle && !formatPath(file.path, file.rootFolderPath)
-						.toLowerCase()
-						.includes(file.parsedTitle.toLowerCase())}
-					<span class="wrap-anywhere">
-						{m.unmatched_file_parsedAs({ title: file.parsedTitle ?? '' })}
-						{#if file.mediaType === 'music' && file.parsedArtist}
-							&middot; {file.parsedArtist}
-						{/if}
+			<div class="mt-0.5 flex flex-col gap-x-6 gap-y-0.5 text-sm xl:flex-row">
+				<p class="flex flex-wrap gap-x-3 gap-y-0.5 text-base-content/70">
+					<span>
+						{file.mediaType === 'movie'
+							? m.unmatched_file_movie()
+							: file.mediaType === 'music'
+								? m.nav_music()
+								: m.unmatched_file_tv()}{#if episodeCode}&nbsp;{episodeCode}{/if}
 					</span>
-				{/if}
-				{#if file.parsedYear}<span class="tabular-nums">{file.parsedYear}</span>{/if}
-				<span class="tabular-nums">{formatSize(file.size)}</span>
-				<span>{formatDisplayDateShort(file.discoveredAt)}</span>
-			</p>
-
-			{#if file.reason}
-				<p class="mt-0.5 flex items-start gap-1.5 text-sm text-warning">
-					<AlertCircle class="mt-0.75 h-3.5 w-3.5 shrink-0" />
-					<span>{reasonLabel()}</span>
+					{#if file.parsedTitle && !formatPath(file.path, file.rootFolderPath)
+							.toLowerCase()
+							.includes(file.parsedTitle.toLowerCase())}
+						<span class="wrap-anywhere">
+							{m.unmatched_file_parsedAs({ title: file.parsedTitle ?? '' })}
+							{#if file.mediaType === 'music' && file.parsedArtist}
+								&middot; {file.parsedArtist}
+							{/if}
+						</span>
+					{/if}
+					{#if file.parsedYear}<span class="tabular-nums">{file.parsedYear}</span>{/if}
+					<span class="tabular-nums">{formatSize(file.size)}</span>
+					<span>{formatDisplayDateShort(file.discoveredAt)}</span>
 				</p>
-			{/if}
+
+				{#if file.reason}
+					<p class="flex items-start gap-1.5 text-warning">
+						<AlertCircle class="mt-0.75 h-3.5 w-3.5 shrink-0" />
+						<span>{reasonLabel()}</span>
+					</p>
+				{/if}
+			</div>
 
 			<!-- Inline candidates -->
 			{#if showCandidates}

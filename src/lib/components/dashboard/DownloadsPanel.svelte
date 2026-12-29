@@ -48,7 +48,7 @@
 		max="100"
 		aria-label={m.dashboard_stats_downloads()}
 	></progress>
-	<dl class="mt-auto space-y-1 pt-3 text-sm">
+	<dl class="mt-3 flex flex-1 flex-col justify-around gap-1 text-sm">
 		{#each rows as row (row.label)}
 			<div class="flex justify-between gap-4">
 				<dt class="text-base-content/70">{row.label}</dt>

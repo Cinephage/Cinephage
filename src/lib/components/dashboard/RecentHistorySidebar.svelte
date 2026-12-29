@@ -19,6 +19,9 @@
 
 	let { activities, isLoading }: Props = $props();
 
+	/** More would leave the cards beside this one far behind; the rest is on the activity page. */
+	const ROWS = 10;
+
 	/** The green check says enough about these; every other status is spelled out. */
 	const QUIET = new Set(['imported', 'streaming', 'seeding', 'grabbed']);
 
@@ -69,7 +72,7 @@
 						</tr>
 					{/each}
 				{:else}
-					{#each activities as activity (activity.id)}
+					{#each activities.slice(0, ROWS) as activity (activity.id)}
 						{const config = $derived(statusConfig[activity.status] || statusConfig.no_results)}
 						{const tone = $derived(TONES[config.variant] ?? 'text-base-content/70')}
 						{const label = $derived(getCompactStatusLabel(activity, config.label))}

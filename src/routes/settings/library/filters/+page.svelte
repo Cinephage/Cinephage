@@ -148,7 +148,7 @@
 	</SettingsSection>
 
 	<!-- Quality Settings -->
-	<SettingsSection title={m.settings_filters_qualityStandards()}>
+	<SettingsSection startsSecondColumn title={m.settings_filters_qualityStandards()}>
 		<div class="grid gap-6 md:grid-cols-2">
 			<div class="form-control">
 				<label class="label" for="min_vote_average">

@@ -98,49 +98,50 @@
 		{#each sections as section (section.id)}
 			{#each section.libraries as library (library.id)}
 				{const usage = $derived(getStorageEntry(library.id))}
-				<li class="flex flex-wrap items-center gap-x-6 gap-y-3 py-4 first:pt-0">
-					<div class="flex min-w-0 flex-1 basis-72 items-center gap-3">
+				<li
+					class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-3 first:pt-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_11rem_14rem_5rem]"
+				>
+					<div class="flex min-w-0 items-center gap-3">
 						<div class="rounded-lg p-2.5 {section.cardClasses}" title={section.title}>
 							<section.icon class="h-5 w-5" aria-label={section.title} />
 						</div>
-						<div class="min-w-0">
-							<h3 class="flex flex-wrap items-center gap-2">
-								<span class="font-semibold">{library.name}</span>
-								{#if library.isSystem}
-									<span class="badge badge-ghost badge-sm">{m.settings_general_badgeSystem()}</span>
-								{/if}
-								{#if library.mediaSubType === 'anime'}
-									<span class="badge badge-sm badge-accent">{m.settings_general_badgeAnime()}</span>
-								{/if}
-							</h3>
-							<p class="text-sm text-base-content/70">
-								{m.settings_general_rootFoldersLabel()}:
-								<span
-									class={hasAssignedRootFolders(library.rootFolders)
-										? ''
-										: 'badge badge-sm badge-warning'}
-								>
-									{formatRootFolderSummary(library.rootFolders)}
-								</span>
-							</p>
-						</div>
+						<h3 class="flex flex-wrap items-center gap-2">
+							<span class="font-semibold">{library.name}</span>
+							{#if library.isSystem}
+								<span class="badge badge-ghost badge-sm">{m.settings_general_badgeSystem()}</span>
+							{/if}
+							{#if library.mediaSubType === 'anime'}
+								<span class="badge badge-sm badge-accent">{m.settings_general_badgeAnime()}</span>
+							{/if}
+						</h3>
 					</div>
 
-					<p class="w-44 text-sm text-base-content/70 tabular-nums">
+					<p class="col-span-full text-sm text-base-content/70 xl:col-span-1">
+						{m.settings_general_rootFoldersLabel()}:
+						<span
+							class={hasAssignedRootFolders(library.rootFolders)
+								? ''
+								: 'badge badge-sm badge-warning'}
+						>
+							{formatRootFolderSummary(library.rootFolders)}
+						</span>
+					</p>
+
+					<p class="text-sm text-base-content/70 tabular-nums">
 						{m.settings_general_itemsUsed({
 							count: usage?.itemCount ?? 0,
 							used: formatBytes(usage?.usedBytes ?? 0)
 						})}
 					</p>
 
-					<dl class="w-56 space-y-1 text-sm">
+					<dl class="col-start-1 max-w-56 space-y-1 text-sm xl:col-start-auto">
 						{@render setting(m.settings_general_searchOnAddLabel(), library.defaultSearchOnAdd)}
 						{#if library.mediaType !== 'music'}
 							{@render setting(m.settings_general_wantSubtitles(), library.defaultWantsSubtitles)}
 						{/if}
 					</dl>
 
-					<div class="ml-auto flex w-20 justify-end gap-1">
+					<div class="col-start-2 row-start-1 flex justify-end gap-1 xl:col-start-5">
 						{#if !library.isSystem}
 							<button
 								class="btn btn-square btn-ghost text-error btn-sm"

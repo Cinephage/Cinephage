@@ -116,7 +116,8 @@
 				<div
 					class={[
 						'grid min-w-0 gap-x-6 gap-y-7 lg:grid-cols-2',
-						row ? '*:*:h-full' : 'content-start items-start'
+						{ 'content-start': !row },
+						editing ? 'items-start' : '*:*:h-full'
 					]}
 				>
 					{#each block.main as { card: entry, half } (entry.id)}

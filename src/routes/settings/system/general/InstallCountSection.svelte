@@ -322,7 +322,11 @@
 	}
 </script>
 
-<SettingsSection title={m.installCount_title()} description={m.installCount_description()}>
+<SettingsSection
+	startsSecondColumn
+	title={m.installCount_title()}
+	description={m.installCount_description()}
+>
 	{#snippet actions()}
 		<input
 			type="checkbox"

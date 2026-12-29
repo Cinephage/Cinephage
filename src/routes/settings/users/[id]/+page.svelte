@@ -739,6 +739,7 @@
 	<!-- Request settings (admin overrides) -->
 	{#if requestSettingsLoaded && requestSettings}
 		<SettingsSection
+			startsSecondColumn
 			title={m.requestsSettings_title()}
 			description={m.requestsSettings_userDisableHint()}
 		>
@@ -904,10 +905,11 @@
 	<!-- Danger zone: hidden when the target is the sole admin -->
 	{#if !isLastAdmin}
 		<SettingsSection
+			startsSecondColumn={!requestSettingsLoaded || !requestSettings}
 			title={m.users_dangerZoneTitle()}
 			description={m.users_dangerZoneDescription()}
 		>
-			<button class="btn gap-1.5 btn-outline btn-error btn-sm" onclick={openDeleteModal}>
+			<button class="btn gap-1.5 self-start btn-outline btn-error btn-sm" onclick={openDeleteModal}>
 				<Trash2 class="h-4 w-4" />
 				{m.users_deleteAction()}
 			</button>

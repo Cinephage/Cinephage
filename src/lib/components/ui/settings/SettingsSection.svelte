@@ -18,6 +18,11 @@
 		 * 'card' stacks them in a card, for tiles laid out in a grid.
 		 */
 		variant?: 'split' | 'flat' | 'card';
+		/**
+		 * On wide screens, lays the sections of the page in two columns and starts the
+		 * second one here. Set it on one 'split' section per page, about half way down.
+		 */
+		startsSecondColumn?: boolean;
 		/** Extra classes for the outer container */
 		class?: string;
 	}
@@ -29,6 +34,7 @@
 		actions,
 		children,
 		variant = 'split',
+		startsSecondColumn = false,
 		class: className = ''
 	}: Props = $props();
 </script>
@@ -67,7 +73,9 @@
 	<section class="settings-section {className}">{@render stacked()}</section>
 {:else}
 	<section
-		class="settings-section grid items-start gap-x-12 gap-y-5 xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] {className}"
+		class="settings-section settings-split grid items-start gap-x-12 gap-y-5 xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] {startsSecondColumn
+			? 'settings-second-column'
+			: ''} {className}"
 	>
 		<div class="space-y-3">
 			{@render heading()}

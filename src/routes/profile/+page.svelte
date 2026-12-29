@@ -1160,7 +1160,7 @@
 			title={m.profile_dangerZoneTitle()}
 			description={m.profile_dangerZoneDescription()}
 		>
-			<button class="btn gap-1.5 btn-outline btn-error btn-sm" onclick={openDeleteModal}>
+			<button class="btn gap-1.5 self-start btn-outline btn-error btn-sm" onclick={openDeleteModal}>
 				<Trash2 class="h-4 w-4" />
 				{m.profile_deleteAccount()}
 			</button>

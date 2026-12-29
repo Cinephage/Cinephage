@@ -393,6 +393,7 @@
 		</SettingsSection>
 
 		<SettingsSection
+			startsSecondColumn
 			title={m.settings_playback_hardwareSection()}
 			description={m.settings_playback_transcodeAccelerationHint()}
 		>

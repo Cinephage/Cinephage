@@ -485,89 +485,94 @@ result and timestamp (one line per media server). -->
 	{/if}
 {/snippet}
 
-<div class="mt-4 grid gap-3 lg:grid-cols-3">
-	<RankedList
-		title={m.storage_mostPlayedMovies()}
-		icon={Film}
-		items={topMovies}
-		detail={(item) => playsLabel(item.playCount)}
-		aside={(item) => item.resolution ?? '?'}
-		asideBadge
-		empty={noPlays}
-	/>
-	<RankedList
-		title={m.storage_mostPlayedShows()}
-		icon={Tv}
-		iconClass="text-secondary"
-		items={topShows}
-		detail={(item) => playsLabel(item.playCount)}
-		aside={(item) => item.resolution ?? '?'}
-		asideBadge
-		empty={noPlays}
-	/>
-	<div class="card min-w-0 bg-base-200">
-		<div class="flex items-center gap-2 border-b border-base-300 p-3">
-			<EighthNotes class="h-4 w-4 text-accent" />
-			<h3 class="text-sm font-semibold text-base-content/70">{m.nav_music()}</h3>
-			{#if mediaServerStats.music.tracks > 0}
-				<span class="ml-auto text-xs text-base-content/60">
-					{m.storage_playsTracks({
-						plays: mediaServerStats.music.plays,
-						tracks: mediaServerStats.music.tracks
-					})}
-				</span>
-			{/if}
-		</div>
-		{#if mediaServerStats.music.tracks === 0}
-			<div class="px-4 py-6 text-center text-sm text-base-content/60">{m.storage_noMusic()}</div>
-		{:else}
-			<div class="space-y-3 p-3">
-				<div>
-					<p class="mb-1.5 text-[11px] font-semibold text-base-content/60">
-						{m.music_topArtists()}
-					</p>
-					{#if mediaServerStats.music.topArtists.length === 0}
-						<p class="text-xs text-base-content/60">{m.storage_noPlays()}</p>
-					{:else}
-						{#each mediaServerStats.music.topArtists as artist (artist.name)}
-							<div class="flex items-center justify-between gap-2 py-0.5 text-sm">
-								<span class="truncate">{artist.name}</span>
-								<span class="shrink-0 text-xs text-base-content/60">{artist.plays}</span>
-							</div>
-						{/each}
-					{/if}
-				</div>
-				<div>
-					<p class="mb-1.5 text-[11px] font-semibold text-base-content/60">
-						{m.music_topAlbums()}
-					</p>
-					{#if mediaServerStats.music.topAlbums.length === 0}
-						<p class="text-xs text-base-content/60">{m.storage_noPlays()}</p>
-					{:else}
-						{#each mediaServerStats.music.topAlbums as album (`${album.artist}-${album.album}`)}
-							<div class="flex items-center justify-between gap-2 py-0.5 text-sm">
-								<div class="min-w-0">
-									<div class="truncate">{album.album}</div>
-									<div class="truncate text-[11px] text-base-content/60">
-										{album.artist ?? m.common_unknown()} · {m.storage_tracksCount({
-											count: album.tracks
-										})}
-									</div>
-								</div>
-								<span class="shrink-0 text-xs text-base-content/60">{album.plays}</span>
-							</div>
-						{/each}
-					{/if}
-				</div>
-				{#if mediaServerStats.music.formatBreakdown.length > 0}
-					<div class="flex flex-wrap items-center gap-1.5 border-t border-base-300 pt-2">
-						<span class="text-[11px] text-base-content/60">{m.music_tierFormats()}</span>
-						{#each mediaServerStats.music.formatBreakdown as format (format.label)}
-							<span class="badge badge-ghost badge-xs">{format.label} · {format.count}</span>
-						{/each}
-					</div>
+{#if topMovies.length === 0 && topShows.length === 0 && mediaServerStats.music.tracks === 0}
+	<!-- Nothing played yet: say it once instead of in three empty lists -->
+	<div class="card mt-4 bg-base-200">{@render noPlays()}</div>
+{:else}
+	<div class="mt-4 grid gap-3 lg:grid-cols-3">
+		<RankedList
+			title={m.storage_mostPlayedMovies()}
+			icon={Film}
+			items={topMovies}
+			detail={(item) => playsLabel(item.playCount)}
+			aside={(item) => item.resolution ?? '?'}
+			asideBadge
+			empty={noPlays}
+		/>
+		<RankedList
+			title={m.storage_mostPlayedShows()}
+			icon={Tv}
+			iconClass="text-secondary"
+			items={topShows}
+			detail={(item) => playsLabel(item.playCount)}
+			aside={(item) => item.resolution ?? '?'}
+			asideBadge
+			empty={noPlays}
+		/>
+		<div class="card min-w-0 bg-base-200">
+			<div class="flex items-center gap-2 border-b border-base-300 p-3">
+				<EighthNotes class="h-4 w-4 text-accent" />
+				<h3 class="text-sm font-semibold text-base-content/70">{m.nav_music()}</h3>
+				{#if mediaServerStats.music.tracks > 0}
+					<span class="ml-auto text-xs text-base-content/60">
+						{m.storage_playsTracks({
+							plays: mediaServerStats.music.plays,
+							tracks: mediaServerStats.music.tracks
+						})}
+					</span>
 				{/if}
 			</div>
-		{/if}
+			{#if mediaServerStats.music.tracks === 0}
+				<div class="px-4 py-6 text-center text-sm text-base-content/60">{m.storage_noMusic()}</div>
+			{:else}
+				<div class="space-y-3 p-3">
+					<div>
+						<p class="mb-1.5 text-[11px] font-semibold text-base-content/60">
+							{m.music_topArtists()}
+						</p>
+						{#if mediaServerStats.music.topArtists.length === 0}
+							<p class="text-xs text-base-content/60">{m.storage_noPlays()}</p>
+						{:else}
+							{#each mediaServerStats.music.topArtists as artist (artist.name)}
+								<div class="flex items-center justify-between gap-2 py-0.5 text-sm">
+									<span class="truncate">{artist.name}</span>
+									<span class="shrink-0 text-xs text-base-content/60">{artist.plays}</span>
+								</div>
+							{/each}
+						{/if}
+					</div>
+					<div>
+						<p class="mb-1.5 text-[11px] font-semibold text-base-content/60">
+							{m.music_topAlbums()}
+						</p>
+						{#if mediaServerStats.music.topAlbums.length === 0}
+							<p class="text-xs text-base-content/60">{m.storage_noPlays()}</p>
+						{:else}
+							{#each mediaServerStats.music.topAlbums as album (`${album.artist}-${album.album}`)}
+								<div class="flex items-center justify-between gap-2 py-0.5 text-sm">
+									<div class="min-w-0">
+										<div class="truncate">{album.album}</div>
+										<div class="truncate text-[11px] text-base-content/60">
+											{album.artist ?? m.common_unknown()} · {m.storage_tracksCount({
+												count: album.tracks
+											})}
+										</div>
+									</div>
+									<span class="shrink-0 text-xs text-base-content/60">{album.plays}</span>
+								</div>
+							{/each}
+						{/if}
+					</div>
+					{#if mediaServerStats.music.formatBreakdown.length > 0}
+						<div class="flex flex-wrap items-center gap-1.5 border-t border-base-300 pt-2">
+							<span class="text-[11px] text-base-content/60">{m.music_tierFormats()}</span>
+							{#each mediaServerStats.music.formatBreakdown as format (format.label)}
+								<span class="badge badge-ghost badge-xs">{format.label} · {format.count}</span>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</div>
 	</div>
-</div>
+{/if}

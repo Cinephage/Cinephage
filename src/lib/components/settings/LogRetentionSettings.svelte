@@ -52,6 +52,7 @@
 </script>
 
 <SettingsSection
+	startsSecondColumn
 	title={m.settings_ia_logRetention()}
 	description={m.settings_ia_logRetentionDesc()}
 >

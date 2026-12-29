@@ -287,6 +287,7 @@
 	</SettingsSection>
 
 	<SettingsSection
+		startsSecondColumn
 		title={m.settings_integrations_omdbTitle()}
 		description={m.settings_integrations_omdbDescription()}
 	>

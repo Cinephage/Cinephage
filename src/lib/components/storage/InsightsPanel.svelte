@@ -40,7 +40,7 @@
 				<span>{m.storage_insight_criticalNeed({ count: criticalCount })}</span>
 			</div>
 		{/if}
-		<div class="space-y-2">
+		<div class="grid gap-2 xl:grid-cols-2 xl:[&>:last-child:nth-child(odd)]:col-span-2">
 			{#each visibleInsights as insight (insight.id)}
 				<InsightCard
 					{insight}

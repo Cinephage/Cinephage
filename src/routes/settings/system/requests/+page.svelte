@@ -162,6 +162,7 @@
 		</SettingsSection>
 
 		<SettingsSection
+			startsSecondColumn
 			title={m.requestsSettings_selectableResolutions()}
 			description={m.requestsSettings_selectableResolutionsHint()}
 		>
@@ -192,7 +193,7 @@
 		</SettingsSection>
 
 		<SettingsSection title={m.requestsSettings_defaultQuotas()}>
-			<div class="grid gap-5 sm:grid-cols-3">
+			<div class="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-5">
 				<div>
 					<p class="mb-2 text-sm font-medium">{m.requestsSettings_movieQuota()}</p>
 					<div class="flex items-center gap-2">

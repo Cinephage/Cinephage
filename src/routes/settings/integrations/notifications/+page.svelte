@@ -159,12 +159,6 @@
 		</button>
 	{/snippet}
 
-	<MailServerSection
-		mailServer={data.mailServer}
-		resetLinkReady={data.resetLinkReady}
-		adminEmail={data.adminEmail}
-	/>
-
 	<div class="card border border-base-300 bg-base-100">
 		<div class="card-body p-0">
 			{#if data.connections.length === 0}
@@ -277,7 +271,14 @@
 		</div>
 	</div>
 
+	<MailServerSection
+		mailServer={data.mailServer}
+		resetLinkReady={data.resetLinkReady}
+		adminEmail={data.adminEmail}
+	/>
+
 	<SettingsSection
+		startsSecondColumn
 		title={m.notifications_lowDiskTitle()}
 		description={m.notifications_lowDiskHelp()}
 	>
@@ -308,7 +309,7 @@
 		{/if}
 	</SettingsSection>
 
-	<SettingsSection variant="flat" title={m.notifications_recentDeliveries()}>
+	<SettingsSection title={m.notifications_recentDeliveries()}>
 		{#snippet actions()}
 			{#if data.connections.length > 1}
 				<select
@@ -362,7 +363,7 @@
 									{:else}
 										<span class="inline-flex items-center gap-1 text-error">
 											<XCircle class="h-3.5 w-3.5" />
-											<span class="max-w-md truncate" title={delivery.error ?? ''}>
+											<span class="max-w-48 truncate" title={delivery.error ?? ''}>
 												{delivery.error ?? m.notifications_deliveryFailed()}
 											</span>
 											<button
