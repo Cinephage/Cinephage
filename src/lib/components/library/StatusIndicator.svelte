@@ -6,11 +6,10 @@
 
 	interface Props {
 		status: Status;
-		qualityText?: string | null;
 		size?: 'sm' | 'md' | 'lg';
 	}
 
-	let { status, qualityText = null, size = 'md' }: Props = $props();
+	let { status, size = 'md' }: Props = $props();
 
 	const statusConfig = {
 		downloaded: {
@@ -76,10 +75,6 @@
 >
 	<Icon size={iconSizes[size]} />
 	<span class="font-medium">
-		{#if status === 'downloaded' && qualityText}
-			{qualityText}
-		{:else}
-			{config.label}
-		{/if}
+		{config.label}
 	</span>
 </div>

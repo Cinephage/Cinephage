@@ -44,8 +44,20 @@ describe('LibraryMediaCard poster tags', () => {
 	it('puts every tag text in the shared, centred text span', () => {
 		render(LibraryMediaCard, { props: { view: series } });
 
-		for (const text of ['81/91', 'TV Show']) {
-			expect(screen.getByText(text).className).toBe(POSTER_TAG_TEXT);
-		}
+		expect(screen.getByText('81/91').className).toBe(POSTER_TAG_TEXT);
+		cleanup();
+
+		render(LibraryMediaCard, {
+			props: { view: { ...series, kind: 'album', typeLabel: 'Album', typeTone: 'accent' } }
+		});
+		expect(screen.getByText('Album').className).toBe(POSTER_TAG_TEXT);
+	});
+
+	it('names the title and year below the poster, without repeating the kind of the page', () => {
+		render(LibraryMediaCard, { props: { view: { ...series, subtitle: '89%' } } });
+
+		expect(screen.getByRole('heading', { name: 'Example Series' })).toBeTruthy();
+		expect(screen.getByText('2013 · 89%')).toBeTruthy();
+		expect(screen.queryByText('TV Show')).toBeNull();
 	});
 });

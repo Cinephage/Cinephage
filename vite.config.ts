@@ -116,7 +116,9 @@ export default defineConfig({
 		transformer: 'postcss'
 	},
 	build: {
-		cssMinify: 'lightningcss'
+		cssMinify: 'lightningcss',
+		// The CSP allows font files of this site, not fonts written into the stylesheet.
+		assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined)
 	},
 	ssr: {
 		// Externalize native modules that don't work with Vite's SSR bundling

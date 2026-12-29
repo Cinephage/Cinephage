@@ -77,7 +77,7 @@
 			</div>
 		</div>
 		<div class="mt-2 space-y-2">
-			<label class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 p-3">
+			<label class="label cursor-pointer justify-start gap-3">
 				<input
 					type="checkbox"
 					class="toggle toggle-primary toggle-sm"
@@ -92,7 +92,7 @@
 					</div>
 				</div>
 			</label>
-			<label class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 p-3">
+			<label class="label cursor-pointer justify-start gap-3">
 				<input
 					type="checkbox"
 					class="toggle toggle-primary toggle-sm"
@@ -121,6 +121,6 @@
 	</SettingsSection>
 {:else}
 	<div class="flex justify-center py-8">
-		<span class="loading loading-spinner text-base-content/30"></span>
+		<span class="loading loading-spinner text-base-content/60"></span>
 	</div>
 {/if}

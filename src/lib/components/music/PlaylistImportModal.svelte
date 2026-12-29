@@ -517,7 +517,7 @@
 				</select>
 			</label>
 			{#if scope !== 'album'}
-				<p class="mt-1 text-xs text-base-content/50">
+				<p class="mt-1 text-xs text-base-content/60">
 					{scope === 'artist'
 						? m.music_importScopeHint()
 						: scope === 'features'
@@ -536,16 +536,16 @@
 				<span>{m.music_importExpandSummary({ count: expansion.total })}</span>
 				{#if expansion.total > 0}
 					<details class="mt-0.5">
-						<summary class="cursor-pointer text-base-content/45">
+						<summary class="cursor-pointer text-base-content/60">
 							{m.music_importExpandShow()}
 						</summary>
 						<ul class="mt-1 max-h-40 space-y-0.5 overflow-y-auto">
 							{#each expansion.byArtist as artist (artist.artistName)}
 								<li>
 									<span class="font-medium">{artist.artistName}</span>
-									<span class="text-base-content/45">+{artist.count}</span>
+									<span class="text-base-content/60">+{artist.count}</span>
 									{#if artist.count > 0}
-										<span class="text-base-content/40">
+										<span class="text-base-content/60">
 											- {artist.albums
 												.slice(0, 4)
 												.map((album) => album.title)
@@ -584,7 +584,7 @@
 							{statusLabel(entry)}
 						</span>
 						{#if entry.summary}
-							<span class="text-xs text-base-content/50">
+							<span class="text-xs text-base-content/60">
 								{entry.summary.added} / {entry.summary.existing} / {entry.summary.failed}
 							</span>
 						{/if}
@@ -652,9 +652,9 @@
 				<div class="flex shrink-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
 					<span class="font-semibold">{job.playlist.title}</span>
 					{#if job.playlist.owner}
-						<span class="text-base-content/50">· {job.playlist.owner}</span>
+						<span class="text-base-content/60">· {job.playlist.owner}</span>
 					{/if}
-					<span class="text-base-content/50">
+					<span class="text-base-content/60">
 						· {m.music_importResolvedSummary({
 							albums: job.rows.length,
 							tracks: job.trackTotal
@@ -698,7 +698,7 @@
 							value={job.progress.done}
 							max={job.progress.total}
 						></progress>
-						<p class="text-xs text-base-content/50">
+						<p class="text-xs text-base-content/60">
 							{job.progress.done} / {job.progress.total}
 						</p>
 					{/if}
@@ -721,7 +721,7 @@
 						<input type="checkbox" class="checkbox checkbox-xs" bind:checked={hideInLibrary} />
 						{m.music_importHideInLibrary()}
 					</label>
-					<span class="ml-auto text-base-content/50">
+					<span class="ml-auto text-base-content/60">
 						{selected.size} / {job.rows.length}
 					</span>
 				</div>
@@ -752,7 +752,7 @@
 									</td>
 									<td>
 										<div class="font-medium">{row.title}</div>
-										<div class="text-xs text-base-content/50">
+										<div class="text-xs text-base-content/60">
 											{row.primaryType ?? ''}{row.year ? ` · ${row.year}` : ''}
 										</div>
 									</td>

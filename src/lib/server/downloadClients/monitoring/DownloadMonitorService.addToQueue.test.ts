@@ -1,6 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
-import { downloadClients, downloadQueue, movies } from '#lib/server/db/schema.js';
+import {
+	downloadClients,
+	downloadQueue,
+	downloadQueueTombstones,
+	movies
+} from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -31,7 +36,7 @@ describe('DownloadMonitorService.addToQueue', () => {
 
 	beforeEach(() => {
 		testDb.sqlite.exec(
-			'DELETE FROM download_queue; DELETE FROM download_clients; DELETE FROM movies;'
+			'DELETE FROM download_queue; DELETE FROM download_queue_tombstones; DELETE FROM download_clients; DELETE FROM movies;'
 		);
 		testDb.db
 			.insert(movies)
@@ -168,5 +173,62 @@ describe('DownloadMonitorService.addToQueue', () => {
 		expect(failed?.status).toBe('removed');
 		expect(failed?.errorMessage).toContain('Superseded by a new grab');
 		expect(failed?.movieId).toBeNull();
+	});
+
+	it('refuses an automatic grab of a download just removed, unless the client has it', async () => {
+		const now = new Date().toISOString();
+		testDb.db
+			.insert(downloadQueueTombstones)
+			.values({
+				id: 'tombstone-1',
+				downloadClientId: 'client-1',
+				protocol: 'usenet',
+				remoteId: 'job-1',
+				suppressedUntil: new Date(Date.now() + 3_600_000).toISOString(),
+				lastSeenAt: now,
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+		const grab = {
+			downloadClientId: 'client-1',
+			downloadId: 'job-1',
+			title: 'Test.Movie.2026.1080p.WEB-DL-GROUP',
+			protocol: 'usenet',
+			isAutomatic: true
+		};
+
+		await expect(getDownloadMonitor().addToQueue(grab)).rejects.toThrow('temporarily suppressed');
+		expect(testDb.db.select().from(downloadQueue).all()).toEqual([]);
+
+		const item = await getDownloadMonitor().addToQueue({ ...grab, isAtClient: true });
+		expect(item.status).toBe('queued');
+	});
+
+	it('takes a download just removed when a person picks it (as before)', async () => {
+		const now = new Date().toISOString();
+		testDb.db
+			.insert(downloadQueueTombstones)
+			.values({
+				id: 'tombstone-1',
+				downloadClientId: 'client-1',
+				protocol: 'usenet',
+				remoteId: 'job-1',
+				suppressedUntil: new Date(Date.now() + 3_600_000).toISOString(),
+				lastSeenAt: now,
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+
+		const item = await getDownloadMonitor().addToQueue({
+			downloadClientId: 'client-1',
+			downloadId: 'job-1',
+			title: 'Test.Movie.2026.1080p.WEB-DL-GROUP',
+			protocol: 'usenet',
+			isAutomatic: false
+		});
+
+		expect(item.status).toBe('queued');
 	});
 });

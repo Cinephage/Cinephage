@@ -58,9 +58,7 @@
 </script>
 
 <section>
-	<h4
-		class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-	>
+	<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 		{m.library_metadata_section()}
 	</h4>
 	<div class="grid grid-cols-2 gap-3">

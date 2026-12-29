@@ -419,6 +419,9 @@ export class SoulseekSearchService {
 		for (const [guid, entry] of this.requests) {
 			if (entry.at < cutoff) this.requests.delete(guid);
 		}
+		for (const [id, entry] of this.cached) {
+			if (entry.at < cutoff) this.cached.delete(id);
+		}
 	}
 
 	/**
@@ -471,6 +474,7 @@ export class SoulseekSearchService {
 		);
 		const result = this.buildCandidates(albumId, row, albumTracks, responses, quality);
 
+		this.pruneRequests();
 		this.cached.set(albumId, { at: Date.now(), result });
 		return result;
 	}
@@ -614,11 +618,18 @@ export class SoulseekSearchService {
 	 * unit is a release, so filling one missing song means re-grabbing an album.
 	 * Here a candidate is a single file from a single peer, and a grab is a batch
 	 * of one.
+	 *
+	 * Peers come and go, so the list asks the network each time. A grab names one
+	 * file of that list: with `reuse` it gets the answer the list was made from.
 	 */
 	async searchForTrack(
 		trackId: string,
-		profile?: MusicQualityProfile
+		profile?: MusicQualityProfile,
+		options: { reuse?: boolean } = {}
 	): Promise<SoulseekSearchResult> {
+		const cached = options.reuse ? this.cached.get(trackId) : undefined;
+		if (cached && Date.now() - cached.at < RESULT_TTL_MS) return cached.result;
+
 		const client = await this.client();
 		if (!client) return { candidates: [], requests: new Map() };
 
@@ -660,8 +671,8 @@ export class SoulseekSearchService {
 			requests.set(guid, request);
 			this.register(guid, request);
 
-			candidates.push(
-				buildCandidate({
+			candidates.push({
+				...buildCandidate({
 					title,
 					guid,
 					peer: entry.username,
@@ -669,15 +680,19 @@ export class SoulseekSearchService {
 					seeders: entry.hasFreeUploadSlot ? 1 : 0,
 					queueLength: entry.queueLength,
 					grade
-				})
-			);
+				}),
+				peerFile: entry.file.filename.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
+			});
 		}
 
 		logger.info(
 			{ trackId, track: row.title, candidates: candidates.length },
 			'[Soulseek] track candidates'
 		);
-		return { candidates, requests };
+		const result = { candidates, requests };
+		this.pruneRequests();
+		this.cached.set(trackId, { at: Date.now(), result });
+		return result;
 	}
 }
 
