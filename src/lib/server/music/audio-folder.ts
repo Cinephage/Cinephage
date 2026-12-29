@@ -51,6 +51,9 @@ export interface TaggedAudioFile {
 	album: string | null;
 	albumArtist: string | null;
 	artist: string | null;
+	/** The codes and the MusicBrainz id of the recording, where the tags name it. */
+	isrcs?: string[];
+	recordingId?: string;
 	year: number | null;
 	format: string | null;
 	bitrateKbps: number | null;
@@ -149,6 +152,8 @@ export async function readAudioTags(
 			album: common.album ?? null,
 			albumArtist: common.albumArtist ?? null,
 			artist: common.artist ?? null,
+			isrcs: common.isrcs,
+			recordingId: common.mbRecordingId,
 			year: common.year ?? null,
 			format: format.container ?? format.codec ?? null,
 			bitrateKbps: format.bitrate ? Math.round(format.bitrate / 1000) : null,
