@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -464,17 +465,24 @@
 			deletingFile = false;
 		}
 	}
+
+	const imageUrl = $derived(`/api/music/artists/${artist.id}/image`);
+	const fallbackImageUrl = $derived(coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null);
 </script>
 
 <svelte:head><title>{artist.name} · {m.nav_music()} · Cinephage</title></svelte:head>
 
-<div class="flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8">
+<TitleScene covers={[imageUrl, fallbackImageUrl]} />
+
+<div
+	class="relative flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8"
+>
 	<!-- Header -->
 	<ArtistHero
 		artist={{ ...artist, monitored }}
 		downloadsFor={artist.id}
-		imageUrl={`/api/music/artists/${artist.id}/image`}
-		fallbackImageUrl={coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null}
+		{imageUrl}
+		{fallbackImageUrl}
 		albumCount={data.counts.albums}
 		inLibraryCount={data.counts.inLibrary}
 		songCount={data.counts.songs}

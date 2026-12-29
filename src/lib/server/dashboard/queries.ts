@@ -350,6 +350,9 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 					title: movies.title,
 					year: movies.year,
 					posterPath: movies.posterPath,
+					backdropPath: movies.backdropPath,
+					runtime: movies.runtime,
+					genres: movies.genres,
 					hasFile: movies.hasFile,
 					monitored: movies.monitored,
 					added: movies.added
@@ -368,6 +371,8 @@ export async function getRecentlyAdded(): Promise<RecentlyAddedData> {
 					title: series.title,
 					year: series.year,
 					posterPath: series.posterPath,
+					backdropPath: series.backdropPath,
+					genres: series.genres,
 					episodeFileCount: series.episodeFileCount,
 					episodeCount: series.episodeCount,
 					added: series.added

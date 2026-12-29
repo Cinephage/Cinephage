@@ -9,6 +9,7 @@ import { z } from 'zod';
  * - `side` goes in the narrow right column
  */
 export const DASHBOARD_CARD_IDS = [
+	'latest',
 	'attention',
 	'downloads',
 	'inventory',
@@ -46,6 +47,7 @@ export const dashboardLayoutSchema = z
 	.default([]);
 
 const DEFAULT_WIDTHS: Record<DashboardCardId, DashboardCardWidth> = {
+	latest: 'full',
 	attention: 'main',
 	downloads: 'side',
 	inventory: 'full',

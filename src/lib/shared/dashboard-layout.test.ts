@@ -40,8 +40,9 @@ describe('resolveDashboardLayout', () => {
 
 describe('dashboardBlocks', () => {
 	it('splits the default page around its full-width card', () => {
-		const [top, inventory, bottom] = dashboardBlocks(defaultDashboardLayout());
+		const [latest, top, inventory, bottom] = dashboardBlocks(defaultDashboardLayout());
 
+		expect(latest.full?.id).toBe('latest');
 		expect(top.main.map(({ card }) => card.id)).toEqual(['attention']);
 		expect(ids(top.side)).toEqual(['downloads']);
 		expect(inventory.full?.id).toBe('inventory');

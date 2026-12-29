@@ -2,6 +2,7 @@
 	import { fromAction } from 'svelte/attachments';
 	import { withBase } from '#lib/paths.js';
 	import type { MovieDetails, TVShowDetails, ReleaseDate } from '#lib/types/tmdb.js';
+	import SceneTitle from '#lib/components/scene/SceneTitle.svelte';
 	import TmdbImage from './TmdbImage.svelte';
 	import { safeExternalUrl } from '#lib/shared/url-safety.js';
 	import { dragScroll } from '#lib/actions/drag-scroll.js';
@@ -326,213 +327,165 @@
 	});
 </script>
 
-<div class="relative w-full overflow-hidden rounded-xl bg-base-200 shadow-xl">
-	<!-- Backdrop -->
-	<div class="absolute inset-0 h-full w-full">
-		{#if item.backdrop_path}
+<div
+	class="flex flex-col gap-6 pb-2 md:flex-row md:flex-wrap md:gap-8 md:pt-6 xl:flex-nowrap {item.backdrop_path
+		? 'pt-[36vw]'
+		: 'pt-2'}"
+>
+	<!-- Poster -->
+	<div class="hidden shrink-0 sm:block">
+		<div data-title-poster class="w-48 overflow-hidden rounded-lg shadow-2xl md:w-56 xl:w-66">
 			<TmdbImage
-				path={item.backdrop_path}
-				size="original"
+				path={item.poster_path}
+				size="w342"
 				alt={title}
-				class="h-full w-full object-cover opacity-40"
+				class="h-auto w-full object-cover"
 			/>
-		{/if}
-		<div class="absolute inset-0 bg-linear-to-t from-base-200 via-base-200/80 to-transparent"></div>
-		<div class="absolute inset-0 bg-linear-to-r from-base-200 via-base-200/60 to-transparent"></div>
+		</div>
 	</div>
 
-	<!-- Content -->
-	<div class="relative z-10 flex flex-col gap-6 p-6 md:flex-row md:p-8">
-		<!-- Poster -->
-		<div class="hidden shrink-0 sm:block">
-			<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
-				<TmdbImage
-					path={item.poster_path}
-					size="w342"
-					alt={title}
-					class="h-auto w-full object-cover"
-				/>
-			</div>
-		</div>
+	<!-- Main Info -->
+	<div class="flex min-w-0 flex-1 flex-col gap-4">
+		<!-- Title and basic info -->
+		<div>
+			<SceneTitle {title} year={getYear(date)} />
 
-		<!-- Main Info -->
-		<div class="flex min-w-0 flex-1 flex-col gap-4">
-			<!-- Title and basic info -->
-			<div>
-				<h1 class="text-2xl font-bold md:text-3xl">
-					{title}
-					{#if getYear(date)}
-						<span class="font-normal text-base-content/60">({getYear(date)})</span>
-					{/if}
-				</h1>
-
-				<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
-					{#if item.vote_average}
-						<span class="flex items-center gap-1 font-semibold text-warning">
-							★ {item.vote_average.toFixed(1)}
-						</span>
-					{/if}
-					{#if getRuntime(item)}
-						<span>{getRuntime(item)}</span>
-					{/if}
-					{#if item.genres && item.genres.length > 0}
-						<span class="hidden sm:inline" aria-hidden="true">•</span>
-						<span>
-							{item.genres
-								.slice(0, 3)
-								.map((g) => g.name)
-								.join(', ')}
-						</span>
-					{/if}
-				</div>
-
-				<!-- Mobile-only release status -->
-				{#if smartRelease}
-					<div
-						class="mt-1 text-sm font-medium md:hidden {smartRelease.variant === 'released'
-							? 'text-success'
-							: smartRelease.variant === 'theaters'
-								? 'text-info'
-								: smartRelease.variant === 'upcoming'
-									? 'text-primary'
-									: 'text-base-content/60'}"
-					>
-						{formatReleaseLine(smartRelease)}
-					</div>
-				{:else if item.status}
-					<div class="mt-1 text-sm text-base-content/60 md:hidden">{statusLabel}</div>
+			<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
+				{#if item.vote_average}
+					<span class="flex items-center gap-1 font-semibold text-warning">
+						★ {item.vote_average.toFixed(1)}
+					</span>
+				{/if}
+				{#if getRuntime(item)}
+					<span>{getRuntime(item)}</span>
+				{/if}
+				{#if item.genres && item.genres.length > 0}
+					<span class="hidden sm:inline" aria-hidden="true">•</span>
+					<span>
+						{item.genres
+							.slice(0, 3)
+							.map((g) => g.name)
+							.join(', ')}
+					</span>
 				{/if}
 			</div>
 
-			{#if item.tagline}
-				<p class="text-base text-base-content/70 italic">
-					{item.tagline}
+			<!-- Mobile-only release status -->
+			{#if smartRelease}
+				<div
+					class="mt-1 text-sm font-medium md:hidden {smartRelease.variant === 'released'
+						? 'text-success'
+						: smartRelease.variant === 'theaters'
+							? 'text-info'
+							: smartRelease.variant === 'upcoming'
+								? 'text-primary'
+								: 'text-base-content/60'}"
+				>
+					{formatReleaseLine(smartRelease)}
+				</div>
+			{:else if item.status}
+				<div class="mt-1 text-sm text-base-content/60 md:hidden">{statusLabel}</div>
+			{/if}
+		</div>
+
+		{#if item.tagline}
+			<p class="max-w-2xl text-lg text-base-content/80 italic">
+				{item.tagline}
+			</p>
+		{/if}
+
+		<!-- Overview -->
+		{#if item.overview}
+			<div>
+				<p
+					class="max-w-2xl text-base leading-relaxed text-base-content/90 {!overviewExpanded &&
+					overviewNeedsExpansion
+						? 'line-clamp-4 sm:line-clamp-none'
+						: ''}"
+				>
+					{item.overview}
 				</p>
-			{/if}
-
-			<!-- Overview -->
-			{#if item.overview}
-				<div>
-					<p
-						class="text-base leading-relaxed text-base-content/90 {!overviewExpanded &&
-						overviewNeedsExpansion
-							? 'line-clamp-4 sm:line-clamp-none'
-							: ''}"
+				{#if overviewNeedsExpansion}
+					<button
+						class="mt-1 text-sm text-primary sm:hidden"
+						onclick={() => (overviewExpanded = !overviewExpanded)}
 					>
-						{item.overview}
-					</p>
-					{#if overviewNeedsExpansion}
-						<button
-							class="mt-1 text-sm text-primary sm:hidden"
-							onclick={() => (overviewExpanded = !overviewExpanded)}
-						>
-							{overviewExpanded ? m.common_readLess() : m.common_readMore()}
-						</button>
-					{/if}
-				</div>
-			{/if}
+						{overviewExpanded ? m.common_readLess() : m.common_readMore()}
+					</button>
+				{/if}
+			</div>
+		{/if}
 
-			<!-- Crew -->
-			{#if item.credits?.crew?.length > 0 || (!isMovieDetails(item) && item.created_by?.length > 0)}
-				<div class="text-sm">
-					<CrewList
-						crew={item.credits?.crew ?? []}
-						creators={!isMovieDetails(item) ? item.created_by : []}
-					/>
-				</div>
-			{/if}
+		<!-- Crew -->
+		{#if item.credits?.crew?.length > 0 || (!isMovieDetails(item) && item.created_by?.length > 0)}
+			<div class="text-sm">
+				<CrewList
+					crew={item.credits?.crew ?? []}
+					creators={!isMovieDetails(item) ? item.created_by : []}
+				/>
+			</div>
+		{/if}
 
-			<!-- Video clips row / backdrop gallery -->
-			{#if mediaItems.length > 0}
-				<div class="group/carousel relative">
-					{#if showLeftArrow}
-						<button
-							transition:fade={{ duration: 150 }}
-							onclick={() => scrollCarousel('left')}
-							class="absolute top-1/2 -left-2 z-10 -translate-y-1/2 rounded-full bg-base-100/80 p-1 shadow backdrop-blur-sm hover:bg-base-100"
-						>
-							<ChevronLeft size={18} />
-						</button>
-					{/if}
-					{#if showRightArrow}
-						<button
-							transition:fade={{ duration: 150 }}
-							onclick={() => scrollCarousel('right')}
-							class="absolute top-1/2 -right-2 z-10 -translate-y-1/2 rounded-full bg-base-100/80 p-1 shadow backdrop-blur-sm hover:bg-base-100"
-						>
-							<ChevronRight size={18} />
-						</button>
-					{/if}
-					<div
-						bind:this={carouselContainer}
-						{@attach fromAction(dragScroll, () => ({}))}
-						onscroll={handleCarouselScroll}
-						class="flex scrollbar-none gap-3 overflow-x-auto pb-1"
+		<!-- Video clips row / backdrop gallery -->
+		{#if mediaItems.length > 0}
+			<div class="group/carousel relative">
+				{#if showLeftArrow}
+					<button
+						transition:fade={{ duration: 150 }}
+						onclick={() => scrollCarousel('left')}
+						class="absolute top-1/2 -left-2 z-10 -translate-y-1/2 rounded-full bg-base-100/80 p-1 shadow backdrop-blur-sm hover:bg-base-100"
 					>
-						{#each mediaItems as item (item.type === 'video' ? item.data.key : item.data.file_path)}
-							{#if item.type === 'video'}
-								<button
-									class="group w-36 shrink-0 text-left"
-									onclick={() => (activeVideo = item.data)}
-								>
-									<div class="relative aspect-video overflow-hidden rounded-lg bg-base-300">
-										<img
-											src="https://img.youtube.com/vi/{item.data.key}/mqdefault.jpg"
-											alt={item.data.name}
-											class="h-full w-full object-cover transition-opacity group-hover:opacity-75"
-										/>
-										<div class="absolute inset-0 flex items-center justify-center">
-											<div
-												class="rounded-full bg-black/50 p-2 transition-transform group-hover:scale-110"
-											>
-												<Play size={14} class="text-white" />
-											</div>
-										</div>
-									</div>
-									<div class="mt-1 truncate text-xs text-base-content/70">{item.data.name}</div>
-									<div class="text-xs text-base-content/60">
-										{VIDEO_TYPE_LABELS[item.data.type]?.() ?? item.data.type}
-									</div>
-								</button>
-							{:else}
-								<button
-									class="group w-36 shrink-0 text-left"
-									onclick={() => (activeBackdrop = item.data.file_path)}
-								>
-									<div class="relative aspect-video overflow-hidden rounded-lg bg-base-300">
-										<TmdbImage
-											path={item.data.file_path}
-											size="w300"
-											alt={m.common_backdrop()}
-											class="h-full w-full object-cover transition-opacity group-hover:opacity-75"
-										/>
-										<div
-											class="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100"
-										>
-											<div class="rounded-full bg-black/50 p-2">
-												<Maximize2 size={14} class="text-white" />
-											</div>
-										</div>
-									</div>
-								</button>
-							{/if}
-						{/each}
-					</div>
-				</div>
-			{:else if backdropImages.length > 0}
-				<div class="group/carousel relative">
-					<div
-						{@attach fromAction(dragScroll, () => ({}))}
-						class="flex scrollbar-none gap-3 overflow-x-auto pb-1"
+						<ChevronLeft size={18} />
+					</button>
+				{/if}
+				{#if showRightArrow}
+					<button
+						transition:fade={{ duration: 150 }}
+						onclick={() => scrollCarousel('right')}
+						class="absolute top-1/2 -right-2 z-10 -translate-y-1/2 rounded-full bg-base-100/80 p-1 shadow backdrop-blur-sm hover:bg-base-100"
 					>
-						{#each backdropImages as backdrop (backdrop.file_path)}
+						<ChevronRight size={18} />
+					</button>
+				{/if}
+				<div
+					bind:this={carouselContainer}
+					{@attach fromAction(dragScroll, () => ({}))}
+					onscroll={handleCarouselScroll}
+					class="flex scrollbar-none gap-3 overflow-x-auto pb-1"
+				>
+					{#each mediaItems as item (item.type === 'video' ? item.data.key : item.data.file_path)}
+						{#if item.type === 'video'}
 							<button
 								class="group w-36 shrink-0 text-left"
-								onclick={() => (activeBackdrop = backdrop.file_path)}
+								onclick={() => (activeVideo = item.data)}
+							>
+								<div class="relative aspect-video overflow-hidden rounded-lg bg-base-300">
+									<img
+										src="https://img.youtube.com/vi/{item.data.key}/mqdefault.jpg"
+										alt={item.data.name}
+										class="h-full w-full object-cover transition-opacity group-hover:opacity-75"
+									/>
+									<div class="absolute inset-0 flex items-center justify-center">
+										<div
+											class="rounded-full bg-black/50 p-2 transition-transform group-hover:scale-110"
+										>
+											<Play size={14} class="text-white" />
+										</div>
+									</div>
+								</div>
+								<div class="mt-1 truncate text-xs text-base-content/70">{item.data.name}</div>
+								<div class="text-xs text-base-content/60">
+									{VIDEO_TYPE_LABELS[item.data.type]?.() ?? item.data.type}
+								</div>
+							</button>
+						{:else}
+							<button
+								class="group w-36 shrink-0 text-left"
+								onclick={() => (activeBackdrop = item.data.file_path)}
 							>
 								<div class="relative aspect-video overflow-hidden rounded-lg bg-base-300">
 									<TmdbImage
-										path={backdrop.file_path}
+										path={item.data.file_path}
 										size="w300"
 										alt={m.common_backdrop()}
 										class="h-full w-full object-cover transition-opacity group-hover:opacity-75"
@@ -546,329 +499,361 @@
 									</div>
 								</div>
 							</button>
-						{/each}
-						<!-- YouTube search card -->
-						<!-- eslint-disable svelte/no-navigation-without-resolve -- External YouTube URL -->
-						<a
-							href={youtubeSearchFallbackUrl}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="group w-36 shrink-0"
-						>
-							<div
-								class="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-lg border border-base-content/10 bg-base-300 p-2 transition-colors group-hover:border-base-content/20 group-hover:bg-base-200"
-							>
-								<Play
-									size={18}
-									class="text-base-content/60 transition-colors group-hover:text-base-content/70"
-								/>
-								<span
-									class="text-center text-xs leading-tight text-base-content/60 transition-colors group-hover:text-base-content/70"
-								>
-									{m.hero_trailer()}
-								</span>
-								<ExternalLink size={10} class="text-base-content/30" />
-							</div>
-						</a>
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					</div>
-				</div>
-			{/if}
-
-			{#if mediaItems.length > 0 || backdropImages.length > 0}
-				<hr class="border-base-content/10" />
-			{/if}
-
-			<!-- Mobile-only: Where to Watch -->
-			{#if item['watch/providers']}
-				<div class="border-b border-base-content/10 pb-3 md:hidden">
-					<div class="mb-1.5 text-xs text-base-content/60">{m.hero_metadata_whereToWatch()}</div>
-					<WatchProviders providers={item['watch/providers']} {countryCode} />
-				</div>
-			{/if}
-
-			<!-- Actions row -->
-			<div class="mt-auto flex flex-wrap items-center justify-between gap-4">
-				<div class="flex flex-wrap items-center gap-2">
-					{#if inLibrary}
-						{#if hasFile}
-							<div
-								class="flex items-center gap-2 rounded-lg bg-success/20 px-3 py-1.5 text-sm text-success"
-							>
-								<CircleCheckBig class="h-4 w-4" />
-								<span>{m.hero_available()}</span>
-							</div>
-							{#if libraryPageLink}
-								<a
-									href={resolvePath(libraryPageLink)}
-									class="btn gap-1 btn-outline btn-primary btn-sm"
-								>
-									<Film class="h-4 w-4" />
-									{m.hero_viewInLibrary()}
-								</a>
-							{/if}
-						{:else if monitored}
-							<div
-								class="flex items-center gap-2 rounded-lg bg-error/20 px-3 py-1.5 text-sm text-error"
-							>
-								<CircleX class="h-4 w-4" />
-								<span>{m.common_missing()}</span>
-							</div>
-							{#if libraryPageLink}
-								<a
-									href={resolvePath(libraryPageLink)}
-									class="btn gap-1 btn-outline btn-primary btn-sm"
-								>
-									<Film class="h-4 w-4" />
-									{m.hero_viewInLibrary()}
-								</a>
-							{/if}
-						{:else}
-							<div
-								class="flex items-center gap-2 rounded-lg bg-base-content/10 px-3 py-1.5 text-sm text-base-content/60"
-							>
-								<EyeOff class="h-4 w-4" />
-								<span>{m.common_unmonitored()}</span>
-							</div>
-							{#if libraryPageLink}
-								<a
-									href={resolvePath(libraryPageLink)}
-									class="btn gap-1 btn-outline btn-primary btn-sm"
-								>
-									<Film class="h-4 w-4" />
-									{m.hero_viewInLibrary()}
-								</a>
-							{/if}
 						{/if}
-					{:else if !readOnly}
-						<button class="btn gap-1 btn-primary btn-sm" onclick={() => (showAddModal = true)}>
-							<Plus class="h-4 w-4" />
-							{m.hero_addToLibrary()}
-						</button>
-					{/if}
-
-					<!-- Viewers request; admins add. In the library the action stays
-					     while something can still be requested, and an own request keeps
-					     its status. The request server has the final word. -->
-					{#if readOnly && (!inLibrary || item.requestable || requestState?.ownRequestId)}
-						<RequestButton
-							{mediaType}
-							tmdbId={item.id}
-							title={getTitle(item)}
-							year={parseInt(getDate(item)?.slice(0, 4)) || null}
-							posterPath={item.poster_path ?? null}
-							requestable={inLibrary ? item.requestable === true : undefined}
-							onChange={() => refreshAll()}
-						/>
-					{/if}
-
-					{#if youtubeVideos.length === 0 && backdropImages.length === 0}
-						<!-- eslint-disable svelte/no-navigation-without-resolve -- External YouTube URL -->
-						<a
-							href={youtubeSearchFallbackUrl}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="btn gap-1 btn-ghost btn-sm"
-						>
-							<Play class="h-4 w-4" />
-							{m.hero_trailer()}
-							<ExternalLink size={12} />
-						</a>
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					{/if}
+					{/each}
 				</div>
+			</div>
+		{:else if backdropImages.length > 0}
+			<div class="group/carousel relative">
+				<div
+					{@attach fromAction(dragScroll, () => ({}))}
+					class="flex scrollbar-none gap-3 overflow-x-auto pb-1"
+				>
+					{#each backdropImages as backdrop (backdrop.file_path)}
+						<button
+							class="group w-36 shrink-0 text-left"
+							onclick={() => (activeBackdrop = backdrop.file_path)}
+						>
+							<div class="relative aspect-video overflow-hidden rounded-lg bg-base-300">
+								<TmdbImage
+									path={backdrop.file_path}
+									size="w300"
+									alt={m.common_backdrop()}
+									class="h-full w-full object-cover transition-opacity group-hover:opacity-75"
+								/>
+								<div
+									class="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100"
+								>
+									<div class="rounded-full bg-black/50 p-2">
+										<Maximize2 size={14} class="text-white" />
+									</div>
+								</div>
+							</div>
+						</button>
+					{/each}
+					<!-- YouTube search card -->
+					<!-- eslint-disable svelte/no-navigation-without-resolve -- External YouTube URL -->
+					<a
+						href={youtubeSearchFallbackUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="group w-36 shrink-0"
+					>
+						<div
+							class="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-lg border border-base-content/10 bg-base-300 p-2 transition-colors group-hover:border-base-content/20 group-hover:bg-base-200"
+						>
+							<Play
+								size={18}
+								class="text-base-content/60 transition-colors group-hover:text-base-content/70"
+							/>
+							<span
+								class="text-center text-xs leading-tight text-base-content/60 transition-colors group-hover:text-base-content/70"
+							>
+								{m.hero_trailer()}
+							</span>
+							<ExternalLink size={10} class="text-base-content/30" />
+						</div>
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				</div>
+			</div>
+		{/if}
 
-				<!-- Admin request actions: an open request for this title can be
-				     approved or declined right from the detail page. -->
-				{#if !readOnly && requestState?.requestId && requestState?.requested === 'pending'}
-					<PendingRequestActions requestId={requestState.requestId} />
+		{#if mediaItems.length > 0 || backdropImages.length > 0}
+			<hr class="border-base-content/10" />
+		{/if}
+
+		<!-- Mobile-only: Where to Watch -->
+		{#if item['watch/providers']}
+			<div class="border-b border-base-content/10 pb-3 md:hidden">
+				<div class="mb-1.5 text-xs text-base-content/60">{m.hero_metadata_whereToWatch()}</div>
+				<WatchProviders providers={item['watch/providers']} {countryCode} />
+			</div>
+		{/if}
+
+		<!-- Actions row -->
+		<div class="mt-auto flex flex-wrap items-center justify-between gap-4">
+			<div class="flex flex-wrap items-center gap-2">
+				{#if inLibrary}
+					{#if hasFile}
+						<div
+							class="flex items-center gap-2 rounded-lg bg-success/20 px-3 py-1.5 text-sm text-success"
+						>
+							<CircleCheckBig class="h-4 w-4" />
+							<span>{m.hero_available()}</span>
+						</div>
+						{#if libraryPageLink}
+							<a
+								href={resolvePath(libraryPageLink)}
+								class="btn gap-1 btn-outline btn-primary btn-sm"
+							>
+								<Film class="h-4 w-4" />
+								{m.hero_viewInLibrary()}
+							</a>
+						{/if}
+					{:else if monitored}
+						<div
+							class="flex items-center gap-2 rounded-lg bg-error/20 px-3 py-1.5 text-sm text-error"
+						>
+							<CircleX class="h-4 w-4" />
+							<span>{m.common_missing()}</span>
+						</div>
+						{#if libraryPageLink}
+							<a
+								href={resolvePath(libraryPageLink)}
+								class="btn gap-1 btn-outline btn-primary btn-sm"
+							>
+								<Film class="h-4 w-4" />
+								{m.hero_viewInLibrary()}
+							</a>
+						{/if}
+					{:else}
+						<div
+							class="flex items-center gap-2 rounded-lg bg-base-content/10 px-3 py-1.5 text-sm text-base-content/60"
+						>
+							<EyeOff class="h-4 w-4" />
+							<span>{m.common_unmonitored()}</span>
+						</div>
+						{#if libraryPageLink}
+							<a
+								href={resolvePath(libraryPageLink)}
+								class="btn gap-1 btn-outline btn-primary btn-sm"
+							>
+								<Film class="h-4 w-4" />
+								{m.hero_viewInLibrary()}
+							</a>
+						{/if}
+					{/if}
+				{:else if !readOnly}
+					<button class="btn gap-1 btn-primary btn-sm" onclick={() => (showAddModal = true)}>
+						<Plus class="h-4 w-4" />
+						{m.hero_addToLibrary()}
+					</button>
 				{/if}
 
-				<!-- External links -->
-				<div
-					class="flex w-full items-center gap-2 border-t border-base-content/10 pt-2 sm:w-auto sm:border-0 sm:pt-0"
-				>
-					<button
-						class="btn gap-1 btn-ghost text-error btn-xs"
-						onclick={() => (showBlockConfirm = true)}
-						title={m.hero_blockMediaTooltip()}
-					>
-						<Ban size={12} />
-						{m.hero_blockMedia()}
-					</button>
+				<!-- Viewers request; admins add. In the library the action stays
+					     while something can still be requested, and an own request keeps
+					     its status. The request server has the final word. -->
+				{#if readOnly && (!inLibrary || item.requestable || requestState?.ownRequestId)}
+					<RequestButton
+						{mediaType}
+						tmdbId={item.id}
+						title={getTitle(item)}
+						year={parseInt(getDate(item)?.slice(0, 4)) || null}
+						posterPath={item.poster_path ?? null}
+						requestable={inLibrary ? item.requestable === true : undefined}
+						onChange={() => refreshAll()}
+					/>
+				{/if}
+
+				{#if youtubeVideos.length === 0 && backdropImages.length === 0}
+					<!-- eslint-disable svelte/no-navigation-without-resolve -- External YouTube URL -->
 					<a
-						href={`https://www.themoviedb.org/${mediaType}/${item.id}`}
+						href={youtubeSearchFallbackUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="btn gap-1 btn-ghost btn-sm"
+					>
+						<Play class="h-4 w-4" />
+						{m.hero_trailer()}
+						<ExternalLink size={12} />
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				{/if}
+			</div>
+
+			<!-- Admin request actions: an open request for this title can be
+				     approved or declined right from the detail page. -->
+			{#if !readOnly && requestState?.requestId && requestState?.requested === 'pending'}
+				<PendingRequestActions requestId={requestState.requestId} />
+			{/if}
+
+			<!-- External links -->
+			<div
+				class="flex w-full items-center gap-2 border-t border-base-content/10 pt-2 sm:w-auto sm:border-0 sm:pt-0"
+			>
+				<button
+					class="btn gap-1 btn-ghost text-error btn-xs"
+					onclick={() => (showBlockConfirm = true)}
+					title={m.hero_blockMediaTooltip()}
+				>
+					<Ban size={12} />
+					{m.hero_blockMedia()}
+				</button>
+				<a
+					href={`https://www.themoviedb.org/${mediaType}/${item.id}`}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="btn gap-1 btn-ghost btn-xs"
+				>
+					TMDB
+					<ExternalLink size={12} />
+				</a>
+				{#if isMovieDetails(item) && item.imdb_id}
+					<a
+						href={`https://www.imdb.com/title/${item.imdb_id}`}
 						target="_blank"
 						rel="noopener noreferrer"
 						class="btn gap-1 btn-ghost btn-xs"
 					>
-						TMDB
+						IMDb
 						<ExternalLink size={12} />
 					</a>
-					{#if isMovieDetails(item) && item.imdb_id}
-						<a
-							href={`https://www.imdb.com/title/${item.imdb_id}`}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="btn gap-1 btn-ghost btn-xs"
-						>
-							IMDb
-							<ExternalLink size={12} />
-						</a>
-					{/if}
-					{#if safeExternalUrl(item.homepage)}
-						<!-- eslint-disable svelte/no-navigation-without-resolve -- External URL -->
-						<a
-							href={safeExternalUrl(item.homepage)}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="btn gap-1 btn-ghost btn-xs"
-						>
-							{m.hero_website()}
-							<ExternalLink size={12} />
-						</a>
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					{/if}
-				</div>
+				{/if}
+				{#if safeExternalUrl(item.homepage)}
+					<!-- eslint-disable svelte/no-navigation-without-resolve -- External URL -->
+					<a
+						href={safeExternalUrl(item.homepage)}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="btn gap-1 btn-ghost btn-xs"
+					>
+						{m.hero_website()}
+						<ExternalLink size={12} />
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				{/if}
 			</div>
 		</div>
+	</div>
 
-		<!-- Right side metadata -->
-		<div
-			class="hidden w-64 shrink-0 rounded-lg bg-base-100/30 p-4 backdrop-blur-sm md:block lg:w-80 lg:p-5"
-		>
-			<div class="grid grid-cols-2 gap-x-4 gap-y-2 lg:gap-x-6 lg:gap-y-3">
-				{#if smartRelease}
-					<div class="col-span-2">
-						<div class="text-sm text-base-content/60">{m.hero_metadata_status()}</div>
-						<div
-							class="font-medium {smartRelease.variant === 'released'
-								? 'text-success'
-								: smartRelease.variant === 'theaters'
-									? 'text-info'
-									: smartRelease.variant === 'upcoming'
-										? 'text-primary'
-										: ''}"
-						>
-							{formatReleaseLine(smartRelease)}
+	<!-- Right side metadata -->
+	<div
+		class="hidden w-full shrink-0 rounded-lg p-4 md:block lg:p-5 xl:w-64 2xl:w-80 {item.backdrop_path
+			? 'self-end bg-base-100/80'
+			: 'self-start bg-base-200'}"
+	>
+		<div class="grid grid-cols-2 gap-x-4 gap-y-2 md:max-xl:grid-cols-4 lg:gap-x-6 lg:gap-y-3">
+			{#if smartRelease}
+				<div class="col-span-2">
+					<div class="text-sm text-base-content/60">{m.hero_metadata_status()}</div>
+					<div
+						class="font-medium {smartRelease.variant === 'released'
+							? 'text-success'
+							: smartRelease.variant === 'theaters'
+								? 'text-info'
+								: smartRelease.variant === 'upcoming'
+									? 'text-primary'
+									: ''}"
+					>
+						{formatReleaseLine(smartRelease)}
+					</div>
+				</div>
+			{:else}
+				<div>
+					<div class="text-sm text-base-content/60">{m.hero_metadata_status()}</div>
+					<div class="font-medium">{statusLabel}</div>
+				</div>
+			{/if}
+
+			<div>
+				<div class="text-sm text-base-content/60">{m.hero_metadata_language()}</div>
+				<div class="font-medium">
+					{item.original_language ? localLanguageName(item.original_language) : ''}
+				</div>
+			</div>
+
+			{#if isMovieDetails(item)}
+				{const movie = $derived(item as MovieDetails)}
+
+				{#if releaseInfo?.certification}
+					<div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_rated()}</div>
+						<div>
+							<span class="badge badge-outline badge-sm">{releaseInfo.certification}</span>
 						</div>
 					</div>
+				{/if}
+
+				{#if releaseInfo?.releases && releaseInfo.releases.length > 0}
+					{#each releaseInfo.releases as release (release.type)}
+						<div>
+							<div class="text-sm text-base-content/60">{release.type}</div>
+							<div class="font-medium {release.isPast ? '' : 'text-primary'}">
+								{release.date}
+							</div>
+						</div>
+					{/each}
 				{:else}
 					<div>
-						<div class="text-sm text-base-content/60">{m.hero_metadata_status()}</div>
-						<div class="font-medium">{statusLabel}</div>
+						<div class="text-sm text-base-content/60">
+							{m.hero_releaseType_theatrical()}
+						</div>
+						<div class="font-medium">{formatDisplayDateShort(movie.release_date)}</div>
+					</div>
+				{/if}
+
+				{#if movie.budget > 0}
+					<div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_budget()}</div>
+						<div class="font-medium">{formatCurrency(movie.budget)}</div>
+					</div>
+				{/if}
+
+				{#if movie.revenue > 0}
+					<div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_revenue()}</div>
+						<div class="font-medium">{formatCurrency(movie.revenue)}</div>
+					</div>
+				{/if}
+			{:else}
+				{const tv = $derived(item as TVShowDetails)}
+
+				{#if tvRating}
+					<div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_rated()}</div>
+						<div><span class="badge badge-outline badge-sm">{tvRating}</span></div>
+					</div>
+				{/if}
+
+				{#if tv.networks && tv.networks.length > 0}
+					<div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_network()}</div>
+						<div class="font-medium">{tv.networks[0].name}</div>
 					</div>
 				{/if}
 
 				<div>
-					<div class="text-sm text-base-content/60">{m.hero_metadata_language()}</div>
-					<div class="font-medium">
-						{item.original_language ? localLanguageName(item.original_language) : ''}
-					</div>
+					<div class="text-sm text-base-content/60">{m.hero_metadata_seasons()}</div>
+					<div class="font-medium">{tv.number_of_seasons}</div>
 				</div>
 
-				{#if isMovieDetails(item)}
-					{const movie = $derived(item as MovieDetails)}
+				<div>
+					<div class="text-sm text-base-content/60">{m.hero_metadata_episodes()}</div>
+					<div class="font-medium">{tv.number_of_episodes}</div>
+				</div>
 
-					{#if releaseInfo?.certification}
-						<div>
-							<div class="text-sm text-base-content/60">{m.hero_metadata_rated()}</div>
-							<div>
-								<span class="badge badge-outline badge-sm">{releaseInfo.certification}</span>
-							</div>
-						</div>
-					{/if}
-
-					{#if releaseInfo?.releases && releaseInfo.releases.length > 0}
-						{#each releaseInfo.releases as release (release.type)}
-							<div>
-								<div class="text-sm text-base-content/60">{release.type}</div>
-								<div class="font-medium {release.isPast ? '' : 'text-primary'}">
-									{release.date}
-								</div>
-							</div>
-						{/each}
-					{:else}
-						<div>
-							<div class="text-sm text-base-content/60">
-								{m.hero_releaseType_theatrical()}
-							</div>
-							<div class="font-medium">{formatDisplayDateShort(movie.release_date)}</div>
-						</div>
-					{/if}
-
-					{#if movie.budget > 0}
-						<div>
-							<div class="text-sm text-base-content/60">{m.hero_metadata_budget()}</div>
-							<div class="font-medium">{formatCurrency(movie.budget)}</div>
-						</div>
-					{/if}
-
-					{#if movie.revenue > 0}
-						<div>
-							<div class="text-sm text-base-content/60">{m.hero_metadata_revenue()}</div>
-							<div class="font-medium">{formatCurrency(movie.revenue)}</div>
-						</div>
-					{/if}
-				{:else}
-					{const tv = $derived(item as TVShowDetails)}
-
-					{#if tvRating}
-						<div>
-							<div class="text-sm text-base-content/60">{m.hero_metadata_rated()}</div>
-							<div><span class="badge badge-outline badge-sm">{tvRating}</span></div>
-						</div>
-					{/if}
-
-					{#if tv.networks && tv.networks.length > 0}
-						<div>
-							<div class="text-sm text-base-content/60">{m.hero_metadata_network()}</div>
-							<div class="font-medium">{tv.networks[0].name}</div>
-						</div>
-					{/if}
-
+				{#if tv.first_air_date}
 					<div>
-						<div class="text-sm text-base-content/60">{m.hero_metadata_seasons()}</div>
-						<div class="font-medium">{tv.number_of_seasons}</div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_firstAired()}</div>
+						<div class="font-medium">{formatDisplayDateShort(tv.first_air_date)}</div>
 					</div>
-
-					<div>
-						<div class="text-sm text-base-content/60">{m.hero_metadata_episodes()}</div>
-						<div class="font-medium">{tv.number_of_episodes}</div>
-					</div>
-
-					{#if tv.first_air_date}
-						<div>
-							<div class="text-sm text-base-content/60">{m.hero_metadata_firstAired()}</div>
-							<div class="font-medium">{formatDisplayDateShort(tv.first_air_date)}</div>
-						</div>
-					{/if}
-
-					{#if tv.next_episode_to_air}
-						<div>
-							<div class="text-sm text-base-content/60">{m.hero_metadata_nextEpisode()}</div>
-							<div class="font-medium text-primary">
-								S{tv.next_episode_to_air.season_number}E{tv.next_episode_to_air.episode_number}
-							</div>
-						</div>
-					{/if}
 				{/if}
 
-				{#if item.production_companies && item.production_companies.length > 0}
-					<div class="col-span-2">
-						<div class="text-sm text-base-content/60">{m.hero_metadata_studio()}</div>
-						<div class="font-medium">{item.production_companies[0].name}</div>
+				{#if tv.next_episode_to_air}
+					<div>
+						<div class="text-sm text-base-content/60">{m.hero_metadata_nextEpisode()}</div>
+						<div class="font-medium text-primary">
+							S{tv.next_episode_to_air.season_number}E{tv.next_episode_to_air.episode_number}
+						</div>
 					</div>
 				{/if}
-			</div>
+			{/if}
 
-			{#if item['watch/providers']}
-				<div class="mt-4 border-t border-base-content/10 pt-4">
-					<div class="mb-2 text-sm text-base-content/60">{m.hero_metadata_whereToWatch()}</div>
-					<WatchProviders providers={item['watch/providers']} {countryCode} />
+			{#if item.production_companies && item.production_companies.length > 0}
+				<div class="col-span-2">
+					<div class="text-sm text-base-content/60">{m.hero_metadata_studio()}</div>
+					<div class="font-medium">{item.production_companies[0].name}</div>
 				</div>
 			{/if}
 		</div>
+
+		{#if item['watch/providers']}
+			<div class="mt-4 border-t border-base-content/10 pt-4">
+				<div class="mb-2 text-sm text-base-content/60">{m.hero_metadata_whereToWatch()}</div>
+				<WatchProviders providers={item['watch/providers']} {countryCode} />
+			</div>
+		{/if}
 	</div>
 </div>
 

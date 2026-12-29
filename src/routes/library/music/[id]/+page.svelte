@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { isAlbumPartiallyMonitored } from '#lib/components/music/music-card.js';
 	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
@@ -297,16 +298,22 @@
 			albumAutoSearching = false;
 		}
 	}
+
+	const coverUrl = $derived(album.hasCover ? `/api/music/albums/${album.id}/cover` : null);
 </script>
 
 <svelte:head><title>{album.title} · {m.nav_music()} · Cinephage</title></svelte:head>
 
-<div class="flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8">
+<TitleScene covers={[coverUrl]} />
+
+<div
+	class="relative flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8"
+>
 	<!-- Header -->
 	<AlbumHero
 		album={{ ...album, monitored }}
 		downloadsFor={album.id}
-		coverUrl={album.hasCover ? `/api/music/albums/${album.id}/cover` : null}
+		{coverUrl}
 		artistHref={`/library/music/artist/${album.artistId}`}
 		backHref={musicBackHref ?? data.back.href}
 		{backLabel}

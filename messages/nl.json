@@ -656,6 +656,7 @@
 	"dashboard_emptyState_description": "Begin met films en series ontdekken om aan je bibliotheek toe te voegen.",
 	"dashboard_emptyState_discoverContent": "Inhoud ontdekken",
 	"dashboard_emptyState_title": "Nog geen inhoud",
+	"dashboard_latest_title": "Laatst toegevoegd",
 	"dashboard_missingEpisodes_title": "Ontbrekende afleveringen",
 	"dashboard_missingAlbums_title": "Ontbrekende albums",
 	"dashboard_missingEpisodes_unknownSeries": "Onbekende serie",

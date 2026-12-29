@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -191,7 +192,9 @@
 
 <svelte:head><title>{group.title} · Cinephage</title></svelte:head>
 
-<div class="w-full px-4 pt-4 pb-20 md:px-6 lg:px-8">
+<TitleScene covers={[coverUrl]} />
+
+<div class="relative w-full px-4 pt-4 pb-20 md:px-6 lg:px-8">
 	<AlbumHero
 		{album}
 		{coverUrl}
