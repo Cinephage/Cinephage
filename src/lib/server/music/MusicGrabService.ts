@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { resolveGrabReason } from '#lib/server/downloads/grab-reason.js';
 import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.js';
 import { and, eq, ne, notInArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { albums, artists, downloadQueue } from '#lib/server/db/schema.js';
+import { albums, artists, downloadQueue, tracks } from '#lib/server/db/schema.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -26,6 +27,9 @@ import { getDefaultAcquisitionProtocol } from '#lib/server/settings/acquisition.
 import { albumSavePath } from './save-path.js';
 
 const logger = createChildLogger({ module: 'MusicGrabService', logDomain: 'system' });
+
+const NOTHING_TO_GRAB = 'No release passed the quality profile for this album';
+const SOULSEEK_GONE = 'That Soulseek result is no longer available; search the album again';
 
 export interface MusicGrabResult {
 	/** Null for a stream grab: only a download client hands back a queue id. */
@@ -163,6 +167,8 @@ export class MusicGrabService {
 		albumId: string,
 		options: {
 			releaseGuid?: string;
+			/** The track whose list `releaseGuid` was picked from. */
+			trackId?: string;
 			candidate?: MusicReleaseCandidate;
 			acquisitionProtocol?: 'default' | 'torrent' | 'debrid';
 			isAutomatic?: boolean;
@@ -191,8 +197,16 @@ export class MusicGrabService {
 			});
 		}
 
+		const fromTrackList = await this.pickFromTrackList(
+			album.id,
+			options.trackId,
+			options.releaseGuid
+		);
+		// Set for a release that the list of this song holds, and only then.
+		const songTrackId = fromTrackList ? options.trackId : undefined;
 		const chosen =
 			options.candidate ??
+			fromTrackList ??
 			this.choose(
 				(
 					await musicSearchService.searchForAlbum(albumId, {
@@ -213,7 +227,7 @@ export class MusicGrabService {
 				options.releaseGuid
 			);
 		if (!chosen) {
-			throw new ValidationError('No release passed the quality profile for this album');
+			throw new ValidationError(NOTHING_TO_GRAB);
 		}
 
 		const blocked = await blocklistService.isBlocklisted(
@@ -270,12 +284,13 @@ export class MusicGrabService {
 		// album stays one queue row.
 		if (chosen.protocol === 'soulseek') {
 			const request = chosen.guid
-				? await soulseekSearchService.resolveRequest(chosen.guid, { albumId })
+				? await soulseekSearchService.resolveRequest(chosen.guid, {
+						albumId,
+						trackId: songTrackId
+					})
 				: null;
 			if (!request) {
-				throw new ValidationError(
-					'That Soulseek result is no longer available; search the album again'
-				);
+				throw new ValidationError(SOULSEEK_GONE);
 			}
 
 			const soulseekClient = await getDownloadClientManager().getClientForProtocol('soulseek');
@@ -292,8 +307,12 @@ export class MusicGrabService {
 			// One folder per album directly under slskd's downloads root: slskd
 			// writes every requested file straight into the destination, so
 			// without the album segment two albums would share one folder and the
-			// importer would read both.
-			const destination = `${sanitizeMusicSegment(album.artist)} - ${sanitizeMusicSegment(album.title)}`;
+			// importer would read both. The files stay there after the import, so
+			// one song gets a folder of its own: in the one of the album, the next
+			// download of that album would bring the song in again.
+			const destination = songTrackId
+				? `${sanitizeMusicSegment(chosen.title)} ${randomUUID().slice(0, 8)}`
+				: `${sanitizeMusicSegment(album.artist)} - ${sanitizeMusicSegment(album.title)}`;
 
 			const downloadId = await instance.addDownload({
 				category: destination,
@@ -339,7 +358,7 @@ export class MusicGrabService {
 					destination
 				},
 				// A one-file request is a single song taken from the album a
-				// track-at-a-time grab asked for; the folder is the same either way.
+				// track-at-a-time grab asked for.
 				request.files.length === 1
 					? '[MusicGrab] track grabbed (soulseek)'
 					: '[MusicGrab] album grabbed (soulseek)'
@@ -527,6 +546,45 @@ export class MusicGrabService {
 			size: chosen.size,
 			tierLabel: chosen.tierLabel ?? null
 		};
+	}
+
+	private isOnAlbum(trackId: string, albumId: string): boolean {
+		const track = db
+			.select({ id: tracks.id })
+			.from(tracks)
+			.where(and(eq(tracks.id, trackId), eq(tracks.albumId, albumId)))
+			.get();
+		return track !== undefined;
+	}
+
+	/**
+	 * The release a person picked from the list of a track, or null when that
+	 * list does not have it: the caller then asks the search for the album. The
+	 * list of a track has releases which that search does not return, a single
+	 * that names only the song and one file of a Soulseek peer. It can also lack
+	 * a release of the album that it showed earlier.
+	 */
+	private async pickFromTrackList(
+		albumId: string,
+		trackId: string | undefined,
+		releaseGuid: string | undefined
+	): Promise<MusicReleaseCandidate | null> {
+		if (!trackId || !releaseGuid || !this.isOnAlbum(trackId, albumId)) return null;
+
+		// A Soulseek guid in this list names one file of one peer.
+		const soulseek = releaseGuid.startsWith('slskd-');
+		const { candidates } = await musicSearchService.searchForTrack(trackId, {
+			// As in the search for an album: found wherever it ranks, and Soulseek
+			// is asked only for one of its own files.
+			limit: Number.POSITIVE_INFINITY,
+			soulseek,
+			reuseSoulseek: true
+		});
+		const picked = this.choose(candidates, releaseGuid);
+		// The search for an album offers folders, never one file, so asking the
+		// network again for it cannot find this one.
+		if (!picked && soulseek) throw new ValidationError(SOULSEEK_GONE);
+		return picked;
 	}
 
 	/**
