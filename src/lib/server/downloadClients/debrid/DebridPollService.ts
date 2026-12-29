@@ -39,7 +39,7 @@ import type { DebridImportFinalizerInput } from './DebridImportFinalizer';
 import { getDownloadMonitor } from '../monitoring/DownloadMonitorService';
 import { DebridFileMaterializer } from './DebridFileMaterializer';
 import { ReadyProviderFileMapper } from './ReadyProviderFileMapper';
-import type { DebridAdapter, ProviderItem } from './debrid-adapter';
+import type { DebridAdapter, DebridProvider, ProviderItem } from './debrid-adapter';
 import { debridErrorMessage, redactDebridDiagnostic } from './diagnostics';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
@@ -47,6 +47,11 @@ const POLL_INTERVAL_MS = 15_000;
 const CLAIM_LEASE_MS = 5 * 60_000;
 const TERMINAL = ['imported', 'seeding-imported', 'failed', 'removed'] as const;
 const NOT_CLAIMABLE = [...TERMINAL, 'postprocessing', 'importing'] as const;
+/**
+ * A short state name or text with a letter or a digit in it: no link, path or
+ * file name with an extension fits.
+ */
+const STATE_NAME = /^(?=.*[A-Za-z0-9])[\w -]{1,50}\.?$/;
 
 type QueueRow = typeof downloadQueue.$inferSelect;
 
@@ -58,6 +63,22 @@ function stagedPath(providerPath: string): string {
 		.map(sanitizeMusicSegment)
 		.join('/');
 }
+
+/**
+ * What to say about a transfer the provider gave up on: its code for the state
+ * where it has one, which says enough even if the text does not fit. Debrid-Link
+ * has no state names: its providerState is free error text or a placeholder.
+ */
+function terminalDetail(provider: DebridProvider, item: ProviderItem): string {
+	const name =
+		provider !== 'debridlink' && STATE_NAME.test(item.providerState)
+			? item.providerState
+			: undefined;
+	if (item.providerCode === undefined) return name ?? item.terminalReason ?? 'unknown';
+	const code = String(item.providerCode);
+	return name === undefined || name === code ? code : `${code} (${name})`;
+}
+
 type ExistingReceipt = {
 	finalPath: string;
 	sizeBytes: number;
@@ -185,7 +206,7 @@ export class DebridPollService implements BackgroundService {
 
 		switch (providerItem.readiness) {
 			case 'terminal': {
-				const message = `Provider item is in a terminal state: ${providerItem.terminalReason ?? 'unknown'}`;
+				const message = `Provider item is in a terminal state: ${terminalDetail(selected.adapter.provider, providerItem)}`;
 				// Trouble at the provider, or a state that names no cause, says nothing about the release
 				if (providerItem.releaseFault) await this.failRelease(current, message);
 				else await this.fail(current.id, message);
