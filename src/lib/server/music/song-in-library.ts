@@ -6,6 +6,10 @@
  * say it: that can rest on the number alone, and a second disc, a single or
  * another edition has numbers of its own. The library file is asked for its
  * tags, not its database row, because it can have been linked by number too.
+ *
+ * Even so another recording with the same tags and length, or damage inside a
+ * library file, goes unnoticed. So nothing is left out unless the setting here
+ * is switched on.
  */
 
 import { promises as fs } from 'node:fs';
@@ -13,7 +17,7 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { parseBuffer } from 'music-metadata';
 import { db } from '#lib/server/db/index.js';
-import { trackFiles } from '#lib/server/db/schema.js';
+import { settings, trackFiles } from '#lib/server/db/schema.js';
 import { musicFileFormat, musicFileTier } from './album-quality.js';
 import {
 	albumAudioSize,
@@ -23,6 +27,26 @@ import {
 } from './audio-folder.js';
 import type { MusicQualityProfile } from './parse-release.js';
 import { isAnotherSong, isPlaceholderTitle } from './track-matching.js';
+
+const SETTING_KEY = 'music_import_skip_songs_in_library';
+
+/** Off unless the stored value is exactly "true". */
+export function skipsSongsAlreadyInLibrary(): boolean {
+	const row = db
+		.select({ value: settings.value })
+		.from(settings)
+		.where(eq(settings.key, SETTING_KEY))
+		.get();
+	return row?.value === 'true';
+}
+
+export function setSkipsSongsAlreadyInLibrary(skip: boolean): void {
+	const value = String(skip);
+	db.insert(settings)
+		.values({ key: SETTING_KEY, value })
+		.onConflictDoUpdate({ target: settings.key, set: { value } })
+		.run();
+}
 
 /** Two rips of one recording differ by the silence around it; a live take by more. */
 const MAX_LENGTH_DIFFERENCE_SECONDS = 2;
@@ -42,6 +66,9 @@ const FLAC_FRAME = Buffer.from([0xff, 0xf8]);
 
 /** What the header in which an MP3 file gives its own length can be called. */
 const MP3_LENGTH_HEADERS = ['Xing', 'Info', 'VBRI'];
+
+/** A run of 0xff bytes longer than any MP3 frame, which has 1441 bytes at most. */
+const NO_FRAME = Buffer.alloc(4096, 0xff);
 
 /** An MP3 file is read into memory to count its frames; a longer one is not. */
 const MAX_COUNTED_BYTES = 64 * 1024 * 1024;
@@ -197,6 +224,9 @@ async function countedBitrate(file: TaggedAudioFile): Promise<number | null> {
 	if (file.sizeBytes > MAX_COUNTED_BYTES) return null;
 	try {
 		const bytes = await fs.readFile(file.absolutePath);
+		// The tag reader takes seconds for each megabyte of such a run, and nothing
+		// else runs meanwhile. A file with one is imported as before.
+		if (bytes.includes(NO_FRAME)) return null;
 		for (const name of MP3_LENGTH_HEADERS) {
 			for (let at = bytes.indexOf(name); at >= 0; at = bytes.indexOf(name, at)) {
 				bytes.fill(0, at, at + name.length);

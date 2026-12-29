@@ -55,7 +55,7 @@ import { isShortcut, musicFileService } from './MusicFileService.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { musicFileTier } from './album-quality.js';
 import { recordMusicImportFailure, resolveMusicImportFailures } from './music-reports.js';
-import { libraryHasSong } from './song-in-library.js';
+import { libraryHasSong, skipsSongsAlreadyInLibrary } from './song-in-library.js';
 import { removeUsenetSource, type ImportedCopy } from './usenet-source.js';
 
 const logger = createChildLogger({ module: 'MusicImportService', logDomain: 'imports' });
@@ -451,17 +451,18 @@ export class MusicImportService {
 
 		await this.applyTrackNames(row, planned, trackIdByPath, destinationFolder, config, replaces);
 
-		// Nobody picked this release, so a second copy of a song the album has is
-		// not wanted. What a person picked is imported whole. An album that moves
-		// to another folder with this import leaves its files behind. What is left
-		// out of a debrid download is deleted with its staging folder, and its
-		// release cannot be picked again while its row exists.
+		// Where that is switched on: nobody picked this release, so a second copy of
+		// a song the album has is not wanted. What a person picked is imported whole.
+		// An album that moves to another folder with this import leaves its files
+		// behind. What is left out of a debrid download is deleted with its staging
+		// folder, and its release cannot be picked again while its row exists.
 		const offered = planned.length;
 		if (
 			queueRow?.isAutomatic &&
 			!queueRow.isUpgrade &&
 			queueRow.protocol !== 'debrid' &&
-			existingFolder
+			existingFolder &&
+			skipsSongsAlreadyInLibrary()
 		) {
 			planned = await this.withoutSongsInLibrary(
 				albumId,

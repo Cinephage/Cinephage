@@ -3,6 +3,9 @@
  * release. The songs it has must not get a second file each, and nothing that
  * may be something else may be left out for that.
  *
+ * That is a setting, off by default: the tests have it switched on, those at the
+ * end are about the setting itself and about the imports while it is off.
+ *
  * The importer, the monitor, the grab, the routes and the files are real, on a
  * test database and temporary folders. The indexers and the client are
  * stand-ins.
@@ -23,6 +26,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { parseFile } from 'music-metadata';
 import * as schema from '#lib/server/db/schema.js';
 import type { TaggedAudioFile } from './audio-folder.js';
 import type { DownloadInfo, IDownloadClient } from '#lib/server/downloadClients/core/interfaces.js';
@@ -49,6 +53,12 @@ vi.mock('#lib/server/filesystem/path-guard.js', async (importOriginal) => ({
 	isPathInsideManagedRoot: async () => true
 }));
 
+// The real tag reader; one test changes what it says of one file.
+vi.mock('music-metadata', async (importOriginal) => {
+	const real = await importOriginal<typeof import('music-metadata')>();
+	return { ...real, parseFile: vi.fn(real.parseFile) };
+});
+
 const publishImport = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/notifications/core/app-events.js', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -70,7 +80,7 @@ let inClient: DownloadInfo[] = [];
 const instance = {
 	// Like the torrent clients: a torrent they still have is refused, with what they have of it.
 	addDownload: async ({ infoHash }: { infoHash?: string }) => {
-		const existingTorrent = inClient.find(({ hash }) => hash === infoHash);
+		const existingTorrent = inClient.find(({ hash }) => hash.toLowerCase() === infoHash);
 		if (!existingTorrent) return infoHash ?? 'job-2';
 		throw Object.assign(new Error('Torrent already exists'), {
 			isDuplicate: true,
@@ -105,12 +115,18 @@ const { fileManagementSchema } = await import('#lib/validation/schemas.js');
 const { musicImportService } = await import('./MusicImportService.js');
 const { musicGrabService } = await import('./MusicGrabService.js');
 const { musicProfileService } = await import('./MusicProfileService.js');
-const { libraryHasSong } = await import('./song-in-library.js');
+const { libraryHasSong, setSkipsSongsAlreadyInLibrary, skipsSongsAlreadyInLibrary } =
+	await import('./song-in-library.js');
 const { readAudioTags } = await import('./audio-folder.js');
 const { DebridError } = await import('#lib/server/downloadClients/debrid/debrid-adapter.js');
 const { soulseekSearchService } = await import('./soulseek/SoulseekSearch.js');
 const artistSearch = await import('../../../routes/api/music/artists/[id]/search/+server.js');
 const queueRetry = await import('../../../routes/api/queue/[id]/retry/+server.js');
+const albumSearch = await import('../../../routes/api/music/albums/[id]/auto-search/+server.js');
+const settingsRoute = await import('../../../routes/api/music/settings/+server.js');
+const { searchMissingMusic } = await import('./MusicMonitoringSearch.js');
+const { startImportJob, getPlaylistJob } = await import('./playlists/jobs.js');
+const { setCachedRelease } = await import('./playlists/cache.js');
 
 const TITLES = ['Opening Bell', 'Paper Boats', 'Glass Harbour'];
 
@@ -189,13 +205,14 @@ function flac(take: number, song: Song): Buffer {
 	);
 	const audio = Buffer.alloc(bytes, take);
 	const lastFrame = Math.max(0, Math.ceil((44_100 * seconds) / 4096) - 1);
-	if (!cutOff) {
-		const frame = [
+	const writeFrame = (number: number, at: number) =>
+		Buffer.concat([
 			Buffer.from([0xff, 0xf8, 0xc9, 0x18]),
-			Buffer.from(String.fromCodePoint(lastFrame))
-		];
-		Buffer.concat(frame).copy(audio, bytes - 1000);
-	}
+			Buffer.from(String.fromCodePoint(number))
+		]).copy(audio, at);
+	// A file that was cut off still has the frames before the cut.
+	if (lastFrame > 0) writeFrame(lastFrame - 1, bytes - 2000);
+	if (!cutOff) writeFrame(lastFrame, bytes - 1000);
 	return Buffer.concat([
 		Buffer.from('fLaC'),
 		block(0, info),
@@ -350,6 +367,7 @@ beforeEach(async () => {
 		testDb.db.delete(schema[table]).run();
 	}
 	invalidateFileManagementCache();
+	setSkipsSongsAlreadyInLibrary(true);
 	publishImport.mockClear();
 	vi.stubGlobal('fetch', () => {
 		throw new Error('No network in tests');
@@ -1222,6 +1240,11 @@ describe('a file that may be something else is imported as before', () => {
 			gets: [{ title: ONE, track: 1, bytes: 100_000 }]
 		},
 		{
+			state: 'a whole file for one that has the frame before its last one, but not that one',
+			has: [{ title: ONE, track: 1, cutOff: true }],
+			gets: [{ title: ONE, track: 1 }]
+		},
+		{
 			state: 'a file with much cover art',
 			gets: [{ title: ONE, track: 1, cover: 40_000 }]
 		}
@@ -1294,6 +1317,18 @@ describe('a track that only seems to have its song (as before)', () => {
 			state: 'is worse than the download, which names a lower bitrate than it has',
 			has: mp3(1, 128, { cover: 300_000 }),
 			gets: mp3(2, 256, { header: 'Xing', start: 128 })
+		},
+		{
+			// The run is short and behind the tags, where the reader gets over it
+			// quickly and counts all the audio: only the guard has it imported.
+			state: 'has a long run of 0xff bytes, which the tag reader is slow to read',
+			has: ((file) =>
+				Buffer.concat([
+					file.subarray(0, id3().length),
+					Buffer.alloc(8192, 0xff),
+					file.subarray(id3().length)
+				]))(mp3(1, 320)),
+			gets: mp3(2, 320)
 		},
 		{
 			state: 'is whole and the downloaded one lost half of its audio',
@@ -1531,6 +1566,22 @@ describe('a track that only seems to have its song (as before)', () => {
 		expect(await has({ bitrateKbps: null })).toBe(false);
 	});
 
+	it('gets it when the reader finds no audio in the library file, whatever else it says', async () => {
+		await importNow('1', { '01-grp1.flac': flac(1, { title: TITLES[0], track: 1 }) });
+		const inLibrary = join(albumFolder, '01 - Opening Bell.flac');
+		const real = await vi.importActual<typeof import('music-metadata')>('music-metadata');
+		vi.mocked(parseFile).mockImplementation(async (file, options) => {
+			const metadata = await real.parseFile(file, options);
+			if (file !== inLibrary) return metadata;
+			return { ...metadata, format: { ...metadata.format, hasAudio: false } };
+		});
+
+		await importNow('2', { '01-grp2.flac': flac(2, { title: TITLES[0], track: 1 }) });
+		vi.mocked(parseFile).mockImplementation(real.parseFile);
+
+		expect(Object.values(await takesIn(albumFolder)).sort()).toEqual([1, 2]);
+	});
+
 	it('gets it in place of its stream shortcut', async () => {
 		await writeFiles(albumFolder, {
 			'01 - Opening Bell.strm': Buffer.from('http://localhost/1\n')
@@ -1736,14 +1787,31 @@ describe('a person who picks a release that a search took gets all of it', () =>
 
 	it('when it is being imported, which refuses the first pick', async () => {
 		const id = await grabRelease('torrent', true);
-		testDb.db
-			.update(schema.downloadQueue)
-			.set({ status: 'importing' })
-			.where(eq(schema.downloadQueue.id, id))
-			.run();
-		await expect(grabRelease('torrent')).rejects.toThrow('already has a download in flight');
+		const importer = musicImportService as unknown as {
+			applyTrackNames: (...args: unknown[]) => Promise<void>;
+		};
+		const applyTrackNames = importer.applyTrackNames.bind(musicImportService);
+		let pick: unknown;
+		// The import has begun: it has read its row and the tags of the files.
+		vi.spyOn(importer, 'applyTrackNames').mockImplementationOnce(async (...args) => {
+			await applyTrackNames(...args);
+			pick = await grabRelease('torrent').catch((error: unknown) => error);
+		});
 		await finish(id);
+		expect(pick).toMatchObject({ message: 'This album already has a download in flight' });
+		expect(await added()).toBe(0);
+		expect(queueRow(id)).toMatchObject({ status: 'imported', isAutomatic: true });
 		inClient = seeding;
+
+		await finish(await grabRelease('torrent'));
+
+		expect(await added()).toBe(3);
+	});
+
+	it('when the client reports its hash in capitals', async () => {
+		await finish(await grabRelease('torrent', true));
+		const hash = HASH.toUpperCase();
+		inClient = [{ ...seeding[0], id: hash, hash }];
 
 		await finish(await grabRelease('torrent'));
 
@@ -1820,5 +1888,343 @@ describe('the queue row of an album grab', () => {
 			// The client has the download by then, so without a row nothing would track it.
 			expect((await grab(protocol, true)).status).toBe('queued');
 		});
+	});
+});
+
+/** As on a fresh database: nobody has touched the setting. */
+const neverSwitched = () => testDb.db.delete(schema.settings).run();
+
+/** The download client has the files of the grab: import them. */
+async function finishDownload(id: string) {
+	await writeFiles(jobFolder('2'), release(2));
+	testDb.db
+		.update(schema.downloadQueue)
+		.set({ status: 'completed', outputPath: jobFolder('2') })
+		.where(eq(schema.downloadQueue.id, id))
+		.run();
+	await musicImportService.importFromQueue(id);
+}
+
+/** How many songs of the second release are in the library. */
+const addedSongs = async () =>
+	Object.values(await takesIn(albumFolder)).filter((take) => take === 2).length;
+
+const SEEDING = [{ id: HASH, hash: HASH, status: 'seeding', progress: 1 } as DownloadInfo];
+
+describe('an automatic download of an album that has its songs', () => {
+	const offer = (protocol: keyof typeof candidates) => {
+		offered = {
+			title: RELEASE,
+			guid: 'release-2',
+			protocol,
+			categories: [3040],
+			size: 40_000_000,
+			...candidates[protocol]
+		};
+		vi.spyOn(soulseekSearchService, 'resolveRequest').mockResolvedValue({
+			username: 'peer',
+			files: [],
+			directory: 'Glass Harbour'
+		});
+	};
+	const grabbed = () =>
+		testDb.db
+			.select({ id: schema.downloadQueue.id })
+			.from(schema.downloadQueue)
+			.where(eq(schema.downloadQueue.title, RELEASE))
+			.get()!.id;
+
+	/** Each way grabs a release by itself; the library has all songs when it is imported. */
+	const ways = {
+		'Auto-grab best on the album page': async () => {
+			await importNow('1', release(1));
+			await callHandler(albumSearch.POST, 'POST', undefined, {
+				auth: 'admin',
+				params: { id: 'album-1' }
+			});
+			return grabbed();
+		},
+		'the artist search': async () => {
+			await importNow('1', release(1));
+			await callHandler(
+				artistSearch.POST,
+				'POST',
+				{ missingOnly: false },
+				{ auth: 'admin', params: { id: 'artist-1' } }
+			);
+			return grabbed();
+		},
+		'a playlist import that searches': async () => {
+			await importNow('1', release(1));
+			testDb.db.update(schema.artists).set({ mbid: 'artist-mbid' }).run();
+			testDb.db.update(schema.albums).set({ mbid: 'group-mbid' }).run();
+			const artist = { mbid: 'artist-mbid', name: 'The Paper Lanterns' };
+			setCachedRelease('group-mbid', {
+				group: { mbid: 'group-mbid', title: 'Glass Harbour', artist, secondaryTypes: [] },
+				release: { mbid: 'release-mbid', title: 'Glass Harbour', tracks: [] }
+			} as unknown as Parameters<typeof setCachedRelease>[1]);
+			const now = new Date().toISOString();
+			const id = `job-${Math.random()}`;
+			testDb.db
+				.insert(schema.musicImportJobs)
+				.values({
+					id,
+					url: 'https://open.spotify.com/playlist/abc',
+					recipe: {
+						scope: 'album',
+						rowIds: [],
+						libraryId: null,
+						rootFolderId: null,
+						qualityProfileId: null,
+						monitored: true,
+						searchAfterAdd: false
+					},
+					phase: 'ready',
+					progress: { done: 0, total: 0 },
+					result: [
+						{
+							mbid: 'group-mbid',
+							title: 'Glass Harbour',
+							artist: 'The Paper Lanterns',
+							status: 'pending',
+							error: null,
+							artistMbid: 'artist-mbid',
+							year: 2020,
+							primaryType: 'Album',
+							albumId: null,
+							inLibrary: false,
+							tracks: []
+						}
+					],
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+			startImportJob(id, ['group-mbid'], { searchAfterAdd: true });
+			await vi.waitFor(() => expect(getPlaylistJob(id)?.phase).toBe('done'), { timeout: 10_000 });
+			return grabbed();
+		},
+		// It searches albums without files; here they arrive while the download runs.
+		'the monitoring task': async () => {
+			testDb.db.update(schema.albums).set({ monitored: true, hasFile: false }).run();
+			testDb.db.update(schema.artists).set({ monitored: true }).run();
+			expect((await searchMissingMusic()).summary.grabbed).toBe(1);
+			await writeFiles(jobFolder('1'), release(1));
+			await musicImportService.importFolder('album-1', jobFolder('1'));
+			return grabbed();
+		}
+	};
+	const cases = Object.keys(ways).flatMap((way) =>
+		(['usenet', 'torrent', 'soulseek'] as const).map((protocol) => ({
+			way: way as keyof typeof ways,
+			protocol
+		}))
+	);
+
+	it.each(cases)(
+		'adds the second copy while the setting is off: $way ($protocol)',
+		async ({ way, protocol }) => {
+			neverSwitched();
+			offer(protocol);
+			const id = await ways[way]();
+			expect(queueRow(id)).toMatchObject({ protocol, isAutomatic: false, isUpgrade: false });
+			publishImport.mockClear();
+
+			await finishDownload(id);
+
+			expect(await addedSongs()).toBe(3);
+			expect(historyOf(RELEASE)).toEqual([{ status: 'imported', reason: null }]);
+			expect(publishImport).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ note: undefined })
+			);
+		}
+	);
+
+	it.each(cases)(
+		'adds no second copy once it is switched on: $way ($protocol)',
+		async ({ way, protocol }) => {
+			offer(protocol);
+			const id = await ways[way]();
+			expect(queueRow(id).isAutomatic).toBe(true);
+
+			await finishDownload(id);
+
+			expect(await addedSongs()).toBe(0);
+		}
+	);
+});
+
+describe('the setting and a download that is on its way when it is switched', () => {
+	beforeEach(async () => {
+		await importNow('1', release(1));
+	});
+
+	it.each(['usenet', 'torrent', 'soulseek'] as const)(
+		'imports it whole when it was grabbed while off (%s)',
+		async (protocol) => {
+			neverSwitched();
+			const id = await grabRelease(protocol, true);
+			setSkipsSongsAlreadyInLibrary(true);
+
+			await finishDownload(id);
+
+			expect(await addedSongs()).toBe(3);
+		}
+	);
+
+	it.each(['usenet', 'torrent', 'soulseek'] as const)(
+		'imports it whole when it was grabbed while on (%s)',
+		async (protocol) => {
+			const id = await grabRelease(protocol, true);
+			setSkipsSongsAlreadyInLibrary(false);
+
+			await finishDownload(id);
+
+			expect(await addedSongs()).toBe(3);
+		}
+	);
+
+	it('still gives a person the torrent that a search took while it was on', async () => {
+		await finishDownload(await grabRelease('torrent', true));
+		setSkipsSongsAlreadyInLibrary(false);
+		inClient = SEEDING;
+
+		await finishDownload(await grabRelease('torrent'));
+
+		expect(await addedSongs()).toBe(3);
+	});
+
+	it('takes a picked release whole although it was on again by the import', async () => {
+		const id = await grabRelease('torrent', true);
+		setSkipsSongsAlreadyInLibrary(false);
+		await expect(grabRelease('torrent')).rejects.toThrow('already has a download in flight');
+		setSkipsSongsAlreadyInLibrary(true);
+
+		await finishDownload(id);
+
+		expect(await addedSongs()).toBe(3);
+	});
+
+	it.each([
+		{ name: 'Retry of a download marked as a search, while off', retry: true },
+		{ name: 'an import of a download marked as a search, while off', retry: false }
+	])('adds everything: $name', async ({ retry }) => {
+		setSkipsSongsAlreadyInLibrary(false);
+		await addDownload('2', release(2), retry ? { status: 'failed', progress: '1' } : {});
+
+		if (retry) {
+			await callHandler(queueRetry.POST, 'POST', undefined, {
+				auth: 'admin',
+				params: { id: '2' }
+			});
+		} else {
+			await musicImportService.importFromQueue('2');
+		}
+
+		expect(await addedSongs()).toBe(3);
+	});
+});
+
+/** A debrid row has said that a search made it all along, whatever the setting is. */
+describe.each([false, true])('a debrid download of a search, setting on: %s', (on) => {
+	beforeEach(() => setSkipsSongsAlreadyInLibrary(on));
+
+	it('keeps its mark when a person picks a release while it is on its way', async () => {
+		await addDownload('2', {}, { protocol: 'debrid', status: 'downloading' });
+
+		await expect(grabRelease('torrent')).rejects.toThrow('already has a download in flight');
+
+		expect(queueRow('2').isAutomatic).toBe(true);
+	});
+
+	it('does not make a torrent that the client has one that a search took', async () => {
+		await addDownload('2', {}, { protocol: 'debrid', status: 'imported', infoHash: HASH });
+		inClient = SEEDING;
+
+		await expect(grabRelease('torrent')).rejects.toThrow('Torrent already exists');
+	});
+});
+
+describe('the setting in the music settings of the API', () => {
+	const read = async () =>
+		(await callHandler<Record<string, unknown>>(settingsRoute.GET, 'GET', undefined, {
+			auth: 'user'
+		})) as { status: number; data: Record<string, unknown> };
+	const write = (body: unknown, auth: 'admin' | 'user' | false = 'admin') =>
+		callHandler<Record<string, unknown>>(settingsRoute.PATCH, 'PATCH', body, { auth });
+	const stored = () =>
+		testDb.db
+			.select({ key: schema.settings.key, value: schema.settings.value })
+			.from(schema.settings)
+			.all();
+
+	beforeEach(neverSwitched);
+
+	it('is off on a fresh database', async () => {
+		expect(skipsSongsAlreadyInLibrary()).toBe(false);
+		expect((await read()).data.skipSongsAlreadyInLibrary).toBe(false);
+	});
+
+	it('is off for any stored value but "true"', () => {
+		testDb.db
+			.insert(schema.settings)
+			.values({ key: 'music_import_skip_songs_in_library', value: '1' })
+			.run();
+
+		expect(skipsSongsAlreadyInLibrary()).toBe(false);
+	});
+
+	it('is switched on and off by an admin', async () => {
+		for (const on of [true, false]) {
+			const { status, data } = await write({ skipSongsAlreadyInLibrary: on });
+
+			expect(status).toBe(200);
+			expect(data).toEqual({ success: true, skipSongsAlreadyInLibrary: on });
+			expect(skipsSongsAlreadyInLibrary()).toBe(on);
+			expect((await read()).data.skipSongsAlreadyInLibrary).toBe(on);
+		}
+	});
+
+	it.each([
+		{ auth: 'user' as const, status: 403 },
+		{ auth: false as const, status: 401 }
+	])('is not switched by $auth', async ({ auth, status }) => {
+		expect((await write({ skipSongsAlreadyInLibrary: true }, auth)).status).toBe(status);
+		expect(skipsSongsAlreadyInLibrary()).toBe(false);
+	});
+
+	it.each([
+		{ body: {} },
+		{ body: { skipSongsAlreadyInLibrary: 'true' } },
+		{ body: { somethingElse: true } }
+	])('refuses the body $body', async ({ body }) => {
+		expect((await write(body)).status).toBe(400);
+		expect(stored()).toEqual([]);
+	});
+
+	it('changes nothing when the profile is unknown', async () => {
+		for (const body of [
+			{ defaultProfileId: 'no-such-profile' },
+			{ defaultProfileId: 'no-such-profile', skipSongsAlreadyInLibrary: true }
+		]) {
+			expect((await write(body)).status).toBe(404);
+		}
+		expect(stored()).toEqual([]);
+	});
+
+	it('leaves the default profile alone, and the other way round', async () => {
+		const lossless = { kind: 'lossless' as const, label: 'Lossless' };
+		const { id } = musicProfileService.create({ name: 'Any lossless', tiers: [lossless] });
+
+		const first = await write({ defaultProfileId: id });
+		expect(first).toMatchObject({ status: 200, data: { success: true, defaultProfileId: id } });
+		expect(first.data).not.toHaveProperty('skipSongsAlreadyInLibrary');
+		expect(skipsSongsAlreadyInLibrary()).toBe(false);
+
+		await write({ skipSongsAlreadyInLibrary: true });
+		expect((await read()).data.defaultProfileId).toBe(id);
+
+		await write({ defaultProfileId: id });
+		expect(skipsSongsAlreadyInLibrary()).toBe(true);
 	});
 });

@@ -13,6 +13,8 @@ import { musicSearchService, type MusicReleaseCandidate } from './MusicSearchSer
 import { musicQualityTags } from './music-quality.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
 import { sanitizeMusicSegment } from './paths.js';
+import { skipsSongsAlreadyInLibrary } from './song-in-library.js';
+import { musicImportService } from './MusicImportService.js';
 import { musicStreamGrabService } from './MusicStreamGrabService.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { publishGrab } from '#lib/server/notifications/core/app-events.js';
@@ -121,14 +123,17 @@ export class MusicGrabService {
 	}
 
 	/**
-	 * The import leaves songs that the library has out of what a search took. A
+	 * The import can leave songs that the library has out of what a search took. A
 	 * person who picks a release while that is on its way wants files. An import
-	 * that runs has left them out already, and stays known as the search's.
+	 * that runs goes by the row as it was at its start, so that row stays the
+	 * search's: the next pick finds it and gets the torrent. A debrid download is
+	 * always imported whole and keeps its mark.
 	 */
 	private importWhole(queueId: string): void {
+		if (musicImportService.isImporting(queueId)) return;
 		db.update(downloadQueue)
 			.set({ isAutomatic: false })
-			.where(and(eq(downloadQueue.id, queueId), ne(downloadQueue.status, 'importing')))
+			.where(and(eq(downloadQueue.id, queueId), ne(downloadQueue.protocol, 'debrid')))
 			.run();
 	}
 
@@ -144,7 +149,8 @@ export class MusicGrabService {
 						eq(downloadQueue.infoHash, infoHash.toLowerCase()),
 						eq(downloadQueue.status, 'imported'),
 						eq(downloadQueue.isAutomatic, true),
-						eq(downloadQueue.isUpgrade, false)
+						eq(downloadQueue.isUpgrade, false),
+						ne(downloadQueue.protocol, 'debrid')
 					)
 				)
 				.get()
@@ -248,6 +254,10 @@ export class MusicGrabService {
 		const isUpgrade = tier !== null && isMusicUpgrade(chosen, tier);
 		const grabReason = resolveGrabReason(options, isUpgrade);
 
+		// A torrent, usenet or Soulseek row says that a search made it only for the
+		// sake of the import, which asks while leaving songs out is switched on.
+		const recordAsAutomatic = options.isAutomatic && skipsSongsAlreadyInLibrary();
+
 		// Soulseek: a peer and its exact files, requested as one batch so the
 		// album stays one queue row.
 		if (chosen.protocol === 'soulseek') {
@@ -300,7 +310,7 @@ export class MusicGrabService {
 				protocol: 'soulseek',
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
-				isAutomatic: options.isAutomatic,
+				isAutomatic: recordAsAutomatic,
 				isUpgrade,
 				grabReason,
 				quality: this.qualityFromCandidate(chosen),
@@ -385,7 +395,7 @@ export class MusicGrabService {
 				protocol: 'usenet',
 				size: chosen.size ?? undefined,
 				mediaItemId: album.mediaItemId,
-				isAutomatic: options.isAutomatic,
+				isAutomatic: recordAsAutomatic,
 				isUpgrade,
 				grabReason,
 				quality: this.qualityFromCandidate(chosen),
@@ -475,7 +485,7 @@ export class MusicGrabService {
 			protocol: chosen.protocol ?? 'torrent',
 			size: chosen.size ?? undefined,
 			mediaItemId: album.mediaItemId,
-			isAutomatic: options.isAutomatic,
+			isAutomatic: recordAsAutomatic,
 			isUpgrade,
 			grabReason,
 			quality: this.qualityFromCandidate(chosen),
