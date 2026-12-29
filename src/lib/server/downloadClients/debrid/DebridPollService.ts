@@ -24,6 +24,8 @@ import {
 	recalculateMovieShortfall,
 	recalculateSeriesShortfall
 } from '#lib/server/languages/language-shortfall.js';
+import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
+import { albumIdOfMediaItem } from '#lib/server/music/album-of-media-item.js';
 
 /** Best-effort local probe; empty mediaInfo when ffprobe cannot answer. */
 async function probeLocalMediaInfo(path: string): Promise<Record<string, unknown>> {
@@ -37,7 +39,7 @@ import type { DebridImportFinalizerInput } from './DebridImportFinalizer';
 import { getDownloadMonitor } from '../monitoring/DownloadMonitorService';
 import { DebridFileMaterializer } from './DebridFileMaterializer';
 import { ReadyProviderFileMapper } from './ReadyProviderFileMapper';
-import type { DebridAdapter, ProviderItem } from './debrid-adapter';
+import type { DebridAdapter, DebridProvider, ProviderItem } from './debrid-adapter';
 import { debridErrorMessage, redactDebridDiagnostic } from './diagnostics';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
@@ -45,6 +47,11 @@ const POLL_INTERVAL_MS = 15_000;
 const CLAIM_LEASE_MS = 5 * 60_000;
 const TERMINAL = ['imported', 'seeding-imported', 'failed', 'removed'] as const;
 const NOT_CLAIMABLE = [...TERMINAL, 'postprocessing', 'importing'] as const;
+/**
+ * A short state name or text with a letter or a digit in it: no link, path or
+ * file name with an extension fits.
+ */
+const STATE_NAME = /^(?=.*[A-Za-z0-9])[\w -]{1,50}\.?$/;
 
 type QueueRow = typeof downloadQueue.$inferSelect;
 
@@ -56,6 +63,22 @@ function stagedPath(providerPath: string): string {
 		.map(sanitizeMusicSegment)
 		.join('/');
 }
+
+/**
+ * What to say about a transfer the provider gave up on: its code for the state
+ * where it has one, which says enough even if the text does not fit. Debrid-Link
+ * has no state names: its providerState is free error text or a placeholder.
+ */
+function terminalDetail(provider: DebridProvider, item: ProviderItem): string {
+	const name =
+		provider !== 'debridlink' && STATE_NAME.test(item.providerState)
+			? item.providerState
+			: undefined;
+	if (item.providerCode === undefined) return name ?? item.terminalReason ?? 'unknown';
+	const code = String(item.providerCode);
+	return name === undefined || name === code ? code : `${code} (${name})`;
+}
+
 type ExistingReceipt = {
 	finalPath: string;
 	sizeBytes: number;
@@ -182,12 +205,13 @@ export class DebridPollService implements BackgroundService {
 		}
 
 		switch (providerItem.readiness) {
-			case 'terminal':
-				await this.fail(
-					current.id,
-					`Provider item is in a terminal state: ${providerItem.terminalReason ?? 'unknown'}`
-				);
+			case 'terminal': {
+				const message = `Provider item is in a terminal state: ${terminalDetail(selected.adapter.provider, providerItem)}`;
+				// Trouble at the provider, or a state that names no cause, says nothing about the release
+				if (providerItem.releaseFault) await this.failRelease(current, message);
+				else await this.fail(current.id, message);
 				return;
+			}
 			case 'awaiting_selection':
 				await this.retry(current.id, row.status, 'Provider item awaiting selection');
 				return;
@@ -614,6 +638,95 @@ export class DebridPollService implements BackgroundService {
 		const safeMessage = redactDebridDiagnostic(message);
 		await getDownloadMonitor().markFailed(id, safeMessage);
 		logger.warn({ queueItemId: id, error: safeMessage }, 'Debrid queue item failed');
+	}
+
+	/**
+	 * The provider has given up on the transfer and blames the release. As
+	 * after a failed client download, it is blocklisted, and an automatic grab
+	 * is searched for again.
+	 */
+	private async failRelease(row: QueueRow, message: string): Promise<void> {
+		await this.fail(row.id, message);
+		if (!row.infoHash && !row.title) return;
+
+		const monitor = getDownloadMonitor();
+		// Removed from the queue while the provider was asked: the user's decision
+		if (!(await monitor.getQueueItem(row.id))) return;
+		try {
+			const blocklistHours = await monitor.getStalledBlocklistHours();
+			const albumId = albumIdOfMediaItem(row.mediaItemId);
+			if (!(await this.keepExistingEntries(row, albumId, blocklistHours))) {
+				blocklistService.addToBlocklist(
+					{
+						title: row.title,
+						infoHash: row.infoHash ?? undefined,
+						indexerId: row.indexerId ?? undefined,
+						quality: row.quality ?? undefined,
+						size: row.size ?? undefined,
+						protocol: row.protocol
+					},
+					{
+						movieId: row.movieId ?? undefined,
+						seriesId: row.seriesId ?? undefined,
+						episodeIds: row.episodeIds ?? undefined,
+						albumId,
+						reason: 'download_failed',
+						message: redactDebridDiagnostic(message),
+						expiresInHours: blocklistHours > 0 ? blocklistHours : undefined
+					}
+				);
+			}
+		} catch (error) {
+			logger.warn(
+				{ queueItemId: row.id, error: debridErrorMessage(error, 'Blocklisting failed') },
+				'Failed to add failed release to blocklist'
+			);
+			return;
+		}
+
+		// Without the entry a search would only find the same release again
+		if (row.isAutomatic) void monitor.researchAfterFailure(row, { manual: false });
+	}
+
+	/**
+	 * An active entry that is already there for this release stays, with its
+	 * reason, message and indexer: addToBlocklist() would delete it, and the
+	 * indexer of the row may be another one or gone. Only the end is moved, and
+	 * only when every such entry is of a failed download that ends sooner than a
+	 * new one would. Title, hash and indexer are compared the way addToBlocklist()
+	 * finds what it replaces. Returns false when there is no such entry.
+	 */
+	private async keepExistingEntries(
+		row: QueueRow,
+		albumId: string | undefined,
+		blocklistHours: number
+	): Promise<boolean> {
+		const hours = blocklistHours > 0 ? blocklistHours : null;
+		const newEnd = hours ? Date.now() + hours * 60 * 60_000 : Infinity;
+		const active = await blocklistService.getBlocklist({
+			movieId: row.movieId ?? undefined,
+			seriesId: row.seriesId ?? undefined,
+			albumId,
+			activeOnly: true,
+			limit: Number.MAX_SAFE_INTEGER
+		});
+		const matching = active.filter(
+			(entry) =>
+				entry.title === row.title &&
+				(row.infoHash
+					? entry.infoHash === row.infoHash
+					: !row.indexerId || !entry.indexerId || entry.indexerId === row.indexerId)
+		);
+		const allEndSooner = matching.every(
+			(entry) =>
+				entry.reason === 'download_failed' &&
+				entry.expiresAt &&
+				Date.parse(entry.expiresAt) < newEnd
+		);
+		if (allEndSooner) {
+			for (const entry of matching) await blocklistService.updateExpiry(entry.id, hours);
+		}
+		return matching.length > 0;
 	}
 }
 
