@@ -667,8 +667,8 @@ export class SoulseekSearchService {
 			requests.set(guid, request);
 			this.register(guid, request);
 
-			candidates.push(
-				buildCandidate({
+			candidates.push({
+				...buildCandidate({
 					title,
 					guid,
 					peer: entry.username,
@@ -676,8 +676,9 @@ export class SoulseekSearchService {
 					seeders: entry.hasFreeUploadSlot ? 1 : 0,
 					queueLength: entry.queueLength,
 					grade
-				})
-			);
+				}),
+				peerFile: entry.file.filename.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
+			});
 		}
 
 		logger.info(

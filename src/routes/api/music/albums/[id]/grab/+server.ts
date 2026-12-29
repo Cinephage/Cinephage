@@ -11,9 +11,10 @@ const logger = createChildLogger({ module: 'MusicAlbumGrabApi', logDomain: 'syst
  *
  * Grabs one release for an album: the profile's best accepted candidate, or an
  * explicit `releaseGuid` from the search list. One from the list of a track comes
- * with that `trackId`: the search for the album does not return all of them. The
- * queue row carries the album's `media_item_id`, so the download is attributable
- * without a movie/series row.
+ * with that `trackId`: the search for the album does not return all of them. A
+ * track that is not on this album is not looked in. The queue row carries the
+ * album's `media_item_id`, so the download is attributable without a
+ * movie/series row.
  */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);

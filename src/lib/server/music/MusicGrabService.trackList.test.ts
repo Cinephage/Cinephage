@@ -112,6 +112,7 @@ const grabRoute = await import('../../../routes/api/music/albums/[id]/grab/+serv
 const retryRoute = await import('../../../routes/api/queue/[id]/retry/+server.js');
 
 const NOTHING = 'No release passed the quality profile for this album';
+const GONE = 'That Soulseek result is no longer available; search the album again';
 const SINGLE = 'The Paper Lanterns - Paper Boats 24BIT FLAC';
 const ALBUM_RIP = 'The Paper Lanterns - Glass Harbour FLAC';
 const TRACKS = ['Opening Bell', 'Paper Boats', 'Glass Harbour'];
@@ -132,7 +133,7 @@ function release(title: string, more: Partial<Release> = {}): Release {
 }
 
 /** What the peers share, every text the network was searched for, every batch asked for. */
-let shared: Array<{ username: string; filename: string; length: number }>;
+let shared: Array<{ username: string; filename: string; length: number; size?: number }>;
 let networkSearches: string[];
 let batches: Array<{
 	username: string;
@@ -156,7 +157,7 @@ async function slskd(url: string, init: RequestInit = {}): Promise<Response> {
 				uploadSpeed: 1,
 				files: shared
 					.filter((file) => file.username === username)
-					.map(({ filename, length }) => ({ filename, length, size: 30_000_000 }))
+					.map(({ filename, length, size = 30_000_000 }) => ({ filename, length, size }))
 			}))
 		);
 	}
@@ -470,15 +471,52 @@ describe('a release from the list of a track', () => {
 		expect(queue()).toEqual([]);
 	});
 
-	it('is refused when only the search for the album has it', async () => {
-		const releaseGuid = row(await listOf(albumSearch, 'album-1'), ALBUM_RIP);
-		releases = [release(SINGLE)];
+	/** Listed for the song, then only an indexer's answer for the album has it. */
+	async function goneFromTheSongSearch(protocol: string) {
+		const infoHash = 'b'.repeat(40);
+		const rip =
+			protocol === 'torrent'
+				? {
+						protocol,
+						downloadUrl: undefined,
+						magnetUrl: `magnet:?xt=urn:btih:${infoHash}`,
+						infoHash
+					}
+				: {};
+		releases = [release(ALBUM_RIP, { ...rip, songs: TRACKS.join(' ') })];
+		const releaseGuid = row(await trackList(), ALBUM_RIP);
+		releases = [release(ALBUM_RIP, rip)];
+		later(6);
 		asked = [];
+		return releaseGuid;
+	}
+
+	const queued = () =>
+		queue().map(({ id: _, addedAt: _added, ...rest }) => ({ ...rest, startedAt: undefined }));
+
+	it.each(['usenet', 'torrent'])(
+		'is taken from the search for the album when that for the song has lost it (%s)',
+		async (protocol) => {
+			const releaseGuid = await goneFromTheSongSearch(protocol);
+
+			expect(await grab({ releaseGuid, trackId: 'track-2' })).toMatchObject({ status: 201 });
+
+			expect(asked).toEqual(['The Paper Lanterns Paper Boats', 'The Paper Lanterns Glass Harbour']);
+			const withTrack = queued();
+			testDb.db.delete(schema.downloadQueue).run();
+			expect(await grab({ releaseGuid })).toMatchObject({ status: 201 });
+			expect(withTrack).toEqual(queued());
+		}
+	);
+
+	it('is refused when neither search has it', async () => {
+		const releaseGuid = await goneFromTheSongSearch('usenet');
+		releases = [];
 
 		const answer = await grab({ releaseGuid, trackId: 'track-2' });
 
 		expect(answer).toMatchObject(refused(NOTHING));
-		expect(asked).toEqual(['The Paper Lanterns Paper Boats']);
+		expect(asked).toEqual(['The Paper Lanterns Paper Boats', 'The Paper Lanterns Glass Harbour']);
 		expect(queue()).toEqual([]);
 	});
 
@@ -499,17 +537,29 @@ describe('a release from the list of a track', () => {
 
 	it.each([
 		['a track of another album', 'other-track'],
-		['an unknown track', 'no-such-track']
-	])('is refused for %s', async (_, trackId) => {
-		const releaseGuid = row(await trackList(), SINGLE);
+		['a track that is gone', 'no-such-track']
+	])('is grabbed from the album list when the grab names %s (control)', async (_, trackId) => {
+		const releaseGuid = row(await trackList(), ALBUM_RIP);
 		asked = [];
 
-		const answer = await grab({ releaseGuid, trackId });
+		expect(await grab({ releaseGuid, trackId })).toMatchObject({ status: 201 });
 
-		expect(answer).toMatchObject(refused('That track is not on this album'));
-		expect(asked).toEqual([]);
-		expect(queue()).toEqual([]);
+		expect(asked).toEqual(['The Paper Lanterns Glass Harbour']);
 	});
+
+	it.each(['other-track', 'no-such-track'])(
+		'does not look in the list of %s for a single',
+		async (trackId) => {
+			const releaseGuid = row(await trackList(), SINGLE);
+			asked = [];
+
+			const answer = await grab({ releaseGuid, trackId });
+
+			expect(answer).toMatchObject(refused(NOTHING));
+			expect(asked).toEqual(['The Paper Lanterns Glass Harbour']);
+			expect(queue()).toEqual([]);
+		}
+	);
 
 	it.each([7, null, ['track-2']])('is refused when the track is %j', async (trackId) => {
 		const answer = await grab({ releaseGuid: 'any', trackId });
@@ -540,6 +590,38 @@ describe('a Soulseek file from the list of a track', () => {
 		expect(queue()).toMatchObject([{ protocol: 'soulseek', mediaItemId: 'item-1' }]);
 	});
 
+	it.each([
+		[
+			'Music\\Paper Boats (Instrumentals)\\02 Paper Boats.flac',
+			'Paper Boats (Instrumentals)/02 Paper Boats.flac'
+		],
+		['Music\\Paper Boats.flac', 'Music/Paper Boats.flac'],
+		['Paper Boats.flac', 'Paper Boats.flac'],
+		['\\Paper Boats.flac', 'Paper Boats.flac']
+	])('is listed with its folder and file name: %s', async (filename, peerFile) => {
+		shared = [{ username: 'examplepeer', filename, length: 60 }];
+
+		const list = await trackList();
+
+		expect(list.filter(({ protocol }) => protocol === 'soulseek')).toMatchObject([
+			{ title: 'The Paper Lanterns - Paper Boats [FLAC]', peerFile }
+		]);
+		expect(list.filter((candidate) => 'peerFile' in candidate)).toHaveLength(1);
+	});
+
+	it('is the only kind of row with a file name: a folder of the album list has none (control)', async () => {
+		shared = TRACKS.map((song, index) => ({
+			username: 'examplepeer',
+			filename: `Glass Harbour\\0${index + 1} ${song}.flac`,
+			length: LENGTHS[song]
+		}));
+
+		const list = await listOf(albumSearch, 'album-1');
+
+		expect(list.map(({ protocol }) => protocol)).toContain('soulseek');
+		expect(list.filter((candidate) => 'peerFile' in candidate)).toEqual([]);
+	});
+
 	it('is grabbed although the peer has gone offline in the list of the next search', async () => {
 		const releaseGuid = row(await trackList(), 'slskd-');
 		shared = [];
@@ -551,9 +633,12 @@ describe('a Soulseek file from the list of a track', () => {
 		const releaseGuid = row(await trackList(), 'slskd-');
 
 		later(16);
+		shared = [{ username: 'examplepeer', filename: FILE, length: 60, size: 31_000_000 }];
 
 		expect(await grab({ releaseGuid, trackId: 'track-2' })).toMatchObject({ status: 201 });
 		expect(networkSearches).toHaveLength(2);
+		// The row of the new list is the one that is grabbed.
+		expect(queue()).toMatchObject([{ size: 31_000_000 }]);
 	});
 
 	it('is refused when that list is older and the peer is gone', async () => {
@@ -561,8 +646,19 @@ describe('a Soulseek file from the list of a track', () => {
 		later(16);
 		shared = [];
 
-		expect(await grab({ releaseGuid, trackId: 'track-2' })).toMatchObject(refused(NOTHING));
+		asked = [];
+		networkSearches = [];
+
+		expect(await grab({ releaseGuid, trackId: 'track-2' })).toMatchObject(refused(GONE));
 		expect(batches).toEqual([]);
+		// Only the search for the song is repeated: that for the album has no files.
+		expect(asked).toEqual(['The Paper Lanterns Paper Boats']);
+		expect(networkSearches).toEqual([
+			'The Paper Lanterns Glass Harbour',
+			'Glass Harbour',
+			'The Paper Lanterns Paper Boats',
+			'Glass Harbour Paper Boats'
+		]);
 	});
 
 	it('is looked for by its track when the list expires during the grab', async () => {
@@ -614,6 +710,21 @@ describe('a Soulseek file from the list of a track', () => {
 		expect(await library()).toEqual(['track-3: Glass Harbour, 16 bit']);
 	});
 
+	it('makes one folder of a song with a slash in its title', async () => {
+		testDb.db
+			.update(schema.tracks)
+			.set({ title: 'Paper / Boats' })
+			.where(eq(schema.tracks.id, 'track-2'))
+			.run();
+		const releaseGuid = row(await trackList(), 'slskd-');
+
+		expect(await grab({ releaseGuid, trackId: 'track-2' })).toMatchObject({ status: 201 });
+
+		const { destination } = batches[0].options;
+		expect(destination).toMatch(/^The Paper Lanterns - Paper .*Boats/);
+		expect(destination).not.toContain('/');
+	});
+
 	it('does not share that folder with a second copy of the song', async () => {
 		for (const username of ['peerone', 'peertwo']) {
 			shared = [{ username, filename: FILE, length: 60 }];
@@ -626,6 +737,28 @@ describe('a Soulseek file from the list of a track', () => {
 		expect(second).toMatch(/^The Paper Lanterns - Paper Boats/);
 		expect(second).not.toBe(first);
 	});
+
+	it.each(['other-track', 'no-such-track'])(
+		'keeps the album folder for an album of files when the grab names %s (control)',
+		async (trackId) => {
+			shared = TRACKS.map((song, index) => ({
+				username: 'examplepeer',
+				filename: `Glass Harbour\\0${index + 1} ${song}.flac`,
+				length: LENGTHS[song]
+			}));
+			const releaseGuid = row(await listOf(albumSearch, 'album-1'), 'slskd-');
+			// The list expires during the grab, so the files are looked up again.
+			vi.spyOn(blocklistService, 'isBlocklisted').mockImplementation(async () => {
+				later(16);
+				return { blocked: false } as never;
+			});
+
+			expect(await grab({ releaseGuid, trackId })).toMatchObject({ status: 201 });
+
+			expect(batches[0].options.destination).toBe('The Paper Lanterns - Glass Harbour');
+			expect(batches[0].files).toHaveLength(3);
+		}
+	);
 
 	it('leaves the folder of a grab from the album list alone (control)', async () => {
 		shared = TRACKS.map((song, index) => ({

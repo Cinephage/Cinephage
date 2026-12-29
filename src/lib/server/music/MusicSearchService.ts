@@ -62,6 +62,12 @@ export interface MusicReleaseCandidate {
 	reasons?: string[];
 	/** The act in the artist's place of the name, when it is clearly another one. */
 	anotherArtist?: string | null;
+	/**
+	 * The last folder and the name of the file behind a row of one Soulseek file.
+	 * The title of such a row names the song that was searched for, whatever the
+	 * file is.
+	 */
+	peerFile?: string;
 }
 
 /** Without a client there is nothing to search with, and no row to report. */

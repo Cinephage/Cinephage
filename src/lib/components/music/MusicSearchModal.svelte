@@ -47,6 +47,7 @@
 		score?: number;
 		accepted?: boolean;
 		reasons?: string[];
+		peerFile?: string;
 	}
 
 	/** Mirrors MusicSearchService.MusicSearchMeta - the response's `meta` field. */
@@ -158,6 +159,7 @@
 			totalScore: candidate.score,
 			rejected: candidate.accepted === false,
 			rejections: candidate.reasons,
+			peerFile: candidate.peerFile,
 			parsed: {
 				audioCodec: candidate.format,
 				bitDepth: candidate.bitDepth,
@@ -167,12 +169,16 @@
 		};
 	}
 
+	/** The track whose list `releases` is; an earlier search can answer after the dialog moved on. */
+	let listTrackId: string | undefined;
+
 	async function performSearch() {
+		const searchedTrackId = trackId;
 		searching = true;
 		searchError = null;
 		try {
-			const endpoint = trackId
-				? `/api/music/tracks/${trackId}/search`
+			const endpoint = searchedTrackId
+				? `/api/music/tracks/${searchedTrackId}/search`
 				: `/api/music/albums/${albumId}/search`;
 			const response = await fetch(withBase(endpoint), {
 				method: 'POST',
@@ -188,6 +194,7 @@
 			}
 			releases = ((body.candidates ?? []) as MusicReleaseCandidate[]).map(toSearchRelease);
 			meta = (body.meta as SearchMeta) ?? null;
+			listTrackId = searchedTrackId;
 		} catch (err) {
 			searchError = err instanceof Error ? err.message : m.music_searchFailed();
 			releases = [];
@@ -276,7 +283,7 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
 					...(release.guid ? { releaseGuid: release.guid } : {}),
-					...(trackId ? { trackId } : {}),
+					...(listTrackId ? { trackId: listTrackId } : {}),
 					acquisitionProtocol
 				})
 			});
