@@ -656,6 +656,7 @@
 	"dashboard_emptyState_description": "Comienza descubriendo películas y series para añadir a tu biblioteca.",
 	"dashboard_emptyState_discoverContent": "Descubrir contenido",
 	"dashboard_emptyState_title": "Sin contenido aún",
+	"dashboard_latest_title": "Última incorporación",
 	"dashboard_missingEpisodes_title": "Episodios faltantes",
 	"dashboard_missingAlbums_title": "Álbumes faltantes",
 	"dashboard_missingEpisodes_unknownSeries": "Serie desconocida",

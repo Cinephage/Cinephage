@@ -12,6 +12,7 @@
 		UpcomingItem,
 		DashboardStats
 	} from '#lib/types/dashboard.js';
+	import { SceneBackdrop } from '#lib/components/scene/index.js';
 	import { SetupResumeCard } from '#lib/components/setup/index.js';
 	import { apiPut } from '#lib/api/client.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -37,6 +38,8 @@
 		MissingAlbumsList,
 		ComingUpList,
 		RecentHistorySidebar,
+		LatestAddition,
+		latestAddition,
 		DashboardEmptyState
 	} from '#lib/components/dashboard/index.js';
 
@@ -87,8 +90,12 @@
 			recentlyAdded.albums.length === 0
 	);
 
+	const latest = $derived(latestAddition(recentlyAdded));
+	const isLatestLoading = $derived(isRecentlyAddedLoading && hasLibraryContent);
+
 	const emptyCards = $derived.by(() => {
 		const checks: [DashboardCardId, boolean][] = [
+			['latest', !isLatestLoading && !latest],
 			// Shows the way to the first title when the whole library is empty.
 			['recentMovies', !isRecentlyAddedLoading && !nothingAdded && !recentlyAdded.movies.length],
 			['recentSeries', !isRecentlyAddedLoading && !recentlyAdded.series.length],
@@ -104,6 +111,12 @@
 	let draft = $state.raw<DashboardCard[] | null>(null);
 	let savedLayout = $derived(resolveDashboardLayout(data.layout));
 	let savingLayout = $state(false);
+
+	/** At the top of the page, the picture of the latest title is behind the whole page. */
+	const latestLeads = $derived.by(() => {
+		const first = savedLayout.find(({ id, pinned }) => pinned && !emptyCards.includes(id));
+		return !draft && first?.id === 'latest' && first.width === 'full';
+	});
 
 	async function saveLayout() {
 		if (!draft) return;
@@ -226,7 +239,11 @@
 	<title>{m.dashboard_pageTitle()}</title>
 </svelte:head>
 
-<div class="space-y-6">
+{#if latest && latestLeads}
+	<SceneBackdrop path={latest.backdropPath} variant="home" class="max-md:hidden" />
+{/if}
+
+<div class="relative space-y-6">
 	<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
 		<div>
 			<h1 class="text-2xl font-bold">{m.dashboard_title()}</h1>
@@ -300,7 +317,9 @@
 		empty={emptyCards}
 	>
 		{#snippet card(id)}
-			{#if id === 'attention'}
+			{#if id === 'latest'}
+				<LatestAddition title={latest} isLoading={isLatestLoading} bleed={latestLeads} />
+			{:else if id === 'attention'}
 				<AttentionPanel {stats} />
 			{:else if id === 'downloads'}
 				<DownloadsPanel {stats} />

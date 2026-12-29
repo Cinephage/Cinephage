@@ -23,6 +23,7 @@
 	let { cards = $bindable(), editing, empty, card }: Props = $props();
 
 	const LABELS: Record<DashboardCardId, () => string> = {
+		latest: m.dashboard_latest_title,
 		attention: m.activity_importJobsCardNeedsAttention,
 		downloads: m.dashboard_stats_downloads,
 		inventory: m.nav_library,

@@ -6,6 +6,9 @@ export interface RecentlyAddedMovie {
 	title: string;
 	year: number | null;
 	posterPath: string | null;
+	backdropPath: string | null;
+	runtime: number | null;
+	genres: string[] | null;
 	hasFile: boolean | null;
 	monitored: boolean | null;
 	added: string | null;
@@ -19,6 +22,8 @@ export interface RecentlyAddedSeries {
 	title: string;
 	year: number | null;
 	posterPath: string | null;
+	backdropPath: string | null;
+	genres: string[] | null;
 	episodeFileCount: number;
 	episodeCount: number;
 	airedMissingCount: number;
