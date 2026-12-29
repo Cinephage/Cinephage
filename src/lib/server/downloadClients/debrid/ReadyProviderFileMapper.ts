@@ -1,7 +1,10 @@
 import { basename } from 'node:path';
 import { isVideoFile } from '#lib/config/constants.js';
 import { classifyImportCandidate } from '#lib/server/downloadClients/import/import-candidate.js';
-import { LibraryDestinationPlanner } from '#lib/server/downloadClients/import/LibraryDestinationPlanner.js';
+import {
+	LibraryDestinationPlanner,
+	type MovieVersions
+} from '#lib/server/downloadClients/import/LibraryDestinationPlanner.js';
 import {
 	matchEpisodesForIdentifiers,
 	resolveEpisodeIdentifierWithFallback,
@@ -33,6 +36,7 @@ interface MovieContext {
 		tmdbId: number;
 		imdbId?: string | null;
 		collectionName?: string | null;
+		versions?: MovieVersions;
 		path: string;
 	};
 }
