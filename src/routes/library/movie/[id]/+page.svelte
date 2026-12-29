@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatBytes } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import type { LibraryMovie, MovieFile } from '#lib/types/library.js';
@@ -932,27 +933,22 @@
 		readOnly={!isAdminUser}
 	/>
 
-	<!-- Subtitle requirements (per-item override editing) -->
-	<SubtitleRequirementsSection
-		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
-		missingKeys={missingRequirementKeys}
-		embeddedOnlyKeys={embeddedOnlyRequirementKeys}
-		source={data.effectiveSubtitleRequirements?.source ?? null}
-		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
-		audioShortfall={data.movie.languageShortfall ?? false}
-		editable={isAdminUser}
-		saving={savingRequirements}
-		onSave={handleRequirementsSave}
-		onSearch={handleRequirementSearch}
-	/>
-
 	<!-- Main Content -->
 	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
 		<!-- Files Section (takes 2 columns on large screens) -->
 		<div class="min-w-0 md:col-span-2 lg:col-span-2">
-			<div class="min-w-0 overflow-hidden rounded-xl bg-base-200 p-4 md:p-6">
-				<div class="mb-4 flex items-center justify-between">
-					<h2 class="text-lg font-semibold">{m.library_movieDetail_filesHeading()}</h2>
+			<div class="min-w-0">
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<h2 class="text-lg font-semibold">
+						{m.library_movieDetail_filesHeading()}
+						{#if movie.files.length > 0}
+							<span class="ml-1 text-sm font-normal text-base-content/60">
+								{movie.files.length} · {formatBytes(
+									movie.files.reduce((sum, file) => sum + (file.size ?? 0), 0)
+								)}
+							</span>
+						{/if}
+					</h2>
 					<div class="flex flex-wrap items-center gap-2">
 						{#if isAdminUser && !isStreamerProfile && (movie.subtitles?.length ?? 0) > 0}
 							<button class="btn gap-1 btn-ghost btn-sm" onclick={handleSubtitleSync}>
@@ -981,7 +977,7 @@
 					{subtitleAutoSearching}
 				/>
 				{#if data.searchRejections.total > 0}
-					<div class="mt-4 rounded-lg bg-base-300/40 p-3">
+					<div class="mt-4 rounded-lg bg-base-200 p-4">
 						<div class="mb-2 flex items-center justify-between gap-2">
 							<h3 class="text-sm font-semibold">
 								{m.library_movieDetail_searchRejectionsHeading()}
@@ -1292,6 +1288,20 @@
 				{qualityProfileName}
 				configuredProviders={data.configuredMetadataProviders}
 				onResolveProviderRef={openProviderLinkModal}
+			/>
+
+			<!-- Subtitle requirements (per-item override editing) -->
+			<SubtitleRequirementsSection
+				requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
+				missingKeys={missingRequirementKeys}
+				embeddedOnlyKeys={embeddedOnlyRequirementKeys}
+				source={data.effectiveSubtitleRequirements?.source ?? null}
+				profileName={data.effectiveLanguageProfile?.profile.name ?? null}
+				audioShortfall={data.movie.languageShortfall ?? false}
+				editable={isAdminUser}
+				saving={savingRequirements}
+				onSave={handleRequirementsSave}
+				onSearch={handleRequirementSearch}
 			/>
 
 			{#if data.collection}

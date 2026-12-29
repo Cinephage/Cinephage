@@ -1896,18 +1896,6 @@
 		readOnly={!isAdminUser}
 	/>
 
-	<!-- Subtitle requirements (series-level fallback for all episodes) -->
-	<SubtitleRequirementsSection
-		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
-		source={data.effectiveSubtitleRequirements?.source ?? null}
-		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
-		audioShortfall={data.series.languageShortfall ?? false}
-		editable={isAdminUser}
-		saving={savingRequirements || searchingRequirements}
-		onSave={handleRequirementsSave}
-		onSearch={handleRequirementSearch}
-	/>
-
 	<!-- Main Content -->
 	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
 		<!-- Seasons (takes 2 columns) -->
@@ -1998,12 +1986,26 @@
 		</div>
 
 		<!-- Sidebar -->
-		<TVSeriesSidebar
-			series={seriesForDisplay}
-			{qualityProfileName}
-			configuredProviders={data.configuredMetadataProviders}
-			onResolveProviderRef={openProviderLinkModal}
-		/>
+		<div class="min-w-0 space-y-4 md:space-y-6">
+			<TVSeriesSidebar
+				series={seriesForDisplay}
+				{qualityProfileName}
+				configuredProviders={data.configuredMetadataProviders}
+				onResolveProviderRef={openProviderLinkModal}
+			/>
+
+			<!-- Subtitle requirements (series-level fallback for all episodes) -->
+			<SubtitleRequirementsSection
+				requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
+				source={data.effectiveSubtitleRequirements?.source ?? null}
+				profileName={data.effectiveLanguageProfile?.profile.name ?? null}
+				audioShortfall={data.series.languageShortfall ?? false}
+				editable={isAdminUser}
+				saving={savingRequirements || searchingRequirements}
+				onSave={handleRequirementsSave}
+				onSearch={handleRequirementSearch}
+			/>
+		</div>
 	</div>
 </div>
 

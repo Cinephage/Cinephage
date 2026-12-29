@@ -132,7 +132,7 @@
 	<!-- Search Titles -->
 	<SettingsSection title={m.settings_filters_searchTitlesHeading()}>
 		<div class="form-control">
-			<label class="label" for="search-title-languages">
+			<label class="label mb-1 w-full" for="search-title-languages">
 				<span class="label-text">{m.settings_filters_searchTitleLanguages()}</span>
 			</label>
 			<input

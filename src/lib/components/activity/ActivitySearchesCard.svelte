@@ -928,7 +928,7 @@
 {/snippet}
 
 <div class="space-y-4">
-	<div class="rounded-lg border border-base-content/12 bg-base-100 p-4 shadow-sm">
+	<div>
 		<div class="flex flex-wrap items-center gap-2">
 			<div class="form-control min-w-50 flex-1 sm:max-w-64">
 				<div class="group relative">
@@ -1204,7 +1204,7 @@
 			</span>
 		</div>
 
-		<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+		<div class="overflow-x-auto">
 			<table class="table w-full table-sm">
 				<thead>
 					<tr

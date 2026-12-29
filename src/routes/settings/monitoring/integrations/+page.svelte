@@ -202,9 +202,9 @@
 	{/if}
 
 	{#each groups as group (group.kind)}
-		<section class="card bg-base-200">
-			<div class="card-body gap-3 p-4">
-				<h2 class="card-title text-base">
+		<section class="settings-section">
+			<div class="space-y-3">
+				<h2 class="flex items-center gap-2 text-lg font-semibold">
 					{kindLabel(group.kind)}
 					<span class="badge badge-ghost badge-sm">{group.rows.length}</span>
 				</h2>

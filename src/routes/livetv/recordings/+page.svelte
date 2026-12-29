@@ -121,7 +121,7 @@
 			{m.common_loading()}
 		</div>
 	{:else}
-		<SettingsSection title={m.recordings_upcoming()}>
+		<SettingsSection variant="flat" title={m.recordings_upcoming()}>
 			{#snippet actions()}
 				<button
 					class="btn gap-1.5 btn-primary btn-sm"
@@ -181,7 +181,7 @@
 			</ul>
 		</SettingsSection>
 
-		<SettingsSection title={m.recordings_done()}>
+		<SettingsSection variant="flat" title={m.recordings_done()}>
 			{#if past.length === 0}
 				<p class="text-sm text-base-content/60">{m.recordings_doneEmpty()}</p>
 			{/if}
@@ -219,7 +219,11 @@
 		</SettingsSection>
 
 		{#if overview.rules.length > 0}
-			<SettingsSection title={m.recordings_rules()} description={m.recordings_rulesDescription()}>
+			<SettingsSection
+				variant="flat"
+				title={m.recordings_rules()}
+				description={m.recordings_rulesDescription()}
+			>
 				<ul class="divide-y divide-base-content/10 text-sm">
 					{#each overview.rules as rule (rule.id)}
 						<li class="flex items-center gap-3 py-1.5">

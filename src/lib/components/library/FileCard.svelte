@@ -85,7 +85,7 @@
 	});
 </script>
 
-<div class="rounded-lg border border-base-300 bg-base-100 p-3 md:p-4">
+<div class="rounded-xl bg-base-200 p-4">
 	<!-- File name row -->
 	<div class="flex flex-wrap items-start justify-between gap-2 md:gap-4">
 		<div class="flex min-w-0 flex-1 items-start gap-3">

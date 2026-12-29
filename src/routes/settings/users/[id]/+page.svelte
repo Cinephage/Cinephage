@@ -906,7 +906,6 @@
 		<SettingsSection
 			title={m.users_dangerZoneTitle()}
 			description={m.users_dangerZoneDescription()}
-			class="border border-error/20"
 		>
 			<button class="btn gap-1.5 btn-outline btn-error btn-sm" onclick={openDeleteModal}>
 				<Trash2 class="h-4 w-4" />

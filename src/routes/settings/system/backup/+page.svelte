@@ -511,7 +511,7 @@
 </svelte:head>
 
 <SettingsPage title={m.nav_backupRestore()} subtitle={m.settings_system_backup_subtitle()}>
-	<SettingsSection title="">
+	<div class="space-y-4">
 		<div class="alert overflow-hidden alert-info">
 			<AlertCircle class="h-5 w-5" />
 			<div class="min-w-0">
@@ -552,7 +552,7 @@
 
 		<div class="grid gap-4 lg:grid-cols-2">
 			<!-- Export -->
-			<div class="min-w-0 overflow-hidden rounded-lg bg-base-100 p-4">
+			<div class="min-w-0 overflow-hidden rounded-lg border border-base-content/10 p-4">
 				<div class="mb-3 flex items-center gap-2">
 					<Download class="h-5 w-5" />
 					<h3 class="text-base font-semibold">{m.settings_system_backup_exportTitle()}</h3>
@@ -610,7 +610,7 @@
 			</div>
 
 			<!-- Restore -->
-			<div class="min-w-0 overflow-hidden rounded-lg bg-base-100 p-4">
+			<div class="min-w-0 overflow-hidden rounded-lg border border-base-content/10 p-4">
 				<div class="mb-3 flex items-center gap-2">
 					<Upload class="h-5 w-5" />
 					<h3 class="text-base font-semibold">{m.settings_system_backup_restoreTitle()}</h3>
@@ -735,7 +735,7 @@
 				</div>
 			</div>
 		</div>
-	</SettingsSection>
+	</div>
 
 	<SettingsSection title={m.settings_system_backup_db_sectionTitle()}>
 		{#if showFolderBrowser}
@@ -765,7 +765,7 @@
 				{/if}
 
 				<!-- Settings -->
-				<div class="space-y-4 rounded-box border border-base-300 bg-base-200 p-4">
+				<div class="space-y-4">
 					<div class="flex items-center justify-between">
 						<div>
 							<p class="font-medium">{m.settings_system_backup_db_scheduledTitle()}</p>
@@ -795,7 +795,7 @@
 					</div>
 
 					<div class="space-y-2">
-						<label class="label" for="db-backup-retention">
+						<label class="label w-full" for="db-backup-retention">
 							<span class="label-text font-medium">
 								{m.settings_system_backup_db_copiesToKeep()}
 							</span>

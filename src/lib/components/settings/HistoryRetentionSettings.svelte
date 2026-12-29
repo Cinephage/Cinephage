@@ -96,7 +96,7 @@
 			</div>
 
 			{#if forecast}
-				<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+				<div class="rounded-lg bg-base-200 p-3">
 					<div class="text-xs font-semibold text-base-content/60">
 						{m.settings_history_forecast()}
 					</div>

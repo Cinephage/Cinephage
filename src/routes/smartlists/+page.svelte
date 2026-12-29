@@ -253,13 +253,13 @@
 			</div>
 		</div>
 	{:else}
-		<div class="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
+		<ul class="divide-y divide-base-content/10">
 			{#each data.lists as list (list.id)}
-				<div class="card bg-base-100 shadow-xl">
-					<div class="card-body p-4 sm:p-6">
-						<div class="flex items-start justify-between gap-3">
+				<li class="flex flex-wrap items-center gap-x-6 gap-y-2 py-4 first:pt-0">
+					<div class="min-w-0 flex-1 basis-72">
+						<div class="flex flex-wrap items-center gap-2">
 							<a
-								class="flex min-w-0 items-center gap-2 text-left hover:opacity-80"
+								class="flex min-w-0 items-center gap-2 hover:text-primary"
 								href={resolvePath(`/smartlists/${list.id}`)}
 								data-sveltekit-preload-data="hover"
 							>
@@ -270,165 +270,120 @@
 								{:else}
 									<Tv class="h-5 w-5 shrink-0 text-secondary" />
 								{/if}
-								<h2 class="card-title min-w-0 truncate text-lg">{list.name}</h2>
+								<h2 class="min-w-0 truncate font-semibold">{list.name}</h2>
 							</a>
-							<input
-								type="checkbox"
-								class="toggle shrink-0 toggle-sm toggle-success"
-								checked={list.enabled}
-								onchange={() => toggleEnabled(list)}
-							/>
-						</div>
-
-						<div class="h-10">
-							<p class="line-clamp-2 text-sm leading-5 text-base-content/70">
-								{getDisplayDescription(list)}
-							</p>
-						</div>
-
-						<div class="mt-2 flex flex-wrap gap-1.5 sm:gap-2">
-							<div class="badge badge-ghost badge-sm">
-								{m.smartlists_itemsBadge({ count: list.cachedItemCount ?? 0 })}
-							</div>
-							<div class="badge badge-ghost badge-sm">
-								{m.smartlists_inLibraryBadge({ count: list.itemsInLibrary ?? 0 })}
-							</div>
 							{#if list.autoAddBehavior !== 'disabled'}
-								<div class="badge badge-outline badge-sm badge-info">
+								<div class="badge badge-sm badge-info">
 									{m.smartlists_autoAddBadge()}
 								</div>
 							{/if}
 							{#if list.listSourceType === 'external-json'}
 								{#if list.presetProvider === 'imdb-list'}
-									<div class="badge badge-outline badge-sm badge-secondary">
+									<div class="badge badge-ghost badge-sm">
 										{m.smartlists_source_imdb()}
 									</div>
 								{:else if list.presetProvider === 'tmdb-list'}
-									<div class="badge badge-outline badge-sm badge-primary">
+									<div class="badge badge-ghost badge-sm">
 										{m.smartlists_source_tmdbList()}
 									</div>
 								{:else if list.presetProvider === 'trakt-list'}
-									<div class="badge badge-outline badge-sm badge-accent">
+									<div class="badge badge-ghost badge-sm">
 										{m.smartlists_source_traktList()}
 									</div>
 								{:else if list.presetProvider === 'stevenlu'}
-									<div class="badge badge-outline badge-sm badge-success">
+									<div class="badge badge-ghost badge-sm">
 										{m.smartlists_source_stevenLu()}
 									</div>
 								{:else if list.presetProvider === 'csv-import'}
-									<div class="badge badge-outline badge-sm badge-accent">
+									<div class="badge badge-ghost badge-sm">
 										{m.smartlists_csvImport_title()}
 									</div>
 								{:else}
-									<div class="badge badge-outline badge-sm badge-secondary">
+									<div class="badge badge-ghost badge-sm">
 										{m.smartlists_source_externalBadge()}
 									</div>
 								{/if}
 							{:else if list.listSourceType === 'trakt-list'}
-								<div class="badge badge-outline badge-sm badge-accent">
+								<div class="badge badge-ghost badge-sm">
 									{m.smartlists_source_trakt()}
 								</div>
 							{:else if list.listSourceType === 'custom-manual'}
-								<div class="badge badge-outline badge-sm badge-warning">{m.common_custom()}</div>
+								<div class="badge badge-ghost badge-sm">{m.common_custom()}</div>
 							{:else if list.listSourceType === 'tmdb-discover'}
-								<div class="badge badge-outline badge-sm badge-primary">
+								<div class="badge badge-ghost badge-sm">
 									{m.smartlists_source_tmdbDiscover()}
 								</div>
 							{/if}
 						</div>
+						<p class="mt-1 line-clamp-2 text-sm text-base-content/70">
+							{getDisplayDescription(list)}
+						</p>
+					</div>
 
-						<div class="divider my-2"></div>
-
-						<div class="flex items-center justify-between text-sm text-base-content/60">
-							<div class="flex items-center gap-1">
-								{#if list.lastRefreshStatus === 'success'}
-									<CheckCircle class="h-4 w-4 text-success" />
-								{:else if list.lastRefreshStatus === 'failed'}
-									<AlertCircle class="h-4 w-4 text-error" />
-								{:else}
-									<Clock class="h-4 w-4" />
-								{/if}
-								<span class="truncate">
-									{m.smartlists_lastRefresh({ time: formatDate(list.lastRefreshTime) })}
-								</span>
-							</div>
-						</div>
-
-						<div class="mt-3 grid grid-cols-4 gap-2 sm:hidden">
-							<a
-								class="btn gap-1 btn-outline btn-sm"
-								href={resolvePath(`/smartlists/${list.id}`)}
-								data-sveltekit-preload-data="hover"
-								title={m.action_view()}
-							>
-								<ExternalLink class="h-4 w-4" />
-								{m.action_view()}
-							</a>
-							<button
-								class="btn gap-1 btn-outline btn-sm"
-								onclick={() => refreshList(list.id)}
-								disabled={refreshingIds.has(list.id)}
-								title={m.action_refresh()}
-							>
-								<RefreshCw class="h-4 w-4 {refreshingIds.has(list.id) ? 'animate-spin' : ''}" />
-							</button>
-							<a
-								class="btn gap-1 btn-outline btn-sm"
-								href={resolvePath(`/smartlists/${list.id}/edit`)}
-								data-sveltekit-preload-data="hover"
-								title={m.action_edit()}
-							>
-								<Edit class="h-4 w-4" />
-								{m.action_edit()}
-							</a>
-							<button
-								class="btn gap-1 btn-outline btn-error btn-sm"
-								onclick={() => openDeleteModal(list)}
-								disabled={deletingIds.has(list.id)}
-								title={m.action_delete()}
-							>
-								<Trash2 class="h-4 w-4" />
-							</button>
-						</div>
-
-						<div class="mt-2 card-actions hidden justify-end sm:flex">
-							<a
-								class="btn btn-ghost btn-sm"
-								href={resolvePath(`/smartlists/${list.id}`)}
-								data-sveltekit-preload-data="hover"
-								title={m.action_view()}
-							>
-								<ExternalLink class="h-4 w-4" />
-							</a>
-							<button
-								class="btn btn-ghost btn-sm"
-								onclick={() => refreshList(list.id)}
-								disabled={refreshingIds.has(list.id)}
-								title={m.action_refresh()}
-							>
-								<RefreshCw class="h-4 w-4 {refreshingIds.has(list.id) ? 'animate-spin' : ''}" />
-							</button>
-							<a
-								class="btn btn-ghost btn-sm"
-								href={resolvePath(`/smartlists/${list.id}/edit`)}
-								data-sveltekit-preload-data="hover"
-								title={m.action_edit()}
-							>
-								<Edit class="h-4 w-4" />
-							</a>
-							<button
-								class="btn btn-ghost btn-error btn-sm"
-								onclick={() => openDeleteModal(list)}
-								disabled={deletingIds.has(list.id)}
-								title={m.action_delete()}
-							>
-								<Trash2 class="h-4 w-4" />
-							</button>
+					<div class="w-60 space-y-1 text-sm text-base-content/70">
+						<p class="tabular-nums">
+							{m.smartlists_itemsBadge({ count: list.cachedItemCount ?? 0 })} · {m.smartlists_inLibraryBadge(
+								{ count: list.itemsInLibrary ?? 0 }
+							)}
+						</p>
+						<div class="flex items-center gap-1">
+							{#if list.lastRefreshStatus === 'success'}
+								<CheckCircle class="h-4 w-4 text-success" />
+							{:else if list.lastRefreshStatus === 'failed'}
+								<AlertCircle class="h-4 w-4 text-error" />
+							{:else}
+								<Clock class="h-4 w-4" />
+							{/if}
+							<span class="truncate">
+								{m.smartlists_lastRefresh({ time: formatDate(list.lastRefreshTime) })}
+							</span>
 						</div>
 					</div>
-				</div>
+
+					<div class="ml-auto flex items-center gap-1">
+						<a
+							class="btn btn-square btn-ghost btn-sm"
+							href={resolvePath(`/smartlists/${list.id}`)}
+							data-sveltekit-preload-data="hover"
+							title={m.action_view()}
+						>
+							<ExternalLink class="h-4 w-4" />
+						</a>
+						<button
+							class="btn btn-square btn-ghost btn-sm"
+							onclick={() => refreshList(list.id)}
+							disabled={refreshingIds.has(list.id)}
+							title={m.action_refresh()}
+						>
+							<RefreshCw class="h-4 w-4 {refreshingIds.has(list.id) ? 'animate-spin' : ''}" />
+						</button>
+						<a
+							class="btn btn-square btn-ghost btn-sm"
+							href={resolvePath(`/smartlists/${list.id}/edit`)}
+							data-sveltekit-preload-data="hover"
+							title={m.action_edit()}
+						>
+							<Edit class="h-4 w-4" />
+						</a>
+						<button
+							class="btn btn-square btn-ghost text-error btn-sm"
+							onclick={() => openDeleteModal(list)}
+							disabled={deletingIds.has(list.id)}
+							title={m.action_delete()}
+						>
+							<Trash2 class="h-4 w-4" />
+						</button>
+						<input
+							type="checkbox"
+							class="toggle ml-3 shrink-0 toggle-primary toggle-sm"
+							aria-label={list.name}
+							checked={list.enabled}
+							onchange={() => toggleEnabled(list)}
+						/>
+					</div>
+				</li>
 			{/each}
-		</div>
+		</ul>
 	{/if}
 </div>
 

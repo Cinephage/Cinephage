@@ -323,11 +323,10 @@
 	<!-- Header -->
 	<div class="flex items-center justify-between">
 		<div>
-			<h1 class="flex items-center gap-2 text-2xl font-bold">
-				<Inbox class="h-6 w-6" />
+			<h1 class="text-2xl font-bold">
 				{showRequester ? m.requests_allRequests() : m.requests_myRequests()}
 			</h1>
-			<p class="text-base-content/70">{m.requests_pageSubtitle()}</p>
+			<p class="mt-1 text-sm text-base-content/70">{m.requests_pageSubtitle()}</p>
 		</div>
 		<div class="flex items-center gap-2">
 			{#if isAdmin && counts && counts.counts.pending > 0}
@@ -500,11 +499,11 @@
 								<th class="w-10"></th>
 							{/if}
 							<th>{m.requests_colTitle()}</th>
-							<th>{m.requests_colStatus()}</th>
+							<th class="hidden md:table-cell">{m.requests_colStatus()}</th>
 							{#if showRequester}
-								<th>{m.requests_colRequestedBy()}</th>
+								<th class="hidden md:table-cell">{m.requests_colRequestedBy()}</th>
 							{/if}
-							<th>{m.requests_colRequested()}</th>
+							<th class="hidden md:table-cell">{m.requests_colRequested()}</th>
 							<th class="w-10"></th>
 						</tr>
 					</thead>
@@ -524,7 +523,7 @@
 								{/if}
 								<td>
 									<div class="flex items-center gap-3">
-										<div class="w-8 shrink-0 overflow-hidden rounded">
+										<div class="w-11 shrink-0 overflow-hidden rounded">
 											{#if row.mediaType === 'music'}
 												{#if row.coverUrl}
 													<img
@@ -574,6 +573,18 @@
 													</span>
 												{/if}
 											</div>
+											<div class="mt-0.5 text-xs text-base-content/60 md:hidden">
+												{#if showRequester && row.requestedByName}{row.requestedByName} ·{/if}
+												{formatDisplayDateShort(row.createdAt)}
+											</div>
+											<div class="mt-1 md:hidden">
+												<RequestStatusBadge
+													status={row.status}
+													derivedStatus={row.derivedStatus}
+													progress={row.downloadProgress}
+													size="xs"
+												/>
+											</div>
 											{#if scopeSummary(row)}
 												<div class="mt-0.5 text-xs text-base-content/60">{scopeSummary(row)}</div>
 											{/if}
@@ -607,7 +618,7 @@
 										</div>
 									</div>
 								</td>
-								<td>
+								<td class="hidden md:table-cell">
 									<RequestStatusBadge
 										status={row.status}
 										derivedStatus={row.derivedStatus}
@@ -616,40 +627,42 @@
 									/>
 								</td>
 								{#if showRequester}
-									<td class="text-sm">{row.requestedByName ?? '-'}</td>
+									<td class="hidden text-sm md:table-cell">{row.requestedByName ?? '-'}</td>
 								{/if}
-								<td class="text-sm whitespace-nowrap text-base-content/60">
+								<td class="hidden text-sm whitespace-nowrap text-base-content/60 md:table-cell">
 									{formatDisplayDateShort(row.createdAt)}
 								</td>
 								<td class="w-10">
-									<div class="flex items-center justify-end gap-0.5">
+									<div class="flex items-center justify-end gap-1">
 										{#if isAdmin}
 											{#if row.status === 'pending' || row.status === 'awaiting_target' || row.status === 'failed'}
 												<button
 													type="button"
-													class="btn btn-ghost text-success btn-xs"
+													class="btn gap-1.5 btn-primary btn-sm"
 													disabled={acting}
 													title={m.requests_approve()}
 													aria-label={m.requests_approve()}
 													onclick={() => act(() => approveRequest(row.id), m.requests_approved())}
 												>
 													<Check class="h-4 w-4" />
+													<span class="hidden lg:inline">{m.requests_approve()}</span>
 												</button>
 												<button
 													type="button"
-													class="btn btn-ghost text-error btn-xs"
+													class="btn gap-1.5 btn-ghost btn-sm"
 													disabled={acting}
 													title={m.requests_decline()}
 													aria-label={m.requests_decline()}
 													onclick={() => openDecline(row.id)}
 												>
 													<X class="h-4 w-4" />
+													<span class="hidden lg:inline">{m.requests_decline()}</span>
 												</button>
 											{/if}
 											{#if row.status === 'failed'}
 												<button
 													type="button"
-													class="btn btn-ghost btn-xs"
+													class="btn btn-square btn-ghost btn-sm"
 													disabled={acting}
 													title={m.requests_retry()}
 													aria-label={m.requests_retry()}
@@ -661,7 +674,7 @@
 											{#if row.status !== 'fulfilled' && row.status !== 'declined' && row.status !== 'expired' && row.status !== 'cancelled'}
 												<button
 													type="button"
-													class="btn btn-ghost btn-xs"
+													class="btn btn-square btn-ghost btn-sm"
 													disabled={acting}
 													title={m.requests_markFulfilledHint()}
 													aria-label={m.requests_markFulfilled()}

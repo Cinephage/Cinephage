@@ -367,3 +367,14 @@
 		--btn-color: color-mix(in oklab, var(--color-base-content) 10%, var(--color-base-100));
 	}
 }
+
+/* Settings read as one page with ruled sections instead of boxes inside boxes. */
+.settings-section ~ .settings-section,
+.settings-item ~ .settings-item {
+	border-top: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+	padding-top: 1.75rem;
+}
+
+.settings-item:has(~ .settings-item) {
+	padding-bottom: 1.75rem;
+}

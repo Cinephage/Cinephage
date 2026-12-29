@@ -221,13 +221,15 @@
 		title={m.settings_fileManagement_sectionTitle()}
 		description={m.settings_fileManagement_sectionDescription()}
 	>
-		<div class="flex flex-col gap-3">
+		<div
+			class="divide-y divide-base-content/10 overflow-hidden rounded-lg border border-base-content/10"
+		>
 			<!-- Move option -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors
-					{importMode === 'move'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {importMode ===
+				'move'
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -249,10 +251,10 @@
 
 			<!-- Copy option -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors
-					{importMode === 'copy'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {importMode ===
+				'copy'
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -271,10 +273,10 @@
 
 			<!-- Symlink option -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors
-					{importMode === 'symlink'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {importMode ===
+				'symlink'
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -295,13 +297,11 @@
 					</p>
 				</div>
 			</label>
+		</div>
 
+		<div>
 			<!-- Hardlink toggle -->
-			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border border-base-300 p-4 transition-colors hover:border-base-content/30 {preferHardlink
-					? 'border-primary bg-primary/5'
-					: ''}"
-			>
+			<label class="flex cursor-pointer items-start gap-4">
 				<input
 					type="checkbox"
 					class="checkbox mt-0.5 shrink-0 checkbox-primary"
@@ -376,11 +376,7 @@
 		title={m.settings_fileManagement_folderCleanupSectionTitle()}
 		description={m.settings_fileManagement_folderCleanupSectionDescription()}
 	>
-		<label
-			class="flex cursor-pointer items-start gap-4 rounded-lg border border-base-300 p-4 transition-colors hover:border-base-content/30 {deleteEmptyFolders
-				? 'border-primary bg-primary/5'
-				: ''}"
-		>
+		<label class="flex cursor-pointer items-start gap-4">
 			<input
 				type="checkbox"
 				class="checkbox mt-0.5 shrink-0 checkbox-primary"
@@ -399,11 +395,7 @@
 		title={m.settings_fileManagement_recycleBinSectionTitle()}
 		description={m.settings_fileManagement_recycleBinSectionDescription()}
 	>
-		<label
-			class="flex cursor-pointer items-start gap-4 rounded-lg border border-base-300 p-4 transition-colors hover:border-base-content/30 {recycleEnabled
-				? 'border-primary bg-primary/5'
-				: ''}"
-		>
+		<label class="flex cursor-pointer items-start gap-4">
 			<input
 				type="checkbox"
 				class="checkbox mt-0.5 shrink-0 checkbox-primary"
@@ -592,10 +584,10 @@
 		<div class="flex flex-col gap-3">
 			<!-- Default -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors {permissionsMode ===
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {permissionsMode ===
 				'default'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -614,10 +606,10 @@
 
 			<!-- Preserve source -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors {permissionsMode ===
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {permissionsMode ===
 				'preserve'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -636,10 +628,10 @@
 
 			<!-- Custom chmod -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors {permissionsMode ===
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {permissionsMode ===
 				'custom'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"

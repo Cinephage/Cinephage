@@ -333,7 +333,7 @@
 		/>
 	{/snippet}
 
-	<div class="space-y-4 rounded-lg bg-base-100 p-4">
+	<div class="space-y-4">
 		<div class="space-y-5">
 			<div class="space-y-1">
 				<p class="text-sm font-medium">{m.installCount_previewTitle()}</p>

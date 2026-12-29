@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BlocklistTabs from '#lib/components/blocklist/BlocklistTabs.svelte';
 	import { Loader2, Plus, X, Sparkles, Search, Trash2 } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getSmartListHelpers } from '#lib/api/smartlists.js';
@@ -168,6 +169,7 @@
 </svelte:head>
 
 <SettingsPage title={m.nav_blockedKeywords()} subtitle={m.blocklist_keywords_subtitle()}>
+	<BlocklistTabs />
 	{#snippet actions()}
 		<button class="btn gap-2 btn-outline btn-sm" onclick={handleSeedDefaults} disabled={seeding}>
 			{#if seeding}

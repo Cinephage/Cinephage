@@ -84,7 +84,7 @@
 	}
 </script>
 
-<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+<div class="py-4">
 	<div class="flex items-start justify-between gap-3">
 		<div class="min-w-0">
 			<div class="truncate font-medium">
@@ -103,8 +103,6 @@
 			</span>
 		{:else if lastRunStatus === 'failed'}
 			<span class="badge badge-sm badge-error">{m.task_card_failed()}</span>
-		{:else if lastRunStatus === 'completed'}
-			<span class="badge badge-sm badge-success">OK</span>
 		{/if}
 	</div>
 
@@ -177,11 +175,11 @@
 					{/if}
 				</button>
 			{:else}
-				<button class="btn gap-1 btn-primary btn-xs" onclick={runTask} disabled={!task.enabled}>
+				<button class="btn gap-1 btn-sm" onclick={runTask} disabled={!task.enabled}>
 					{m.action_run()}
 				</button>
 			{/if}
-			<button class="btn gap-1 btn-ghost btn-xs" onclick={onShowHistory}>
+			<button class="btn gap-1 btn-ghost btn-sm" onclick={onShowHistory}>
 				{m.task_card_history()}
 			</button>
 		</div>

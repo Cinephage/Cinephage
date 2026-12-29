@@ -37,6 +37,7 @@
 
 	interface Props {
 		activity: UnifiedActivity;
+		showReason: boolean;
 		isSelected: boolean;
 		isSelectable: boolean;
 		isExpanded: boolean;
@@ -52,6 +53,7 @@
 
 	let {
 		activity,
+		showReason,
 		isSelected,
 		isSelectable,
 		isExpanded,
@@ -74,7 +76,7 @@
 	const compactLabel = $derived(getCompactStatusLabel(activity, config.label));
 	const mobileCompactLabel = $derived(getMobileCompactStatusLabel(activity, config.label));
 
-	const timelineColspan = 10;
+	const timelineColspan = 8;
 	// A manual import is stored as indexer "Manual"; say what actually happened
 	const indexerLabel = $derived(
 		activity.downloadClientName === 'Manual Import'
@@ -82,6 +84,19 @@
 			: activity.indexerName
 	);
 	const grabReason = $derived(activity.grabReason ? grabReasonConfig[activity.grabReason] : null);
+
+	/** Quality and group in one quiet line under the release name. */
+	const releaseFacts = $derived(
+		[
+			getResolutionBadge(activity),
+			activity.quality?.source,
+			activity.quality?.codec,
+			activity.quality?.hdr,
+			activity.releaseGroup
+		]
+			.filter(Boolean)
+			.join(' · ')
+	);
 
 	const swarm = $derived(
 		activity.activitySource === 'queue' && activity.status !== 'failed'
@@ -178,7 +193,7 @@
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}
-				<span class="max-w-20 min-w-0 sm:max-w-48">
+				<span class="max-w-20 min-w-0 sm:max-w-44">
 					<span class="block truncate" title={activity.mediaTitle}>
 						{activity.mediaTitle}
 						{#if activity.mediaYear}
@@ -201,7 +216,7 @@
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}
-				<span class="max-w-20 min-w-0 sm:max-w-48">
+				<span class="max-w-20 min-w-0 sm:max-w-44">
 					<span class="block truncate" title={activity.mediaTitle}>
 						{activity.mediaTitle}
 						{#if activity.mediaYear}
@@ -219,34 +234,18 @@
 	</td>
 
 	<td class="hidden lg:table-cell">
-		<span class="block max-w-64 truncate text-sm" title={activity.releaseTitle || '-'}>
+		<span
+			class={[
+				'block truncate text-sm',
+				showReason ? 'max-w-52 2xl:max-w-md' : 'max-w-64 xl:max-w-md'
+			]}
+			title={activity.releaseTitle || undefined}
+		>
 			{activity.releaseTitle || '-'}
 		</span>
-	</td>
-
-	<td class="hidden lg:table-cell">
-		{#if activity.quality}
-			<div class="flex flex-wrap gap-1">
-				{#if getResolutionBadge(activity)}
-					<span class="badge badge-ghost badge-xs">{getResolutionBadge(activity)}</span>
-				{/if}
-				{#if activity.quality.source}
-					<span class="badge badge-ghost badge-xs">{activity.quality.source}</span>
-				{/if}
-				{#if activity.quality.codec}
-					<span class="badge badge-ghost badge-xs">{activity.quality.codec}</span>
-				{/if}
-				{#if activity.quality.hdr}
-					<span class="badge badge-ghost badge-xs">{activity.quality.hdr}</span>
-				{/if}
-			</div>
-		{:else}
-			<span class="text-base-content/60">-</span>
+		{#if releaseFacts}
+			<span class="block text-xs text-base-content/60">{releaseFacts}</span>
 		{/if}
-	</td>
-
-	<td class="hidden lg:table-cell">
-		<span class="text-sm">{activity.releaseGroup || '-'}</span>
 	</td>
 
 	<td class="hidden lg:table-cell">
@@ -263,10 +262,10 @@
 			<span class="text-sm text-base-content/70">{m.activity_source_manual()}</span>
 		{:else if activity.indexerName}
 			<div class="text-sm">
-				<span>{indexerLabel}</span>
+				<span class="block whitespace-nowrap">{indexerLabel}</span>
 				{#if activity.protocol}
-					<span class="text-base-content/60">
-						({protocolLabels[activity.protocol] || activity.protocol})
+					<span class="block text-xs text-base-content/60">
+						{protocolLabels[activity.protocol] || activity.protocol}
 					</span>
 				{/if}
 			</div>
@@ -275,13 +274,11 @@
 		{/if}
 	</td>
 
-	<td class="hidden lg:table-cell">
-		{#if grabReason}
-			{@render reasonBadge('')}
-		{:else}
-			<span class="text-base-content/60">-</span>
-		{/if}
-	</td>
+	{#if showReason}
+		<td class="hidden text-sm whitespace-nowrap text-base-content/70 lg:table-cell">
+			{grabReason?.label() ?? ''}
+		</td>
+	{/if}
 
 	<td class="px-2">
 		<div class="text-xs whitespace-nowrap text-base-content/70" title={getDisplayTime(activity)}>

@@ -152,7 +152,11 @@
 	<SettingsTabs {tabs} active={activeTab} onSelect={selectTab} />
 
 	{#if activeTab === 'accounts'}
-		<SettingsSection title={m.users_accountsTitle()} description={m.users_accountsDescription()}>
+		<SettingsSection
+			variant="flat"
+			title={m.users_accountsTitle()}
+			description={m.users_accountsDescription()}
+		>
 			{#snippet actions()}
 				<button class="btn gap-1.5 btn-ghost btn-sm" onclick={() => (importOpen = true)}>
 					<Users class="h-4 w-4" />

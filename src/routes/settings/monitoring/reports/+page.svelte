@@ -1176,7 +1176,7 @@
 				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
-			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+			<div class="overflow-x-auto">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
@@ -1832,7 +1832,7 @@
 				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
-			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+			<div class="overflow-x-auto">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
@@ -2422,7 +2422,7 @@
 				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
-			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+			<div class="overflow-x-auto">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
@@ -2992,7 +2992,7 @@
 				<p class="mt-1 text-sm text-base-content/60">{m.reports_emptyDescription()}</p>
 			</div>
 		{:else}
-			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+			<div class="overflow-x-auto">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr
@@ -3317,7 +3317,7 @@
 				</button>
 			</div>
 
-			<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+			<div class="overflow-x-auto">
 				<table class="table w-full table-sm">
 					<thead>
 						<tr

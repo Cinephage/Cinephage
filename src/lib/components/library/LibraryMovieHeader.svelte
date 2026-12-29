@@ -34,7 +34,7 @@
 		Replace
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { formatBytes, formatDisplayDateShort } from '#lib/utils/format.js';
+	import { formatDisplayDateShort } from '#lib/utils/format.js';
 	import { formatMovieStatus } from '#lib/utils/format-status.js';
 	import { localLanguageName } from '#lib/utils/language-names.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
@@ -45,19 +45,6 @@
 	import { extractReleaseDates } from '#lib/utils/extractReleaseDates.js';
 	import { getSmartReleaseLine } from '#lib/utils/smartReleaseLine.js';
 	import { formatReleaseLine } from '#lib/utils/releaseLineText.js';
-
-	const SOURCE_LABELS: Record<string, string> = {
-		bluray: 'Bluray',
-		webdl: 'WEB-DL',
-		webrip: 'WEBRip',
-		hdtv: 'HDTV',
-		dvd: 'DVD',
-		unknown: m.common_unknown()
-	};
-
-	function formatSource(source: string): string {
-		return SOURCE_LABELS[source.toLowerCase()] ?? source.charAt(0).toUpperCase() + source.slice(1);
-	}
 
 	const RELEASE_TYPE_LABELS: Record<number, () => string> = {
 		1: () => m.hero_releaseType_premiere(),
@@ -193,7 +180,6 @@
 		if (isDownloading) return 'downloading';
 		return 'missing';
 	});
-	const totalSize = $derived(movie.files.reduce((sum, f) => sum + (f.size || 0), 0));
 	const movieAvailability = $derived(
 		getMovieAvailabilityLevel({
 			year: movie.year,
@@ -464,20 +450,6 @@
 					<div class="col-span-2">
 						<div class="text-xs text-base-content/60">{m.hero_metadata_studio()}</div>
 						<div class="font-medium">{tmdbMovie.production_companies[0].name}</div>
-					</div>
-				{/if}
-
-				{#if movie.hasFile && bestFile?.quality?.source}
-					<div>
-						<div class="text-xs text-base-content/60">{m.activity_searches_source()}</div>
-						<div class="font-medium">{formatSource(bestFile.quality.source)}</div>
-					</div>
-				{/if}
-
-				{#if movie.hasFile && totalSize > 0}
-					<div>
-						<div class="text-xs text-base-content/60">{m.common_size()}</div>
-						<div class="font-medium">{formatBytes(totalSize)}</div>
 					</div>
 				{/if}
 			</div>

@@ -38,7 +38,7 @@
 	onkeydown={(e) => {
 		if (e.key === 'Enter') onOpen();
 	}}
-	class={`w-full rounded-lg border p-4 text-left ${severityBadgeClass(insight.severity)} cursor-pointer transition-colors hover:bg-base-300/30`}
+	class="w-full cursor-pointer rounded-lg bg-base-200 p-4 text-left transition-colors hover:bg-base-300/60"
 >
 	<div class="flex items-start justify-between gap-3">
 		<div class="min-w-0 flex-1">

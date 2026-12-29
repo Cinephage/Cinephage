@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BlocklistTabs from '#lib/components/blocklist/BlocklistTabs.svelte';
 	import { Search, EyeOff, Film as FilmIcon, Trash2 } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -124,6 +125,7 @@
 </svelte:head>
 
 <SettingsPage title={m.blockedMedia_pageTitle()} subtitle={m.blockedMedia_pageSubtitle()}>
+	<BlocklistTabs />
 	<div class="mb-4 flex flex-wrap items-center gap-2">
 		<div class="form-control relative w-full sm:w-56">
 			<Search

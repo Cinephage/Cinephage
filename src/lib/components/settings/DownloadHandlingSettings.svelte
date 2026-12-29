@@ -135,8 +135,8 @@
 	title={m.settings_ia_tabHandling()}
 	description={m.settings_ia_downloadHandlingDesc()}
 >
-	<div class="space-y-3">
-		<div class="rounded-lg bg-base-200/50 p-3">
+	<div>
+		<div class="settings-item">
 			<div class="mb-2 flex items-center gap-1.5">
 				<Clock class="h-3.5 w-3.5 text-base-content/60" />
 				<span class="text-xs font-semibold text-base-content/70">
@@ -244,7 +244,7 @@
 			</p>
 		</div>
 
-		<div class="rounded-lg bg-base-200/50 p-3">
+		<div class="settings-item">
 			<div class="mb-2 flex items-center gap-1.5">
 				<Skull class="h-3.5 w-3.5 text-base-content/60" />
 				<span class="text-xs font-semibold text-base-content/70">
@@ -360,7 +360,7 @@
 			</p>
 		</div>
 
-		<div class="rounded-lg bg-base-200/50 p-3">
+		<div class="settings-item">
 			<div class="mb-2 flex items-center gap-1.5">
 				<RefreshCw class="h-3.5 w-3.5 text-base-content/60" />
 				<span class="text-xs font-semibold text-base-content/70">

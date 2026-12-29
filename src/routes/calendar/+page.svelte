@@ -5,7 +5,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import {
-		Calendar,
 		CalendarPlus,
 		ChevronLeft,
 		ChevronRight,
@@ -200,10 +199,11 @@
 		return d.toLocaleDateString(currentLocale, { weekday: 'short' });
 	});
 
-	const todayMonth = (() => {
+	const todayStr = (() => {
 		const now = new Date();
-		return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+		return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 	})();
+	const todayMonth = todayStr.slice(0, 7);
 
 	const isCurrentMonth = $derived(currentMonth === todayMonth);
 
@@ -232,9 +232,6 @@
 		const lastDay = new Date(year, month, 0);
 		const startDow = firstDay.getDay();
 		const daysInMonth = lastDay.getDate();
-
-		const today = new Date();
-		const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
 		const dayMap = new SvelteMap<string, CalendarDay>();
 		for (const d of days) {
@@ -422,14 +419,142 @@
 	<title>{m.nav_calendar()}</title>
 </svelte:head>
 
+{#snippet agenda(shownDays: typeof agendaDays)}
+	<!-- Agenda / list view -->
+	{#if shownDays.length === 0}
+		<div class="py-16 text-center text-base-content/60">
+			{m.calendar_noUpcoming()}
+		</div>
+	{:else}
+		<div class="space-y-6">
+			{#each shownDays as day (day.date)}
+				<div>
+					<h2 class="mb-3 text-sm font-bold text-base-content/60">
+						{formatAgendaDate(day.date)}
+					</h2>
+					<div class="space-y-2">
+						{#each day.movies as movie (movie.tmdbId)}
+							<div class="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2">
+								<a
+									href={movie.inLibrary && movie.movieId
+										? withBase(`/library/movie/${movie.movieId}`)
+										: withBase(`/discover/movie/${movie.tmdbId}`)}
+									class="h-16 w-10 shrink-0 overflow-hidden rounded"
+								>
+									<TmdbImage
+										path={movie.posterPath}
+										size="w92"
+										alt={movie.title}
+										class="h-16 w-10 object-cover"
+									/>
+								</a>
+								<div class="min-w-0 flex-1">
+									<a
+										href={movie.inLibrary && movie.movieId
+											? withBase(`/library/movie/${movie.movieId}`)
+											: withBase(`/discover/movie/${movie.tmdbId}`)}
+										class="block truncate text-sm font-semibold hover:underline"
+									>
+										{movie.title}
+									</a>
+									<div class="mt-1 flex items-center gap-1.5">
+										<Film class="h-3 w-3 text-primary" />
+										<span class="text-xs text-primary">{m.common_movie()}</span>
+									</div>
+								</div>
+								{#if movie.inLibrary}
+									<span class="badge shrink-0 badge-sm badge-primary">
+										{m.calendar_inLibrary()}
+									</span>
+								{:else}
+									<button
+										class="btn shrink-0 gap-1 btn-ghost btn-sm sm:btn-xs"
+										onclick={() => openAddModal(movie)}
+									>
+										<Plus class="h-3.5 w-3.5" />
+										<span class="hidden sm:inline">{m.calendar_addToLibrary()}</span>
+										<span class="sm:hidden">{m.action_add()}</span>
+									</button>
+								{/if}
+							</div>
+						{/each}
+
+						{#each day.albums as album (album.albumId)}
+							<a
+								href={resolvePath(`/library/music/${album.albumId}`)}
+								class="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-base-200"
+							>
+								<div class="h-16 w-16 shrink-0 overflow-hidden rounded">
+									{#if album.hasCover}
+										<img
+											src={withBase(`/api/music/albums/${album.albumId}/cover`)}
+											alt={album.title}
+											class="h-16 w-16 object-cover"
+										/>
+									{:else}
+										<div class="flex h-16 w-16 items-center justify-center bg-base-300">
+											<EighthNotes class="h-6 w-6 text-base-content/30" />
+										</div>
+									{/if}
+								</div>
+								<div class="min-w-0 flex-1">
+									<p class="truncate text-sm font-semibold">{album.title}</p>
+									<div class="mt-0.5 flex items-center gap-1.5">
+										<EighthNotes class="h-3 w-3 text-accent" />
+										<span class="text-xs text-accent">
+											{album.artistName ?? m.nav_music()}
+										</span>
+									</div>
+								</div>
+								<span class="badge shrink-0 badge-sm badge-accent">
+									{m.calendar_inLibrary()}
+								</span>
+							</a>
+						{/each}
+
+						{#each day.episodes as ep (ep.episodeId)}
+							<a
+								href={resolvePath(`/library/tv/${ep.seriesId}`)}
+								class="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-base-200"
+							>
+								<div class="h-16 w-10 shrink-0 overflow-hidden rounded">
+									<TmdbImage
+										path={ep.seriesPosterPath}
+										size="w92"
+										alt={ep.seriesTitle}
+										class="h-16 w-10 object-cover"
+									/>
+								</div>
+								<div class="min-w-0 flex-1">
+									<p class="truncate text-sm font-semibold">{ep.seriesTitle}</p>
+									<div class="mt-0.5 flex items-center gap-1.5">
+										<Tv class="h-3 w-3 text-secondary" />
+										<span class="text-xs text-secondary">
+											{airPrefix(ep)}S{String(ep.seasonNumber).padStart(2, '0')}E{String(
+												ep.episodeNumber
+											).padStart(2, '0')}{ep.title ? ` - ${ep.title}` : ''}
+										</span>
+									</div>
+								</div>
+								<span class="badge shrink-0 badge-sm badge-secondary">
+									{m.calendar_inLibrary()}
+								</span>
+							</a>
+						{/each}
+					</div>
+				</div>
+			{/each}
+		</div>
+	{/if}
+{/snippet}
+
 <div class="bg-base-100">
 	<div class="space-y-4 px-4 py-6">
 		<!-- Header: title row + nav row (stacked on mobile, single row on sm+) -->
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 			<!-- Title + action icons -->
 			<div class="flex items-center justify-between sm:justify-start sm:gap-2">
-				<h1 class="flex items-center gap-2 text-2xl font-bold">
-					<Calendar class="h-6 w-6" />
+				<h1 class="text-2xl font-bold">
 					{m.nav_calendar()}
 				</h1>
 				<!-- On mobile these sit on the title row; hidden on sm+ where they move to nav row -->
@@ -728,15 +853,6 @@
 			</div>
 		{/if}
 
-		<div
-			class="flex items-start gap-2 rounded-lg bg-base-200 px-3 py-2 text-sm text-base-content/60"
-		>
-			<Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-			<p>
-				{m.calendar_hint()}
-			</p>
-		</div>
-
 		{#if loading}
 			<div class="flex items-center justify-center py-12">
 				<Loader2 class="h-8 w-8 animate-spin" />
@@ -771,7 +887,7 @@
 								{const chipCount = $derived(chipMovies + chipEpisodes + chipAlbums)}
 								{const hasItems = $derived(totalItems > 0)}
 								<button
-									class="min-h-20 p-2 text-left transition-colors sm:min-h-28 sm:p-3
+									class="flex min-h-14 flex-col items-stretch p-2 text-left transition-colors sm:min-h-28 sm:p-3
 										{cell.isToday
 										? 'bg-primary/5 hover:bg-primary/10'
 										: cell.isCurrentMonth
@@ -857,136 +973,18 @@
 					{/each}
 				</div>
 			</div>
+			<!-- The dots of the phone grid say how much, the list says what. -->
+			<div class="pt-2 sm:hidden">
+				{@render agenda(agendaDays.filter((day) => !isCurrentMonth || day.date >= todayStr))}
+			</div>
 		{:else}
-			<!-- Agenda / list view -->
-			{#if agendaDays.length === 0}
-				<div class="py-16 text-center text-base-content/60">
-					{m.calendar_noUpcoming()}
-				</div>
-			{:else}
-				<div class="space-y-6">
-					{#each agendaDays as day (day.date)}
-						<div>
-							<h2 class="mb-3 text-sm font-bold text-base-content/60">
-								{formatAgendaDate(day.date)}
-							</h2>
-							<div class="space-y-2">
-								{#each day.movies as movie (movie.tmdbId)}
-									<div
-										class="flex min-h-14 items-center gap-3 rounded-xl border border-base-300 bg-base-200 p-3"
-									>
-										<a
-											href={movie.inLibrary && movie.movieId
-												? withBase(`/library/movie/${movie.movieId}`)
-												: withBase(`/discover/movie/${movie.tmdbId}`)}
-											class="h-16 w-10 shrink-0 overflow-hidden rounded"
-										>
-											<TmdbImage
-												path={movie.posterPath}
-												size="w92"
-												alt={movie.title}
-												class="h-16 w-10 object-cover"
-											/>
-										</a>
-										<div class="min-w-0 flex-1">
-											<a
-												href={movie.inLibrary && movie.movieId
-													? withBase(`/library/movie/${movie.movieId}`)
-													: withBase(`/discover/movie/${movie.tmdbId}`)}
-												class="block truncate text-sm font-semibold hover:underline"
-											>
-												{movie.title}
-											</a>
-											<div class="mt-1 flex items-center gap-1.5">
-												<Film class="h-3 w-3 text-primary" />
-												<span class="text-xs text-primary">{m.common_movie()}</span>
-											</div>
-										</div>
-										{#if movie.inLibrary}
-											<span class="badge shrink-0 badge-sm badge-primary">
-												{m.calendar_inLibrary()}
-											</span>
-										{:else}
-											<button
-												class="btn shrink-0 gap-1 btn-ghost btn-sm sm:btn-xs"
-												onclick={() => openAddModal(movie)}
-											>
-												<Plus class="h-3.5 w-3.5" />
-												<span class="hidden sm:inline">{m.calendar_addToLibrary()}</span>
-												<span class="sm:hidden">{m.action_add()}</span>
-											</button>
-										{/if}
-									</div>
-								{/each}
-
-								{#each day.albums as album (album.albumId)}
-									<a
-										href={resolvePath(`/library/music/${album.albumId}`)}
-										class="flex min-h-14 items-center gap-3 rounded-xl border border-base-300 bg-base-200 p-3 transition-colors hover:bg-base-300"
-									>
-										<div class="h-16 w-16 shrink-0 overflow-hidden rounded">
-											{#if album.hasCover}
-												<img
-													src={withBase(`/api/music/albums/${album.albumId}/cover`)}
-													alt={album.title}
-													class="h-16 w-16 object-cover"
-												/>
-											{:else}
-												<div class="flex h-16 w-16 items-center justify-center bg-base-300">
-													<EighthNotes class="h-6 w-6 text-base-content/30" />
-												</div>
-											{/if}
-										</div>
-										<div class="min-w-0 flex-1">
-											<p class="truncate text-sm font-semibold">{album.title}</p>
-											<div class="mt-0.5 flex items-center gap-1.5">
-												<EighthNotes class="h-3 w-3 text-accent" />
-												<span class="text-xs text-accent">
-													{album.artistName ?? m.nav_music()}
-												</span>
-											</div>
-										</div>
-										<span class="badge shrink-0 badge-sm badge-accent">
-											{m.calendar_inLibrary()}
-										</span>
-									</a>
-								{/each}
-
-								{#each day.episodes as ep (ep.episodeId)}
-									<a
-										href={resolvePath(`/library/tv/${ep.seriesId}`)}
-										class="flex min-h-14 items-center gap-3 rounded-xl border border-base-300 bg-base-200 p-3 transition-colors hover:bg-base-300"
-									>
-										<div class="h-16 w-10 shrink-0 overflow-hidden rounded">
-											<TmdbImage
-												path={ep.seriesPosterPath}
-												size="w92"
-												alt={ep.seriesTitle}
-												class="h-16 w-10 object-cover"
-											/>
-										</div>
-										<div class="min-w-0 flex-1">
-											<p class="truncate text-sm font-semibold">{ep.seriesTitle}</p>
-											<div class="mt-0.5 flex items-center gap-1.5">
-												<Tv class="h-3 w-3 text-secondary" />
-												<span class="text-xs text-secondary">
-													{airPrefix(ep)}S{String(ep.seasonNumber).padStart(2, '0')}E{String(
-														ep.episodeNumber
-													).padStart(2, '0')}{ep.title ? ` - ${ep.title}` : ''}
-												</span>
-											</div>
-										</div>
-										<span class="badge shrink-0 badge-sm badge-secondary">
-											{m.calendar_inLibrary()}
-										</span>
-									</a>
-								{/each}
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
+			{@render agenda(agendaDays)}
 		{/if}
+
+		<p class="flex items-start gap-2 text-xs text-base-content/60">
+			<Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+			{m.calendar_hint()}
+		</p>
 	</div>
 </div>
 

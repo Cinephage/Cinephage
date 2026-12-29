@@ -488,7 +488,7 @@
 
 		<!-- Statistics -->
 		{#if health?.stats}
-			<SettingsSection title={m.settings_integrations_captcha_statistics()}>
+			<SettingsSection variant="flat" title={m.settings_integrations_captcha_statistics()}>
 				<div class="stats w-full stats-vertical bg-base-100 shadow lg:stats-horizontal">
 					<div class="stat">
 						<div class="stat-figure text-primary">

@@ -1159,7 +1159,6 @@
 		<SettingsSection
 			title={m.profile_dangerZoneTitle()}
 			description={m.profile_dangerZoneDescription()}
-			class="border border-error/20"
 		>
 			<button class="btn gap-1.5 btn-outline btn-error btn-sm" onclick={openDeleteModal}>
 				<Trash2 class="h-4 w-4" />

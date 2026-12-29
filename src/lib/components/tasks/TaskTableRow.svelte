@@ -114,8 +114,6 @@
 					<span class="loading loading-xs loading-spinner"></span>
 					{m.task_row_running()}
 				</span>
-			{:else if lastRunStatus === 'completed'}
-				<span class="badge badge-sm badge-success">OK</span>
 			{:else if lastRunStatus === 'failed'}
 				<span class="badge badge-sm badge-error">{m.task_row_failed()}</span>
 			{/if}
@@ -230,7 +228,7 @@
 				</button>
 			{:else}
 				<button
-					class="btn btn-square btn-ghost btn-xs"
+					class="btn btn-square btn-ghost btn-sm"
 					onclick={runTask}
 					disabled={!task.enabled}
 					title={m.task_table_runNow()}
@@ -252,7 +250,7 @@
 			{/if}
 
 			<button
-				class="btn btn-square btn-ghost btn-xs"
+				class="btn btn-square btn-ghost btn-sm"
 				onclick={onShowHistory}
 				title={m.task_table_viewHistory()}
 			>

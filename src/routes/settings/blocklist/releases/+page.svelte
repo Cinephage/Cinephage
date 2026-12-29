@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BlocklistTabs from '#lib/components/blocklist/BlocklistTabs.svelte';
 	import { Search, Ban, Clock, Trash2 } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -202,6 +203,7 @@
 </svelte:head>
 
 <SettingsPage title={m.blocklist_pageTitle()} subtitle={m.blocklist_pageSubtitle()}>
+	<BlocklistTabs />
 	{#snippet actions()}
 		<button class="btn gap-1 btn-ghost btn-sm" onclick={() => (confirmPurgeExpiredOpen = true)}>
 			<Clock class="h-4 w-4" />

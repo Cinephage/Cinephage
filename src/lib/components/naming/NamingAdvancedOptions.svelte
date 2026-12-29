@@ -12,16 +12,16 @@
 	let { config, open = $bindable(true) }: Props = $props();
 </script>
 
-<div class="card overflow-hidden bg-base-200">
+<div class="settings-section">
 	<button
 		type="button"
-		class="card-body w-full p-4 text-left"
+		class="w-full cursor-pointer text-left"
 		onclick={() => (open = !open)}
 		aria-expanded={open}
 		aria-controls="advanced-options-panel"
 	>
 		<div class="flex items-center justify-between">
-			<h2 class="card-title text-base">{m.settings_naming_advancedOptions()}</h2>
+			<h2 class="text-lg font-semibold">{m.settings_naming_advancedOptions()}</h2>
 			{#if open}
 				<ChevronUp class="h-5 w-5" />
 			{:else}
@@ -30,9 +30,9 @@
 		</div>
 	</button>
 	{#if open}
-		<div id="advanced-options-panel" class="card-body border-t border-base-300 pt-4">
+		<div id="advanced-options-panel" class="mt-5">
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-				<div class="rounded-xl border border-base-300 bg-base-100 p-3 sm:col-span-2 lg:col-span-3">
+				<div class="sm:col-span-2 lg:col-span-3">
 					<p class="text-xs font-semibold text-base-content/60">
 						{m.settings_naming_presetAwareOptions()}
 					</p>
@@ -89,9 +89,7 @@
 				/>
 
 				<div class="space-y-3 sm:col-span-2 lg:col-span-3">
-					<label
-						class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
-					>
+					<label class="label cursor-pointer justify-start gap-3 py-1">
 						<input
 							type="checkbox"
 							class="checkbox checkbox-sm checkbox-primary"
@@ -105,9 +103,7 @@
 						</div>
 					</label>
 
-					<label
-						class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
-					>
+					<label class="label cursor-pointer justify-start gap-3 py-1">
 						<input
 							type="checkbox"
 							class="checkbox checkbox-sm checkbox-primary"
@@ -116,9 +112,7 @@
 						<span class="label-text">{m.settings_naming_includeQuality()}</span>
 					</label>
 
-					<label
-						class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
-					>
+					<label class="label cursor-pointer justify-start gap-3 py-1">
 						<input
 							type="checkbox"
 							class="checkbox checkbox-sm checkbox-primary"
@@ -127,9 +121,7 @@
 						<span class="label-text">{m.settings_naming_includeMediaInfo()}</span>
 					</label>
 
-					<label
-						class="label cursor-pointer justify-start gap-3 rounded-lg border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
-					>
+					<label class="label cursor-pointer justify-start gap-3 py-1">
 						<input
 							type="checkbox"
 							class="checkbox checkbox-sm checkbox-primary"
