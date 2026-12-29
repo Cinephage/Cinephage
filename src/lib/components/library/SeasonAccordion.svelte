@@ -283,9 +283,9 @@
 				}}
 			>
 				{#if isOpen}
-					<ChevronDown size={20} class="text-base-content/50" />
+					<ChevronDown size={20} class="text-base-content/60" />
 				{:else}
-					<ChevronRight size={20} class="text-base-content/50" />
+					<ChevronRight size={20} class="text-base-content/60" />
 				{/if}
 
 				<div class="min-w-0">
@@ -296,7 +296,7 @@
 								count: totalCount
 							})}
 							{#if seasonSize > 0}
-								<span class="text-base-content/40">·</span>
+								<span class="text-base-content/60">·</span>
 								{formatBytes(seasonSize)}
 							{/if}
 						</span>
@@ -305,17 +305,17 @@
 								{m.library_seasonAccordion_completeBadge()}
 							</span>
 						{:else if percentComplete > 0}
-							<span class="badge badge-xs badge-primary">{percentComplete}%</span>
+							<span class="badge badge-ghost badge-xs">{percentComplete}%</span>
 						{/if}
 						{#if wantsSubtitles && subtitleCoverage}
-							<span class="text-base-content/40">·</span>
+							<span class="text-base-content/60">·</span>
 							<span
 								class="inline-flex items-center gap-1 whitespace-nowrap {subtitleCoverage.withSubs ===
 								subtitleCoverage.total
-									? 'text-success/70'
+									? 'text-success'
 									: subtitleCoverage.withSubs === 0
-										? 'text-warning/70'
-										: 'text-base-content/50'}"
+										? 'text-warning'
+										: 'text-base-content/60'}"
 							>
 								<Captions size={12} />
 								{subtitleCoverage.withSubs}/{subtitleCoverage.total}
@@ -332,13 +332,13 @@
 					<button
 						class="btn btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {seasonPartiallyMonitored
 							? seasonMonitorDisabled
-								? 'text-warning/60'
+								? 'text-warning/70'
 								: 'text-warning'
 							: season.monitored
 								? seasonMonitorDisabled
-									? 'text-success/60'
+									? 'text-success/70'
 									: 'text-success'
-								: 'text-base-content/40'}"
+								: 'text-base-content/60'}"
 						onclick={handleSeasonMonitorToggle}
 						disabled={seasonMonitorDisabled}
 						title={seasonMonitorTooltip}

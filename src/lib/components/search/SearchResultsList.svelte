@@ -69,7 +69,7 @@
 				{/if}
 				<Package size={48} class="text-base-content/30" />
 				<p class="mt-4 text-base-content/60">{m.search_noMultiSeasonPacks()}</p>
-				<p class="mt-2 text-sm text-base-content/40">{m.search_tryIndividualSeason()}</p>
+				<p class="mt-2 text-sm text-base-content/60">{m.search_tryIndividualSeason()}</p>
 			{:else}
 				<Search size={48} class="text-base-content/30" />
 				<p class="mt-4 text-base-content/60">{m.common_noResults()}</p>

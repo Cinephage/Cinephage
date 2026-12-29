@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { ScoringProfile } from '#lib/types/profile.js';
 	import ProfileTable from './ProfileTable.svelte';
 	import { Plus } from '@lucide/svelte';
@@ -7,13 +8,23 @@
 	interface Props {
 		profiles: ScoringProfile[];
 		mediaKind?: 'video' | 'music';
+		/** Heading or explanation, shown beside the add button */
+		intro?: Snippet;
 		onAdd?: () => void;
 		onEdit?: (profile: ScoringProfile) => void;
 		onDelete?: (profile: ScoringProfile) => void;
 		onSetDefault?: (profile: ScoringProfile) => void;
 	}
 
-	let { profiles, mediaKind = 'video', onAdd, onEdit, onDelete, onSetDefault }: Props = $props();
+	let {
+		profiles,
+		mediaKind = 'video',
+		intro,
+		onAdd,
+		onEdit,
+		onDelete,
+		onSetDefault
+	}: Props = $props();
 
 	// Sort profiles: built-in first (sorted by name), then custom (sorted by name)
 	const sortedProfiles = $derived(() => {
@@ -28,9 +39,10 @@
 </script>
 
 <div class="space-y-4">
-	<div class="flex items-center justify-end">
+	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+		<div class="min-w-0">{@render intro?.()}</div>
 		{#if onAdd}
-			<button class="btn w-full gap-2 btn-primary btn-sm sm:w-auto" onclick={onAdd}>
+			<button class="btn w-full gap-2 btn-primary btn-sm sm:w-auto sm:shrink-0" onclick={onAdd}>
 				<Plus class="h-4 w-4" />
 				{m.profiles_addProfile()}
 			</button>

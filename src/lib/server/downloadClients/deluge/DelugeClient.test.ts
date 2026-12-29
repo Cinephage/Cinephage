@@ -215,6 +215,39 @@ describe('DelugeClient', () => {
 			expect(download?.ratioLimit).toBe(2.0);
 		});
 
+		it.each([
+			[2.0, false],
+			[1.0, true]
+		])(
+			'treats a finished torrent in the queue as seeding (stop ratio %s, removable: %s)',
+			async (stop_ratio, removable) => {
+				vi.stubGlobal(
+					'fetch',
+					mockDelugeResponse({ ...baseTorrent, state: 'Queued', stop_at_ratio: true, stop_ratio })
+				);
+
+				const client = createClient();
+				const download = await client.getDownload('deadbeef');
+
+				expect(download?.status).toBe('seeding');
+				expect(download?.canMoveFiles).toBe(false);
+				expect(download?.canBeRemoved).toBe(removable);
+			}
+		);
+
+		it('keeps an unfinished torrent in the queue as queued', async () => {
+			vi.stubGlobal(
+				'fetch',
+				mockDelugeResponse({ ...baseTorrent, state: 'Queued', progress: 50, total_done: 500 })
+			);
+
+			const client = createClient();
+			const download = await client.getDownload('deadbeef');
+
+			expect(download?.status).toBe('queued');
+			expect(download?.canMoveFiles).toBe(false);
+		});
+
 		it('returns false when seeding and stop_at_ratio is disabled', async () => {
 			vi.stubGlobal(
 				'fetch',

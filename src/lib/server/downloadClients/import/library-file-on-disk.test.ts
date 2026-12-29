@@ -136,7 +136,8 @@ describe('libraryFileIsThere', () => {
 	});
 
 	it('is true when the check cannot tell', async () => {
-		// A name no disk takes: the answer is an error other than "not there".
-		expect(await libraryFileIsThere(join(dir, `${'x'.repeat(5000)}.mkv`))).toBe(true);
+		// A name that cannot be looked up: the answer is an error other than "not
+		// there". Windows calls a name that is only too long "not there".
+		expect(await libraryFileIsThere(join(dir, 'Episode\0.mkv'))).toBe(true);
 	});
 });
