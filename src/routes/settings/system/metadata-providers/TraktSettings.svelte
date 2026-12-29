@@ -57,7 +57,7 @@
 				{m.settings_integrations_notConfigured()}
 			</div>
 		{/if}
-		<button onclick={openModal} class="btn gap-1 btn-primary btn-sm">
+		<button onclick={openModal} class="btn gap-1 btn-sm">
 			{clientId ? m.action_update() : m.action_configure()}
 			<ChevronRight class="h-4 w-4" />
 		</button>

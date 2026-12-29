@@ -114,8 +114,6 @@
 					<span class="loading loading-xs loading-spinner"></span>
 					{m.task_row_running()}
 				</span>
-			{:else if lastRunStatus === 'completed'}
-				<span class="badge badge-sm badge-success">OK</span>
 			{:else if lastRunStatus === 'failed'}
 				<span class="badge badge-sm badge-error">{m.task_row_failed()}</span>
 			{/if}
@@ -164,7 +162,7 @@
 					{liveTimeUntil}
 				</span>
 			{:else}
-				<span class="text-base-content/40">-</span>
+				<span class="text-base-content/60">-</span>
 			{/if}
 		</td>
 	{:else}
@@ -192,7 +190,7 @@
 		<label class="swap swap-rotate">
 			<input
 				type="checkbox"
-				class="toggle toggle-sm"
+				class="toggle toggle-primary toggle-sm"
 				checked={task.enabled}
 				onchange={toggleEnabled}
 				disabled={task.isRunning}
@@ -230,7 +228,7 @@
 				</button>
 			{:else}
 				<button
-					class="btn btn-square btn-ghost btn-xs"
+					class="btn btn-square btn-ghost btn-sm"
 					onclick={runTask}
 					disabled={!task.enabled}
 					title={m.task_table_runNow()}
@@ -252,7 +250,7 @@
 			{/if}
 
 			<button
-				class="btn btn-square btn-ghost btn-xs"
+				class="btn btn-square btn-ghost btn-sm"
 				onclick={onShowHistory}
 				title={m.task_table_viewHistory()}
 			>

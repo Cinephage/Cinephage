@@ -1,6 +1,7 @@
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { yearOfDate } from '#lib/server/library/naming/season-year.js';
+import { movieVersionFileName } from '#lib/server/library/naming/version-file-name.js';
 import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/localization.js';
 import {
 	releaseToNamingInfo,
@@ -13,6 +14,12 @@ interface NamingBoundary {
 	generateSeasonFolderName(seasonNumber: number, series?: Partial<MediaNamingInfo>): string;
 }
 
+export interface MovieVersions {
+	/** Resolution of the incoming file. */
+	resolution: string | undefined;
+	existingFiles: { relativePath: string; quality?: { resolution?: string } | null }[];
+}
+
 interface MoviePlanInput {
 	rootPath: string;
 	mediaPath: string;
@@ -23,6 +30,8 @@ interface MoviePlanInput {
 		tmdbId: number;
 		imdbId?: string | null;
 		collectionName?: string | null;
+		/** Set for a movie that keeps several resolutions. */
+		versions?: MovieVersions;
 	};
 	sourcePath: string;
 	releaseTitle: string;
@@ -69,7 +78,7 @@ export class LibraryDestinationPlanner {
 	async planMovie(input: MoviePlanInput): Promise<LibraryDestinationPlan> {
 		const parsed = this.parser.parse(input.releaseTitle);
 		const localizedTitles = await resolveLocalizedTitlesForFormats('movie', input.media.tmdbId);
-		const fileName = this.safeSegment(
+		const generated = this.safeSegment(
 			this.naming.generateMovieFileName({
 				title: input.media.title,
 				originalTitle: input.media.originalTitle ?? undefined,
@@ -81,6 +90,15 @@ export class LibraryDestinationPlanner {
 				...releaseToNamingInfo(parsed, input.sourcePath)
 			})
 		);
+		const versions = input.media.versions;
+		const fileName = versions
+			? movieVersionFileName(
+					generated,
+					versions.resolution,
+					versions.existingFiles,
+					join(input.rootPath, input.mediaPath)
+				)
+			: generated;
 
 		return {
 			fileName,

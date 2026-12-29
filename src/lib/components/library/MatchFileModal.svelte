@@ -256,7 +256,7 @@
 
 		<!-- Search Results -->
 		{#if search.results.length > 0}
-			<p class="mt-3 text-xs text-base-content/40">
+			<p class="mt-3 text-xs text-base-content/60">
 				{search.results.length === 1
 					? m.library_matchFile_resultCountSingular()
 					: m.library_matchFile_resultCount({ count: search.results.length })}
@@ -271,7 +271,7 @@
 				/>
 			</div>
 		{:else if searchQuery && !search.searching}
-			<div class="mt-4 py-8 text-center text-base-content/50">
+			<div class="mt-4 py-8 text-center text-base-content/60">
 				<p>{m.common_noResults()}</p>
 			</div>
 		{/if}

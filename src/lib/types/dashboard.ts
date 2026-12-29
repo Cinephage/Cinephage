@@ -6,6 +6,9 @@ export interface RecentlyAddedMovie {
 	title: string;
 	year: number | null;
 	posterPath: string | null;
+	backdropPath: string | null;
+	runtime: number | null;
+	genres: string[] | null;
 	hasFile: boolean | null;
 	monitored: boolean | null;
 	added: string | null;
@@ -19,6 +22,8 @@ export interface RecentlyAddedSeries {
 	title: string;
 	year: number | null;
 	posterPath: string | null;
+	backdropPath: string | null;
+	genres: string[] | null;
 	episodeFileCount: number;
 	episodeCount: number;
 	airedMissingCount: number;
@@ -119,6 +124,11 @@ export interface DashboardStats {
 	downloadAvgProgress: number;
 	movingDownloads: number;
 	completedDownloadsLast24h: number;
+	/** The most recent failures still in the queue; `items` stops at 50. */
+	failedDownloads: {
+		count: number;
+		items: { id: string; title: string }[];
+	};
 	unmatchedFiles: number;
 	missingRootFolders: number;
 	storage: {

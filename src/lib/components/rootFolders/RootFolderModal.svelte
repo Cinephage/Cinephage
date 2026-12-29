@@ -265,14 +265,14 @@
 					bind:checked={isDefault}
 					disabled={isCurrentDefault}
 				/>
-				<span class="text-sm {isCurrentDefault ? 'text-base-content/50' : ''}">
+				<span class="text-sm {isCurrentDefault ? 'text-base-content/60' : ''}">
 					{m.rootFolders_setAsDefault({
 						mediaType: defaultScopeLabel
 					})}
 				</span>
 			</label>
 			{#if isCurrentDefault}
-				<p class="-mt-1 pb-2 pl-9 text-xs text-base-content/50">
+				<p class="-mt-1 pb-2 pl-9 text-xs text-base-content/60">
 					{m.rootFolders_unsetDefaultHint()}
 				</p>
 			{/if}
@@ -322,11 +322,11 @@
 					onclick={(e) => e.stopPropagation()}
 					aria-label={m.rootFolders_monitorNewInfo()}
 				>
-					<Info class="h-3.5 w-3.5 shrink-0 text-base-content/50" aria-hidden="true" />
+					<Info class="h-3.5 w-3.5 shrink-0 text-base-content/60" aria-hidden="true" />
 				</button>
 			</label>
 
-			<div class="divider my-1 text-xs text-base-content/40">{m.rootFolders_scanFilters()}</div>
+			<div class="divider my-1 text-xs text-base-content/60">{m.rootFolders_scanFilters()}</div>
 
 			<TagInput
 				bind:values={skipFolderPatterns}

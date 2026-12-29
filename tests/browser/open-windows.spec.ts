@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { pageStarted } from './support.js';
 
 /** Whether the page still gets an answer to a small request. */
 function answers(page: Page): Promise<boolean> {
@@ -15,11 +16,9 @@ test('several open windows leave room for clicks', async ({ context }) => {
 	const windows: Page[] = [];
 	for (const path of ['/', '/activity', '/requests', '/settings/monitoring/tasks']) {
 		const page = await context.newPage();
-		const live = page.waitForRequest(
-			(request) => request.headers().accept?.includes('text/event-stream') ?? false
-		);
+		const started = pageStarted(page);
 		await page.goto(path);
-		await live;
+		await started;
 		windows.push(page);
 		// Time for the page to open all the live streams it wants.
 		await page.waitForTimeout(500);

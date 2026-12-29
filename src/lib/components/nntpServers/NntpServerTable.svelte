@@ -220,7 +220,7 @@
 							{reorderMode ? m.nntp_reorderModeActive() : m.nntp_priorityReordering()}
 						</div>
 						<button
-							class="btn gap-1 btn-xs {reorderMode ? 'btn-primary' : 'btn-ghost'}"
+							class="btn gap-1 btn-xs {reorderMode ? 'btn-selected' : 'btn-ghost'}"
 							onclick={toggleReorderMode}
 							disabled={!canReorder}
 							title={reorderDisabledReason}
@@ -261,7 +261,7 @@
 					<div class="flex min-w-0 items-start gap-2.5">
 						{#if reorderMode}
 							<div class="mt-0.5 flex h-5 w-5 items-center justify-center">
-								<GripVertical class="h-4 w-4 text-base-content/50" />
+								<GripVertical class="h-4 w-4 text-base-content/60" />
 							</div>
 						{:else}
 							<input
@@ -387,7 +387,7 @@
 		{#if onReorder}
 			<div class="flex items-center justify-end border-b border-base-300 px-4 py-2">
 				<button
-					class="btn btn-sm {reorderMode ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {reorderMode ? 'btn-selected' : 'btn-ghost'}"
 					onclick={toggleReorderMode}
 					disabled={!canReorder}
 					title={reorderDisabledReason}
@@ -410,7 +410,7 @@
 				<tr>
 					<th class="w-10">
 						{#if reorderMode}
-							<GripVertical class="mx-auto h-4 w-4 text-base-content/50" />
+							<GripVertical class="mx-auto h-4 w-4 text-base-content/60" />
 						{:else}
 							<input
 								type="checkbox"
@@ -487,7 +487,7 @@
 					>
 						<td class="w-10">
 							{#if reorderMode}
-								<GripVertical class="mx-auto h-4 w-4 text-base-content/50" />
+								<GripVertical class="mx-auto h-4 w-4 text-base-content/60" />
 							{:else}
 								<input
 									type="checkbox"

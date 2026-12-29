@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -46,7 +47,9 @@
 		</div>
 	</div>
 {:else}
-	<div class="flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
+	<TitleScene backdropPath={data.movie.backdrop_path} posterPath={data.movie.poster_path} />
+
+	<div class="relative flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
 		<!-- Hero Section -->
 		<div class="flex flex-col gap-3">
 			<div class="flex items-center justify-between">

@@ -2867,6 +2867,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		size?: number;
 		releaseGroup?: string;
 		isAutomatic?: boolean;
+		/** The client has the download: a refusal would leave it there without a row. */
+		isAtClient?: boolean;
 		isUpgrade?: boolean;
 		grabReason?: GrabReason;
 	}): Promise<QueueItem> {
@@ -2874,7 +2876,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 		// Automatic grabs are suppressed for a short window when the same remote item
 		// was recently removed locally while the client was unavailable.
-		if (params.isAutomatic) {
+		if (params.isAutomatic && !params.isAtClient) {
 			const suppressed = await isQueueItemSuppressed({
 				downloadClientId: params.downloadClientId,
 				protocol: params.protocol,
@@ -3553,7 +3555,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	 * Read the blocklist duration (in hours) applied to auto-removed stalled releases.
 	 * A value of 0 means the release is banned permanently (no expiry).
 	 */
-	private async getStalledBlocklistHours(): Promise<number> {
+	async getStalledBlocklistHours(): Promise<number> {
 		try {
 			const [row] = await db
 				.select({ value: monitoringSettings.value })

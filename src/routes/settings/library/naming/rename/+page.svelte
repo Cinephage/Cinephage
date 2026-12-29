@@ -382,8 +382,8 @@
 						<FileEdit class="h-5 w-5 text-primary" />
 					</div>
 					<div>
-						<h1 class="text-2xl font-bold sm:text-3xl">{m.settings_naming_rename_heading()}</h1>
-						<p class="text-base text-base-content/70">
+						<h1 class="text-2xl font-bold">{m.settings_naming_rename_heading()}</h1>
+						<p class="mt-1 text-sm text-base-content/70">
 							{m.settings_naming_rename_subtitle()}
 						</p>
 					</div>
@@ -531,7 +531,7 @@
 				<button
 					class={[
 						'btn gap-1 btn-sm',
-						{ 'btn-primary': mediaTypeFilter === 'all', 'btn-ghost': mediaTypeFilter !== 'all' }
+						{ 'btn-selected': mediaTypeFilter === 'all', 'btn-ghost': mediaTypeFilter !== 'all' }
 					]}
 					onclick={() => (mediaTypeFilter = 'all')}
 				>
@@ -541,7 +541,10 @@
 				<button
 					class={[
 						'btn gap-1 btn-sm',
-						{ 'btn-primary': mediaTypeFilter === 'movie', 'btn-ghost': mediaTypeFilter !== 'movie' }
+						{
+							'btn-selected': mediaTypeFilter === 'movie',
+							'btn-ghost': mediaTypeFilter !== 'movie'
+						}
 					]}
 					onclick={() => (mediaTypeFilter = 'movie')}
 				>
@@ -551,7 +554,7 @@
 				<button
 					class={[
 						'btn gap-1 btn-sm',
-						{ 'btn-primary': mediaTypeFilter === 'tv', 'btn-ghost': mediaTypeFilter !== 'tv' }
+						{ 'btn-selected': mediaTypeFilter === 'tv', 'btn-ghost': mediaTypeFilter !== 'tv' }
 					]}
 					onclick={() => (mediaTypeFilter = 'tv')}
 				>
@@ -718,7 +721,7 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<X class="h-4 w-4 shrink-0 text-error" />
-										<span class="shrink-0 text-base-content/50">
+										<span class="shrink-0 text-base-content/60">
 											{m.settings_naming_rename_current()}:
 										</span>
 									</div>
@@ -732,7 +735,7 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<Check class="h-4 w-4 shrink-0 text-success" />
-										<span class="shrink-0 text-base-content/50">
+										<span class="shrink-0 text-base-content/60">
 											{m.settings_naming_rename_new()}:
 										</span>
 									</div>
@@ -778,7 +781,7 @@
 										<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
 										<div class="space-y-1">
 											<div>
-												<span class="text-base-content/50">
+												<span class="text-base-content/60">
 													{m.settings_naming_rename_wouldRenameTo()}:
 												</span>
 												<code class="mt-0.5 block font-mono text-xs break-all">

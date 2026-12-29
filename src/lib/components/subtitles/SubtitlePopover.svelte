@@ -106,13 +106,13 @@
 		</label>
 	{/if}
 	{#if !hasFile}
-		<div class="py-2 text-center text-sm text-base-content/50">
+		<div class="py-2 text-center text-sm text-base-content/60">
 			{m.settings_subtitles_noMediaFile()}
 		</div>
 	{:else if subtitles.length === 0}
 		<!-- No subtitles at all -->
 		<div class="space-y-3">
-			<div class="py-2 text-center text-sm text-base-content/50">
+			<div class="py-2 text-center text-sm text-base-content/60">
 				<CaptionsOff size={20} class="mx-auto mb-1 text-base-content/30" />
 				{m.settings_subtitles_noSubtitles()}
 			</div>
@@ -135,7 +135,7 @@
 		<div class="space-y-2">
 			<!-- External subtitles (downloaded) -->
 			{#if externalSubtitles.length > 0}
-				<div class="text-xs font-semibold text-base-content/50">{m.common_downloaded()}</div>
+				<div class="text-xs font-semibold text-base-content/60">{m.common_downloaded()}</div>
 				{#each externalSubtitles as sub (sub.id)}
 					<div class="flex items-center justify-between gap-2 rounded-md bg-base-100 px-2 py-1.5">
 						<div class="flex min-w-0 flex-col gap-1">
@@ -155,7 +155,7 @@
 									/>
 								{/if}
 							</div>
-							<div class="flex items-center gap-1 text-xs text-base-content/50">
+							<div class="flex items-center gap-1 text-xs text-base-content/60">
 								<Clock3 size={10} />
 								<span>{formatOffset(sub.syncOffset)}</span>
 							</div>
@@ -191,7 +191,7 @@
 									</button>
 								{:else}
 									<button
-										class="btn btn-ghost text-error/60 btn-xs hover:text-error"
+										class="btn btn-ghost text-error btn-xs"
 										onclick={() => handleDelete(sub.id)}
 										title={m.settings_subtitles_deleteSubtitle()}
 									>
@@ -206,7 +206,7 @@
 
 			<!-- Embedded subtitles -->
 			{#if embeddedSubtitles.length > 0}
-				<div class="text-xs font-semibold text-base-content/50">
+				<div class="text-xs font-semibold text-base-content/60">
 					{m.settings_subtitles_embeddedSubtitles()}
 				</div>
 				{#each embeddedSubtitles as sub (sub.id)}
@@ -218,7 +218,7 @@
 							format={sub.format}
 							size="xs"
 						/>
-						<span class="text-xs text-base-content/40">{m.settings_subtitles_embeddedBadge()}</span>
+						<span class="text-xs text-base-content/60">{m.settings_subtitles_embeddedBadge()}</span>
 					</div>
 				{/each}
 			{/if}

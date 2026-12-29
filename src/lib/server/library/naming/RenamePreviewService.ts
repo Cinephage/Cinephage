@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 
 import { NamingService, type MediaNamingInfo } from './NamingService';
 import { namingSettingsService } from './NamingSettingsService';
+import { keepVersionSuffix } from './version-file-name.js';
 import { seasonYearFromEpisodes, yearOfDate } from './season-year.js';
 import { libraryOperationLock } from '../library-operation-lock.js';
 import { diskScanService } from '../disk-scan.js';
@@ -2302,7 +2303,11 @@ export class RenamePreviewService {
 
 			// Generate new filename and folder name
 			const newFolderName = this.namingService.generateMovieFolderName(namingInfo);
-			const newFileName = this.namingService.generateMovieFileName(namingInfo);
+			const newFileName = keepVersionSuffix(
+				file.relativePath,
+				this.namingService.generateMovieFileName(namingInfo),
+				file.quality?.resolution
+			);
 
 			// Full paths - join root folder path with movie folder and file path
 			const currentFolderPath = join(rootFolderPath, movie.path);

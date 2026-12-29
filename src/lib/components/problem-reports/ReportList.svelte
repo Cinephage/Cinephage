@@ -91,7 +91,7 @@
 
 	{#if loading}
 		<div class="flex items-center justify-center py-12">
-			<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+			<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 		</div>
 	{:else if reports.length === 0}
 		<div class="py-12 text-center text-base-content/60">
@@ -154,7 +154,7 @@
 								{m.problems_answer({ text: report.answer })}
 							</p>
 						{/if}
-						<p class="mt-1 text-xs text-base-content/50">
+						<p class="mt-1 text-xs text-base-content/60">
 							{#if isAdmin && report.reportedByName}
 								{m.problems_by({ name: report.reportedByName })} ·
 							{/if}

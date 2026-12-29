@@ -232,7 +232,7 @@
 			bind:value={query}
 			id={inputId}
 			type="text"
-			class="w-full bg-transparent text-base outline-none placeholder:text-base-content/50"
+			class="w-full bg-transparent text-base outline-none placeholder:text-base-content/60"
 			placeholder={m.search_globalPlaceholder()}
 			aria-label={m.search_globalPlaceholder()}
 			role="combobox"
@@ -263,7 +263,7 @@
 				{#each groups as group (group.id)}
 					<li role="presentation">
 						<div
-							class="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-base-content/50 uppercase"
+							class="px-3 pt-2 pb-1 text-xs font-semibold text-base-content/60"
 							role="presentation"
 						>
 							{group.label}
@@ -322,7 +322,7 @@
 	</div>
 
 	<div
-		class="-mx-6 -mb-6 hidden items-center justify-between border-t border-base-300 px-4 py-2 text-xs text-base-content/50 sm:flex"
+		class="-mx-6 -mb-6 hidden items-center justify-between border-t border-base-300 px-4 py-2 text-xs text-base-content/60 sm:flex"
 	>
 		<span>{m.search_globalHint()}</span>
 		<kbd class="kbd kbd-xs">{shortcutLabel}</kbd>

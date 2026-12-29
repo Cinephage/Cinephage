@@ -4,12 +4,25 @@ import { requireAdmin, requireAuth } from '#lib/server/auth/authorization.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
+import {
+	setSkipsSongsAlreadyInLibrary,
+	skipsSongsAlreadyInLibrary
+} from '#lib/server/music/song-in-library.js';
 
-const patchSchema = z.object({
-	defaultProfileId: z.string().min(1)
-});
+const patchSchema = z
+	.object({
+		defaultProfileId: z.string().min(1).optional(),
+		skipSongsAlreadyInLibrary: z.boolean().optional()
+	})
+	.refine(
+		(body) => body.defaultProfileId !== undefined || body.skipSongsAlreadyInLibrary !== undefined,
+		{ message: 'defaultProfileId or skipSongsAlreadyInLibrary is required' }
+	);
 
-/** GET /api/music/settings - which music profile unassigned items inherit. */
+/**
+ * GET /api/music/settings - which music profile unassigned items inherit, and
+ * whether automatic downloads leave out songs the library already has.
+ */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
@@ -23,16 +36,20 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({
 		success: true,
 		defaultProfileId: musicProfileService.getDefaultId(),
-		effectiveProfile: { id: effective.id, name: effective.name }
+		effectiveProfile: { id: effective.id, name: effective.name },
+		skipSongsAlreadyInLibrary: skipsSongsAlreadyInLibrary()
 	});
 };
 
-/** PATCH /api/music/settings - set the default music profile. */
+/**
+ * PATCH /api/music/settings - set the default music profile, and/or whether the
+ * import of an automatic download leaves out songs the library already has.
+ */
 export const PATCH: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 
-	let input: { defaultProfileId: string };
+	let input: z.infer<typeof patchSchema>;
 	try {
 		input = await parseBody(event.request, patchSchema);
 	} catch (err) {
@@ -41,8 +58,13 @@ export const PATCH: RequestHandler = async (event) => {
 			{ status: 400 }
 		);
 	}
-	const updated = musicProfileService.setDefault(input.defaultProfileId);
-	if (!updated) return Response.json({ error: 'Profile not found' }, { status: 404 });
+	const { defaultProfileId, skipSongsAlreadyInLibrary } = input;
+	if (defaultProfileId !== undefined && !musicProfileService.setDefault(defaultProfileId)) {
+		return Response.json({ error: 'Profile not found' }, { status: 404 });
+	}
+	if (skipSongsAlreadyInLibrary !== undefined) {
+		setSkipsSongsAlreadyInLibrary(skipSongsAlreadyInLibrary);
+	}
 
-	return Response.json({ success: true, defaultProfileId: input.defaultProfileId });
+	return Response.json({ success: true, defaultProfileId, skipSongsAlreadyInLibrary });
 };

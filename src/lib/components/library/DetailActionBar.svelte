@@ -21,7 +21,7 @@
 		success: 'text-success',
 		error: 'text-error',
 		primary: 'text-primary',
-		default: 'text-base-content/55'
+		default: 'text-base-content/60'
 	};
 
 	function buttonTone(action: DetailAction): string {

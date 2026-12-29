@@ -39,6 +39,11 @@ export interface NzbgetHistory {
 	HistoryTime?: number;
 }
 
+export interface NzbgetConfigItem {
+	Name: string;
+	Value: string;
+}
+
 export interface JsonRpcResponse<T> {
 	version: string;
 	result: T;

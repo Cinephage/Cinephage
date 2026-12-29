@@ -190,7 +190,10 @@
 	</ul>
 </SettingsSection>
 
-<SettingsSection title={preview.app === 'radarr' ? m.common_movies() : m.common_tvShows()}>
+<SettingsSection
+	variant="flat"
+	title={preview.app === 'radarr' ? m.common_movies() : m.common_tvShows()}
+>
 	<FormCheckbox
 		bind:checked={titles}
 		disabled={preview.titles.total === 0}

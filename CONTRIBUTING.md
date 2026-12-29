@@ -107,6 +107,16 @@ npm run build
 npm run test:browser
 ```
 
+CI also runs them in Firefox and in WebKit, the engine of Safari. To do the same,
+one browser at a time:
+
+```bash
+npx playwright install firefox webkit  # Once
+npx playwright test --project=firefox  # Or webkit
+```
+
+The WebKit build for Windows plays no media, so the video test is skipped there.
+
 ### Type Checking
 
 ```bash

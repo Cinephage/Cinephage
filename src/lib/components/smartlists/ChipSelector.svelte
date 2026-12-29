@@ -17,7 +17,7 @@
 
 <div class="form-control">
 	<div class="label py-1">
-		<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+		<span class="label-text text-xs font-medium text-base-content/60">
 			{labelText}
 		</span>
 		{#if selectedCount > 0}

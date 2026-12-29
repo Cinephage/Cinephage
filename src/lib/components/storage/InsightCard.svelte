@@ -38,7 +38,7 @@
 	onkeydown={(e) => {
 		if (e.key === 'Enter') onOpen();
 	}}
-	class={`w-full rounded-lg border p-4 text-left ${severityBadgeClass(insight.severity)} cursor-pointer transition-colors hover:bg-base-300/30`}
+	class="w-full cursor-pointer rounded-lg bg-base-200 p-4 text-left transition-colors hover:bg-base-300/60"
 >
 	<div class="flex items-start justify-between gap-3">
 		<div class="min-w-0 flex-1">
@@ -47,7 +47,7 @@
 					{insightTypeLabel(insight.insightType)}
 				</span>
 				{#if insight.reclaimableBytes}
-					<span class="text-xs text-base-content/50">
+					<span class="text-xs text-base-content/60">
 						{m.storage_insight_reclaimable({ size: formatBytes(insight.reclaimableBytes) })}
 					</span>
 				{/if}

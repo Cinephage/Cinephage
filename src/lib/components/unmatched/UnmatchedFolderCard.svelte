@@ -122,11 +122,11 @@
 	const hiddenCount = $derived(aggregatedCandidates.length - 3);
 </script>
 
-<div class="rounded-lg bg-base-200 p-3 transition-colors hover:bg-base-300">
+<div class="rounded-box bg-base-200 px-4 py-3">
 	<!-- Top row: icon + content + desktop actions -->
 	<div class="flex items-start gap-3">
 		<!-- Folder icon -->
-		<div class="mt-0.5 shrink-0 rounded-lg bg-base-300 p-2">
+		<div class="mt-0.5 shrink-0">
 			{#if folder.mediaType === 'movie'}
 				<Clapperboard class="h-5 w-5 text-primary" />
 			{:else if folder.mediaType === 'music'}
@@ -143,21 +143,21 @@
 					{folder.folderName}
 				</h3>
 			</div>
-			<p class="mt-0.5 truncate text-xs text-base-content/40" title={folder.folderPath}>
+			<p class="mt-0.5 truncate text-xs text-base-content/60" title={folder.folderPath}>
 				{folder.folderPath}
 			</p>
 
 			<!-- Metadata pills -->
 			<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-				<span class="flex items-center gap-1 text-base-content/50">
+				<span class="flex items-center gap-1 text-base-content/60">
 					<HardDrive class="h-3 w-3" />
 					{formatSize(totalSize)}
 				</span>
-				<span class="badge badge-outline badge-sm">
+				<span class="badge badge-ghost badge-sm">
 					{folder.fileCount}
 					{folder.fileCount === 1 ? m.common_file() : m.common_files()}
 				</span>
-				<span class="badge badge-outline badge-sm">
+				<span class="badge badge-ghost badge-sm">
 					{folder.mediaType === 'movie'
 						? m.unmatched_folder_movie()
 						: folder.mediaType === 'music'
@@ -165,7 +165,7 @@
 							: m.unmatched_folder_tv()}
 				</span>
 				{#if folder.seasonFolders && folder.seasonFolders.length > 0}
-					<span class="badge badge-sm badge-secondary">
+					<span class="badge badge-ghost badge-sm">
 						{folder.seasonFolders.length}
 						{folder.seasonFolders.length === 1 ? m.common_season() : m.common_seasons()}
 					</span>
@@ -185,7 +185,7 @@
 			{/if}
 
 			{#if folder.commonParsedTitle && folder.commonParsedTitle.toLowerCase() !== folder.folderName.toLowerCase()}
-				<p class="mt-1 text-xs text-base-content/40">
+				<p class="mt-1 text-xs text-base-content/60">
 					{m.unmatched_folder_parsed({ title: folder.commonParsedTitle })}
 				</p>
 			{/if}
@@ -238,7 +238,7 @@
 											? useCaution
 												? 'bg-warning text-warning-content'
 												: 'bg-primary text-primary-content'
-											: 'bg-base-content/15 text-base-content/40'}"
+											: 'bg-base-content/15 text-base-content/60'}"
 									>
 										{i + 1}
 									</span>
@@ -246,19 +246,19 @@
 								<span
 									class="min-w-0 flex-1 leading-snug {isTop
 										? 'font-medium text-base-content/80'
-										: 'text-base-content/50'}"
+										: 'text-base-content/60'}"
 								>
 									{candidate.title}{#if candidateYear}<span
-											class="font-normal text-base-content/50"
+											class="font-normal text-base-content/60"
 										>
 											({candidateYear})
 										</span>{/if}
-									<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
+									<span class="ml-1 text-base-content/60">· {candidateSubtitle}</span>
 								</span>
 								<span
 									class="shrink-0 tabular-nums {isTop
 										? 'text-base-content/80'
-										: 'text-base-content/50'}"
+										: 'text-base-content/60'}"
 								>
 									{Math.round(candidate.confidence * 100)}%
 								</span>
@@ -287,7 +287,7 @@
 										? useCaution
 											? 'bg-warning text-warning-content'
 											: 'bg-primary text-primary-content'
-										: 'bg-base-content/15 text-base-content/40'}"
+										: 'bg-base-content/15 text-base-content/60'}"
 								>
 									{i + 1}
 								</span>
@@ -295,12 +295,12 @@
 							<span
 								class="truncate {isTop
 									? 'font-medium text-base-content/80'
-									: 'text-base-content/50'}"
+									: 'text-base-content/60'}"
 							>
-								{candidate.title}{#if candidateYear}<span class="font-normal text-base-content/50">
+								{candidate.title}{#if candidateYear}<span class="font-normal text-base-content/60">
 										({candidateYear})
 									</span>{/if}
-								<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
+								<span class="ml-1 text-base-content/60">· {candidateSubtitle}</span>
 							</span>
 							<progress
 								class="progress h-1 w-full {isTop
@@ -314,7 +314,7 @@
 							<span
 								class="text-right tabular-nums {isTop
 									? 'text-base-content/80'
-									: 'text-base-content/50'}"
+									: 'text-base-content/60'}"
 							>
 								{Math.round(candidate.confidence * 100)}%
 							</span>
@@ -322,7 +322,7 @@
 					{/each}
 					{#if hiddenCount > 0 || showAllCandidates}
 						<button
-							class="mt-0.5 w-full text-left text-xs text-base-content/40 transition-colors hover:text-base-content/60"
+							class="mt-0.5 w-full text-left text-xs text-base-content/60 transition-colors hover:text-base-content"
 							onclick={() => (showAllCandidates = !showAllCandidates)}
 						>
 							{showAllCandidates
@@ -335,7 +335,7 @@
 		</div>
 
 		<!-- Desktop actions (hidden on mobile) -->
-		<div class="hidden shrink-0 flex-col items-end gap-1.5 sm:flex">
+		<div class="hidden shrink-0 flex-wrap items-center justify-end gap-1.5 sm:flex">
 			{#if canForceMatch}
 				<div class="flex items-center gap-1.5">
 					<button
@@ -358,7 +358,7 @@
 						{/if}
 					</button>
 					<button
-						class="btn border border-base-content/20 btn-ghost btn-sm"
+						class="btn btn-sm"
 						onclick={onMatch}
 						aria-label={m.unmatched_file_searchManually()}
 					>
@@ -366,16 +366,13 @@
 					</button>
 				</div>
 			{:else}
-				<button
-					class="btn border border-base-content/20 bg-transparent btn-sm hover:bg-base-content/10"
-					onclick={onMatch}
-				>
+				<button class="btn btn-sm" onclick={onMatch}>
 					<Search class="h-3.5 w-3.5" />{m.unmatched_file_searchManually()}
 				</button>
 			{/if}
 			<div class="flex items-center gap-1.5">
 				<button
-					class="btn border border-base-content/15 btn-ghost btn-xs"
+					class="btn btn-ghost btn-sm"
 					onclick={onToggle}
 					aria-label={expanded ? m.unmatched_folder_collapse() : m.unmatched_folder_expand()}
 				>
@@ -384,10 +381,7 @@
 						/>{/if}
 					{expanded ? m.unmatched_folder_collapse() : m.unmatched_folder_expand()}
 				</button>
-				<button
-					class="btn border-error/40 btn-outline text-error btn-xs hover:border-error hover:bg-error hover:text-error-content"
-					onclick={onDelete}
-				>
+				<button class="btn btn-ghost text-error btn-sm" onclick={onDelete}>
 					<Trash2 class="h-3 w-3" />{m.unmatched_file_delete()}
 				</button>
 			</div>
@@ -417,24 +411,17 @@
 				{/if}
 			</button>
 		{:else}
-			<button
-				class="btn flex-1 border border-base-content/20 bg-transparent btn-sm hover:bg-base-content/10"
-				onclick={onMatch}
-			>
+			<button class="btn flex-1 btn-sm" onclick={onMatch}>
 				<Search class="h-3.5 w-3.5" />{m.unmatched_file_searchManually()}
 			</button>
 		{/if}
 		{#if canForceMatch}
-			<button
-				class="btn border border-base-content/20 btn-ghost btn-sm"
-				onclick={onMatch}
-				aria-label={m.unmatched_file_searchManually()}
-			>
+			<button class="btn btn-sm" onclick={onMatch} aria-label={m.unmatched_file_searchManually()}>
 				<Search class="h-3.5 w-3.5" />
 			</button>
 		{/if}
 		<button
-			class="btn border border-base-content/15 btn-ghost btn-sm"
+			class="btn btn-ghost btn-sm"
 			onclick={onToggle}
 			aria-label={expanded ? m.unmatched_folder_collapse() : m.unmatched_folder_expand()}
 		>
@@ -444,10 +431,7 @@
 				<ChevronDown class="h-4 w-4" />
 			{/if}
 		</button>
-		<button
-			class="btn border-error/40 btn-outline text-error btn-sm hover:border-error hover:bg-error hover:text-error-content"
-			onclick={onDelete}
-		>
+		<button class="btn btn-ghost text-error btn-sm" onclick={onDelete}>
 			<Trash2 class="h-3.5 w-3.5" />
 		</button>
 	</div>
@@ -455,7 +439,7 @@
 	<!-- Expanded file list -->
 	{#if expanded}
 		<div class="mt-3 border-t border-base-content/10 pt-3">
-			<p class="mb-2 text-xs font-medium text-base-content/50">
+			<p class="mb-2 text-xs font-medium text-base-content/60">
 				{m.unmatched_folder_filesInFolder()}
 			</p>
 			<div class="space-y-1">
@@ -473,7 +457,7 @@
 										).padStart(2, '0')}
 									</span>
 								{/if}
-								<span class="text-base-content/40">{formatSize(file.size)}</span>
+								<span class="text-base-content/60">{formatSize(file.size)}</span>
 							</div>
 						</div>
 						{#if file.reason}
