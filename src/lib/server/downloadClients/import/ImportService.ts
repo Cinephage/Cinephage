@@ -2408,9 +2408,15 @@ export class ImportService extends EventEmitter {
 		// a webhook - never let a slow/unreachable third-party endpoint delay
 		// the import response.
 		notifyMovieDownload(
-			{ title: movie.title, tmdbId: movie.tmdbId, folderPath: dirname(destPath) },
+			{
+				id: movie.id,
+				title: movie.title,
+				tmdbId: movie.tmdbId,
+				folderPath: dirname(destPath)
+			},
 			{
 				fileId,
+				sourcePath: mainFile.path,
 				relativePath,
 				path: destPath,
 				quality:
@@ -2418,7 +2424,8 @@ export class ImportService extends EventEmitter {
 					'Unknown',
 				size: transferResult.sizeBytes ?? 0
 			},
-			wasUpgrade
+			wasUpgrade,
+			queueItem.downloadId
 		).catch((err) => {
 			logger.warn(
 				{ movieId: movie.id, err: err instanceof Error ? err.message : String(err) },
@@ -4002,8 +4009,14 @@ export class ImportService extends EventEmitter {
 
 		// See the movie import path above for why this exists.
 		notifySeriesDownload(
-			{ title: seriesData.title, tvdbId: seriesData.tvdbId, path: seriesFolder },
+			{
+				id: seriesData.id,
+				title: seriesData.title,
+				tvdbId: seriesData.tvdbId,
+				path: seriesFolder
+			},
 			matchingEpisodes.map((ep) => ({
+				id: ep.id,
 				episodeNumber: ep.episodeNumber,
 				seasonNumber: ep.seasonNumber,
 				title: ep.title,
@@ -4012,6 +4025,7 @@ export class ImportService extends EventEmitter {
 			})),
 			{
 				fileId,
+				sourcePath: videoFile.path,
 				relativePath,
 				path: destPath,
 				quality:
@@ -4019,7 +4033,8 @@ export class ImportService extends EventEmitter {
 					'Unknown',
 				size: transferResult.sizeBytes ?? 0
 			},
-			filesToReplace.length > 0
+			filesToReplace.length > 0,
+			queueItem.downloadId
 		).catch((err) => {
 			logger.warn(
 				{ seriesId: seriesData.id, err: err instanceof Error ? err.message : String(err) },
