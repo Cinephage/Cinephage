@@ -221,11 +221,28 @@ jobs:
           BETTER_AUTH_SECRET: ci-build-placeholder-not-used-at-runtime
         run: npm run build
 
-      - name: Install browser
-        run: npx playwright install --with-deps --only-shell chromium
+      - name: Install browsers
+        id: browsers
+        run: npx playwright install --with-deps --only-shell chromium firefox webkit
 
-      - name: Run browser tests
+      # One after the other: a run changes the database it starts. A failure in one
+      # browser does not hide the result of the next.
+      - name: Run browser tests (Chromium)
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: .playwright/report/chromium
         run: npm run test:browser
+
+      - name: Run browser tests (Firefox)
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: .playwright/report/firefox
+        run: npx playwright test --project=firefox
+
+      - name: Run browser tests (WebKit)
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: .playwright/report/webkit
+        run: npx playwright test --project=webkit
 
       - name: Upload report
         if: failure()
