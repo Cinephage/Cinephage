@@ -162,7 +162,13 @@ export class MusicGrabService {
 						limit: Number.POSITIVE_INFINITY,
 						// A Soulseek guid is only produced by the Soulseek search, so a
 						// grab naming one has to ask that source for the file list again.
-						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-'))
+						soulseek: Boolean(options.releaseGuid?.startsWith('slskd-')),
+						// A release an indexer listed may only come back for the name without
+						// accents. A grab that names none keeps to the name as it is.
+						askPlain:
+							options.releaseGuid && !options.releaseGuid.startsWith('slskd-')
+								? { unlessListed: options.releaseGuid }
+								: undefined
 					})
 				).candidates,
 				options.releaseGuid
