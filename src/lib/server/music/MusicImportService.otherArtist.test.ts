@@ -763,10 +763,13 @@ describe('with the setting on', () => {
 		await expectImported();
 	});
 
-	it("imports a download that carries the artist's MusicBrainz id", async () => {
-		const mbid = '11111111-2222-3333-4444-555555555555';
+	it.each([
+		{ written: 'in lower case', tag: (mbid: string) => mbid },
+		{ written: 'in upper case', tag: (mbid: string) => mbid.toUpperCase() }
+	])("imports a download that carries the artist's MusicBrainz id $written", async ({ tag }) => {
+		const mbid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 		setArtist({ mbid });
-		await writeDownload({ tags: { ARTIST: OTHER_ACT, MUSICBRAINZ_ARTISTID: mbid } });
+		await writeDownload({ tags: { ARTIST: OTHER_ACT, MUSICBRAINZ_ARTISTID: tag(mbid) } });
 		queue();
 
 		await expectImported();

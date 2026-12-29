@@ -108,7 +108,8 @@ export async function otherArtistInTags(
 	if (!credited || !allSongsAreOthers(albumId, script, files)) return null;
 
 	const proof = await moreArtistTags(files);
-	if (!proof || (artist.mbid && proof.ids.includes(artist.mbid))) return null;
+	const mbid = artist.mbid?.toLowerCase();
+	if (!proof || (mbid && proof.ids.some((id) => id.toLowerCase() === mbid))) return null;
 	const own = [...credited, artist.sortName ?? ''];
 	const named = [
 		...files.flatMap((file) => [file.albumArtist ?? '', file.artist ?? '']),
