@@ -73,6 +73,12 @@ export interface BaseSearchCriteria {
 	 * Optional extra requests must not run into it.
 	 */
 	deadline?: number;
+	/**
+	 * Told how many entries the answer to each request held, also those no release
+	 * could be read from: what a server counts the offset of a further page in.
+	 * The further pages a search fetches by itself are not told.
+	 */
+	onEntries?: (count: number) => void;
 }
 
 // =============================================================================

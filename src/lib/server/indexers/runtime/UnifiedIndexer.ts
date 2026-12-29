@@ -528,7 +528,12 @@ export class UnifiedIndexer implements IIndexer {
 			this.log.debug({ url: request.url, method: request.method }, 'Executing search request');
 			try {
 				const requestStart = Date.now();
-				const results = await this.executeSearchRequest(request, criteria.signal);
+				const results = await this.executeSearchRequest(
+					request,
+					criteria.signal,
+					true,
+					criteria.onEntries
+				);
 				allResults.push(...results);
 				successfulRequests += 1;
 				allResults.push(
@@ -692,7 +697,8 @@ export class UnifiedIndexer implements IIndexer {
 			searchPath: unknown;
 		},
 		signal?: AbortSignal,
-		retry = true
+		retry = true,
+		onEntries?: (count: number) => void
 	): Promise<ReleaseResult[]> {
 		this.http.setCookies(this.cookies);
 
@@ -770,7 +776,7 @@ export class UnifiedIndexer implements IIndexer {
 				throw new Error(retryApiError);
 			}
 
-			return this.parseResponse(retryResponse.body, request.searchPath);
+			return this.parseResponse(retryResponse.body, request.searchPath, onEntries);
 		}
 
 		// Refresh cookie expiration after successful request to keep session alive
@@ -789,7 +795,7 @@ export class UnifiedIndexer implements IIndexer {
 			}
 		}
 
-		return this.parseResponse(response.body, request.searchPath);
+		return this.parseResponse(response.body, request.searchPath, onEntries);
 	}
 
 	/**
@@ -804,7 +810,11 @@ export class UnifiedIndexer implements IIndexer {
 	/**
 	 * Parse a response into release results
 	 */
-	private parseResponse(content: string, searchPath: unknown): ReleaseResult[] {
+	private parseResponse(
+		content: string,
+		searchPath: unknown,
+		onEntries?: (count: number) => void
+	): ReleaseResult[] {
 		this.log.debug(
 			{
 				indexer: this.name,
@@ -837,6 +847,7 @@ export class UnifiedIndexer implements IIndexer {
 		if (parseResult.errors && parseResult.errors.length > 0) {
 			this.log.warn({ errors: parseResult.errors }, 'Parse had errors');
 		}
+		onEntries?.(parseResult.entries);
 
 		return parseResult.releases;
 	}

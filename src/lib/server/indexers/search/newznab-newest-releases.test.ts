@@ -64,7 +64,8 @@ it('asks a Newznab server for its newest releases and reads the answer', async (
 				params.get('t') === 'caps'
 					? CAPS
 					: `<rss xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>
-${item(movie, 2040, attribute('imdb', '1234567'))}${item(episode, 5040, attribute('tvdbid', '123456'))}</channel></rss>`,
+${item(movie, 2040, attribute('imdb', '1234567'))}<item><guid>guid-without-a-title</guid></item>
+${item(episode, 5040, attribute('tvdbid', '123456'))}</channel></rss>`,
 			status: 200,
 			headers: new Headers({ 'content-type': 'text/xml' }),
 			url: ''
@@ -101,6 +102,8 @@ ${item(movie, 2040, attribute('imdb', '1234567'))}${item(episode, 5040, attribut
 	expect(cat.split(',')).toEqual(expect.arrayContaining(['2040', '5040']));
 	expect(cat).not.toContain('3000');
 	expect(page.error).toBeUndefined();
+	// The entry without a title cannot be read, and counts.
+	expect(page.entries).toBe(3);
 	expect(page.results).toMatchObject([
 		{ guid: `guid-of-${movie}`, title: movie, imdbId: 'tt1234567', categories: [2040] },
 		{ guid: `guid-of-${episode}`, title: episode, tvdbId: 123456, categories: [5040] }

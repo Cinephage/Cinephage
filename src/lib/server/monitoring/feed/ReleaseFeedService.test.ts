@@ -274,6 +274,19 @@ describe('reading the feed', () => {
 		expect(result.releasesNew).toBe(6);
 	});
 
+	it('stops where the list ends', async () => {
+		published = { a: numbered(3, 1) };
+		await sync();
+		mocks.fetch.mockClear();
+		// The releases of the first run are gone from the list.
+		published = { a: numbered(7, 4) };
+
+		const result = await sync();
+
+		expect(mocks.fetch.mock.calls.map(([options]) => options?.offset)).toEqual([undefined, 3, 4]);
+		expect(result.releasesNew).toBe(4);
+	});
+
 	it('gives up after some pages', async () => {
 		published = { a: numbered(3, 1) };
 		await sync();
@@ -360,7 +373,7 @@ describe('reading the feed', () => {
 		expect(mocks.fetch).toHaveBeenCalledTimes(3);
 	});
 
-	it('reads a release twice rather than skip one when an answer held one it could not read', async () => {
+	it('reads a release twice rather than skip one when it is not told of an entry it could not read', async () => {
 		published = { a: numbered(2, 1) };
 		await sync();
 		mocks.fetch.mockClear();
@@ -386,6 +399,106 @@ describe('reading the feed', () => {
 			8
 		]);
 		expect(remembered().a).toEqual(numbered(9, 1).map(({ guid }) => fingerprint(guid)));
+	});
+
+	describe('with entries in a listing that cannot be read', () => {
+		/**
+		 * What the indexer has, newest first; null stands for an entry that cannot be read.
+		 * `counted`: each answer tells how many entries it held.
+		 */
+		function listed(entries: (ReleaseResult | null)[], counted = true) {
+			mocks.fetch.mockImplementation(async ({ offset = 0 }: NewestReleasesOptions = {}) => {
+				const page = entries.slice(offset, offset + PAGE_SIZE);
+				return [
+					{
+						indexerId: 'a',
+						indexerName: 'a',
+						results: page.filter((entry) => entry !== null),
+						...(counted && { entries: page.length }),
+						searchTimeMs: 1
+					}
+				];
+			});
+		}
+		const offsets = () => mocks.fetch.mock.calls.map(([options]) => options?.offset);
+
+		beforeEach(async () => {
+			published = { a: numbered(2, 1) };
+			await sync();
+			mocks.fetch.mockClear();
+		});
+
+		it('reads on behind them', async () => {
+			const [first, second, third] = numbered(5, 3);
+			listed([first, null, second, null, null, third, ...numbered(2, 1)]);
+
+			expect(await sync()).toMatchObject({ releasesSeen: 5, releasesNew: 3, indexersFailed: 0 });
+			// Each page begins behind the entries of the one before it, read or not.
+			expect(offsets()).toEqual([undefined, 3, 6]);
+			expect(remembered().a).toContain(fingerprint(third.guid));
+		});
+
+		it('reads on past a page on which none can be read', async () => {
+			const [first, second, third] = numbered(5, 3);
+			listed([first, null, second, null, null, null, third, ...numbered(2, 1)]);
+
+			expect(await sync()).toMatchObject({ releasesNew: 3, indexersFailed: 0 });
+			expect(offsets()).toEqual([undefined, 3, 6]);
+			expect(remembered().a).toContain(fingerprint(third.guid));
+		});
+
+		it('reads on past a first page on which none can be read', async () => {
+			const [first] = numbered(3, 3);
+			listed([null, null, null, first, ...numbered(2, 1)]);
+
+			expect(await sync()).toMatchObject({ releasesNew: 1, indexersFailed: 0 });
+			expect(offsets()).toEqual([undefined, 3]);
+		});
+
+		it('gives up after some pages on which none can be read', async () => {
+			const [first, second] = numbered(4, 3);
+			const unreadable = Array<null>(PAGE_SIZE * MAX_PAGES_PER_INDEXER).fill(null);
+			listed([first, ...unreadable, second, ...numbered(2, 1)]);
+
+			expect(await sync()).toMatchObject({ releasesNew: 1, indexersFailed: 0 });
+			expect(offsets()).toEqual([undefined, 3, 6, 9, 12]);
+		});
+
+		describe('when it is not told how many entries an answer held', () => {
+			it('reads on after a page that only repeats a release', async () => {
+				const [first, second, third] = numbered(5, 3);
+				listed([first, null, second, null, null, third, ...numbered(2, 1)], false);
+
+				expect(await sync()).toMatchObject({ releasesNew: 3, indexersFailed: 0 });
+				// The second page holds the last release of the first one and nothing else.
+				expect(offsets()).toEqual([undefined, 2, 3, 4]);
+				expect(remembered().a).toContain(fingerprint(third.guid));
+			});
+
+			it('reads on after a page that begins like the one before it and holds more', async () => {
+				const [first, second, third] = numbered(5, 3);
+				listed([null, null, first, second, third, ...numbered(2, 1)], false);
+
+				expect(await sync()).toMatchObject({ releasesNew: 3, indexersFailed: 0 });
+				expect(offsets()).toEqual([undefined, 1, 3]);
+			});
+
+			it('gives up after some pages when they only repeat releases', async () => {
+				const [first, second] = numbered(4, 3);
+				// Every page differs from the one before it, and none brings a release after the first.
+				mocks.fetch.mockImplementation(async () => [
+					{
+						indexerId: 'a',
+						indexerName: 'a',
+						results: mocks.fetch.mock.calls.length % 2 === 1 ? [first, second] : [second],
+						searchTimeMs: 1
+					}
+				]);
+
+				expect(await sync()).toMatchObject({ releasesNew: 2, indexersFailed: 0 });
+				expect(mocks.fetch).toHaveBeenCalledTimes(MAX_PAGES_PER_INDEXER);
+			});
+		});
 	});
 
 	it('stops when an indexer ignores the offset', async () => {

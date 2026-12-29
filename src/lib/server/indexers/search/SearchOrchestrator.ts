@@ -877,9 +877,12 @@ export class SearchOrchestrator {
 		);
 
 		return Promise.all(
-			suitable.map((indexer) => {
+			suitable.map(async (indexer) => {
 				const limit = Math.min(NEWEST_RELEASES_PAGE_SIZE, indexer.capabilities.limitMax);
-				return this.searchIndexer(indexer, { ...criteria, limit }, timeout, false);
+				let entries: number | undefined;
+				const onEntries = (count: number) => (entries = (entries ?? 0) + count);
+				const page = { ...criteria, limit, onEntries };
+				return { ...(await this.searchIndexer(indexer, page, timeout, false)), entries };
 			})
 		);
 	}

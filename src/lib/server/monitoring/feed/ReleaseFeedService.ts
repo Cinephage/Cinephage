@@ -134,10 +134,17 @@ export class ReleaseFeedService {
 		const known = new Set(await getSeenReleases(indexerId));
 		const read = new Map<string, ReleaseResult>();
 		let seen = 0;
+		let offset = 0;
 		let page = firstPage;
+		let before: string[] = [];
 		for (let pages = 1; ; pages++) {
-			const readBefore = read.size;
-			seen += page.results.length;
+			const keys = page.results.map((release) => fingerprint(release.guid));
+			// An indexer that does not tell how many entries its answer held is counted in
+			// the releases that could be read. Where the answer held more, the next page
+			// begins too early and repeats some, which their GUID sorts out.
+			const entries = page.entries ?? keys.length;
+			seen += keys.length;
+			offset += entries;
 			for (const release of page.results) {
 				const key = fingerprint(release.guid);
 				if (!read.has(key)) read.set(key, release);
@@ -145,10 +152,16 @@ export class ReleaseFeedService {
 
 			// Nothing to catch up with: the first run, or an indexer that had no release yet.
 			if (known.size === 0) break;
-			// Empty, or the same page again from an indexer that ignores the offset.
-			if (read.size === readBefore) break;
-			// The oldest one decides: a known release further up can be a pinned one.
-			if (known.has(fingerprint(page.results[page.results.length - 1].guid))) break;
+			// The list ended.
+			if (entries === 0) break;
+			// A page on which no entry could be read has nothing to go by, and is read past.
+			if (keys.length > 0) {
+				// The page before it over again, as an indexer that ignores the offset sends
+				// it. A page that only repeats releases is read past: new ones can follow.
+				if (keys.every((key, index) => key === before[index])) break;
+				// The oldest one decides: a known release further up can be a pinned one.
+				if (known.has(keys[keys.length - 1])) break;
+			}
 			if (pages === MAX_PAGES_PER_INDEXER) {
 				logger.info(
 					{ indexerId, indexerName, pages, releases: read.size },
@@ -161,10 +174,7 @@ export class ReleaseFeedService {
 			const indexerManager = await getIndexerManager();
 			const [next] = await indexerManager.fetchNewestReleases({
 				indexerIds: [indexerId],
-				// Counted in releases that could be read. Where an answer held more, the
-				// next page begins too early and repeats some, which their GUID sorts out;
-				// a larger number could leave a gap.
-				offset: seen
+				offset
 			});
 			if (!next || next.error) {
 				// Trying again in every run would not help an indexer that has no
@@ -175,6 +185,7 @@ export class ReleaseFeedService {
 				);
 				break;
 			}
+			before = keys;
 			page = next;
 		}
 

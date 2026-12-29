@@ -123,6 +123,28 @@ describe('SearchOrchestrator.fetchNewestReleases', () => {
 		expect(mocks.status.recordSuccess).toHaveBeenCalledWith('feed', expect.any(Number));
 	});
 
+	it('passes on how many entries the answers of each indexer held', async () => {
+		const [one, other, silent] = ['one', 'other', 'silent'].map((id) => buildIndexer(id));
+		const found = [release('The.Example.2020.1080p.WEB-DL-GRP')];
+		one.search.mockImplementation(
+			async (criteria) => (criteria.onEntries?.(2), criteria.onEntries?.(1), found)
+		);
+		other.search.mockImplementation(async (criteria) => (criteria.onEntries?.(1), found));
+		silent.search.mockResolvedValue(found);
+
+		const results = await new SearchOrchestrator().fetchNewestReleases([
+			one.indexer,
+			other.indexer,
+			silent.indexer
+		]);
+
+		expect(results.map(({ indexerId, entries }) => [indexerId, entries])).toEqual([
+			['one', 3],
+			['other', 1],
+			['silent', undefined]
+		]);
+	});
+
 	it('is never answered from a cache', async () => {
 		const { indexer, search } = buildIndexer('feed');
 		search.mockResolvedValue([release('The.Example.2020.1080p.WEB-DL-GRP')]);
