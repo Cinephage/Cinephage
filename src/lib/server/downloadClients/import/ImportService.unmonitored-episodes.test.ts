@@ -403,6 +403,21 @@ describe('ImportService and the files of unmonitored episodes', () => {
 			}
 		);
 
+		// One row is enough there, also for a file of two episodes: imported onto
+		// the mount point, it would cost the row of the file that is on the share.
+		it('is left alone on the word of one row when the library folder is empty', async () => {
+			await seedShow([on(), off(), off(false)]);
+			await rm(join(baseDir, 'tv'), { recursive: true });
+			await mkdir(join(baseDir, 'tv'));
+			const before = await fileRows();
+
+			const { result } = await importPack(['S01E01', 'S01E02E03']);
+
+			expect(await filesOf(2)).toEqual(before.filter((file) => file.id === 'old-2'));
+			expect(await filesOf(3)).toHaveLength(0);
+			expect(result.importedFiles).toHaveLength(1);
+		});
+
 		// Nothing is known about an empty library folder, but there is no row to believe.
 		it('control: an episode without a row is imported into an empty library folder', async () => {
 			await seedShow([on(false), off(false)]);
@@ -445,13 +460,51 @@ describe('ImportService and the files of unmonitored episodes', () => {
 			expect(files[0].episodeIds).toEqual(episodeIds);
 		});
 
-		it('is left alone when neither is monitored and one has a file', async () => {
+		// Left alone, it was the only copy of the third episode and went with the
+		// download folder.
+		it('is imported when neither is monitored and one of them has no file', async () => {
 			await seedShow([on(), off(), off(false)]);
-			const before = await fileRows();
 			const { row } = await importPack(['S01E01', 'S01E02E03']);
 			expect(row.status).toBe('imported');
+			await expectReplaced(1);
+			await expectReplaced(2);
+			const files = await filesOf(3);
+			expect(files).toEqual(await filesOf(2));
+			expect(files[0].episodeIds).toEqual(episodeIds.slice(1));
+			expect(await exists(libraryPath(files[0].relativePath))).toBe(true);
+			expect(await exists(downloadDir)).toBe(false);
+		});
+
+		it('is left alone when neither is monitored and both have a file', async () => {
+			await seedShow([on(), off(), off()]);
+			const before = await fileRows();
+			const { row, history } = await importPack(['S01E01', 'S01E02E03']);
+			expect(row.status).toBe('imported');
+			await expectReplaced(1);
 			await expectKept(2, before);
-			expect(await filesOf(3)).toHaveLength(0);
+			await expectKept(3, before);
+			expect(history[0].statusReason).toContain('Test.Show.S01E02E03.mkv');
+			expect(await exists(downloadDir)).toBe(false);
+		});
+
+		it('is imported when neither is monitored and neither has a file', async () => {
+			await seedShow([on(), off(false), off(false)]);
+			const { row } = await importPack(['S01E01', 'S01E02E03']);
+			expect(row.status).toBe('imported');
+			const files = await filesOf(3);
+			expect(files).toHaveLength(1);
+			expect(files).toEqual(await filesOf(2));
+			expect(await exists(libraryPath(files[0].relativePath))).toBe(true);
+		});
+
+		it('is left alone as the only file of the pack when both have a file', async () => {
+			await seedShow([off(), off(), off()]);
+			const before = await fileRows();
+			const { row } = await importPack(['S01E02E03']);
+			expect(row.status).toBe('failed');
+			await expectKept(2, before);
+			await expectKept(3, before);
+			expect(await exists(join(downloadDir, 'Test.Show.S01E02E03.mkv'))).toBe(true);
 		});
 	});
 

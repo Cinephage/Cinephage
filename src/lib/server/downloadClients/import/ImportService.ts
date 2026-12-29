@@ -273,7 +273,7 @@ export interface ImportResult {
 	noMatchingEpisode?: boolean;
 	/** Left alone: the library got a newer file, see arrivedSinceGrab(). */
 	heldBack?: boolean;
-	/** Left alone: its episodes are not monitored and one of them has a file. */
+	/** Left alone: its episodes are not monitored and each of them has a file. */
 	notMonitored?: boolean;
 }
 
@@ -3818,16 +3818,24 @@ export class ImportService extends EventEmitter {
 		// Also when the library has this very file: its row would be written anew.
 		// A row can outlive its file, and then the download has the only copy. A
 		// share that is not mounted looks the same, and there the rows are believed.
-		const isThere = async (files: typeof existingFiles) => {
+		// Every episode of the file needs one: left alone, a file that also brings
+		// an episode without a file would go with the download folder. In a folder
+		// that cannot be read one row is enough, as before: importing there would
+		// cost the row of a file that is on the share.
+		const haveFiles = async (files: typeof existingFiles) => {
+			if (!libraryIsReadable) return files.length > 0;
+			const covered = new Set<string>();
 			for (const file of files) {
-				if (await libraryFileIsThere(join(seriesFolder, file.relativePath))) return true;
+				if (await libraryFileIsThere(join(seriesFolder, file.relativePath))) {
+					for (const id of file.episodeIds ?? []) covered.add(id);
+				}
 			}
-			return files.length > 0 && !libraryIsReadable;
+			return files.length > 0 && episodeIds.every((id) => covered.has(id));
 		};
 		if (
 			keepsUnmonitoredFiles(queueItem) &&
 			(await findUnmonitoredEpisodes(episodeIds)).size === episodeIds.length &&
-			(await isThere(
+			(await haveFiles(
 				filesOfEpisodes.filter((file) => isFromElsewhere(file) || wasThereBefore(file))
 			))
 		) {
