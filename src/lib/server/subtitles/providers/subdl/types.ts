@@ -5,24 +5,6 @@
  * API: https://subdl.com/api
  */
 
-/** SubDL API search response */
-export interface SubDLSearchResponse {
-	status: boolean;
-	results?: SubDLResult[];
-	subtitles?: SubDLSubtitle[];
-}
-
-/** SubDL search result (movie/show info) */
-export interface SubDLResult {
-	sd_id: number;
-	type: 'movie' | 'tv';
-	name: string;
-	imdb_id?: string;
-	tmdb_id?: number;
-	first_air_date?: string;
-	release_date?: string;
-}
-
 /** SubDL subtitle entry */
 export interface SubDLSubtitle {
 	release_name: string;

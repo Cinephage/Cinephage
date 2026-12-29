@@ -154,11 +154,11 @@
 						disabled={saving}
 					>
 						<option value="">-</option>
-						<option value="Album">Album</option>
+						<option value="Album">{m.music_albumLabel()}</option>
 						<option value="EP">EP</option>
-						<option value="Single">Single</option>
-						<option value="Broadcast">Broadcast</option>
-						<option value="Other">Other</option>
+						<option value="Single">{m.music_recordType_single()}</option>
+						<option value="Broadcast">{m.music_typeBroadcast()}</option>
+						<option value="Other">{m.library_movies_other()}</option>
 					</select>
 				</div>
 

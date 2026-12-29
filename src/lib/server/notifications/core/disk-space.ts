@@ -21,8 +21,6 @@ const logger = createChildLogger({ module: 'LowDiskSpaceCheck', logDomain: 'syst
 export const LOW_DISK_THRESHOLD_SETTING_KEY = 'notifications_low_disk_threshold_gb';
 /** Default threshold in GiB; 0 turns the check off. */
 export const DEFAULT_LOW_DISK_THRESHOLD_GB = 10;
-export const MAX_LOW_DISK_THRESHOLD_GB = 100_000;
-
 const GiB = 1024 ** 3;
 
 export async function getLowDiskThresholdGb(): Promise<number> {

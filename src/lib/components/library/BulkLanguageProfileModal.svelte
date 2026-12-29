@@ -64,7 +64,7 @@
 				error?: string;
 			};
 			if (!response.ok || !body.success) {
-				throw new Error(body.error ?? 'Bulk assignment failed');
+				throw new Error(body.error ?? m.errors_bulkAssign());
 			}
 			onApplied?.(body.updated ?? selectedIds.length);
 			onClose();
@@ -81,8 +81,9 @@
 		<div class="modal-box max-w-md">
 			<h3 class="text-lg font-bold">{m.library_subtitleProfile_label()}</h3>
 			<p class="mt-1 text-sm text-base-content/60">
-				{selectedIds.length}
-				{mediaType === 'movie' ? 'movies' : 'series'} selected
+				{mediaType === 'movie'
+					? m.library_bulk_moviesSelected({ count: selectedIds.length })
+					: m.library_bulk_seriesSelected({ count: selectedIds.length })}
 			</p>
 
 			<div class="mt-4 flex flex-col gap-3">
@@ -111,15 +112,15 @@
 						class="select-bordered select w-full select-sm"
 						bind:value={wantsSubtitles}
 					>
-						<option value={null}>No change</option>
-						<option value={true}>On</option>
-						<option value={false}>Off</option>
+						<option value={null}>{m.library_bulk_noChange()}</option>
+						<option value={true}>{m.common_on()}</option>
+						<option value={false}>{m.common_off()}</option>
 					</select>
 				</div>
 
 				<label class="flex cursor-pointer items-center gap-2">
 					<input type="checkbox" class="checkbox checkbox-sm" bind:checked={clearOverrides} />
-					<span class="text-sm">Clear custom subtitle choices (reset to the profile)</span>
+					<span class="text-sm">{m.library_bulk_clearSubtitleChoices()}</span>
 				</label>
 
 				{#if error}
@@ -139,6 +140,7 @@
 				</button>
 			</div>
 		</div>
-		<button class="modal-backdrop cursor-default" aria-label="Close" onclick={onClose}></button>
+		<button class="modal-backdrop cursor-default" aria-label={m.action_close()} onclick={onClose}
+		></button>
 	</div>
 {/if}

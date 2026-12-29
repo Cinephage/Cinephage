@@ -22,8 +22,9 @@ import {
 } from '#lib/server/downloadClients/monitoring/DownloadMonitorService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { isAppError, NotFoundError, ValidationError } from '#lib/errors/index.js';
+import { HELD_BACK_FILES_PHRASE } from '#lib/types/activity.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
-import { matchFilesToTracks } from './track-matching.js';
+import { isAnotherSong, isPlaceholderTitle, matchFilesToTracks } from './track-matching.js';
 import {
 	AUDIO_EXTENSIONS,
 	DEBRID_STAGING_DIR,
@@ -51,7 +52,7 @@ import { getMediaBrowserNotifier } from '#lib/server/notifications/mediabrowser/
 import { invalidateTrackStream } from './playback/resolver.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { musicScanIssueService } from './MusicScanIssueService.js';
-import { musicFileService } from './MusicFileService.js';
+import { isShortcut, musicFileService } from './MusicFileService.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { musicFileTier } from './album-quality.js';
 import { recordMusicImportFailure, resolveMusicImportFailures } from './music-reports.js';
@@ -494,8 +495,9 @@ export class MusicImportService {
 		await fs.mkdir(destinationFolder, { recursive: true });
 
 		const copies: ImportedCopy[] = [];
+		let placed = planned;
 		if (replaces) {
-			const placed = await this.replaceFiles(
+			placed = await this.replaceFiles(
 				albumId,
 				destinationFolder,
 				planned,
@@ -551,7 +553,7 @@ export class MusicImportService {
 			filesImported: copies.length,
 			tracksMatched: matches.length,
 			unmatchedFiles: unmatched.map((file) => file.fileName),
-			importedFiles: this.toImportedFiles(planned, trackIdByPath)
+			importedFiles: this.toImportedFiles(placed, trackIdByPath)
 		};
 	}
 
@@ -655,8 +657,10 @@ export class MusicImportService {
 	 *
 	 * Decided per track from what the files contain, not from the release name: a
 	 * track is replaced only by a file on a better rung, and one the release does
-	 * not have keeps its file. A release that improves nothing is an import
-	 * failure, so it lands on the blocklist instead of being grabbed again.
+	 * not have keeps its file, as does one the release has another song for. The
+	 * rung of a file that cannot be read comes from its name alone, so it replaces
+	 * nothing. A release that improves nothing is an import failure, so it lands on
+	 * the blocklist instead of being grabbed again.
 	 *
 	 * Everything is copied beside the album first. A full disk or a lost network
 	 * share then costs the download, never the files that were there.
@@ -671,16 +675,35 @@ export class MusicImportService {
 		const profile = musicProfileService.resolveForAlbum(albumId);
 		const present = db.select().from(trackFiles).where(eq(trackFiles.albumId, albumId)).all();
 
-		const replacements = planned.flatMap(({ file, relativePath }) => {
+		const replacements: Array<PlannedFile & { replaced: typeof present; staged: string }> = [];
+		let otherSongs = 0;
+		let unreadable = 0;
+		for (const { file, relativePath } of planned) {
 			const trackId = trackIdByPath.get(file.relativePath);
-			if (!trackId) return [];
+			if (!trackId) continue;
 			const replaced = present.filter((row) => row.trackId === trackId);
 			const best = Math.min(...replaced.map((row) => musicFileTier(profile, row)));
-			if (musicFileTier(profile, file) >= best) return [];
-			return [{ file, relativePath, replaced, staged: '' }];
-		});
+			if (musicFileTier(profile, file) >= best) continue;
+			// A stream shortcut holds no audio of the user's to keep.
+			if (file.unreadable && replaced.some((row) => !isShortcut(row.relativePath))) {
+				logger.warn(
+					{ albumId, trackId, file: file.fileName },
+					'[MusicImport] kept a library file, the better one could not be read'
+				);
+				unreadable++;
+			} else if (await this.replacesAnotherSong(file, trackId, folder, replaced)) otherSongs++;
+			else replacements.push({ file, relativePath, replaced, staged: '' });
+		}
 		if (replacements.length === 0) {
-			throw new Error('The release is not better than the files the album already has');
+			const heldBack = [
+				...(otherSongs > 0 ? ['are other songs than the files they would replace'] : []),
+				...(unreadable > 0 ? ['could not be read'] : [])
+			];
+			throw new Error(
+				heldBack.length > 0
+					? `The ${HELD_BACK_FILES_PHRASE} ${heldBack.join(' or ')}`
+					: 'The release is not better than the files the album already has'
+			);
 		}
 
 		const placed: PlannedFile[] = [];
@@ -713,6 +736,47 @@ export class MusicImportService {
 			}
 		}
 		return placed;
+	}
+
+	/**
+	 * Whether one of a track's files is another song than `file`. A match can rest
+	 * on the number alone, and a single or another edition has numbers of its own.
+	 * The files in the library may have been linked that way too, so each is asked
+	 * for its own title; the track's stands in where a file has none. A download
+	 * without a title in its tags says nothing: its name is no reliable title.
+	 */
+	private async replacesAnotherSong(
+		file: TaggedAudioFile,
+		trackId: string,
+		folder: string,
+		replaced: Array<typeof trackFiles.$inferSelect>
+	): Promise<boolean> {
+		if (!file.title || isPlaceholderTitle(file.title)) return false;
+
+		const track = db
+			.select({ title: tracks.title })
+			.from(tracks)
+			.where(eq(tracks.id, trackId))
+			.get();
+		for (const { albumId, relativePath, sizeBytes } of replaced) {
+			// A stream shortcut holds no audio of the user's to keep.
+			if (isShortcut(relativePath)) continue;
+			const present = await readAudioTags(
+				path.join(folder, relativePath),
+				relativePath,
+				path.basename(relativePath),
+				sizeBytes ?? 0
+			);
+			const title = (isPlaceholderTitle(present.title) ? track?.title : present.title) ?? '';
+			if (isAnotherSong(file.title, title)) {
+				logger.info(
+					{ albumId, trackId, libraryTitle: title, releaseTitle: file.title },
+					'[MusicImport] kept a library file, the release has another song for its track'
+				);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** `relativePath`, numbered when another track's file already has that name. */
@@ -1033,7 +1097,15 @@ export class MusicImportService {
 		trackIdByPath: Map<string, string | null>,
 		mediaItemId: string | null
 	): Promise<void> {
+		const previousTrackIds = new Set<string>();
 		for (const { file, relativePath } of files) {
+			// The upsert overwrites the row's track, so it is read first.
+			const previous = db
+				.select({ trackId: trackFiles.trackId })
+				.from(trackFiles)
+				.where(and(eq(trackFiles.albumId, albumId), eq(trackFiles.relativePath, relativePath)))
+				.get();
+			if (previous?.trackId) previousTrackIds.add(previous.trackId);
 			const values = {
 				albumId,
 				trackId: trackIdByPath.get(file.relativePath) ?? null,
@@ -1082,6 +1154,17 @@ export class MusicImportService {
 		// The album is owned now: stream shortcuts left beside the real files
 		// would make the media server show every track twice.
 		await musicStrmService.removeShortcutsInFolder(folder, albumId);
+		// A track whose file row went to another track, or to none, is not
+		// downloaded unless another row still points to it. Read after the
+		// shortcuts above are gone, their rows with them.
+		for (const trackId of previousTrackIds) {
+			const left = db
+				.select({ id: trackFiles.id })
+				.from(trackFiles)
+				.where(eq(trackFiles.trackId, trackId))
+				.get();
+			if (!left) db.update(tracks).set({ hasFile: false }).where(eq(tracks.id, trackId)).run();
+		}
 		if (mediaItemId) {
 			db.update(mediaItems).set({ path: folder }).where(eq(mediaItems.id, mediaItemId)).run();
 		}

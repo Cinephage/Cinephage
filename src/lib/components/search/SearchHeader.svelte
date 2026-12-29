@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2, Package, RefreshCw, X } from '@lucide/svelte';
 
 	type SearchMode = 'all' | 'multiSeasonPack';
@@ -22,16 +23,16 @@
 		>
 			{#if searchMode === 'multiSeasonPack'}
 				<Package size={18} class="shrink-0 text-primary" />
-				<span class="truncate">Multi-Season Pack Search</span>
+				<span class="truncate">{m.search_multiSeasonPackSearch()}</span>
 			{:else}
-				Interactive Search
+				{m.indexer_label_interactiveSearch()}
 			{/if}
 		</h3>
 		<p class="truncate text-xs text-base-content/60 sm:text-sm">
 			{title}
 			{#if searchMode === 'multiSeasonPack'}
 				<span class="ml-1 badge badge-xs badge-primary sm:badge-sm">
-					Complete Series / Multi-Season Only
+					{m.search_multiSeasonPackBadge()}
 				</span>
 			{/if}
 		</p>
@@ -43,7 +44,7 @@
 			{:else}
 				<RefreshCw size={16} />
 			{/if}
-			<span class="hidden sm:inline">Refresh</span>
+			<span class="hidden sm:inline">{m.action_refresh()}</span>
 		</button>
 		<button class="btn btn-circle btn-ghost btn-sm" onclick={onClose}>
 			<X size={16} />

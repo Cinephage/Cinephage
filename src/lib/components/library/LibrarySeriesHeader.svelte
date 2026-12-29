@@ -29,13 +29,9 @@
 		Flag,
 		Replace
 	} from '@lucide/svelte';
-	import {
-		formatLanguage,
-		formatDisplayDateShort,
-		getStatusColor,
-		formatBytes
-	} from '#lib/utils/format.js';
-	import { formatSeriesStatus } from '#lib/utils/format-status.js';
+	import { formatDisplayDateShort, getStatusColor, formatBytes } from '#lib/utils/format.js';
+	import { localLanguageName } from '#lib/utils/language-names.js';
+	import { formatSeriesStatus, formatShowType } from '#lib/utils/format-status.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { blockMedia } from '#lib/api/settings.js';
@@ -170,7 +166,7 @@
 			toasts.success(m.blockedMedia_blocked({ title: series.title }));
 			window.location.href = withBase('/settings/blocklist/blocked-media');
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to block media');
+			toasts.error(err instanceof Error ? err.message : m.errors_blockMedia());
 		}
 	}
 
@@ -394,10 +390,10 @@
 						>
 							{#if series.monitored}
 								<Eye size={13} />
-								Monitored
+								{m.common_monitored()}
 							{:else}
 								<EyeOff size={13} />
-								Unmonitored
+								{m.common_unmonitored()}
 							{/if}
 						</span>
 					{/if}
@@ -456,7 +452,7 @@
 								class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
 								onclick={() => (overviewExpanded = !overviewExpanded)}
 							>
-								{overviewExpanded ? 'Read less' : 'Read more'}
+								{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
 							</button>
 						</div>
 					{/if}
@@ -472,7 +468,7 @@
 
 					{#if tmdbSeries?.credits?.cast?.length}
 						<div>
-							<div class="mb-2 text-sm text-base-content/60">Cast</div>
+							<div class="mb-2 text-sm text-base-content/60">{m.livetv_epgGuide_cast()}</div>
 							<div class="flex gap-3 overflow-x-auto pb-1">
 								{#each tmdbSeries.credits.cast.slice(0, 8) as actor (actor.credit_id)}
 									<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
@@ -602,12 +598,12 @@
 						<div class="grid grid-cols-2 gap-x-4 gap-y-2 lg:gap-x-6 lg:gap-y-3">
 							<div>
 								<div class="text-xs text-base-content/50">{m.hero_metadata_status()}</div>
-								<div class="font-medium">{tmdbSeries.status}</div>
+								<div class="font-medium">{formatSeriesStatus(tmdbSeries.status)}</div>
 							</div>
 
 							<div>
 								<div class="text-xs text-base-content/50">{m.hero_metadata_language()}</div>
-								<div class="font-medium">{formatLanguage(tmdbSeries.original_language)}</div>
+								<div class="font-medium">{localLanguageName(tmdbSeries.original_language)}</div>
 							</div>
 
 							{#if contentRating}
@@ -626,28 +622,28 @@
 
 							{#if tmdbSeries.last_air_date}
 								<div>
-									<div class="text-xs text-base-content/50">Last Aired</div>
+									<div class="text-xs text-base-content/50">{m.library_header_lastAired()}</div>
 									<div class="font-medium">{formatDisplayDateShort(tmdbSeries.last_air_date)}</div>
 								</div>
 							{/if}
 
 							{#if tmdbSeries.type}
 								<div>
-									<div class="text-xs text-base-content/50">Type</div>
-									<div class="font-medium">{tmdbSeries.type}</div>
+									<div class="text-xs text-base-content/50">{m.common_type()}</div>
+									<div class="font-medium">{formatShowType(tmdbSeries.type)}</div>
 								</div>
 							{/if}
 
 							{#if tmdbSeries.number_of_seasons}
 								<div>
-									<div class="text-xs text-base-content/50">Seasons</div>
+									<div class="text-xs text-base-content/50">{m.common_seasons()}</div>
 									<div class="font-medium">{tmdbSeries.number_of_seasons}</div>
 								</div>
 							{/if}
 
 							{#if tmdbSeries.networks && tmdbSeries.networks.length > 0}
 								<div>
-									<div class="text-xs text-base-content/50">Network</div>
+									<div class="text-xs text-base-content/50">{m.common_network()}</div>
 									<div class="font-medium">
 										{tmdbSeries.networks
 											.slice(0, 2)
@@ -659,21 +655,23 @@
 
 							{#if tmdbSeries.number_of_episodes}
 								<div>
-									<div class="text-xs text-base-content/50">Episodes</div>
+									<div class="text-xs text-base-content/50">{m.common_episodes()}</div>
 									<div class="font-medium">{tmdbSeries.number_of_episodes}</div>
 								</div>
 							{/if}
 
 							{#if avgEpisodeRuntime}
 								<div>
-									<div class="text-xs text-base-content/50">Runtime</div>
-									<div class="font-medium">{avgEpisodeRuntime}m / ep</div>
+									<div class="text-xs text-base-content/50">{m.common_runtime()}</div>
+									<div class="font-medium">
+										{m.library_header_perEpisode({ minutes: avgEpisodeRuntime })}
+									</div>
 								</div>
 							{/if}
 
 							{#if isAnimated && tmdbSeries.production_companies?.length}
 								<div class="col-span-2">
-									<div class="text-xs text-base-content/50">Studio</div>
+									<div class="text-xs text-base-content/50">{m.hero_metadata_studio()}</div>
 									<div class="font-medium">
 										{tmdbSeries.production_companies
 											.slice(0, 2)

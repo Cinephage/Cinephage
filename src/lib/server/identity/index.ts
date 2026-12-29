@@ -37,7 +37,6 @@ export {
 	signInMethodsByAccount,
 	splitRisks,
 	adminHasBreakGlass,
-	LockoutError,
 	type LockoutChange,
 	type LockoutRisk,
 	type SignInMethod

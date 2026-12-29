@@ -1487,6 +1487,29 @@ describe('SearchOrchestrator.filterByIdOrTitleMatch', () => {
 		expect(filtered[0].title).toBe('Halloween.1978.1080p.BluRay.x264');
 	});
 
+	it('keeps dual-named releases in automatic searches (GitHub #1005)', () => {
+		const slime = 'That Time I Got Reincarnated as a Slime';
+		const releases = [
+			`[Judas] Tensei Shitara Slime Datta Ken (${slime}) - S04E24 [1080p][HEVC x265 10bit][Multi-Subs] (Weekly)`,
+			`[Judas] Tensei Shitara Slime Datta Ken (${slime}) (Season 4) [1080p][HEVC x265 10bit]`,
+			'[Judas] Ghost in the Shell (Stand Alone Complex) - S04E24 [1080p]'
+		].map((title) => createRelease({ title, indexerName: 'Nyaa.si' }));
+
+		const criteria = createTvCriteria({
+			query: slime,
+			searchTitles: [slime],
+			tmdbId: 82684,
+			year: 2018,
+			season: 4,
+			searchSource: 'automatic'
+		});
+
+		const filtered = privateApi(orchestrator).filterByIdOrTitleMatch(releases, criteria);
+		expect(filtered.map((release) => release.title)).toEqual(
+			releases.slice(0, 2).map((release) => release.title)
+		);
+	});
+
 	it('keeps season packs whose title year is the season air year, not the series first-air year', () => {
 		const releases = [createRelease({ title: 'Mr.Robot.S03.2017.1080p.WEB-DL.DDP5.1.H.264' })];
 

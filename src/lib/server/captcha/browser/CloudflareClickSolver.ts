@@ -93,39 +93,3 @@ export async function hasTurnstileToken(page: Page): Promise<boolean> {
 		.catch(() => 0);
 	return tokenLength > 0;
 }
-
-/**
- * Full standalone Turnstile solve: click the checkbox and wait for a token or the
- * widget's `#success` indicator. Used for pages gated purely by a Turnstile widget
- * (as opposed to a full-page interstitial, whose completion is a title change).
- */
-export async function solveTurnstileByClick(
-	page: Page,
-	opts: { timeoutMs: number; signal?: AbortSignal }
-): Promise<boolean> {
-	const deadline = Date.now() + opts.timeoutMs;
-	let clicked = false;
-
-	while (Date.now() < deadline) {
-		if (opts.signal?.aborted) return false;
-
-		if (await hasTurnstileToken(page)) return true;
-
-		const frame = findChallengeFrame(page);
-		if (frame) {
-			const successVisible = await frame
-				.locator('#success')
-				.isVisible()
-				.catch(() => false);
-			if (successVisible) return true;
-
-			if (!clicked) {
-				clicked = await attemptChallengeCheckboxClick(page);
-			}
-		}
-
-		await delay(600);
-	}
-
-	return hasTurnstileToken(page);
-}

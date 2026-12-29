@@ -241,6 +241,8 @@ export async function createAuthTestHarness(options: {
 		} else {
 			process.env.ORIGIN = previousEnv.ORIGIN;
 		}
+		// Windows does not delete a file that is still open.
+		dbModule.sqlite.close();
 		rmSync(tempDir, { recursive: true, force: true });
 	}
 

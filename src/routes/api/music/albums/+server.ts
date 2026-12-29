@@ -49,6 +49,8 @@ const listQuerySchema = z.object({
 	libraryId: z.string().trim().min(1).optional(),
 	quality: z.string().trim().min(1).optional(),
 	release: z.enum(['Album', 'EP', 'Single']).optional(),
+	/** One artist's discography (the player's artist page). */
+	artistId: z.string().trim().min(1).optional(),
 	sort: z
 		.enum([
 			'artist-asc',

@@ -16,7 +16,7 @@
 		updateExternalUrl,
 		updateArrCompatEnabled
 	} from '#lib/api/settings.js';
-	import MailServerSection from './MailServerSection.svelte';
+	import InstallCountSection from './InstallCountSection.svelte';
 
 	let { data }: { data: LayoutData } = $props();
 
@@ -491,12 +491,6 @@
 		</div>
 	</SettingsSection>
 
-	<MailServerSection
-		mailServer={data.mailServer}
-		resetLinkReady={data.resetLinkReady}
-		adminEmail={data.adminEmail}
-	/>
-
 	<!-- Radarr/Sonarr Compatibility Section -->
 	<SettingsSection
 		title={m.settings_system_arrCompat()}
@@ -579,6 +573,10 @@
 			</div>
 		</div>
 	</SettingsSection>
+
+	{#if data.installCount}
+		<InstallCountSection status={data.installCount} />
+	{/if}
 </SettingsPage>
 
 <!-- Regenerate API Key Confirmation -->

@@ -14,6 +14,7 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../../../test/db-helper';
+import { asMappedPath } from '../../../../../test/path-helper';
 import { callHandler } from '../../../../../test/api-helper';
 import {
 	acquisitionIntents,
@@ -240,7 +241,10 @@ describe('import retry', () => {
 
 		expect(status).toBe(200);
 		expect(data).toMatchObject({ success: true, importStatus: 'imported' });
-		expect(readRow()).toMatchObject({ status: 'imported', outputPath: file });
+		expect(readRow()).toMatchObject({
+			status: 'imported',
+			outputPath: inClient ? asMappedPath(file) : file
+		});
 		expect(await readdir(albumFolder)).toEqual(['01 - One.flac']);
 	});
 
@@ -296,7 +300,7 @@ describe('import retry', () => {
 		expect(status).toBe(400);
 		expect(data).toEqual({
 			success: false,
-			error: expect.stringContaining(`Cannot import from ${join(complete, 'music')}`)
+			error: expect.stringContaining(`Cannot import from ${asMappedPath(join(complete, 'music'))}`)
 		});
 		expect(readRow().status).toBe('failed');
 		await expect(access(join(baseDir, 'library'))).rejects.toThrow();

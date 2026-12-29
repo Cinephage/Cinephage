@@ -361,28 +361,6 @@ export function hasHdrInfo(title: string): boolean {
 	return HDR_DETECTORS.some(({ patterns }) => patterns.some((pattern) => pattern.test(title)));
 }
 
-/**
- * Check if a release has Dolby Vision without HDR fallback
- * This is typically penalized as it may not play on all devices
- *
- * Profilarr pattern: (?<=^(?!.*(HDR|HULU|REMUX|BLURAY)).*?)\b(DV|Dovi|Dolby[- .]?V(ision)?)\b
- */
-export function hasDolbyVisionWithoutFallback(title: string): boolean {
-	const hasDV =
-		/\b(DV|DoVi|Dolby[ ._-]?Vision)\b/i.test(title) && !/\bDV[ ._]?(HLG|SDR)\b/i.test(title);
-
-	if (!hasDV) return false;
-
-	// Check for HDR fallback indicators
-	const hasHdrFallback = /\bHDR/i.test(title);
-	const isRemux = /\bRemux\b/i.test(title);
-	const isBluray = /\bBlu[ ._-]?Ray\b/i.test(title);
-	const isHulu = /\bHULU\b/i.test(title); // Hulu WEB-DLs typically have HDR10 fallback
-
-	// DV without any HDR indicator and not from known fallback sources
-	return !hasHdrFallback && !isRemux && !isBluray && !isHulu;
-}
-
 /** Every pattern above that names an audio or HDR tag. */
 export const AUDIO_TAG_PATTERNS: RegExp[] = [
 	...AUDIO_CODEC_PATTERNS.map(({ pattern }) => pattern),

@@ -35,13 +35,6 @@ export type LockoutChange =
 	/** One identity is detached from one account. */
 	| { kind: 'unlink'; userId: string; providerId: string; serverId?: string };
 
-export class LockoutError extends Error {
-	constructor(readonly risks: LockoutRisk[]) {
-		super('This change would leave an administrator with no way to sign in.');
-		this.name = 'LockoutError';
-	}
-}
-
 interface AccountSignIn {
 	userId: string;
 	username: string;

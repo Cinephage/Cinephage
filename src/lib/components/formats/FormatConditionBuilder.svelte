@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+	import { localLanguageOptions } from '#lib/utils/language-names.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import type { FormatCondition, ConditionType } from '#lib/types/format.js';
@@ -34,7 +34,7 @@
 
 	let { conditions, readonly = false, onUpdate }: Props = $props();
 
-	const LANGUAGE_OPTIONS = ALL_LANGUAGE_OPTIONS;
+	const LANGUAGE_OPTIONS = localLanguageOptions();
 
 	// Condition types available for selection
 	const conditionTypes: ConditionType[] = [
@@ -139,7 +139,7 @@
 			new RegExp(pattern);
 			return { valid: true };
 		} catch (e) {
-			return { valid: false, error: e instanceof Error ? e.message : 'Invalid regex' };
+			return { valid: false, error: e instanceof Error ? e.message : m.formats_invalidRegex() };
 		}
 	}
 
@@ -309,7 +309,7 @@
 								<div
 									class="flex h-9 items-center rounded-md border border-base-300 bg-base-200 px-3 text-sm text-base-content/70"
 								>
-									Matches releases where Atmos is detected
+									{m.formats_atmosHint()}
 								</div>
 							{:else if condition.type === 'hdr'}
 								<select
@@ -404,7 +404,7 @@
 									class="input-bordered input w-full input-sm"
 									value={condition.indexer ?? ''}
 									disabled={readonly}
-									placeholder="Indexer name"
+									placeholder={m.formats_indexerName()}
 									oninput={(e) => updateCondition(index, { indexer: e.currentTarget.value })}
 								/>
 							{/if}
@@ -450,9 +450,11 @@
 	<div class="rounded-lg bg-base-200 p-3 text-xs text-base-content/70">
 		<p class="mb-1 font-medium">{m.formats_conditionLogicTitle()}</p>
 		<ul class="list-inside list-disc space-y-0.5">
-			<li>{m.formats_conditionLogicRequired({ required: 'Required' })}</li>
-			<li>{m.formats_conditionLogicOptional({ optional: 'Optional' })}</li>
-			<li>{m.formats_conditionLogicNegate({ negate: 'Negate' })}</li>
+			<li>{m.formats_conditionLogicRequired({ required: m.formats_requiredLabel() })}</li>
+			<li>
+				{m.formats_conditionLogicOptional({ optional: m.settings_integrations_captcha_optional() })}
+			</li>
+			<li>{m.formats_conditionLogicNegate({ negate: m.formats_negateLabel() })}</li>
 		</ul>
 	</div>
 </div>

@@ -157,27 +157,6 @@ export interface OpenSubtitlesDownloadResponse {
 	reset_time_utc: string;
 }
 
-/** User info response */
-export interface OpenSubtitlesUserInfo {
-	data: {
-		allowed_downloads: number;
-		allowed_translations: number;
-		level: string;
-		user_id: number;
-		ext_installed: boolean;
-		vip: boolean;
-		downloads_count: number;
-		remaining_downloads: number;
-	};
-}
-
-/** API error response */
-export interface OpenSubtitlesError {
-	message?: string;
-	errors?: string[];
-	status?: number;
-}
-
 /** Supported languages by OpenSubtitles (ISO 639-1 codes) */
 export const OPENSUBTITLES_LANGUAGES = [
 	'af',

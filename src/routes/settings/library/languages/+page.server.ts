@@ -2,6 +2,8 @@ import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { getLanguageSettingsService } from '#lib/server/subtitles/services/LanguageSettingsService.js';
 import { LanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
+import { getSubtitleProviderManager } from '#lib/server/subtitles/services/SubtitleProviderManager.js';
+import { ensureProvidersRegistered } from '#lib/server/subtitles/providers/registry.js';
 import type { PageServerLoad } from './$types';
 
 const logger = createChildLogger({ module: 'LanguagesSettingsPage', logDomain: 'system' });
@@ -13,9 +15,13 @@ const logger = createChildLogger({ module: 'LanguagesSettingsPage', logDomain: '
  * (#lib/shared/languages) directly, so no TMDB language fetch is needed.
  */
 export const load: PageServerLoad = async () => {
-	const [settings, profiles] = await Promise.all([
+	await ensureProvidersRegistered();
+	const providerManager = getSubtitleProviderManager();
+	const [settings, profiles, providers, definitions] = await Promise.all([
 		getLanguageSettingsService().get(),
-		LanguageProfileService.getInstance().getProfiles()
+		LanguageProfileService.getInstance().getProfiles(),
+		providerManager.getProviders(),
+		Promise.resolve(providerManager.getDefinitions())
 	]);
 
 	let countries: { code: string; name: string }[] = [];
@@ -33,5 +39,14 @@ export const load: PageServerLoad = async () => {
 		}
 	}
 
-	return { settings, profiles, countries };
+	return {
+		settings,
+		profiles,
+		countries,
+		providers: providers.map((provider) => {
+			const definition = definitions.find((d) => d.implementation === provider.implementation);
+			return { ...provider, definitionName: definition?.name, definition };
+		}),
+		definitions
+	};
 };

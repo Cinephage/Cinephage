@@ -59,21 +59,3 @@ export class EpisodeMissingContentSpecification implements IMonitoringSpecificat
 		return accept();
 	}
 }
-
-/**
- * Convenience function to check if a movie is missing
- */
-export async function isMovieMissing(context: MovieContext): Promise<boolean> {
-	const spec = new MovieMissingContentSpecification();
-	const result = await spec.isSatisfied(context);
-	return result.accepted;
-}
-
-/**
- * Convenience function to check if an episode is missing
- */
-export async function isEpisodeMissing(context: EpisodeContext): Promise<boolean> {
-	const spec = new EpisodeMissingContentSpecification();
-	const result = await spec.isSatisfied(context);
-	return result.accepted;
-}

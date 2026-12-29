@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
 	rearm: vi.fn(),
 	debridRetry: vi.fn(),
 	findProviderItem: vi.fn(),
+	getContentPath: vi.fn(),
 	isSafeRecoveryCandidate: vi.fn()
 }));
 
@@ -44,7 +45,7 @@ vi.mock('#lib/server/downloadClients/import/index.js', () => ({
 }));
 
 vi.mock('#lib/server/downloadClients/monitoring/index.js', () => ({
-	getContentPath: vi.fn(),
+	getContentPath: mocks.getContentPath,
 	buildTorrentRecoveryPath: vi.fn(() => null),
 	isSafeRecoveryCandidate: mocks.isSafeRecoveryCandidate
 }));
@@ -213,6 +214,22 @@ describe('Queue retry API', () => {
 
 		expect((await retry(MISLABELLED)).status).toBe(409);
 		expect(mocks.addDownload).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['Тихий Берег', 'Тихий.берег', true],
+		['Тихий Берег / Quiet Shore (2010) BDRip', 'Quiet.Shore.2010.BDRip', true],
+		['Тихий Берег 2010', 'Белая Ночь 2010', false],
+		['Quiet Shore 2010 BDRip', 'Quiet.Shore.2010.BDRip', true]
+	])('looks for "%s" in the client: "%s" is it: %s', async (title, name, found) => {
+		mocks.getContentPath.mockReturnValueOnce('/downloads/found');
+		mocks.getDownloads.mockResolvedValue([
+			{ id: 'other-id', hash: 'other-id', name, size: 0, status: 'completed', progress: 1 }
+		]);
+
+		await retry('Import failed', { title, downloadId: 'lost', outputPath: null });
+
+		expect(mocks.requestImport.mock.calls.length > 0).toBe(found);
 	});
 
 	it('answers 404 with the reason for a queue item that does not exist', async () => {

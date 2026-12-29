@@ -66,6 +66,7 @@ function createHistoryRecord(
 		grabReason: null,
 		movieFileId: null,
 		episodeFileIds: null,
+		importedFiles: null,
 		grabbedAt: '2026-02-09T00:00:00.000Z',
 		completedAt: null,
 		importedAt: null,
@@ -581,6 +582,23 @@ describe('ActivityService active dedupe', () => {
 		]);
 		expect(deduped).toHaveLength(1);
 		expect(deduped[0].id).toBe('queue-active-1');
+	});
+
+	it('keeps two releases of one series apart when their names are in another script', () => {
+		const rows = ['Тихий Берег. Серия первая', 'Тихий Берег. Серия вторая'].map(
+			(releaseTitle, index) =>
+				createActivity(`queue-script-${index}`, {
+					status: 'downloading',
+					mediaType: 'episode',
+					mediaId: '',
+					seriesId: 'series-1',
+					releaseTitle,
+					queueItemId: `queue-script-${index}`
+				})
+		);
+		const service = new ActivityDeduplicationService();
+		expect(service.buildActiveDedupKey(rows[0])).not.toBe(service.buildActiveDedupKey(rows[1]));
+		expect(service.dedupeActiveActivities(rows)).toHaveLength(2);
 	});
 
 	it('dedupes series rows when one side lacks episode ids', () => {

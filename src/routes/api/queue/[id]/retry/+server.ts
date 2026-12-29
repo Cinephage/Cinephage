@@ -1,3 +1,6 @@
+import { normalizeReleaseKey } from '#lib/server/activity/dedup-utils.js';
+import { inSharedScripts } from '#lib/utils/shared-scripts.js';
+import { join } from 'node:path';
 import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db/index.js';
@@ -48,14 +51,6 @@ function isDebridConfigurationFailure(value: unknown): boolean {
 function isAmbiguousDebridSubmission(value: unknown): boolean {
 	const message = value instanceof Error ? value.message : String(value ?? '');
 	return message.toLowerCase().includes(AMBIGUOUS_SUBMISSION_MARKER);
-}
-
-function normalizeReleaseKey(value: string | null | undefined): string {
-	if (!value) return '';
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '')
-		.trim();
 }
 
 function isImportRetryCandidate(queueItem: typeof downloadQueue.$inferSelect): boolean {
@@ -157,8 +152,10 @@ function matchesQueueItemByTitleAndSize(
 	queueItem: typeof downloadQueue.$inferSelect,
 	download: DownloadInfo
 ): boolean {
-	const queueKey = normalizeReleaseKey(queueItem.title);
-	const downloadKey = normalizeReleaseKey(download.name);
+	// The client may name the files in one script and the tracker in two.
+	const [queueTitle, downloadName] = inSharedScripts(queueItem.title ?? '', download.name ?? '');
+	const queueKey = normalizeReleaseKey(queueTitle);
+	const downloadKey = normalizeReleaseKey(downloadName);
 	if (!queueKey || !downloadKey) return false;
 
 	const titleMatches =
@@ -248,6 +245,23 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		// Only allow retrying failed downloads
 		if (queueItem.status !== 'failed') {
 			throw error(400, `Cannot retry download with status: ${queueItem.status}`);
+		}
+
+		// An album takes no acquisition slot, so its other downloads are looked
+		// for here. A second one would add every track of the album once more.
+		const isAlbum = await isAlbumDownload(queueItem);
+		if (isAlbum) {
+			const { musicGrabService } = await import('#lib/server/music/MusicGrabService.js');
+			if (musicGrabService.activeQueueForMediaItem(queueItem.mediaItemId!)) {
+				return Response.json(
+					{
+						success: false,
+						error:
+							'Another download of this album is still in the queue. Wait for it or remove it first.'
+					},
+					{ status: 409 }
+				);
+			}
 		}
 
 		if (queueItem.protocol === 'debrid') {
@@ -346,8 +360,6 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		if (!clientInstance) {
 			throw error(500, 'Failed to get download client instance');
 		}
-
-		const isAlbum = await isAlbumDownload(queueItem);
 
 		// For import-phase failures, prefer import retry before any re-download attempt.
 		// 1) Reuse existing queue paths if available.
@@ -488,7 +500,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						queueItem.outputPath || '',
 						client.downloadPathLocal,
 						fsCategory
-					) ?? `${client.downloadPathLocal.replace(/\/+$/, '')}/${fsCategory}/${queueItem.title}`;
+					) ?? join(client.downloadPathLocal, fsCategory, queueItem.title);
 
 				// A reconstructed path is a guess: never import from a
 				// client/category root or a directory another active download

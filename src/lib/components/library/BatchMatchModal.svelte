@@ -293,7 +293,7 @@
 					<TmdbImage
 						path={selectedMedia.poster_path}
 						size="w92"
-						alt={selectedMedia.title || selectedMedia.name || 'Media poster'}
+						alt={selectedMedia.title || selectedMedia.name || m.common_mediaPoster()}
 						class="h-16 w-12 rounded object-cover"
 					/>
 				{:else}

@@ -35,6 +35,8 @@ interface FilmOptions {
 	encodings?: Buffer;
 	/** Leave the exact positions out of the index. */
 	withoutPositions?: boolean;
+	/** Say in the index how long each line lasts. */
+	withDurations?: boolean;
 	startsAt?: number;
 	clusterSizeWidth?: number;
 }
@@ -72,7 +74,8 @@ function film(lines: Line[], options: FilmOptions = {}): Buffer {
 				el(0xb7, [
 					el(0xf7, 2),
 					el(0xf1, position),
-					...(options.withoutPositions ? [] : [el(0xf0, before.length)])
+					...(options.withoutPositions ? [] : [el(0xf0, before.length)]),
+					...(options.withDurations && line.lasts !== undefined ? [el(0xb2, line.lasts)] : [])
 				])
 			])
 		);
@@ -146,6 +149,20 @@ describe('IndexedSubtitleReader', () => {
 		expect(result?.content).toContain('packed');
 	});
 
+	it('does not keep the whole reads behind the lines in memory', async () => {
+		const path = join(dir, 'film.mkv');
+		const lines = Array.from({ length: 200 }, (_, i) => ({ at: i * 1000, lasts: 500, text: 'Hi' }));
+		await writeFile(path, film(lines));
+		const reader = (await IndexedSubtitleReader.open(path, 1))!;
+		await reader.readAll();
+		const kept = (reader as unknown as { lines: { data: Buffer }[] }).lines;
+		const buffers = new Set(kept.map(({ data }) => data.buffer));
+		const total = [...buffers].reduce((sum, buffer) => sum + buffer.byteLength, 0);
+		expect(kept).toHaveLength(200);
+		expect(total).toBeLessThan(100_000);
+		await reader.close();
+	});
+
 	it('serves a passage from anywhere without waiting for the rest', async () => {
 		const path = join(dir, 'film.mkv');
 		const lines = Array.from({ length: 400 }, (_, i) => ({
@@ -165,15 +182,87 @@ describe('IndexedSubtitleReader', () => {
 			order.push('all');
 			return result;
 		});
-		expect((await passage)?.content.match(/line \d+/g)).toEqual([
+		expect(String((await passage)?.content).match(/line \d+/g)).toEqual([
 			'line 390',
 			'line 391',
 			'line 392'
 		]);
 		expect((await silence)?.content).toBe('');
-		expect((await all)?.content.match(/line \d+/g)).toHaveLength(400);
+		expect(String((await all)?.content).match(/line \d+/g)).toHaveLength(400);
 		expect(order).toEqual(['passage', 'all']);
 		await reader!.close();
+	});
+
+	/** A composition of `objects` pictures, and the end of the display set. */
+	const picture = (objects: number) =>
+		Buffer.from([0x16, 0, 11, 7, 128, 4, 56, 16, 0, 1, 0x80, 0, 0, objects, 0x80, 0, 0]);
+
+	it('rebuilds a .sup file from Blu-ray pictures, compressed or not', async () => {
+		const shown = picture(1);
+		const lines = [
+			{ at: 1000, text: shown },
+			{ at: 2500, lasts: 10, text: picture(0) }
+		];
+		const plain = await read(film(lines, { codec: 'S_HDMV/PGS' }));
+		expect(plain?.format).toBe('sup');
+		const sup = plain!.content as Buffer;
+		// Two segments per picture, each with its 10-byte header.
+		expect(sup.length).toBe(2 * (shown.length + 20));
+		expect(sup.toString('latin1', 0, 2)).toBe('PG');
+		expect(sup.readUInt32BE(2)).toBe(90_000);
+		expect(sup.subarray(10, 24)).toEqual(shown.subarray(0, 14));
+		expect(sup.readUInt32BE(shown.length + 20 + 2)).toBe(225_000);
+
+		const zlib = el(0x6d80, [el(0x6240, [el(0x5034, [el(0x4254, 0)])])]);
+		const packed = lines.map((line) => ({ ...line, text: deflateSync(line.text) }));
+		const inflated = await read(film(packed, { codec: 'S_HDMV/PGS', encodings: zlib }));
+		expect(inflated?.content).toEqual(sup);
+	});
+
+	it('does not trust an index without the pictures that clear the screen', async () => {
+		const lines = Array.from({ length: 8 }, (_, i) => ({ at: i * 1000, text: picture(1) }));
+		expect(await read(film(lines, { codec: 'S_HDMV/PGS' }))).toBeNull();
+	});
+
+	describe('readTimings', () => {
+		const timings = async (content: Buffer) => {
+			const path = join(dir, 'film.mkv');
+			await writeFile(path, content);
+			const reader = (await IndexedSubtitleReader.open(path, 1))!;
+			const result = await reader.readTimings();
+			await reader.close();
+			return result;
+		};
+		const lines = [
+			{ at: 1500, lasts: 2000, text: 'Hello' },
+			{ at: 5000, lasts: 1000, text: 'you' }
+		];
+
+		it('takes the times of text from the index alone', async () => {
+			const content = film(lines, { withDurations: true });
+			// Unreadable lines: only the index can give the times.
+			content.fill(0, content.indexOf('Hello') - 40, content.indexOf('Hello') + 5);
+			expect(await timings(content)).toEqual([
+				{ startMs: 1500, endMs: 3500, bytes: null },
+				{ startMs: 5000, endMs: 6000, bytes: null }
+			]);
+		});
+
+		it('reads the lines when the index does not say how long they last', async () => {
+			expect(await timings(film(lines))).toEqual([
+				{ startMs: 1500, endMs: 3500, bytes: 5 },
+				{ startMs: 5000, endMs: 6000, bytes: 3 }
+			]);
+		});
+
+		it('reads pictures for their size even when the index has their durations', async () => {
+			const pictures = [
+				{ at: 1000, lasts: 1500, text: picture(1) },
+				{ at: 2500, lasts: 10, text: picture(0) }
+			];
+			const content = film(pictures, { codec: 'S_HDMV/PGS', withDurations: true });
+			expect((await timings(content))?.map(({ bytes }) => bytes)).toEqual([17, 17]);
+		});
 	});
 
 	it('gives up a passage when the reading stops', async () => {
@@ -191,7 +280,7 @@ describe('IndexedSubtitleReader', () => {
 		expect(await read(film([line], { withoutPositions: true }))).toBeNull();
 		expect(await read(film([]))).toBeNull();
 		expect(await read(film([{ at: 5000, text: 'no duration' }]))).toBeNull();
-		expect(await read(film([line], { codec: 'S_HDMV/PGS' }))).toBeNull();
+		expect(await read(film([line], { codec: 'S_VOBSUB' }))).toBeNull();
 		expect(await read(film([line], { startsAt: 3000 }))).toBeNull();
 		expect(await read(film([line]), 0)).toBeNull();
 		expect(await read(Buffer.from('not a video at all'))).toBeNull();

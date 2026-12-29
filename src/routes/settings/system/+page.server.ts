@@ -1,6 +1,5 @@
-import { redirect } from '@sveltejs/kit';
+import type { PageServerLoad } from './$types';
 
-import { withBase } from '#lib/paths.js';
-export const load = () => {
-	throw redirect(307, withBase('/settings/system/general'));
+export const load: PageServerLoad = async () => {
+	return {};
 };

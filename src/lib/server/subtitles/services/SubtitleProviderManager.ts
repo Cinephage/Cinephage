@@ -838,12 +838,3 @@ export class SubtitleProviderManager {
 export function getSubtitleProviderManager(): SubtitleProviderManager {
 	return SubtitleProviderManager.getInstance();
 }
-
-/**
- * Initialize and get the SubtitleProviderManager
- */
-export async function initializeSubtitleProviderManager(): Promise<SubtitleProviderManager> {
-	const manager = SubtitleProviderManager.getInstance();
-	await manager.initialize();
-	return manager;
-}

@@ -17,8 +17,7 @@ export { libraryWatcherService, LibraryWatcherService } from './library-watcher.
 export {
 	librarySchedulerService,
 	LibrarySchedulerService,
-	getLibraryScheduler,
-	resetLibraryScheduler
+	getLibraryScheduler
 } from './library-scheduler.js';
 export {
 	validateRootFolder,

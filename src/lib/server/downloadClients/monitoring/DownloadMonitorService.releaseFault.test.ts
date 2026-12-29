@@ -11,6 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
+import { asMappedPath } from '../../../../test/path-helper';
 import {
 	albums,
 	artists,
@@ -151,7 +152,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	await rm(baseDir, { recursive: true, force: true });
+	// Windows refuses for a moment to remove a folder whose files were just deleted.
+	await rm(baseDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 afterAll(() => destroyTestDb(testDb));
@@ -263,7 +265,7 @@ async function insertFinishedDownload(options: {
 		canMoveFiles: true,
 		canBeRemoved: true
 	});
-	return { id, dir };
+	return { id, dir: asMappedPath(dir) };
 }
 
 async function getRow(id: string) {
@@ -1245,7 +1247,7 @@ describe('recovery (import_recovery_enabled)', () => {
 
 		it('is kept when it has another name than the job', async () => {
 			const folder = join(baseDir, 'complete/other-category');
-			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), folder);
+			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), asMappedPath(folder));
 		});
 
 		it('is kept when no download folder is configured', async () => {
@@ -1668,7 +1670,7 @@ describe('recovery (import_recovery_enabled)', () => {
 			expect(removeDownload).toHaveBeenCalledTimes(5);
 		});
 
-		it('keeps apart from the daily search after a download the client failed', async () => {
+		it('keeps apart from the daily searches after a download the client failed', async () => {
 			const movieId = await insertMovie();
 			const failInClient = async () => {
 				const { id } = await insertFinishedDownload({
@@ -1678,19 +1680,21 @@ describe('recovery (import_recovery_enabled)', () => {
 				});
 				Object.assign(reported.at(-1)!, { status: 'error', errorMessage: 'Aborted' });
 				await poll(id);
+				// Only the daily limits are looked at here, not the failure cap.
+				await testDb.db.update(movies).set({ consecutiveFailureCount: 0 });
 			};
 
 			await poll((await insertBadMovieDownload(movieId)).id);
 			expect(searchForMovie).toHaveBeenCalledTimes(1);
-			// The recovery did not use up the one search of the other path ...
-			await failInClient();
-			expect(searchForMovie).toHaveBeenCalledTimes(2);
-			// ... which still allows exactly one ...
-			await failInClient();
-			expect(searchForMovie).toHaveBeenCalledTimes(2);
+			// The recovery did not use up a search of the other path, which still
+			// allows exactly three for usenet ...
+			for (const searches of [2, 3, 4, 4]) {
+				await failInClient();
+				expect(searchForMovie).toHaveBeenCalledTimes(searches);
+			}
 			// ... and did not use up a recovery either.
 			await poll((await insertBadMovieDownload(movieId, { title: 'Bad.Release.2' })).id);
-			expect(searchForMovie).toHaveBeenCalledTimes(3);
+			expect(searchForMovie).toHaveBeenCalledTimes(5);
 		});
 	});
 

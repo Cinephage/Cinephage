@@ -261,6 +261,19 @@ describe('ImportService usenet source cleanup after a movie import', () => {
 		expect(history.statusReason).toBeNull();
 	});
 
+	it('records where the imported file came from and went to', async () => {
+		const sourcePath = join(downloadDir, `${RELEASE_TITLE}.mkv`);
+		await addVideo(`${RELEASE_TITLE}.mkv`, 70);
+		const queueItem = await seedMovieQueueItem();
+
+		await runImportMovie(queueItem, true).run;
+
+		const [history] = await historyFor(queueItem);
+		expect(history.importedFiles).toEqual([
+			{ sourcePath, destPath: history.importedPath, fileId: history.movieFileId }
+		]);
+	});
+
 	it('keeps the source when a DVD next to the imported video was left out', async () => {
 		await addVideo(`${RELEASE_TITLE}.mkv`, 700);
 		const dvdFile = await addVideo('VIDEO_TS/VTS_01_1.VOB', 1024);

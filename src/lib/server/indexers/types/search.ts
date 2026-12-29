@@ -205,13 +205,6 @@ export function isBookSearch(criteria: SearchCriteria): criteria is BookSearchCr
 	return criteria.searchType === 'book';
 }
 
-/**
- * Check if criteria is basic text search
- */
-export function isBasicSearch(criteria: SearchCriteria): criteria is BasicSearchCriteria {
-	return criteria.searchType === 'basic';
-}
-
 // =============================================================================
 // EPISODE TOKEN HELPERS
 // =============================================================================
@@ -368,32 +361,4 @@ export function criteriaToString(criteria: SearchCriteria): string {
 	if (criteria.isAdult) parts.push('adult=true');
 
 	return parts.join(' ');
-}
-
-/**
- * Create a movie search criteria
- */
-export function createMovieSearchCriteria(
-	options: Omit<MovieSearchCriteria, 'searchType'>
-): MovieSearchCriteria {
-	return { searchType: 'movie', ...options };
-}
-
-/**
- * Create a TV search criteria
- */
-export function createTvSearchCriteria(
-	options: Omit<TvSearchCriteria, 'searchType'>
-): TvSearchCriteria {
-	return { searchType: 'tv', ...options };
-}
-
-/**
- * Create a basic search criteria
- */
-export function createBasicSearchCriteria(
-	query: string,
-	options: Omit<BasicSearchCriteria, 'searchType' | 'query'> = {}
-): BasicSearchCriteria {
-	return { searchType: 'basic', query, ...options };
 }
