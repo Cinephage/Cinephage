@@ -571,8 +571,10 @@ const FILTERS: Record<string, FilterFunction> = {
 		}
 
 		// Check if title is only quality tags (common issue with RuTracker)
+		// One whitespace character or one tag per step: a repeated group with \s* on
+		// both sides backtracks exponentially on a title that ends with something else.
 		const qualityOnlyPattern =
-			/^(?:\s*(?:WEB|WEB-DL|WEBRip|HDTV|HDRip|BDRip|BluRay|DVD|DVDRip|1080p|720p|2160p|4K|x264|x265|HEVC|AVC|AAC|AC3|DTS|MP3|MKV|MP4|AVI)\s*)+$/i;
+			/^(?:\s|WEB|WEB-DL|WEBRip|HDTV|HDRip|BDRip|BluRay|DVD|DVDRip|1080p|720p|2160p|4K|x264|x265|HEVC|AVC|AAC|AC3|DTS|MP3|MKV|MP4|AVI)+$/i;
 		if (qualityOnlyPattern.test(trimmed)) {
 			logger.warn({ title: data }, '[FilterEngine] Title validation failed: only quality tags');
 			return ''; // Return empty to signal validation failure

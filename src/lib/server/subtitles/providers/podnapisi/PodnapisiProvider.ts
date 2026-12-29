@@ -21,6 +21,7 @@
  * change between them.
  */
 
+import { titleWords } from '#lib/utils/title-words.js';
 import * as cheerio from 'cheerio';
 import {
 	BaseSubtitleProvider,
@@ -151,13 +152,13 @@ export function parseInfoPage(html: string): PodnapisiInfo {
  */
 export function titlesMatch(left: string, right: string): boolean {
 	const normalise = (value: string) =>
-		value
-			.toLowerCase()
-			.normalize('NFD')
-			.replace(/[\u0300-\u036f]/g, '')
-			.replace(/^the\s+/, '')
-			.replace(/[^a-z0-9]+/g, ' ')
-			.trim();
+		titleWords(
+			value
+				.toLowerCase()
+				.normalize('NFD')
+				.replace(/[\u0300-\u036f]/g, '')
+				.replace(/^the\s+/, '')
+		).join(' ');
 	const a = normalise(left);
 	const b = normalise(right);
 	return a.length > 0 && a === b;

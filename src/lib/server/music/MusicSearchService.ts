@@ -14,9 +14,11 @@ import {
 	normalizeTitleForMatch
 } from '#lib/server/library/title-matching.js';
 import { anotherArtistInFront, type WantedMusic } from './another-artist.js';
+import { compareSpellings } from './name-spellings.js';
 import { gradeMusicRelease, type MusicQualityProfile } from './parse-release.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
+import { inSharedScripts, isTelling } from '#lib/utils/shared-scripts.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
@@ -224,10 +226,19 @@ function cutToLimit<T extends MusicReleaseCandidate>(ranked: T[], limit: number)
  * containment, where they would match half the catalogue.
  */
 export function albumRelevance(releaseTitle: string, albumTitle: string): number {
-	const hay = normalizeTitleForMatch(releaseTitle);
-	const needle = normalizeTitleForMatch(albumTitle);
+	return Math.max(
+		...compareSpellings(albumTitle, releaseTitle).map(([album, release]) =>
+			relevanceAsWritten(release, album)
+		)
+	);
+}
+
+function relevanceAsWritten(releaseTitle: string, albumTitle: string): number {
+	const [name, release] = inSharedScripts(albumTitle, releaseTitle);
+	const hay = normalizeTitleForMatch(release);
+	const needle = normalizeTitleForMatch(name);
 	if (!hay || !needle) return 0;
-	if (needle.length >= 3 && hay.includes(needle)) return 1;
+	if (isTelling(needle) && hay.includes(needle)) return 1;
 	return calculateTitleSimilarity(hay, needle);
 }
 
@@ -245,13 +256,33 @@ export function trackRelevance(
 	trackTitle: string,
 	albumTitle: string
 ): number {
-	const hay = normalizeTitleForMatch(releaseTitle);
-	const song = normalizeTitleForMatch(trackTitle);
-	const album = normalizeTitleForMatch(albumTitle);
+	// The two names are spelled as one text so that both are spelled the same way.
+	// A title may hold any character, so they are cut apart by counting the NULs.
+	const trackParts = trackTitle.split('\0').length;
+	return Math.max(
+		...compareSpellings(`${trackTitle}\0${albumTitle}`, releaseTitle).map(([names, release]) => {
+			const parts = names.split('\0');
+			const track = parts.slice(0, trackParts).join('\0');
+			const album = parts.slice(trackParts).join('\0');
+			return trackRelevanceAsWritten(release, track, album);
+		})
+	);
+}
+
+function trackRelevanceAsWritten(
+	releaseTitle: string,
+	trackTitle: string,
+	albumTitle: string
+): number {
+	const [name, release] = inSharedScripts(trackTitle, releaseTitle);
+	const hay = normalizeTitleForMatch(release);
+	const song = normalizeTitleForMatch(name);
 	if (!hay || !song) return 0;
 	// A single names the song; an album rip names the album that contains it.
-	if (song.length >= 3 && hay.includes(song)) return 1;
-	if (album.length >= 3 && hay.includes(album)) return 0.9;
+	if (isTelling(song) && hay.includes(song)) return 1;
+	const [albumName, albumRelease] = inSharedScripts(albumTitle, releaseTitle);
+	const album = normalizeTitleForMatch(albumName);
+	if (isTelling(album) && normalizeTitleForMatch(albumRelease).includes(album)) return 0.9;
 	return calculateTitleSimilarity(hay, song);
 }
 
@@ -260,6 +291,17 @@ export function relevantAlbumCandidates(
 	candidates: MusicReleaseCandidate[]
 ): MusicReleaseCandidate[] {
 	return candidates.filter((candidate) => (candidate.relevance ?? 0) >= MIN_ALBUM_RELEVANCE);
+}
+
+/**
+ * A release this album already rejected must not come back on the next search.
+ * The grab path checks again, so a direct guid grab cannot skip it.
+ */
+async function notBlocklistedFor(albumId: string) {
+	const blocked = await blocklistService.getBlockedIdentifiers(undefined, undefined, albumId);
+	return (candidate: MusicReleaseCandidate) =>
+		!(candidate.infoHash && blocked.blockedHashes.has(candidate.infoHash)) &&
+		!blocked.blockedTitles.has(candidate.title);
 }
 
 /**
@@ -348,13 +390,10 @@ export class MusicSearchService {
 		}
 
 		const relevant = relevantAlbumCandidates(candidates);
-		// A release this album already rejected must not come back on the next
-		// search. The grab path checks again, so a direct guid grab cannot skip it.
-		const blocked = await blocklistService.getBlockedIdentifiers(undefined, undefined, albumId);
+		const notBlocklisted = await notBlocklistedFor(albumId);
 		const allowed = relevant.filter(
 			(candidate) =>
-				!(candidate.infoHash && blocked.blockedHashes.has(candidate.infoHash)) &&
-				!blocked.blockedTitles.has(candidate.title) &&
+				notBlocklisted(candidate) &&
 				// A stream candidate from the library indexer must name THIS album;
 				// a same-titled album's stream would otherwise be selected.
 				(candidate.protocol !== 'streaming' ||
@@ -462,6 +501,8 @@ export class MusicSearchService {
 			};
 		}
 		const relevant = relevantAlbumCandidates(candidates);
+		// A track is grabbed as its album, so the album's blocklist applies.
+		const allowed = relevant.filter(await notBlocklistedFor(row.albumId));
 
 		logger.info(
 			{
@@ -475,7 +516,7 @@ export class MusicSearchService {
 			'[MusicSearch] track release search'
 		);
 
-		const ranked = cutToLimit(rankCandidates(relevant), options.limit ?? 30);
+		const ranked = cutToLimit(rankCandidates(allowed), options.limit ?? 30);
 		return {
 			trackId,
 			title: row.title,
@@ -544,6 +585,14 @@ export class MusicSearchService {
 				filed.push({ ...candidate, albumId: match.albumId, albumTitle: match.albumTitle });
 		}
 
+		// Each release is grabbed for the album it is filed under, so that album's
+		// blocklist applies. One query per album with a hit.
+		const filters = new Map<string, Awaited<ReturnType<typeof notBlocklistedFor>>>();
+		for (const albumId of new Set(filed.map((candidate) => candidate.albumId))) {
+			filters.set(albumId, await notBlocklistedFor(albumId));
+		}
+		const allowed = filed.filter((candidate) => filters.get(candidate.albumId)!(candidate));
+
 		logger.info(
 			{
 				artistId,
@@ -555,7 +604,7 @@ export class MusicSearchService {
 			'[MusicSearch] artist release search'
 		);
 
-		const ranked = cutToLimit(rankCandidates(filed), options.limit ?? 60);
+		const ranked = cutToLimit(rankCandidates(allowed), options.limit ?? 60);
 		return {
 			artistId,
 			artist: artistRow.name,
@@ -570,14 +619,21 @@ export function bestAlbumMatch(
 	releaseTitle: string,
 	albums: Array<{ id: string; title: string }>
 ): { albumId: string; albumTitle: string; relevance: number } | null {
-	let best: { albumId: string; albumTitle: string; relevance: number } | null = null;
-	for (const album of albums) {
-		const relevance = albumRelevance(releaseTitle, album.title);
-		if (!best || relevance > best.relevance) {
-			best = { albumId: album.id, albumTitle: album.title, relevance };
+	// A release that names an album as written stays with it; other spellings
+	// only file what would otherwise be dropped.
+	for (const relevanceOf of [relevanceAsWritten, albumRelevance]) {
+		let best: { albumId: string; albumTitle: string; relevance: number } | null = null;
+		for (const album of albums) {
+			const relevance = relevanceOf(releaseTitle, album.title);
+			if (!best || relevance > best.relevance) {
+				best = { albumId: album.id, albumTitle: album.title, relevance };
+			}
+		}
+		if (best && best.relevance >= MIN_ALBUM_RELEVANCE) {
+			return { ...best, relevance: albumRelevance(releaseTitle, best.albumTitle) };
 		}
 	}
-	return best && best.relevance >= MIN_ALBUM_RELEVANCE ? best : null;
+	return null;
 }
 
 /** One mapping from an indexer hit to what the interactive rows render. */

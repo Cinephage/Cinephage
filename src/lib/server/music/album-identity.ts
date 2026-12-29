@@ -23,7 +23,7 @@ import {
  */
 export function identityKey(text: string): string {
 	const plain = text.replace(/['’‘`´]/g, '').replace(/&/g, ' and ');
-	// Titles with no latin letters or digits normalize to nothing.
+	// Titles made only of symbols normalize to nothing.
 	return normalizeForMatch(plain) || text.trim().toLowerCase();
 }
 
