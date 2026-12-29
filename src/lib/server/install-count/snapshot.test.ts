@@ -238,6 +238,22 @@ describe('telemetry snapshot', () => {
 		expect(payload.install_id).toBe('11111111-2222-4333-8444-555555555555');
 	});
 
+	it('does not count the built-in indexer as one the user added', async () => {
+		testDb.sqlite.prepare('DELETE FROM indexers').run();
+		testDb.sqlite
+			.prepare(
+				`INSERT INTO indexers (id, name, definition_id, base_url, is_built_in) VALUES ('idx-own', 'Cinephage Library', 'cinephage-stream', 'https://api.cinephage.net', 1)`
+			)
+			.run();
+
+		const payload = await buildTelemetryPayload({
+			now: NOW,
+			installedAt: null,
+			installId: '11111111-2222-4333-8444-555555555555'
+		});
+		expect(payload.features?.indexers).toBe(false);
+	});
+
 	it('drops omitted rows and records them in canonical order', async () => {
 		const payload = await buildTelemetryPayload({
 			now: NOW,

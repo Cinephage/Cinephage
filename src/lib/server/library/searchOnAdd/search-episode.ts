@@ -33,7 +33,7 @@ export async function searchForEpisode(
 	params: SearchForEpisodeParams,
 	altTitles: AltTitleRefresher
 ): Promise<GrabResult> {
-	const { episodeId, bypassMonitoring = false } = params;
+	const { episodeId, bypassMonitoring = false, withoutPacks = false } = params;
 
 	logger.info({ episodeId }, '[SearchOnAdd] Starting episode search');
 
@@ -151,6 +151,8 @@ export async function searchForEpisode(
 
 			// Find the first release that qualifies as an upgrade
 			for (const release of searchResult.releases) {
+				if (withoutPacks && isWholePack(release)) continue;
+
 				const grabResult = await grabService.grab({
 					release: toGrabRelease(release),
 					target: {
@@ -201,7 +203,7 @@ export async function searchForEpisode(
 		// Not to a season pack, which is more than was asked for.
 		let firstRefusal: string | undefined;
 		for (const [index, release] of searchResult.releases.entries()) {
-			if (index > 0 && isWholePack(release)) continue;
+			if ((index > 0 || withoutPacks) && isWholePack(release)) continue;
 
 			const grabResult = await grabService.grab({
 				release: toGrabRelease(release),
@@ -237,7 +239,11 @@ export async function searchForEpisode(
 			};
 		}
 
-		return { success: false, error: firstRefusal, indexersQueried };
+		return {
+			success: false,
+			error: firstRefusal ?? 'No suitable releases found',
+			indexersQueried
+		};
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'Unknown error';
 		logger.error({ episodeId, err: error }, '[SearchOnAdd] Episode search failed');

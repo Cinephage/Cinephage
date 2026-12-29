@@ -114,7 +114,13 @@
 					onNext={goNext}
 				/>
 			{:else}
-				<SetupFinishStep onBack={goBack} onGoTo={goTo} onFinish={finish} />
+				<SetupFinishStep
+					askTelemetry={!data.telemetryAnswered}
+					onTelemetryAnswered={reload}
+					onBack={goBack}
+					onGoTo={goTo}
+					onFinish={finish}
+				/>
 			{/if}
 		</div>
 	</main>

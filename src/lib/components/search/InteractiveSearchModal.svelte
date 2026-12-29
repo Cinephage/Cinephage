@@ -69,6 +69,9 @@
 		expectedEpisodeCount?: number | null;
 		year?: number | null;
 		mediaType: 'movie' | 'tv';
+		/** Library item the search is for. A blocklist entry only matches with one of these. */
+		movieId?: string;
+		seriesId?: string;
 		scoringProfileId?: string | null;
 		season?: number;
 		episode?: number;
@@ -91,6 +94,8 @@
 		expectedEpisodeCount,
 		year,
 		mediaType,
+		movieId,
+		seriesId,
 		scoringProfileId,
 		season,
 		episode,
@@ -464,6 +469,8 @@
 				title: releaseToBlock.title,
 				infoHash: releaseToBlock.infoHash,
 				indexerId: releaseToBlock.indexerId,
+				movieId,
+				seriesId,
 				size: releaseToBlock.size,
 				protocol: releaseToBlock.protocol,
 				reason: 'manual',

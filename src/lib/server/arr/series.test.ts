@@ -102,6 +102,7 @@ describe('buildSeries', () => {
 					seasonNumber: 1,
 					episodeNumber: 2,
 					title: 'Episode Two',
+					airDate: '2023-01-08',
 					hasFile: false
 				}
 			])
@@ -133,6 +134,55 @@ describe('buildSeries', () => {
 		expect(seasonList[0].statistics.episodeCount).toBe(2);
 		expect(seasonList[0].statistics.episodeFileCount).toBe(1);
 		expect(seasonList[0].statistics.sizeOnDisk).toBe(1_000_000_000);
+	});
+
+	it('counts the episodes that could be on disk: aired and monitored, or with a file', async () => {
+		testDb.db
+			.insert(series)
+			.values({ id: SERIES_ID, tmdbId: 204, title: 'On Air', path: '/tv/on-air' })
+			.run();
+		testDb.db
+			.insert(seasons)
+			.values({ id: 'season-1', seriesId: SERIES_ID, seasonNumber: 1, monitored: true })
+			.run();
+		testDb.db
+			.insert(episodes)
+			.values(
+				[
+					{ airDate: '2020-01-01', hasFile: true },
+					{ airDate: '2020-01-08', hasFile: false },
+					{ airDate: '2020-01-15', hasFile: false, monitored: false },
+					{ airDate: '2020-01-22', hasFile: true, monitored: false },
+					{ airDate: '2999-01-01', hasFile: false },
+					{ airDate: null, hasFile: false }
+				].map((episode, i) => ({
+					...episode,
+					seriesId: SERIES_ID,
+					seasonNumber: 1,
+					episodeNumber: i + 1
+				}))
+			)
+			.run();
+
+		const [show] = await buildSeries();
+		const counts = { episodeCount: 3, episodeFileCount: 2, totalEpisodeCount: 6 };
+		expect(show.statistics).toMatchObject(counts);
+		expect(show.seasons).toMatchObject([{ seasonNumber: 1, statistics: counts }]);
+	});
+
+	it('returns only the series with the TVDB id asked for', async () => {
+		testDb.db
+			.insert(series)
+			.values([
+				{ tmdbId: 1, tvdbId: 11, title: 'One', path: '/tv/one' },
+				{ tmdbId: 2, tvdbId: 22, title: 'Two', path: '/tv/two' },
+				{ tmdbId: 3, title: 'No TVDB id', path: '/tv/three' }
+			])
+			.run();
+
+		expect(await buildSeries(22)).toMatchObject([{ title: 'Two', tvdbId: 22 }]);
+		expect(await buildSeries(33)).toEqual([]);
+		expect(await buildSeries()).toHaveLength(3);
 	});
 
 	it('buildSeriesByArrId finds the same record buildSeries returns', async () => {
@@ -180,6 +230,32 @@ describe('buildEpisodesForSeries', () => {
 		expect(episode.hasFile).toBe(true);
 		expect(episode.episodeFile).toBeDefined();
 		expect((episode.episodeFile as { size: number }).size).toBe(500);
+	});
+
+	it('gives airDateUtc as a full timestamp, null when the date is not known', async () => {
+		testDb.db
+			.insert(series)
+			.values({ id: SERIES_ID, tmdbId: 205, title: 'Dates', path: '/tv/dates' })
+			.run();
+		testDb.db
+			.insert(episodes)
+			.values(
+				['2020-01-01', null, 'soon'].map((airDate, i) => ({
+					airDate,
+					seriesId: SERIES_ID,
+					seasonNumber: 1,
+					episodeNumber: i + 1
+				}))
+			)
+			.run();
+
+		const list = await buildEpisodesForSeries({ seriesId: SERIES_ID });
+		expect(list.map((episode) => episode.airDateUtc)).toEqual([
+			'2020-01-01T00:00:00.000Z',
+			null,
+			null
+		]);
+		expect(list[0].airDate).toBe('2020-01-01');
 	});
 
 	it('filters by seasonNumber when provided', async () => {

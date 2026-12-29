@@ -31,6 +31,7 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 
 		if (typeof monitored === 'boolean') {
 			updateData.monitored = monitored;
+			updateData.monitoredByEpisode = false;
 		}
 
 		if (Object.keys(updateData).length === 0) {

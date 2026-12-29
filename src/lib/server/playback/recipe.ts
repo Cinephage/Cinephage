@@ -15,6 +15,7 @@
 
 import type { PlaybackDecision, TranscodeQuality } from '#lib/types/playback.js';
 import {
+	TO_QSV,
 	vaapiBitrate,
 	vaapiDecodeArgs,
 	vaapiDeviceArgs,
@@ -134,7 +135,12 @@ function videoFilters(
 	if (video.action !== 'transcode') return [];
 	if (input.acceleration?.encoder === 'vaapi') {
 		const tonemap = input.acceleration.tonemap ? 'card' : { software: TONEMAP_HDR_TO_SDR };
-		return vaapiFilters({ scale, tonemap: video.hdrToSdr ? tonemap : null, download: burnIn });
+		return vaapiFilters({
+			scale,
+			tonemap: video.hdrToSdr ? tonemap : null,
+			download: burnIn,
+			qsv: input.acceleration.qsv
+		});
 	}
 	const filters: string[] = [];
 	if (scale) filters.push(`scale=${scale.width}:${scale.height}`);
@@ -364,7 +370,12 @@ export function buildFfmpegArgs(input: RecipeInput): string[] {
 
 	if (burnIn) {
 		const chain = filters.length > 0 ? filters.join(',') : 'null';
-		const filterComplex = `[0:${streams.videoIndex}]${chain}[v0];[v0][0:${streams.burnInSubtitleIndex}]overlay=format=auto,${vaapi ? 'format=nv12,hwupload' : 'format=yuv420p'}[v]`;
+		const toCard =
+			card?.encoder === 'vaapi' && card.qsv
+				? `format=nv12,hwupload,${TO_QSV}`
+				: 'format=nv12,hwupload';
+		const upload = vaapi ? toCard : 'format=yuv420p';
+		const filterComplex = `[0:${streams.videoIndex}]${chain}[v0];[v0][0:${streams.burnInSubtitleIndex}]overlay=format=auto,${upload}[v]`;
 		args.push('-filter_complex', filterComplex, '-map', '[v]');
 	} else {
 		args.push('-map', `0:${streams.videoIndex}`);
