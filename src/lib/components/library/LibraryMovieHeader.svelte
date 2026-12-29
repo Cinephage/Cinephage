@@ -526,169 +526,182 @@
 		<!-- Content -->
 		<div class="relative z-10">
 			<div class="flex flex-col gap-6 p-6 md:flex-row md:p-8">
-				<!-- Poster -->
-				<div class="hidden shrink-0 flex-col gap-2 sm:flex">
-					<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
-						<TmdbImage
-							path={movie.posterPath}
-							size="w342"
-							alt={movie.title}
-							class="h-auto w-full object-cover"
-						/>
-					</div>
-					{#if !readOnly}
-						<span
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
+				<div class="flex min-w-0 flex-1 flex-col gap-5">
+					<div class="flex flex-col gap-6 md:flex-row">
+						<!-- Poster -->
+						<div class="hidden shrink-0 flex-col gap-2 sm:flex">
+							<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
+								<TmdbImage
+									path={movie.posterPath}
+									size="w342"
+									alt={movie.title}
+									class="h-auto w-full object-cover"
+								/>
+							</div>
+							{#if !readOnly}
+								<span
+									class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
 								{movie.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/40'}"
-						>
-							{#if movie.monitored}
-								<Eye size={13} />
-								{m.common_monitored()}
-							{:else}
-								<EyeOff size={13} />
-								{m.common_unmonitored()}
-							{/if}
-						</span>
-					{/if}
-				</div>
-
-				<!-- Main Info -->
-				<div class="flex min-w-0 flex-1 flex-col gap-4">
-					<div class="min-w-0">
-						<h1 class="text-2xl font-bold md:text-3xl">
-							{displayTitle(movie, preferOriginalTitleDefault)}
-							{#if movie.year}
-								<span class="font-normal text-base-content/60">({movie.year})</span>
-							{/if}
-						</h1>
-						<div
-							class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70"
-						>
-							{#if tmdbMovie?.vote_average}
-								<span class="flex items-center gap-1 font-semibold text-warning">
-									★ {tmdbMovie.vote_average.toFixed(1)}
+								>
+									{#if movie.monitored}
+										<Eye size={13} />
+										{m.common_monitored()}
+									{:else}
+										<EyeOff size={13} />
+										{m.common_unmonitored()}
+									{/if}
 								</span>
 							{/if}
-							{#if movie.runtime}
-								{#if tmdbMovie?.vote_average}<span class="hidden sm:inline">•</span>{/if}
-								<span>{formatRuntime(movie.runtime)}</span>
-							{/if}
-							{#if movie.genres && movie.genres.length > 0}
-								<span>•</span>
-								<span>{movie.genres.slice(0, 3).join(', ')}</span>
-							{/if}
 						</div>
-					</div>
 
-					{#if tmdbMovie?.tagline}
-						<p class="border-l-2 border-primary pl-3 text-base text-base-content/50 italic">
-							{tmdbMovie.tagline}
-						</p>
-					{/if}
-
-					{#if overview}
-						<div>
-							<p
-								class="text-base leading-relaxed text-base-content/90 {overviewExpanded
-									? ''
-									: 'line-clamp-3 sm:line-clamp-none'}"
-							>
-								{overview}
-							</p>
-							<button
-								class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
-								onclick={() => (overviewExpanded = !overviewExpanded)}
-							>
-								{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
-							</button>
-						</div>
-					{/if}
-
-					{#if tmdbMovie?.credits?.crew?.length}
-						<div class="text-sm">
-							<CrewList crew={tmdbMovie.credits.crew} />
-						</div>
-					{/if}
-
-					<!-- Status badges and external links -->
-					<div
-						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
-					>
-						<div class="flex flex-wrap items-center gap-2">
-							<StatusIndicator status={fileStatus} qualityText={statusQualityText} />
-							{#if showUnreleasedBadge}
+						<!-- Main Info -->
+						<div class="flex min-w-0 flex-1 flex-col gap-4">
+							<div class="min-w-0">
+								<h1 class="text-2xl font-bold md:text-3xl">
+									{displayTitle(movie, preferOriginalTitleDefault)}
+									{#if movie.year}
+										<span class="font-normal text-base-content/60">({movie.year})</span>
+									{/if}
+								</h1>
 								<div
-									class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ring-1 {unreleasedBadgeStyle}"
+									class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70"
 								>
-									<Clock size={16} />
-									<span class="font-medium">{unreleasedLabel}</span>
+									{#if tmdbMovie?.vote_average}
+										<span class="flex items-center gap-1 font-semibold text-warning">
+											★ {tmdbMovie.vote_average.toFixed(1)}
+										</span>
+									{/if}
+									{#if movie.runtime}
+										{#if tmdbMovie?.vote_average}<span class="hidden sm:inline">•</span>{/if}
+										<span>{formatRuntime(movie.runtime)}</span>
+									{/if}
+									{#if movie.genres && movie.genres.length > 0}
+										<span>•</span>
+										<span>{movie.genres.slice(0, 3).join(', ')}</span>
+									{/if}
+								</div>
+							</div>
+
+							{#if tmdbMovie?.tagline}
+								<p class="border-l-2 border-primary pl-3 text-base text-base-content/50 italic">
+									{tmdbMovie.tagline}
+								</p>
+							{/if}
+
+							{#if overview}
+								<div>
+									<p
+										class="text-base leading-relaxed text-base-content/90 {overviewExpanded
+											? ''
+											: 'line-clamp-3 sm:line-clamp-none'}"
+									>
+										{overview}
+									</p>
+									<button
+										class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
+										onclick={() => (overviewExpanded = !overviewExpanded)}
+									>
+										{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
+									</button>
 								</div>
 							{/if}
-							{#if movie.hasFile && bestFile}
-								{#if isStreamerProfile}
-									<span class="badge badge-sm badge-secondary">{m.status_streaming()}</span>
-								{:else}
-									<QualityBadge
-										quality={bestFile.quality}
-										mediaInfo={bestFile.mediaInfo}
-										size="md"
-									/>
-								{/if}
-								{#if !isStreamerProfile}
-									<ScoreBadge
-										score={scoreInfo?.score ?? null}
-										isAtCutoff={scoreInfo?.isAtCutoff ?? false}
-										upgradesAllowed={scoreInfo?.upgradesAllowed ?? true}
-										loading={scoreLoading}
-										size="md"
-										onclick={onScoreClick}
-									/>
-								{/if}
+
+							{#if tmdbMovie?.credits?.crew?.length}
+								<div class="text-sm">
+									<CrewList crew={tmdbMovie.credits.crew} />
+								</div>
 							{/if}
-							{#if subtitleProgress}
-								<SubtitleRequirementBadge progress={subtitleProgress} size="md" showCutoff={true} />
-							{/if}
-						</div>
-						<div
-							class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
-						>
-							{#if movie.tmdbId}
-								<a
-									href="https://www.themoviedb.org/movie/{movie.tmdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
+
+							<!-- Status badges and external links -->
+							<div
+								class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
+							>
+								<div class="flex flex-wrap items-center gap-2">
+									<StatusIndicator status={fileStatus} qualityText={statusQualityText} />
+									{#if showUnreleasedBadge}
+										<div
+											class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ring-1 {unreleasedBadgeStyle}"
+										>
+											<Clock size={16} />
+											<span class="font-medium">{unreleasedLabel}</span>
+										</div>
+									{/if}
+									{#if movie.hasFile && bestFile}
+										{#if isStreamerProfile}
+											<span class="badge badge-sm badge-secondary">{m.status_streaming()}</span>
+										{:else}
+											<QualityBadge
+												quality={bestFile.quality}
+												mediaInfo={bestFile.mediaInfo}
+												size="md"
+											/>
+										{/if}
+										{#if !isStreamerProfile}
+											<ScoreBadge
+												score={scoreInfo?.score ?? null}
+												isAtCutoff={scoreInfo?.isAtCutoff ?? false}
+												upgradesAllowed={scoreInfo?.upgradesAllowed ?? true}
+												loading={scoreLoading}
+												size="md"
+												onclick={onScoreClick}
+											/>
+										{/if}
+									{/if}
+									{#if subtitleProgress}
+										<SubtitleRequirementBadge
+											progress={subtitleProgress}
+											size="md"
+											showCutoff={true}
+										/>
+									{/if}
+								</div>
+								<div
+									class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
 								>
-									{m.library_movieHeader_tmdbLink()}<ExternalLink size={12} />
-								</a>
-							{/if}
-							{#if movie.imdbId}
-								<a
-									href="https://www.imdb.com/title/{movie.imdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									{m.library_movieHeader_imdbLink()}<ExternalLink size={12} />
-								</a>
-							{/if}
-							{#each providerLinks as providerLink (providerLink.label)}
-								<a
-									href={providerLink.href}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									{providerLink.label}<ExternalLink size={12} />
-								</a>
-							{/each}
-							{#if hasTrailer}
-								<button class="btn shrink-0 gap-1 btn-ghost btn-xs" onclick={openTrailer}>
-									<Play size={12} />{m.hero_trailer()}
-								</button>
-							{/if}
+									{#if movie.tmdbId}
+										<a
+											href="https://www.themoviedb.org/movie/{movie.tmdbId}"
+											target="_blank"
+											rel="noopener noreferrer"
+											class="btn shrink-0 gap-1 btn-ghost btn-xs"
+										>
+											{m.library_movieHeader_tmdbLink()}<ExternalLink size={12} />
+										</a>
+									{/if}
+									{#if movie.imdbId}
+										<a
+											href="https://www.imdb.com/title/{movie.imdbId}"
+											target="_blank"
+											rel="noopener noreferrer"
+											class="btn shrink-0 gap-1 btn-ghost btn-xs"
+										>
+											{m.library_movieHeader_imdbLink()}<ExternalLink size={12} />
+										</a>
+									{/if}
+									{#each providerLinks as providerLink (providerLink.label)}
+										<a
+											href={providerLink.href}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="btn shrink-0 gap-1 btn-ghost btn-xs"
+										>
+											{providerLink.label}<ExternalLink size={12} />
+										</a>
+									{/each}
+									{#if hasTrailer}
+										<button class="btn shrink-0 gap-1 btn-ghost btn-xs" onclick={openTrailer}>
+											<Play size={12} />{m.hero_trailer()}
+										</button>
+									{/if}
+								</div>
+							</div>
 						</div>
 					</div>
+
+					<!-- Cast: below the poster, next to the metadata panel -->
+					{#if tmdbMovie?.credits?.cast?.length}
+						<LibraryCastList cast={tmdbMovie.credits.cast} />
+					{/if}
 				</div>
 
 				<!-- Right side metadata panel (desktop) -->
@@ -700,13 +713,6 @@
 					</div>
 				{/if}
 			</div>
-
-			<!-- Cast: full width, so it also uses the space below the poster -->
-			{#if tmdbMovie?.credits?.cast?.length}
-				<div class="px-6 pb-6 md:px-8 md:pb-8">
-					<LibraryCastList cast={tmdbMovie.credits.cast} />
-				</div>
-			{/if}
 		</div>
 	</div>
 </div>

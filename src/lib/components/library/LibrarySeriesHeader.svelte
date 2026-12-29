@@ -374,185 +374,194 @@
 		<!-- Content -->
 		<div class="relative z-10">
 			<div class="flex flex-col gap-6 p-6 md:flex-row md:p-8">
-				<!-- Poster -->
-				<div class="hidden shrink-0 flex-col gap-2 sm:flex">
-					<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
-						<TmdbImage
-							path={series.posterPath}
-							size="w342"
-							alt={series.title}
-							class="h-auto w-full object-cover"
-						/>
-					</div>
-					{#if !readOnly}
-						<span
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
-								{series.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/40'}"
-						>
-							{#if series.monitored}
-								<Eye size={13} />
-								{m.common_monitored()}
-							{:else}
-								<EyeOff size={13} />
-								{m.common_unmonitored()}
-							{/if}
-						</span>
-					{/if}
-				</div>
-
-				<!-- Main Info -->
-				<div class="flex min-w-0 flex-1 flex-col gap-4">
-					<div class="min-w-0">
-						<h1 class="text-2xl font-bold md:text-3xl">
-							{displayTitle(series, preferOriginalTitleDefault)}
-							{#if series.year}
-								<span class="font-normal text-base-content/60">({series.year})</span>
-							{/if}
-						</h1>
-
-						<div
-							class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70"
-						>
-							{#if tmdbSeries?.vote_average}
-								<span class="flex items-center gap-1 font-semibold text-warning">
-									★ {tmdbSeries.vote_average.toFixed(1)}
-								</span>
-							{/if}
-							{#if series.status}
-								<span class="badge {getStatusColor(series.status)} badge-sm">
-									{formatSeriesStatus(series.status)}
-								</span>
-							{/if}
-							{#if series.network}
-								<span>•</span>
-								<span>{series.network}</span>
-							{/if}
-							{#if series.genres && series.genres.length > 0}
-								<span>•</span>
-								<span>{series.genres.slice(0, 3).join(', ')}</span>
-							{/if}
-						</div>
-					</div>
-
-					{#if tmdbSeries?.tagline}
-						<p class="border-l-2 border-primary pl-3 text-base text-base-content/50 italic">
-							{tmdbSeries.tagline}
-						</p>
-					{/if}
-
-					{#if overview}
-						<div>
-							<p
-								class="text-base leading-relaxed text-base-content/90 {overviewExpanded
-									? ''
-									: 'line-clamp-3 sm:line-clamp-none'}"
-							>
-								{overview}
-							</p>
-							<button
-								class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
-								onclick={() => (overviewExpanded = !overviewExpanded)}
-							>
-								{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
-							</button>
-						</div>
-					{/if}
-
-					{#if tmdbSeries?.credits?.crew?.length || tmdbSeries?.created_by?.length}
-						<div class="text-sm">
-							<CrewList
-								crew={tmdbSeries?.credits?.crew ?? []}
-								creators={tmdbSeries?.created_by ?? []}
-							/>
-						</div>
-					{/if}
-
-					<!-- Episode stats + external links -->
-					<div
-						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
-					>
-						{#if episodeCount != null}
-							<div class="flex flex-wrap items-center gap-2">
-								<span class="text-sm text-base-content/70">
-									{episodeFileCount ?? 0} / {episodeCount}
-									{m.common_episodes()}
-								</span>
-								{#if percentComplete === 100}
-									<span class="badge badge-sm badge-success">
-										{m.library_seriesHeader_complete()}
-									</span>
-								{:else if percentComplete > 0}
-									<span class="badge badge-sm badge-primary">{percentComplete}%</span>
-								{/if}
-								{#if totalSeriesSize > 0}
-									<span class="badge badge-sm badge-info">{formatBytes(totalSeriesSize)}</span>
-								{/if}
-								{#if downloadingCount > 0}
-									<span class="badge badge-sm font-semibold badge-success">
-										<Download size={12} class="animate-pulse" />
-										{downloadingCount}
-									</span>
-								{/if}
-								{#if subtitleProgress}
-									<SubtitleRequirementBadge progress={subtitleProgress} size="sm" />
-								{/if}
+				<div class="flex min-w-0 flex-1 flex-col gap-5">
+					<div class="flex flex-col gap-6 md:flex-row">
+						<!-- Poster -->
+						<div class="hidden shrink-0 flex-col gap-2 sm:flex">
+							<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
+								<TmdbImage
+									path={series.posterPath}
+									size="w342"
+									alt={series.title}
+									class="h-auto w-full object-cover"
+								/>
 							</div>
-						{/if}
-						<div
-							class="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
-						>
-							{#if series.tmdbId}
-								<a
-									href="https://www.themoviedb.org/tv/{series.tmdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
+							{#if !readOnly}
+								<span
+									class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium
+								{series.monitored ? 'bg-success/10 text-success' : 'bg-base-content/5 text-base-content/40'}"
 								>
-									TMDB
-									<ExternalLink size={12} />
-								</a>
-							{/if}
-							{#if series.tvdbId}
-								<a
-									href="https://thetvdb.com/dereferrer/series/{series.tvdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									TVDB
-									<ExternalLink size={12} />
-								</a>
-							{/if}
-							{#if series.imdbId}
-								<a
-									href="https://www.imdb.com/title/{series.imdbId}"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									IMDb
-									<ExternalLink size={12} />
-								</a>
-							{/if}
-							{#each providerLinks as provider (provider.label)}
-								<a
-									href={provider.href}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									{provider.label}
-									<ExternalLink size={12} />
-								</a>
-							{/each}
-							{#if hasTrailer}
-								<button class="btn shrink-0 gap-1 btn-ghost btn-xs" onclick={openTrailer}>
-									<Play size={12} />
-									{m.hero_trailer()}
-								</button>
+									{#if series.monitored}
+										<Eye size={13} />
+										{m.common_monitored()}
+									{:else}
+										<EyeOff size={13} />
+										{m.common_unmonitored()}
+									{/if}
+								</span>
 							{/if}
 						</div>
+
+						<!-- Main Info -->
+						<div class="flex min-w-0 flex-1 flex-col gap-4">
+							<div class="min-w-0">
+								<h1 class="text-2xl font-bold md:text-3xl">
+									{displayTitle(series, preferOriginalTitleDefault)}
+									{#if series.year}
+										<span class="font-normal text-base-content/60">({series.year})</span>
+									{/if}
+								</h1>
+
+								<div
+									class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70"
+								>
+									{#if tmdbSeries?.vote_average}
+										<span class="flex items-center gap-1 font-semibold text-warning">
+											★ {tmdbSeries.vote_average.toFixed(1)}
+										</span>
+									{/if}
+									{#if series.status}
+										<span class="badge {getStatusColor(series.status)} badge-sm">
+											{formatSeriesStatus(series.status)}
+										</span>
+									{/if}
+									{#if series.network}
+										<span>•</span>
+										<span>{series.network}</span>
+									{/if}
+									{#if series.genres && series.genres.length > 0}
+										<span>•</span>
+										<span>{series.genres.slice(0, 3).join(', ')}</span>
+									{/if}
+								</div>
+							</div>
+
+							{#if tmdbSeries?.tagline}
+								<p class="border-l-2 border-primary pl-3 text-base text-base-content/50 italic">
+									{tmdbSeries.tagline}
+								</p>
+							{/if}
+
+							{#if overview}
+								<div>
+									<p
+										class="text-base leading-relaxed text-base-content/90 {overviewExpanded
+											? ''
+											: 'line-clamp-3 sm:line-clamp-none'}"
+									>
+										{overview}
+									</p>
+									<button
+										class="mt-1 text-sm text-primary/70 hover:text-primary sm:hidden"
+										onclick={() => (overviewExpanded = !overviewExpanded)}
+									>
+										{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
+									</button>
+								</div>
+							{/if}
+
+							{#if tmdbSeries?.credits?.crew?.length || tmdbSeries?.created_by?.length}
+								<div class="text-sm">
+									<CrewList
+										crew={tmdbSeries?.credits?.crew ?? []}
+										creators={tmdbSeries?.created_by ?? []}
+									/>
+								</div>
+							{/if}
+
+							<!-- Episode stats + external links -->
+							<div
+								class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
+							>
+								{#if episodeCount != null}
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="text-sm text-base-content/70">
+											{episodeFileCount ?? 0} / {episodeCount}
+											{m.common_episodes()}
+										</span>
+										{#if percentComplete === 100}
+											<span class="badge badge-sm badge-success">
+												{m.library_seriesHeader_complete()}
+											</span>
+										{:else if percentComplete > 0}
+											<span class="badge badge-sm badge-primary">{percentComplete}%</span>
+										{/if}
+										{#if totalSeriesSize > 0}
+											<span class="badge badge-sm badge-info">{formatBytes(totalSeriesSize)}</span>
+										{/if}
+										{#if downloadingCount > 0}
+											<span class="badge badge-sm font-semibold badge-success">
+												<Download size={12} class="animate-pulse" />
+												{downloadingCount}
+											</span>
+										{/if}
+										{#if subtitleProgress}
+											<SubtitleRequirementBadge progress={subtitleProgress} size="sm" />
+										{/if}
+									</div>
+								{/if}
+								<div
+									class="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
+								>
+									{#if series.tmdbId}
+										<a
+											href="https://www.themoviedb.org/tv/{series.tmdbId}"
+											target="_blank"
+											rel="noopener noreferrer"
+											class="btn shrink-0 gap-1 btn-ghost btn-xs"
+										>
+											TMDB
+											<ExternalLink size={12} />
+										</a>
+									{/if}
+									{#if series.tvdbId}
+										<a
+											href="https://thetvdb.com/dereferrer/series/{series.tvdbId}"
+											target="_blank"
+											rel="noopener noreferrer"
+											class="btn shrink-0 gap-1 btn-ghost btn-xs"
+										>
+											TVDB
+											<ExternalLink size={12} />
+										</a>
+									{/if}
+									{#if series.imdbId}
+										<a
+											href="https://www.imdb.com/title/{series.imdbId}"
+											target="_blank"
+											rel="noopener noreferrer"
+											class="btn shrink-0 gap-1 btn-ghost btn-xs"
+										>
+											IMDb
+											<ExternalLink size={12} />
+										</a>
+									{/if}
+									{#each providerLinks as provider (provider.label)}
+										<a
+											href={provider.href}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="btn shrink-0 gap-1 btn-ghost btn-xs"
+										>
+											{provider.label}
+											<ExternalLink size={12} />
+										</a>
+									{/each}
+									{#if hasTrailer}
+										<button class="btn shrink-0 gap-1 btn-ghost btn-xs" onclick={openTrailer}>
+											<Play size={12} />
+											{m.hero_trailer()}
+										</button>
+									{/if}
+								</div>
+							</div>
+						</div>
 					</div>
+
+					<!-- Cast: below the poster, next to the metadata panel -->
+					{#if tmdbSeries?.credits?.cast?.length}
+						<LibraryCastList cast={tmdbSeries.credits.cast} />
+					{/if}
 				</div>
 
 				<!-- Right side metadata panel -->
@@ -661,13 +670,6 @@
 					</div>
 				{/if}
 			</div>
-
-			<!-- Cast: full width, so it also uses the space below the poster -->
-			{#if tmdbSeries?.credits?.cast?.length}
-				<div class="px-6 pb-6 md:px-8 md:pb-8">
-					<LibraryCastList cast={tmdbSeries.credits.cast} />
-				</div>
-			{/if}
 		</div>
 	</div>
 </div>

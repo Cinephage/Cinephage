@@ -5,7 +5,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 
 	/** Actors shown on a library page; the discover page lists the full cast. */
-	const MAX_ACTORS = 14;
+	const MAX_ACTORS = 10;
 
 	let { cast }: { cast: CastMember[] } = $props();
 </script>

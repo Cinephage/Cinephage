@@ -25,11 +25,11 @@ describe('LibraryCastList', () => {
 		expect(linkOf(/Glenn Close/)).toBe('/discover/person/515');
 	});
 
-	it('shows the first 14 actors only', () => {
+	it('shows the first ten actors only', () => {
 		const cast = Array.from({ length: 20 }, (_, i) => actor(i + 1, `Actor ${i + 1}`));
 		render(LibraryCastList, { props: { cast } });
 
-		expect(screen.getAllByRole('link')).toHaveLength(14);
+		expect(screen.getAllByRole('link')).toHaveLength(10);
 	});
 
 	it('is used by the movie and the series page', () => {
