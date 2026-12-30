@@ -9,6 +9,14 @@ import {
 	resetRemotePluginBuildCache
 } from './remoteBuild.js';
 
+function isGithubApiUrl(input: RequestInfo | URL): boolean {
+	try {
+		return new URL(String(input)).hostname === 'api.github.com';
+	} catch {
+		return false;
+	}
+}
+
 function fakeDistZip(): Buffer {
 	const zip = new AdmZip();
 	zip.addFile('12.4.0.0/manifest.json', Buffer.from('[]'));
@@ -36,8 +44,7 @@ describe('ensureRemotePluginBuild', () => {
 	it('downloads the latest release asset and extracts it into the data directory', async () => {
 		const zipBytes = fakeDistZip();
 		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (url.includes('api.github.com')) {
+			if (isGithubApiUrl(input)) {
 				return new Response(
 					JSON.stringify({
 						assets: [
@@ -83,8 +90,7 @@ describe('ensureRemotePluginBuild', () => {
 
 	it('returns false when the asset download itself fails', async () => {
 		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (url.includes('api.github.com')) {
+			if (isGithubApiUrl(input)) {
 				return new Response(
 					JSON.stringify({
 						assets: [
