@@ -242,6 +242,7 @@ import { migration_v241 } from './241-seasons-monitored-by-episode.js';
 import { migration_v242 } from './242-nntp-allow-invalid-certs.js';
 import { migration_v243 } from './243-indexer-daily-limits.js';
 import { migration_v244 } from './244-indexer-release-feed.js';
+import { migration_v245 } from './245-devices.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -484,5 +485,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v241,
 	migration_v242,
 	migration_v243,
-	migration_v244
+	migration_v244,
+	migration_v245
 ];

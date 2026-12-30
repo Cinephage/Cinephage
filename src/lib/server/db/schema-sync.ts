@@ -322,8 +322,10 @@ import {
  * Version 243: indexers.daily_request_limit / daily_grab_limit - the user's daily limits of an
  *   indexer - and what was used of them on indexer_status (usage_day, requests_today, grabs_today).
  * Version 244: indexers.enable_release_feed - whether the release feed sync asks the indexer.
+ * Version 245: devices table (user-visible device identity) and session.deviceId - the auth
+ *   session is only a credential; devices are the list the profile page shows.
  */
-export const CURRENT_SCHEMA_VERSION = 244;
+export const CURRENT_SCHEMA_VERSION = 245;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -391,6 +393,18 @@ const TABLE_DEFINITIONS: string[] = [
 	// Better Auth tables - we manage these to have full control over schema
 	// Better Auth expects camelCase column names
 	...BETTER_AUTH_TABLE_DEFINITIONS.map(({ sql }) => sql),
+
+	`CREATE TABLE IF NOT EXISTS "devices" (
+		"id" text PRIMARY KEY NOT NULL,
+		"userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"deviceKey" text NOT NULL,
+		"name" text NOT NULL,
+		"type" text NOT NULL DEFAULT 'web',
+		"platform" text,
+		"appVersion" text,
+		"createdAt" text NOT NULL,
+		"lastSeenAt" text NOT NULL
+	)`,
 
 	`CREATE TABLE IF NOT EXISTS "settings" (
 		"key" text PRIMARY KEY NOT NULL,
@@ -2513,6 +2527,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_devices_user_device" ON "devices" ("userId", "deviceKey")`,
+	`CREATE INDEX IF NOT EXISTS "idx_devices_user" ON "devices" ("userId")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_catalog_albums_artist" ON "music_catalog_albums" ("artist_mbid")`,
