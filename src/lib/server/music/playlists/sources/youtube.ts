@@ -6,6 +6,7 @@
  * price is that a YouTube entry is a *video title*, not track metadata, so the
  * title has to be parsed here before MusicBrainz is asked anything.
  */
+import { foldedTitleWords } from '#lib/utils/title-words.js';
 import { execFile } from 'node:child_process';
 import { PlaylistError } from '../errors.js';
 import type { PlaylistPage, PlaylistSource, PlaylistTrack } from '../types.js';
@@ -42,12 +43,7 @@ const SEPARATORS = /\s+[-–—]\s+/;
 
 /** Lowercase, diacritics stripped, punctuation collapsed - for comparisons only. */
 function fold(text: string): string {
-	return text
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+	return foldedTitleWords(text).join(' ');
 }
 
 /**

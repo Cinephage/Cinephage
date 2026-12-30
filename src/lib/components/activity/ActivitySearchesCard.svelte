@@ -49,6 +49,8 @@
 	import { formatRelativeTime, statusConfig } from './activity-display-utils.js';
 	import { formatDuration, formatDisplayDate } from '#lib/utils/format.js';
 	import ActiveFilters from './ActiveFilters.svelte';
+	import ImportWaitNotice from './ImportWaitNotice.svelte';
+	import type { ImportWait } from '#lib/server/arr-import/imported-files.js';
 
 	interface Props {
 		filters: ActivityFilters;
@@ -108,6 +110,7 @@
 	let maxConsecutiveFailures = $state(5);
 	let globallyPaused = $state(false);
 	let globalPauseLoading = $state(false);
+	let importWait = $state<ImportWait | null>(null);
 
 	let expandedId = $state<string | null>(null);
 	let detail = $state<SearchItemDetail | null>(null);
@@ -115,6 +118,7 @@
 	let detailError = $state<string | null>(null);
 	let rowActionLoading = new SvelteSet<string>();
 
+	const importFailed = $derived(importWait?.folders.some((folder) => folder.failed) ?? false);
 	const totalPages = $derived(Math.max(1, Math.ceil(total / PAGE_LIMIT)));
 	const allSelected = $derived(items.length > 0 && items.every((item) => selected.has(item.id)));
 
@@ -149,6 +153,7 @@
 			total = res.total ?? 0;
 			if (res.maxConsecutiveFailures) maxConsecutiveFailures = res.maxConsecutiveFailures;
 			globallyPaused = res.globallyPaused ?? false;
+			importWait = res.importWait ?? null;
 		} catch (error) {
 			loadError =
 				error instanceof ApiError
@@ -732,13 +737,13 @@
 </script>
 
 {#snippet sortIcon(field: SortField)}
-	{@const Icon = getSortIcon(field)}
+	{const Icon = $derived(getSortIcon(field))}
 	<Icon class="h-3 w-3 opacity-50" />
 {/snippet}
 
 {#snippet statusBadge(status: SearchActivityItem['status'], compact: boolean = false)}
-	{@const config = statusConfig[status] ?? statusConfig.no_results}
-	{@const StatusIcon = config.icon}
+	{const config = $derived(statusConfig[status] ?? statusConfig.no_results)}
+	{const StatusIcon = $derived(config.icon)}
 	<span class="badge gap-1 whitespace-nowrap {compact ? 'badge-sm' : ''} {config.variant}">
 		<StatusIcon class="h-3 w-3" />
 		{config.label}
@@ -754,34 +759,37 @@
 	{:else if detailError}
 		<div class="text-sm text-error">{detailError}</div>
 	{:else if detail}
-		{@const relevance =
+		{const relevance = $derived(
 			item.mediaType === 'album'
 				? { canSearch: item.status !== 'grabbed', canPause: false }
-				: classifyActionRelevance(item.status, item.errorMessage, item.consecutiveFailureCount)}
-		{@const searchType = TASK_TYPE_LABELS[detail.timeline[0]?.taskType ?? item.taskType ?? '']}
+				: classifyActionRelevance(item.status, item.errorMessage, item.consecutiveFailureCount)
+		)}
+		{const searchType = $derived(
+			TASK_TYPE_LABELS[detail.timeline[0]?.taskType ?? item.taskType ?? '']
+		)}
 		<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
 			<div class="flex flex-wrap items-center gap-1.5 text-sm">
-				<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+				<span class="mr-1 text-[10px] font-bold text-base-content/60">
 					{m.activity_searches_detailQualityProfile()}
 				</span>
 				<span class="rounded bg-base-100 px-2 py-1">{detail.qualityProfileName ?? '-'}</span>
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5 text-sm">
-				<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+				<span class="mr-1 text-[10px] font-bold text-base-content/60">
 					{m.activity_searches_detailSearchType()}
 				</span>
 				<span class="rounded bg-base-100 px-2 py-1">{searchType ?? '-'}</span>
 			</div>
 			{#if item.indexerName}
 				<div class="flex flex-wrap items-center gap-1.5 text-sm">
-					<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+					<span class="mr-1 text-[10px] font-bold text-base-content/60">
 						{m.activity_searches_detailIndexer()}
 					</span>
 					<span class="rounded bg-base-100 px-2 py-1">{item.indexerName}</span>
 				</div>
 			{:else if item.indexersQueried != null}
 				<div class="flex flex-wrap items-center gap-1.5 text-sm">
-					<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+					<span class="mr-1 text-[10px] font-bold text-base-content/60">
 						{m.activity_searches_detailIndexersQueried()}
 					</span>
 					<span class="rounded bg-base-100 px-2 py-1">{item.indexersQueried}</span>
@@ -789,7 +797,7 @@
 			{/if}
 			{#if item.mediaType !== 'album'}
 				<div class="flex flex-wrap items-center gap-1.5 text-sm">
-					<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+					<span class="mr-1 text-[10px] font-bold text-base-content/60">
 						{m.activity_searches_detailAttempts()}
 					</span>
 					<span
@@ -804,7 +812,7 @@
 				</div>
 			{/if}
 			<div class="flex flex-wrap items-center gap-1.5 text-sm">
-				<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+				<span class="mr-1 text-[10px] font-bold text-base-content/60">
 					{m.activity_searches_detailFirstAttempt()}
 				</span>
 				<span class="rounded bg-base-100 px-2 py-1">
@@ -814,7 +822,7 @@
 				</span>
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5 text-sm">
-				<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+				<span class="mr-1 text-[10px] font-bold text-base-content/60">
 					{m.activity_searches_detailLastAttempt()}
 				</span>
 				<span class="rounded bg-base-100 px-2 py-1">
@@ -825,7 +833,7 @@
 			</div>
 			{#if item.mediaType !== 'album'}
 				<div class="flex flex-wrap items-center gap-1.5 text-sm">
-					<span class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase">
+					<span class="mr-1 text-[10px] font-bold text-base-content/60">
 						{m.activity_searches_detailNextAttempt()}
 					</span>
 					<span
@@ -840,7 +848,7 @@
 			{/if}
 			{#if item.isUpgrade && item.status === 'grabbed' && item.oldScore !== null && item.newScore !== null}
 				<div class="text-sm">
-					<span class="font-medium text-base-content/55">{m.activity_table_upgrade()}</span>
+					<span class="font-medium text-base-content/60">{m.activity_table_upgrade()}</span>
 					<span class="font-semibold">{item.oldScore} → {item.newScore}</span>
 				</div>
 			{/if}
@@ -892,11 +900,11 @@
 		{#if detail.timeline.length > 0}
 			<div class="mt-4 border-t border-base-content/10 pt-3">
 				<div class="mb-2 flex items-center gap-1.5">
-					<span class="text-[11px] font-semibold tracking-widest text-base-content/50 uppercase">
+					<span class="text-[11px] font-semibold text-base-content/60">
 						{m.activity_searches_detailTimeline()}
 					</span>
 					<span title={m.activity_searches_detailTimelineHint()}>
-						<Info class="h-3 w-3 text-base-content/40" />
+						<Info class="h-3 w-3 text-base-content/60" />
 					</span>
 				</div>
 				<div class="overflow-hidden rounded-lg border border-base-content/10 bg-base-100">
@@ -907,7 +915,7 @@
 								<span class="min-w-0 flex-1 truncate text-base-content/70">
 									{row.releaseGrabbed ?? row.errorMessage ?? '-'}
 								</span>
-								<span class="shrink-0 text-xs whitespace-nowrap text-base-content/50">
+								<span class="shrink-0 text-xs whitespace-nowrap text-base-content/60">
 									{formatRelativeTime(row.executedAt)}
 								</span>
 							</li>
@@ -920,19 +928,19 @@
 {/snippet}
 
 <div class="space-y-4">
-	<div class="rounded-lg border border-base-content/12 bg-base-100 p-4 shadow-sm">
+	<div>
 		<div class="flex flex-wrap items-center gap-2">
 			<div class="form-control min-w-50 flex-1 sm:max-w-64">
 				<div class="group relative">
 					<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 						<Search
-							class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+							class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 						/>
 					</div>
 					<input
 						type="text"
 						placeholder={m.action_search()}
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						value={search}
 						oninput={(e) => onSearchInput(e.currentTarget.value)}
 					/>
@@ -941,25 +949,25 @@
 			<span class="hidden h-4 w-px bg-base-content/15 sm:block"></span>
 			<div class="join">
 				<button
-					class="btn join-item btn-sm {mediaType === 'all' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {mediaType === 'all' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => setMediaType('all')}
 				>
 					{m.common_all()}
 				</button>
 				<button
-					class="btn join-item btn-sm {mediaType === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {mediaType === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => setMediaType('movie')}
 				>
 					{m.common_movies()}
 				</button>
 				<button
-					class="btn join-item btn-sm {mediaType === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {mediaType === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => setMediaType('tv')}
 				>
 					{m.common_tvShows()}
 				</button>
 				<button
-					class="btn join-item btn-sm {mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {mediaType === 'music' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => setMediaType('music')}
 				>
 					{m.nav_music()}
@@ -968,9 +976,9 @@
 			<button
 				class="btn ml-auto gap-1.5 btn-ghost btn-sm"
 				onclick={() => (moreFiltersExpanded = !moreFiltersExpanded)}
-				aria-label={moreFiltersExpanded ? 'Collapse filters' : 'Expand filters'}
+				aria-label={moreFiltersExpanded ? m.common_collapseFilters() : m.common_expandFilters()}
 			>
-				<Filter class="h-4 w-4 text-base-content/50" />
+				<Filter class="h-4 w-4 text-base-content/60" />
 				{#if moreFiltersExpanded}
 					<span>{m.activity_filters_lessFilters()}</span>
 					<ChevronUp class="h-4 w-4" />
@@ -1010,7 +1018,7 @@
 							value={startDate || ''}
 							onchange={(e) => updateStartDate(e.currentTarget.value)}
 						/>
-						<span class="text-base-content/50">{m.activity_activeFilters_toSeparator()}</span>
+						<span class="text-base-content/60">{m.activity_activeFilters_toSeparator()}</span>
 						<input
 							type="date"
 							class="input-bordered input input-sm"
@@ -1052,15 +1060,15 @@
 				onClearAll={clearAllSearchesFilters}
 			/>
 			<div class="flex flex-wrap items-center gap-2">
-				<span class="text-sm font-bold tracking-wide text-base-content/70">
+				<span class="text-sm font-semibold text-base-content/70">
 					{m.activity_queue_bulkActionsHeading()}
 				</span>
 				<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
 				{#if selected.size > 0}
-					{@const searchableCount = selectedSearchableItems().length}
-					{@const resettableCount = selectedResettableItems().length}
-					{@const pausableCount = selectedPausableItems().length}
-					{@const resumableCount = selectedResumableItems().length}
+					{const searchableCount = $derived(selectedSearchableItems().length)}
+					{const resettableCount = $derived(selectedResettableItems().length)}
+					{const pausableCount = $derived(selectedPausableItems().length)}
+					{const resumableCount = $derived(selectedResumableItems().length)}
 					<span class="text-xs text-base-content/60">
 						{m.common_selected({ count: selected.size })}
 					</span>
@@ -1157,6 +1165,10 @@
 		</div>
 	</div>
 
+	{#if importWait}
+		<ImportWaitNotice wait={importWait} />
+	{/if}
+
 	{#if loadError}
 		<div class="alert alert-error">
 			<span>{loadError}</span>
@@ -1172,29 +1184,31 @@
 				{search ? m.activity_unmatched_noFilterResults() : m.activity_table_noActivity()}
 			</p>
 			{#if !search}
-				<p class="mt-1 text-sm text-base-content/40">{m.activity_table_noActivityHint()}</p>
+				<p class="mt-1 text-sm text-base-content/60">{m.activity_table_noActivityHint()}</p>
 			{/if}
 		</div>
 	{:else}
 		<div class="flex items-center justify-between text-sm text-base-content/70">
 			<span>{m.activity_searches_count({ count: total })}</span>
 			<span
-				class="flex items-center gap-1.5 text-xs {globallyPaused
+				class="flex items-center gap-1.5 text-xs {globallyPaused || importFailed
 					? 'badge badge-warning'
 					: 'badge badge-info'}"
 			>
 				<Search class="h-3.5 w-3.5" />
 				{globallyPaused
 					? m.activity_searches_globalPausedDescriptor()
-					: m.activity_searches_globalRunningDescriptor()}
+					: importWait
+						? m.activity_searches_importWaitDescriptor()
+						: m.activity_searches_globalRunningDescriptor()}
 			</span>
 		</div>
 
-		<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+		<div class="overflow-x-auto">
 			<table class="table w-full table-sm">
 				<thead>
 					<tr
-						class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+						class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 					>
 						<th class="w-10 px-2">
 							<label
@@ -1275,7 +1289,7 @@
 							<td class="px-2">
 								<div class="flex items-center gap-1">
 									<ChevronRight
-										class="h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expandedId ===
+										class="h-3.5 w-3.5 shrink-0 text-base-content/60 transition-transform {expandedId ===
 										item.id
 											? 'rotate-90'
 											: ''}"
@@ -1331,7 +1345,7 @@
 												<Tv class="h-4 w-4 shrink-0" />
 											{/if}
 											{#if item.autoSearchPaused}
-												<PauseCircle class="h-3.5 w-3.5 shrink-0 text-base-content/40" />
+												<PauseCircle class="h-3.5 w-3.5 shrink-0 text-base-content/60" />
 											{/if}
 											<span class="max-w-18 truncate sm:max-w-48" title={mediaLabel(item)}>
 												{mediaLabel(item)}
@@ -1355,7 +1369,7 @@
 										{item.consecutiveFailureCount} / {maxConsecutiveFailures}
 									</span>
 								{:else}
-									<span class="text-base-content/40">-</span>
+									<span class="text-base-content/60">-</span>
 								{/if}
 							</td>
 							<td
@@ -1380,14 +1394,14 @@
 								</span>
 							</td>
 							<td class="whitespace-nowrap">
-								<span class="text-xs text-base-content/50">
+								<span class="text-xs text-base-content/60">
 									{formatRelativeTime(item.executedAt)}
 								</span>
 							</td>
 						</tr>
 						{#if expandedId === item.id}
 							<tr class="bg-base-200">
-								<td colspan={9} class="w-full max-w-0 border-l-4 border-l-primary py-5 pr-6 pl-10">
+								<td colspan={9} class="w-full max-w-0 py-5 pr-6 pl-10">
 									{@render detailPanel(item)}
 								</td>
 							</tr>

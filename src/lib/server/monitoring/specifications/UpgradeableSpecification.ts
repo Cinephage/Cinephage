@@ -10,7 +10,7 @@
  * 3. New score doesn't exceed upgradeUntilScore cutoff
  */
 
-import { isUpgrade } from '#lib/server/scoring/scorer.js';
+import { compareWithLibraryFile } from '#lib/server/library/compare-library-file.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
 import type {
 	IMonitoringSpecification,
@@ -21,7 +21,7 @@ import type {
 } from './types.js';
 import { reject, accept, RejectionReason } from './types.js';
 import type { ScoringProfile } from '#lib/server/scoring/types.js';
-import { buildExistingAttrs } from './utils.js';
+import { closesAudioGap } from '#lib/server/languages/language-shortfall.js';
 
 /**
  * Check if a release is an upgrade for a movie
@@ -57,12 +57,6 @@ export class MovieUpgradeableSpecification implements IMonitoringSpecification<M
 			return reject(RejectionReason.NO_PROFILE);
 		}
 
-		// Extract existing file name for scoring
-		const existingFileName = context.existingFile.sceneName || context.existingFile.relativePath;
-
-		// Build existing attributes from stored quality data if available
-		const existingAttrs = buildExistingAttrs(context.existingFile);
-
 		// Determine protocols for scoring comparison
 		const existingProtocol: 'streaming' | undefined = context.existingFile.relativePath.endsWith(
 			'.strm'
@@ -86,16 +80,25 @@ export class MovieUpgradeableSpecification implements IMonitoringSpecification<M
 		}
 
 		// Compare using scorer
-		const comparison = isUpgrade(existingFileName, release.title, fullProfile as ScoringProfile, {
-			minimumImprovement: context.profile.minScoreIncrement || 0,
-			allowSidegrade: false,
-			existingAttrs,
-			candidateSizeBytes: release.size,
-			existingProtocol,
-			candidateProtocol
-		});
+		const comparison = await compareWithLibraryFile(
+			'movie',
+			context.existingFile,
+			release.title,
+			fullProfile as ScoringProfile,
+			{
+				minimumImprovement: context.profile.minScoreIncrement || 0,
+				allowSidegrade: false,
+				candidateSizeBytes: release.size,
+				existingProtocol,
+				candidateProtocol,
+				closesAudioGap: closesAudioGap(context.existingFile.audioGap, release)
+			}
+		);
 
 		if (!comparison.isUpgrade) {
+			if (comparison.keptReason) {
+				return reject(comparison.keptReason);
+			}
 			if (comparison.existingUnidentified) {
 				return reject(RejectionReason.EXISTING_FILE_UNIDENTIFIED);
 			}
@@ -152,12 +155,6 @@ export class EpisodeUpgradeableSpecification implements IMonitoringSpecification
 			return reject(RejectionReason.NO_PROFILE);
 		}
 
-		// Extract existing file name for scoring
-		const existingFileName = context.existingFile.sceneName || context.existingFile.relativePath;
-
-		// Build existing attributes from stored quality data if available
-		const existingAttrs = buildExistingAttrs(context.existingFile);
-
 		// Determine protocols for scoring comparison
 		const existingProtocol: 'streaming' | undefined = context.existingFile.relativePath.endsWith(
 			'.strm'
@@ -181,16 +178,25 @@ export class EpisodeUpgradeableSpecification implements IMonitoringSpecification
 		}
 
 		// Compare using scorer
-		const comparisonE = isUpgrade(existingFileName, release.title, fullProfile as ScoringProfile, {
-			minimumImprovement: context.profile.minScoreIncrement || 0,
-			allowSidegrade: false,
-			existingAttrs,
-			candidateSizeBytes: release.size,
-			existingProtocol,
-			candidateProtocol
-		});
+		const comparisonE = await compareWithLibraryFile(
+			'episode',
+			context.existingFile,
+			release.title,
+			fullProfile as ScoringProfile,
+			{
+				minimumImprovement: context.profile.minScoreIncrement || 0,
+				allowSidegrade: false,
+				candidateSizeBytes: release.size,
+				existingProtocol,
+				candidateProtocol,
+				closesAudioGap: closesAudioGap(context.existingFile.audioGap, release)
+			}
+		);
 
 		if (!comparisonE.isUpgrade) {
+			if (comparisonE.keptReason) {
+				return reject(comparisonE.keptReason);
+			}
 			if (comparisonE.existingUnidentified) {
 				return reject(RejectionReason.EXISTING_FILE_UNIDENTIFIED);
 			}

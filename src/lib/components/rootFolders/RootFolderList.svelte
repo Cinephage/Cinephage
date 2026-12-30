@@ -61,7 +61,7 @@
 
 				<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
 					{#each section.folders as folder (folder.id)}
-						{@const KindIcon = ROOT_FOLDER_KIND_ICON[folder.mediaType] ?? Folder}
+						{const KindIcon = $derived(ROOT_FOLDER_KIND_ICON[folder.mediaType] ?? Folder)}
 						<div class="card bg-base-200 shadow-sm">
 							<div class="card-body p-4">
 								<div class="flex items-start justify-between gap-3">
@@ -184,10 +184,10 @@
 									<div
 										class="flex flex-col items-center gap-1 rounded-lg"
 										title={folder.readOnly
-											? 'Free Space: N/A'
+											? m.rootFolders_freeSpaceNa()
 											: folder.freeSpaceFormatted
-												? `Free Space: ${folder.freeSpaceFormatted}`
-												: 'Free Space: Unknown'}
+												? m.rootFolders_freeSpace({ space: folder.freeSpaceFormatted })
+												: m.rootFolders_freeSpaceUnknown()}
 									>
 										<span
 											class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-base-content/80"

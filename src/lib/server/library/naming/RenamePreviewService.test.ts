@@ -72,6 +72,7 @@ vi.mock('node:fs/promises', () => ({
 
 // Import the mocked module to get references to the mock functions.
 import * as mockFs from 'node:fs/promises';
+import { normalize } from 'node:path';
 
 function resetAllMocks() {
 	vi.clearAllMocks();
@@ -120,6 +121,17 @@ describe('RenamePreviewService', () => {
 
 			expect(candidate.label).toBe('sceneName');
 			expect(candidate.parsed.releaseGroup).toBe('FGT');
+		});
+
+		it('prefers the name with the title of the film in another script', () => {
+			const candidate = chooseBestParsedRelease({
+				sceneName: 'Белая.Ночь.2002.1080p.BluRay.x265-GRP',
+				currentFileName: 'Тихий.Берег.2002.1080p.BluRay.x265-GRP.mkv',
+				actualTitle: 'Тихий Берег',
+				actualYear: 2002
+			});
+
+			expect(candidate.label).toBe('currentFilename');
 		});
 
 		it('recovers edition metadata from filenames when stored edition is missing', () => {
@@ -1829,13 +1841,13 @@ describe('reorganizeFolder DB-failure rollback', () => {
 		expect(result.error).toMatch(/database update failed/i);
 		expect(mockFs.rename).toHaveBeenNthCalledWith(
 			1,
-			'/tmp/opencode/reorg-root/Wrong (1900)',
-			'/tmp/opencode/reorg-root/Generated (2020)'
+			normalize('/tmp/opencode/reorg-root/Wrong (1900)'),
+			normalize('/tmp/opencode/reorg-root/Generated (2020)')
 		);
 		expect(mockFs.rename).toHaveBeenNthCalledWith(
 			2,
-			'/tmp/opencode/reorg-root/Generated (2020)',
-			'/tmp/opencode/reorg-root/Wrong (1900)'
+			normalize('/tmp/opencode/reorg-root/Generated (2020)'),
+			normalize('/tmp/opencode/reorg-root/Wrong (1900)')
 		);
 
 		const failure = db
@@ -2037,8 +2049,8 @@ describe('reorganizeFolder rename history', () => {
 
 		expect(result.success).toBe(true);
 		expect(mockFs.rename).toHaveBeenCalledWith(
-			'/tmp/opencode/reorg-history-root/Wrong (1900)',
-			'/tmp/opencode/reorg-history-root/Generated (2020)'
+			normalize('/tmp/opencode/reorg-history-root/Wrong (1900)'),
+			normalize('/tmp/opencode/reorg-history-root/Generated (2020)')
 		);
 
 		const [history] = await db
@@ -2051,10 +2063,10 @@ describe('reorganizeFolder rename history', () => {
 		expect(history.error).toBeNull();
 		expect(history.mediaType).toBe('movie');
 		expect(history.oldPath).toBe(
-			'/tmp/opencode/reorg-history-root/Wrong (1900)/test.movie.2020.mkv'
+			normalize('/tmp/opencode/reorg-history-root/Wrong (1900)/test.movie.2020.mkv')
 		);
 		expect(history.newPath).toBe(
-			'/tmp/opencode/reorg-history-root/Generated (2020)/test.movie.2020.mkv'
+			normalize('/tmp/opencode/reorg-history-root/Generated (2020)/test.movie.2020.mkv')
 		);
 
 		folderNameSpy.mockRestore();
@@ -2103,14 +2115,14 @@ describe('reorganizeFolder nested (letter-bucket) targets', () => {
 			const result = await svc.reorganizeFolder(movieId, 'movie');
 
 			expect(result.success).toBe(true);
-			expect(mockFs.mkdir).toHaveBeenCalledWith(`${root}/T`, { recursive: true });
+			expect(mockFs.mkdir).toHaveBeenCalledWith(normalize(`${root}/T`), { recursive: true });
 			// mkdir must happen BEFORE the rename - rename() cannot create parents.
 			const mkdirOrder = (mockFs.mkdir as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
 			const renameOrder = (mockFs.rename as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
 			expect(mkdirOrder).toBeLessThan(renameOrder);
 			expect(mockFs.rename).toHaveBeenCalledWith(
-				`${root}/The Mandalorian and Grogu (2026)`,
-				`${root}/T/The Mandalorian and Grogu (2026) [tmdbid-1228710]`
+				normalize(`${root}/The Mandalorian and Grogu (2026)`),
+				normalize(`${root}/T/The Mandalorian and Grogu (2026) [tmdbid-1228710]`)
 			);
 		} finally {
 			folderNameSpy.mockRestore();
@@ -2149,11 +2161,11 @@ describe('reorganizeFolder nested (letter-bucket) targets', () => {
 
 			expect(result.success).toBe(true);
 			expect(mockFs.rename).toHaveBeenCalledWith(
-				`${root}/T/The Mandalorian and Grogu (2026) [tmdbid-1228710]`,
-				`${root}/The Mandalorian and Grogu (2026)`
+				normalize(`${root}/T/The Mandalorian and Grogu (2026) [tmdbid-1228710]`),
+				normalize(`${root}/The Mandalorian and Grogu (2026)`)
 			);
 			// The emptied letter bucket must be tidied up.
-			expect(mockFs.rmdir).toHaveBeenCalledWith(`${root}/T`);
+			expect(mockFs.rmdir).toHaveBeenCalledWith(normalize(`${root}/T`));
 			// The root folder itself must never be removed.
 			expect(mockFs.rmdir).not.toHaveBeenCalledWith(root);
 		} finally {
@@ -2270,12 +2282,12 @@ describe('rename media-server notifications', () => {
 
 		expect(result.success).toBe(true);
 		expect(notifierMocks.queueUpdate).toHaveBeenCalledWith(
-			'/tmp/opencode/notif-root/Wrong (1900)',
+			normalize('/tmp/opencode/notif-root/Wrong (1900)'),
 			'Deleted',
 			'rename'
 		);
 		expect(notifierMocks.queueUpdate).toHaveBeenCalledWith(
-			'/tmp/opencode/notif-root/Generated (2020)',
+			normalize('/tmp/opencode/notif-root/Generated (2020)'),
 			'Modified',
 			'rename'
 		);
@@ -2307,12 +2319,12 @@ describe('rename media-server notifications', () => {
 		await svc['applyFolderRename'](seriesId, 'episode', 'Old (1999)', 'New (1999)', 'stem');
 
 		expect(notifierMocks.queueUpdate).toHaveBeenCalledWith(
-			'/tmp/opencode/afr-notif-root/Old (1999)',
+			normalize('/tmp/opencode/afr-notif-root/Old (1999)'),
 			'Deleted',
 			'rename'
 		);
 		expect(notifierMocks.queueUpdate).toHaveBeenCalledWith(
-			'/tmp/opencode/afr-notif-root/New (1999)',
+			normalize('/tmp/opencode/afr-notif-root/New (1999)'),
 			'Modified',
 			'rename'
 		);
@@ -2440,10 +2452,10 @@ describe('in-place subtitle companion renames', () => {
 			mediaTitle: 'Test',
 			currentParentPath: 'Season 01',
 			currentRelativePath: currentName,
-			currentFullPath: `${dir}/${currentName}`,
+			currentFullPath: normalize(`${dir}/${currentName}`),
 			newParentPath: 'Season 01',
 			newRelativePath: newName,
-			newFullPath: `${dir}/${newName}`,
+			newFullPath: normalize(`${dir}/${newName}`),
 			status: 'will_change' as const
 		};
 	}
@@ -2485,7 +2497,9 @@ describe('in-place subtitle companion renames', () => {
 		});
 
 		(mockFs.readdir as ReturnType<typeof vi.fn>).mockResolvedValue(['Old.en.srt']);
-		mockedFileExists.mockImplementation(async (p: string) => p === `${root}/${folder}/Old.mkv`);
+		mockedFileExists.mockImplementation(
+			async (p: string) => p === normalize(`${root}/${folder}/Old.mkv`)
+		);
 
 		try {
 			const service = new RenamePreviewService();
@@ -2517,7 +2531,7 @@ describe('in-place subtitle companion renames', () => {
 			'In My Time of Dying-poster.jpg'
 		]);
 		mockedFileExists.mockImplementation(
-			async (p: string) => p === `${dir}/In My Time of Dying.strm`
+			async (p: string) => p === normalize(`${dir}/In My Time of Dying.strm`)
 		);
 
 		// @ts-expect-error accessing private method for testing
@@ -2529,21 +2543,24 @@ describe('in-place subtitle companion renames', () => {
 		expect(result.success).toBe(true);
 		expect(mockFs.rename).toHaveBeenCalledTimes(1);
 		expect(mockFs.rename).toHaveBeenCalledWith(
-			`${dir}/In My Time of Dying.en.srt`,
-			`${dir}/In My Time of Dying [AAC 2.0]-Dying.en.srt`
+			normalize(`${dir}/In My Time of Dying.en.srt`),
+			normalize(`${dir}/In My Time of Dying [AAC 2.0]-Dying.en.srt`)
 		);
 	});
 
 	it('preserves multi-language suffix chains when renaming companions', async () => {
 		const service = new RenamePreviewService();
 		(mockFs.readdir as ReturnType<typeof vi.fn>).mockResolvedValue(['Old.en.hi.srt']);
-		mockedFileExists.mockImplementation(async (p: string) => p === `${dir}/Old.mkv`);
+		mockedFileExists.mockImplementation(async (p: string) => p === normalize(`${dir}/Old.mkv`));
 
 		// @ts-expect-error accessing private method for testing
 		const result = await service.executeFileRename(buildItem('Old.mkv', 'New.mkv'), []);
 
 		expect(result.success).toBe(true);
-		expect(mockFs.rename).toHaveBeenCalledWith(`${dir}/Old.en.hi.srt`, `${dir}/New.en.hi.srt`);
+		expect(mockFs.rename).toHaveBeenCalledWith(
+			normalize(`${dir}/Old.en.hi.srt`),
+			normalize(`${dir}/New.en.hi.srt`)
+		);
 	});
 
 	it('leaves siblings with different stems untouched', async () => {
@@ -2552,7 +2569,7 @@ describe('in-place subtitle companion renames', () => {
 			'Other Episode.en.srt',
 			'Unrelated.srt'
 		]);
-		mockedFileExists.mockImplementation(async (p: string) => p === `${dir}/Pilot.mkv`);
+		mockedFileExists.mockImplementation(async (p: string) => p === normalize(`${dir}/Pilot.mkv`));
 
 		// @ts-expect-error accessing private method for testing
 		const result = await service.executeFileRename(buildItem('Pilot.mkv', 'Pilot (2024).mkv'), []);
@@ -2567,7 +2584,7 @@ describe('in-place subtitle companion renames', () => {
 			'Pilot 2.en.srt',
 			'Pilot.Repack.en.srt'
 		]);
-		mockedFileExists.mockImplementation(async (p: string) => p === `${dir}/Pilot.mkv`);
+		mockedFileExists.mockImplementation(async (p: string) => p === normalize(`${dir}/Pilot.mkv`));
 
 		// @ts-expect-error accessing private method for testing
 		const result = await service.executeFileRename(buildItem('Pilot.mkv', 'Pilot (2024).mkv'), []);
@@ -2580,7 +2597,7 @@ describe('in-place subtitle companion renames', () => {
 		const service = new RenamePreviewService();
 		(mockFs.readdir as ReturnType<typeof vi.fn>).mockResolvedValue(['Old.en.srt']);
 		mockedFileExists.mockImplementation(
-			async (p: string) => p === `${dir}/Old.mkv` || p === `${dir}/New.en.srt`
+			async (p: string) => p === normalize(`${dir}/Old.mkv`) || p === normalize(`${dir}/New.en.srt`)
 		);
 		const warnings: string[] = [];
 
@@ -2630,7 +2647,7 @@ describe('in-place subtitle companion renames', () => {
 			.spyOn(NamingService.prototype, 'generateMovieFolderName')
 			.mockReturnValue(folder);
 		mockedFileExists.mockImplementation(
-			async (p: string) => p === `${root}/${folder}/bad-name.avi`
+			async (p: string) => p === normalize(`${root}/${folder}/bad-name.avi`)
 		);
 		(mockFs.readdir as ReturnType<typeof vi.fn>).mockResolvedValue(['bad-name.en.srt']);
 		(mockFs.rename as ReturnType<typeof vi.fn>).mockRejectedValue(
@@ -2645,8 +2662,8 @@ describe('in-place subtitle companion renames', () => {
 			expect(result.failed).toBe(0);
 			expect(result.warnings?.some((w) => w.includes('bad-name.en.srt'))).toBe(true);
 			expect(mockFs.rename).toHaveBeenCalledWith(
-				`${root}/${folder}/bad-name.en.srt`,
-				`${root}/${folder}/New Name (2020).en.srt`
+				normalize(`${root}/${folder}/bad-name.en.srt`),
+				normalize(`${root}/${folder}/New Name (2020).en.srt`)
 			);
 		} finally {
 			fileSpy.mockRestore();
@@ -2666,13 +2683,13 @@ describe('in-place subtitle companion renames', () => {
 			mediaTitle: 'Test',
 			currentParentPath: 'Season 01',
 			currentRelativePath: 'Old.mkv',
-			currentFullPath: `${dir}/Old.mkv`,
+			currentFullPath: normalize(`${dir}/Old.mkv`),
 			newParentPath: 'Specials',
 			newRelativePath: 'New.mkv',
 			newFullPath: '/media/Specials/New.mkv',
 			status: 'will_change' as const
 		};
-		mockedFileExists.mockImplementation(async (p: string) => p === `${dir}/Old.mkv`);
+		mockedFileExists.mockImplementation(async (p: string) => p === normalize(`${dir}/Old.mkv`));
 
 		// @ts-expect-error accessing private method for testing
 		const result = await service.executeFileRename(item, []);
@@ -2703,10 +2720,10 @@ describe('.nfo companion renames (no stale orphan left under the old name)', () 
 			mediaTitle: 'Test',
 			currentParentPath: overrides.currentParentPath ?? 'Season 01',
 			currentRelativePath: currentName,
-			currentFullPath: `${dir}/${currentName}`,
+			currentFullPath: normalize(`${dir}/${currentName}`),
 			newParentPath: overrides.newParentPath ?? 'Season 01',
 			newRelativePath: newName,
-			newFullPath: `${newDir}/${newName}`,
+			newFullPath: normalize(`${newDir}/${newName}`),
 			status: 'will_change' as const
 		};
 	}
@@ -2714,21 +2731,24 @@ describe('.nfo companion renames (no stale orphan left under the old name)', () 
 	it('renames the .nfo sidecar alongside an in-place video rename', async () => {
 		const service = new RenamePreviewService();
 		mockedFileExists.mockImplementation(
-			async (p: string) => p === `${dir}/Old.mkv` || p === `${dir}/Old.nfo`
+			async (p: string) => p === normalize(`${dir}/Old.mkv`) || p === normalize(`${dir}/Old.nfo`)
 		);
 
 		// @ts-expect-error accessing private method for testing
 		const result = await service.executeFileRename(buildItem('Old.mkv', 'New.mkv'), []);
 
 		expect(result.success).toBe(true);
-		expect(mockFs.rename).toHaveBeenCalledWith(`${dir}/Old.nfo`, `${dir}/New.nfo`);
+		expect(mockFs.rename).toHaveBeenCalledWith(
+			normalize(`${dir}/Old.nfo`),
+			normalize(`${dir}/New.nfo`)
+		);
 	});
 
 	it('also carries the .nfo across a folder-changing rename (not restricted to same-dir)', async () => {
 		const service = new RenamePreviewService();
 		const newDir = '/media/Specials';
 		mockedFileExists.mockImplementation(
-			async (p: string) => p === `${dir}/Old.mkv` || p === `${dir}/Old.nfo`
+			async (p: string) => p === normalize(`${dir}/Old.mkv`) || p === normalize(`${dir}/Old.nfo`)
 		);
 
 		// @ts-expect-error accessing private method for testing
@@ -2738,25 +2758,33 @@ describe('.nfo companion renames (no stale orphan left under the old name)', () 
 		);
 
 		expect(result.success).toBe(true);
-		expect(mockFs.rename).toHaveBeenCalledWith(`${dir}/Old.nfo`, `${newDir}/New.nfo`);
+		expect(mockFs.rename).toHaveBeenCalledWith(
+			normalize(`${dir}/Old.nfo`),
+			normalize(`${newDir}/New.nfo`)
+		);
 	});
 
 	it('does nothing when there is no .nfo to carry', async () => {
 		const service = new RenamePreviewService();
-		mockedFileExists.mockImplementation(async (p: string) => p === `${dir}/Old.mkv`);
+		mockedFileExists.mockImplementation(async (p: string) => p === normalize(`${dir}/Old.mkv`));
 
 		// @ts-expect-error accessing private method for testing
 		const result = await service.executeFileRename(buildItem('Old.mkv', 'New.mkv'), []);
 
 		expect(result.success).toBe(true);
-		expect(mockFs.rename).not.toHaveBeenCalledWith(`${dir}/Old.nfo`, `${dir}/New.nfo`);
+		expect(mockFs.rename).not.toHaveBeenCalledWith(
+			normalize(`${dir}/Old.nfo`),
+			normalize(`${dir}/New.nfo`)
+		);
 	});
 
 	it('skips the .nfo carry when a .nfo already exists at the destination', async () => {
 		const service = new RenamePreviewService();
 		mockedFileExists.mockImplementation(
 			async (p: string) =>
-				p === `${dir}/Old.mkv` || p === `${dir}/Old.nfo` || p === `${dir}/New.nfo`
+				p === normalize(`${dir}/Old.mkv`) ||
+				p === normalize(`${dir}/Old.nfo`) ||
+				p === normalize(`${dir}/New.nfo`)
 		);
 		const warnings: string[] = [];
 
@@ -2764,7 +2792,10 @@ describe('.nfo companion renames (no stale orphan left under the old name)', () 
 		const result = await service.executeFileRename(buildItem('Old.mkv', 'New.mkv'), warnings);
 
 		expect(result.success).toBe(true);
-		expect(mockFs.rename).not.toHaveBeenCalledWith(`${dir}/Old.nfo`, `${dir}/New.nfo`);
+		expect(mockFs.rename).not.toHaveBeenCalledWith(
+			normalize(`${dir}/Old.nfo`),
+			normalize(`${dir}/New.nfo`)
+		);
 		expect(warnings).toHaveLength(0);
 	});
 });

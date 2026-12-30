@@ -7,8 +7,11 @@
 	import { resolve } from '$app/paths';
 	import { updateLanguageSettings, ApiError } from '#lib/api/index.js';
 	import { ArrowRight } from '@lucide/svelte';
-	import { SvelteSet } from 'svelte/reactivity';
-	import { ALL_LANGUAGE_OPTIONS, getLanguageName } from '#lib/shared/languages.js';
+	import {
+		localLanguageName,
+		localLanguageOptions,
+		localOptions
+	} from '#lib/utils/language-names.js';
 	import type { LanguageSettingsUpdateInput } from '#lib/validation/schemas.js';
 
 	interface LanguageOption {
@@ -23,7 +26,6 @@
 	interface LanguageSettingsValues {
 		metadataLocale: string;
 		region: string;
-		discoverOriginalFilter: string | null;
 		unknownSubtitlePolicy: 'und' | 'assume-language';
 		assumedLanguage: string | null;
 		autoSyncSubtitles: boolean;
@@ -59,12 +61,11 @@
 
 	// All language dropdowns share the client-safe registry; nullable settings
 	// use '' as the "none" sentinel in their selects.
-	const languageOptions: readonly LanguageOption[] = ALL_LANGUAGE_OPTIONS;
+	const languageOptions: readonly LanguageOption[] = localLanguageOptions();
 
 	// Draft state, seeded from the loaded singleton by the sync effect below.
 	let metadataLocale = $state('en-US');
 	let region = $state('US');
-	let discoverFilter = $state('');
 	let preferOriginalTitle = $state(false);
 	let unknownPolicy = $state<'und' | 'assume-language'>('und');
 	let assumedLanguage = $state('');
@@ -79,7 +80,6 @@
 	let savedSnapshot = $state<LanguageSettingsValues>({
 		metadataLocale: 'en-US',
 		region: 'US',
-		discoverOriginalFilter: null,
 		unknownSubtitlePolicy: 'und',
 		assumedLanguage: null,
 		autoSyncSubtitles: true,
@@ -93,7 +93,6 @@
 	const dirtyState = $derived(
 		metadataLocale !== savedSnapshot.metadataLocale ||
 			region !== savedSnapshot.region ||
-			(discoverFilter || null) !== savedSnapshot.discoverOriginalFilter ||
 			preferOriginalTitle !== savedSnapshot.preferOriginalTitle ||
 			unknownPolicy !== savedSnapshot.unknownSubtitlePolicy ||
 			(assumedLanguage || null) !== (savedSnapshot.assumedLanguage ?? null) || // Switching back to the 'und' policy clears a stored assumed language.
@@ -121,7 +120,6 @@
 		savedSnapshot = { ...settings };
 		metadataLocale = settings.metadataLocale;
 		region = settings.region;
-		discoverFilter = settings.discoverOriginalFilter ?? '';
 		preferOriginalTitle = settings.preferOriginalTitle;
 		unknownPolicy = settings.unknownSubtitlePolicy;
 		assumedLanguage = settings.assumedLanguage ?? '';
@@ -138,7 +136,7 @@
 		current: string
 	): readonly LanguageOption[] {
 		if (!current || options.some((option) => option.code === current)) return options;
-		return [{ code: current, name: getLanguageName(current) }, ...options];
+		return [{ code: current, name: localLanguageName(current) }, ...options];
 	}
 
 	let metadataLocaleOptions = $derived(
@@ -148,7 +146,7 @@
 		}))
 	);
 	let regionOptions = $derived(
-		withCurrent(countries, savedSnapshot.region).map((option) => ({
+		withCurrent(localOptions('region', countries), savedSnapshot.region).map((option) => ({
 			value: option.code,
 			label: option.name
 		}))
@@ -160,25 +158,6 @@
 		}))
 	);
 
-	// The discover filter works on base language tags (e.g. 'pt', not 'pt-BR').
-	let discoverFilterOptions = $derived.by(() => {
-		const seen = new SvelteSet<string>();
-		const options: LanguageOption[] = [];
-		for (const lang of languageOptions) {
-			const base = lang.code.split('-')[0];
-			if (seen.has(base)) continue;
-			seen.add(base);
-			options.push({ code: base, name: lang.name });
-		}
-		return [
-			{ value: '', label: m.settings_languages_noOriginalFilter() },
-			...withCurrent(options, savedSnapshot.discoverOriginalFilter ?? '').map((option) => ({
-				value: option.code,
-				label: option.name
-			}))
-		];
-	});
-
 	/**
 	 * Build a partial patch carrying exactly the fields the user changed.
 	 * The language-settings endpoint only persists keys that are sent.
@@ -188,9 +167,6 @@
 
 		if (metadataLocale !== savedSnapshot.metadataLocale) patch.metadataLocale = metadataLocale;
 		if (region !== savedSnapshot.region) patch.region = region;
-		if ((discoverFilter || null) !== savedSnapshot.discoverOriginalFilter) {
-			patch.discoverOriginalFilter = discoverFilter || null;
-		}
 		if (preferOriginalTitle !== savedSnapshot.preferOriginalTitle) {
 			patch.preferOriginalTitle = preferOriginalTitle;
 		}
@@ -242,7 +218,6 @@
 			savedSnapshot = { ...updated, assumedLanguage: updated.assumedLanguage ?? null };
 			metadataLocale = updated.metadataLocale;
 			region = updated.region;
-			discoverFilter = updated.discoverOriginalFilter ?? '';
 			preferOriginalTitle = updated.preferOriginalTitle;
 			unknownPolicy = updated.unknownSubtitlePolicy;
 			assumedLanguage = updated.assumedLanguage ?? '';
@@ -290,13 +265,6 @@
 			options={regionOptions}
 			helpText={m.settings_languages_regionHint()}
 		/>
-		<FormSelect
-			label={m.settings_languages_discoverOriginalFilter()}
-			id="discoverOriginalFilter"
-			bind:value={discoverFilter}
-			options={discoverFilterOptions}
-			helpText={m.settings_languages_discoverOriginalFilterHint()}
-		/>
 		<div class="flex items-center">
 			<FormCheckbox
 				label={m.settings_languages_preferOriginalTitle()}
@@ -310,6 +278,7 @@
 
 <!-- Subtitle handling -->
 <SettingsSection
+	startsSecondColumn
 	title={m.settings_languages_audioSubtitlesSection()}
 	description={m.settings_languages_audioSubtitlesHint()}
 >
@@ -371,7 +340,7 @@
 
 	<a
 		class="inline-flex items-center gap-2 text-sm font-medium text-primary transition-opacity hover:opacity-80"
-		href={resolve('settings/integrations/subtitle-providers')}
+		href={`${resolve('settings/library/languages')}?tab=providers`}
 	>
 		{m.settings_languages_linkSubtitleProviders()}
 		<ArrowRight class="h-4 w-4 shrink-0" />

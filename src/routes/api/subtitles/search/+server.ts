@@ -17,6 +17,8 @@ import { movies, episodes, series } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import type { SubtitleSearchCriteria } from '#lib/server/subtitles/types.js';
 import { parseBody } from '#lib/server/api/validate.js';
+import { NotFoundError } from '#lib/errors/index.js';
+import { hiddenLibrariesFor, isHidden } from '#lib/server/library/visibility.js';
 
 /** Why no result would be auto-downloaded for the effective requirements. */
 interface RejectionSummary {
@@ -87,8 +89,15 @@ function summarizeRejections(
  * POST /api/subtitles/search
  * Search for subtitles across configured providers.
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ locals, request }) => {
 	const validated = await parseBody(request, subtitleSearchSchema);
+	const hidden = hiddenLibrariesFor(locals.user);
+	if (
+		(validated.movieId && isHidden('movie', validated.movieId, hidden)) ||
+		(validated.episodeId && isHidden('episode', validated.episodeId, hidden))
+	) {
+		throw new NotFoundError('Title');
+	}
 	const searchService = getSubtitleSearchService();
 	const profileService = LanguageProfileService.getInstance();
 

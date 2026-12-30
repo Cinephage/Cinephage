@@ -101,7 +101,7 @@
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
 			const body = res.body;
-			if (!body) throw new Error('Empty response');
+			if (!body) throw new Error(m.errors_emptyResponse());
 
 			const reader = body.getReader();
 			const decoder = new TextDecoder();
@@ -119,7 +119,7 @@
 			}
 			if (buf.trim()) handleStreamEvent(JSON.parse(buf) as RenameStreamEvent);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load preview';
+			error = e instanceof Error ? e.message : m.rename_previewFailed();
 		} finally {
 			loading = false;
 			computing = false;
@@ -205,7 +205,7 @@
 				);
 
 				if (!response.success) {
-					throw new Error(response.error || 'Failed to execute renames');
+					throw new Error(response.error || m.rename_executeFailed());
 				}
 
 				const result = response as unknown as RenameExecuteResult;
@@ -247,7 +247,7 @@
 			await loadPreview();
 			error = executeError;
 		} catch (e) {
-			const executeError = e instanceof Error ? e.message : 'Failed to execute renames';
+			const executeError = e instanceof Error ? e.message : m.rename_executeFailed();
 			error = executeError;
 			// Chunks before the failure already renamed files on disk - refresh so
 			// the preview reflects reality instead of the pre-batch state.
@@ -293,7 +293,7 @@
 			organized = result.organized;
 			failed = result.failed;
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Folder reorganization failed';
+			error = e instanceof Error ? e.message : m.errors_reorganize();
 			reorganizing = false;
 			return;
 		}
@@ -302,7 +302,7 @@
 			success = m.settings_naming_rename_successCount({ count: organized });
 		}
 		if (failed > 0) {
-			error = `Folder reorganization: ${organized} succeeded, ${failed} failed`;
+			error = m.rename_reorganizeResult({ count: organized, failed });
 		}
 
 		await loadPreview();
@@ -382,8 +382,8 @@
 						<FileEdit class="h-5 w-5 text-primary" />
 					</div>
 					<div>
-						<h1 class="text-2xl font-bold sm:text-3xl">{m.settings_naming_rename_heading()}</h1>
-						<p class="text-base text-base-content/70">
+						<h1 class="text-2xl font-bold">{m.settings_naming_rename_heading()}</h1>
+						<p class="mt-1 text-sm text-base-content/70">
 							{m.settings_naming_rename_subtitle()}
 						</p>
 					</div>
@@ -511,10 +511,13 @@
 			>
 				<RefreshCw class="h-4 w-4 shrink-0 animate-spin text-primary" />
 				<div class="min-w-0 flex-1">
-					<p class="text-sm font-medium">Computing rename preview…</p>
+					<p class="text-sm font-medium">{m.rename_computing()}</p>
 					{#if computingTotal > 0}
 						<p class="text-xs text-base-content/60">
-							{preview.totalFiles.toLocaleString()} / {computingTotal.toLocaleString()} files processed
+							{m.rename_processed({
+								count: preview.totalFiles.toLocaleString(),
+								total: computingTotal.toLocaleString()
+							})}
 						</p>
 					{/if}
 				</div>
@@ -526,27 +529,33 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<span class="mr-1 text-sm text-base-content/60">{m.settings_naming_rename_filter()}:</span>
 				<button
-					class="btn gap-1 btn-sm"
-					class:btn-primary={mediaTypeFilter === 'all'}
-					class:btn-ghost={mediaTypeFilter !== 'all'}
+					class={[
+						'btn gap-1 btn-sm',
+						{ 'btn-selected': mediaTypeFilter === 'all', 'btn-ghost': mediaTypeFilter !== 'all' }
+					]}
 					onclick={() => (mediaTypeFilter = 'all')}
 				>
 					<Files class="h-4 w-4" />
 					{m.common_all()}
 				</button>
 				<button
-					class="btn gap-1 btn-sm"
-					class:btn-primary={mediaTypeFilter === 'movie'}
-					class:btn-ghost={mediaTypeFilter !== 'movie'}
+					class={[
+						'btn gap-1 btn-sm',
+						{
+							'btn-selected': mediaTypeFilter === 'movie',
+							'btn-ghost': mediaTypeFilter !== 'movie'
+						}
+					]}
 					onclick={() => (mediaTypeFilter = 'movie')}
 				>
 					<Film class="h-4 w-4" />
 					{m.common_movies()}
 				</button>
 				<button
-					class="btn gap-1 btn-sm"
-					class:btn-primary={mediaTypeFilter === 'tv'}
-					class:btn-ghost={mediaTypeFilter !== 'tv'}
+					class={[
+						'btn gap-1 btn-sm',
+						{ 'btn-selected': mediaTypeFilter === 'tv', 'btn-ghost': mediaTypeFilter !== 'tv' }
+					]}
 					onclick={() => (mediaTypeFilter = 'tv')}
 				>
 					<Tv class="h-4 w-4" />
@@ -586,8 +595,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'willChange'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'willChange' }]}
 				onclick={() => (activeTab = 'willChange')}
 			>
 				<FileEdit class="h-4 w-4" />
@@ -597,8 +605,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'alreadyCorrect'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'alreadyCorrect' }]}
 				onclick={() => (activeTab = 'alreadyCorrect')}
 			>
 				<FileCheck class="h-4 w-4" />
@@ -608,8 +615,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'collisions'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'collisions' }]}
 				onclick={() => (activeTab = 'collisions')}
 			>
 				<AlertTriangle class="h-4 w-4" />
@@ -621,8 +627,7 @@
 			<button
 				type="button"
 				role="tab"
-				class="tab gap-2"
-				class:tab-active={activeTab === 'errors'}
+				class={['tab gap-2', { 'tab-active': activeTab === 'errors' }]}
 				onclick={() => (activeTab = 'errors')}
 			>
 				<FileWarning class="h-4 w-4" />
@@ -638,10 +643,10 @@
 			>
 				{#if reorganizing}
 					<RefreshCw class="h-4 w-4 animate-spin" />
-					Reorganizing...
+					{m.rename_reorganizing()}
 				{:else}
 					<FolderSync class="h-4 w-4" />
-					Reorganize Folders
+					{m.rename_reorganize()}
 				{/if}
 			</button>
 		</div>
@@ -667,15 +672,19 @@
 				{#if activeTab === 'willChange'}
 					<!-- Will Change Card -->
 					<div
-						class="card bg-base-200 transition-all duration-200 hover:bg-base-300"
-						class:ring-2={selectedIds.has(item.fileId)}
-						class:ring-primary={selectedIds.has(item.fileId)}
-						class:shadow-md={selectedIds.has(item.fileId)}
+						class={[
+							'card bg-base-200 transition-all duration-200 hover:bg-base-300',
+							{
+								'ring-2': selectedIds.has(item.fileId),
+								'ring-primary': selectedIds.has(item.fileId),
+								'shadow-md': selectedIds.has(item.fileId)
+							}
+						]}
 						onclick={() => toggleSelect(item.fileId)}
 						onkeydown={(e) => handleCardKeydown(e, item.fileId)}
 						role="checkbox"
 						aria-checked={selectedIds.has(item.fileId)}
-						aria-label={`Select rename for ${item.mediaTitle}`}
+						aria-label={m.rename_select({ title: item.mediaTitle })}
 						tabindex="0"
 					>
 						<div class="card-body p-4">
@@ -688,7 +697,7 @@
 										onclick={(e) => e.stopPropagation()}
 										onkeydown={(e) => e.stopPropagation()}
 										onchange={() => toggleSelect(item.fileId)}
-										aria-label={`Toggle rename for ${item.mediaTitle}`}
+										aria-label={m.rename_toggle({ title: item.mediaTitle })}
 									/>
 									<div class="shrink-0 pt-0.5">
 										{#if item.mediaType === 'movie'}
@@ -712,7 +721,7 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<X class="h-4 w-4 shrink-0 text-error" />
-										<span class="shrink-0 text-base-content/50">
+										<span class="shrink-0 text-base-content/60">
 											{m.settings_naming_rename_current()}:
 										</span>
 									</div>
@@ -726,7 +735,7 @@
 								<div class="flex flex-col gap-1 text-sm">
 									<div class="flex items-center gap-2">
 										<Check class="h-4 w-4 shrink-0 text-success" />
-										<span class="shrink-0 text-base-content/50">
+										<span class="shrink-0 text-base-content/60">
 											{m.settings_naming_rename_new()}:
 										</span>
 									</div>
@@ -772,7 +781,7 @@
 										<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
 										<div class="space-y-1">
 											<div>
-												<span class="text-base-content/50">
+												<span class="text-base-content/60">
 													{m.settings_naming_rename_wouldRenameTo()}:
 												</span>
 												<code class="mt-0.5 block font-mono text-xs break-all">

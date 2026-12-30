@@ -162,7 +162,7 @@ const DEBRID_CANONICAL_ENDPOINTS: Record<string, { host: string; port: number }>
  * Clients that authenticate with an API key carried in the password column,
  * rather than a user/password pair.
  */
-function usesPasswordAsApiKey(implementation: string): boolean {
+export function usesPasswordAsApiKey(implementation: string): boolean {
 	return implementation === 'sabnzbd' || implementation === 'slskd';
 }
 
@@ -651,7 +651,8 @@ export class DownloadClientManager {
 	 */
 	async testClientWithCredentialFallback(
 		id: string,
-		overrides: Partial<DownloadClientConfig>
+		overrides: Partial<DownloadClientConfig>,
+		{ recordHealth = true }: { recordHealth?: boolean } = {}
 	): Promise<ConnectionTestResult> {
 		const clientConfig = await this.getClientWithPassword(id);
 		if (!clientConfig) {
@@ -689,6 +690,8 @@ export class DownloadClientManager {
 			apiKey: usesPasswordAsApiKey(implementation) ? effectivePassword : undefined,
 			apiToken: effectiveApiToken
 		});
+
+		if (!recordHealth) return result;
 
 		if (result.success) {
 			await this.recordHealthSuccess(id);

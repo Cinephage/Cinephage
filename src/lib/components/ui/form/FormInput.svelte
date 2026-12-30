@@ -55,7 +55,7 @@
 		{#if tooltip}
 			<span class="label-text-alt">
 				<div class="tooltip" data-tip={tooltip}>
-					<Info class="h-4 w-4 text-base-content/50" />
+					<Info class="h-4 w-4 text-base-content/60" />
 				</div>
 			</span>
 		{/if}
@@ -64,8 +64,7 @@
 	<input
 		{id}
 		{type}
-		class="input-bordered input input-{size} w-full"
-		class:input-error={error}
+		class={[`input-bordered input input-${size ?? ''} w-full`, { 'input-error': error }]}
 		{placeholder}
 		{disabled}
 		{value}

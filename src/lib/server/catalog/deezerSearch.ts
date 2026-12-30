@@ -13,6 +13,7 @@
  * first, two of them empty impostor profiles, and no album above the fold.
  */
 
+import { foldedTitleWords } from '#lib/utils/title-words.js';
 import {
 	createDeezerApi,
 	pickImage,
@@ -65,12 +66,7 @@ export interface DeezerSearchOptions extends DeezerApiOptions {
 
 /** Diacritics and punctuation are noise in a music query: "Beyoncé" == "beyonce". */
 export function normalizeQuery(text: string): string {
-	return text
-		.toLowerCase()
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+	return foldedTitleWords(text).join(' ');
 }
 
 /**

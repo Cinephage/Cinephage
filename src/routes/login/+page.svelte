@@ -365,8 +365,8 @@
 							/>
 							<button
 								type="button"
-								class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
-								aria-label={showPassword ? 'Hide password' : 'Show password'}
+								class="btn absolute top-1/2 right-2 z-1 -translate-y-1/2 btn-ghost btn-sm"
+								aria-label={showPassword ? m.common_hidePassword() : m.common_showPassword()}
 								aria-pressed={showPassword}
 								onclick={() => (showPassword = !showPassword)}
 							>
@@ -443,7 +443,7 @@
 				</div>
 			{/if}
 
-			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/40">
+			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/60">
 				<span>{ensureVersionPrefix(data.version)}</span>
 				<a
 					href={DISCORD_URL}
@@ -490,14 +490,16 @@
 
 {#snippet otherWays()}
 	{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn || data.embySignIn)}
-		<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
+		<div class="divider text-xs text-base-content/60">{m.login_or()}</div>
 	{/if}
 
 	{#if data.oidc}
 		<a
 			href={oidcHref}
-			class="btn w-full btn-outline {data.plexSignIn ? 'mb-2' : ''}"
-			class:btn-disabled={isLoading || plexLoading}
+			class={[
+				`btn w-full btn-outline ${data.plexSignIn ? 'mb-2' : ''}`,
+				{ 'btn-disabled': isLoading || plexLoading }
+			]}
 			data-sveltekit-reload
 		>
 			<KeyRound class="h-4 w-4" />

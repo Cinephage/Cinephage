@@ -9,6 +9,7 @@ import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
 import { z } from 'zod';
 import { createChildLogger } from '#lib/logging/index.js';
 import { extractSearchYear } from '#lib/utils/search-query.js';
+import { hiddenLibrariesFor, type HiddenLibraries } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'DiscoverSearchApi', logDomain: 'system' });
 
@@ -55,7 +56,7 @@ interface MusicRow {
  * to slow results rather than none. Rows from Deezer carry no MusicBrainz id
  * and resolve one on the detail page.
  */
-async function musicRows(query: string): Promise<MusicRow[]> {
+async function musicRows(query: string, hidden: HiddenLibraries): Promise<MusicRow[]> {
 	try {
 		const rows = await searchMusic(query);
 		if (rows.length > 0) {
@@ -76,7 +77,8 @@ async function musicRows(query: string): Promise<MusicRow[]> {
 					albumCount: row.albumCount,
 					popularity: row.popularity,
 					barcode: row.barcode
-				}))
+				})),
+				hidden
 			);
 		}
 	} catch (err) {
@@ -85,10 +87,10 @@ async function musicRows(query: string): Promise<MusicRow[]> {
 			'[DiscoverSearch] Deezer music search failed, falling back to MusicBrainz'
 		);
 	}
-	return musicBrainzRows(query);
+	return musicBrainzRows(query, hidden);
 }
 
-async function musicBrainzRows(query: string): Promise<MusicRow[]> {
+async function musicBrainzRows(query: string, hidden: HiddenLibraries): Promise<MusicRow[]> {
 	const [albumHits, artistHits] = await Promise.all([
 		musicBrainz.searchReleaseGroups({ artist: query, album: query, matchAny: true, limit: 10 }),
 		musicBrainz.searchArtists(query, 4)
@@ -116,7 +118,7 @@ async function musicBrainzRows(query: string): Promise<MusicRow[]> {
 			mbid: group.mbid
 		});
 	}
-	return markMusicRowsInLibrary(rows);
+	return markMusicRowsInLibrary(rows, hidden);
 }
 
 /**
@@ -143,7 +145,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 	]);
 }
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ locals, url }) => {
+	const hidden = hiddenLibrariesFor(locals.user);
 	const params = Object.fromEntries(url.searchParams.entries());
 	const result = searchQuerySchema.safeParse(params);
 
@@ -165,7 +168,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	if (type === 'music') {
 		try {
-			const rows = await musicRows(query.trim());
+			const rows = await musicRows(query.trim(), hidden);
 			return Response.json({
 				results: rows,
 				pagination: { page: 1, total_pages: 1, total_results: rows.length }
@@ -239,7 +242,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			try {
 				// Deezer answers in ~0.4 s; the cap is the fallback path's guard
 				// (MusicBrainz is gated and can queue), not the normal budget.
-				musicMerged = balancedMusicRows(await withTimeout(musicRows(query.trim()), 4000));
+				musicMerged = balancedMusicRows(await withTimeout(musicRows(query.trim(), hidden), 4000));
 			} catch {
 				// Music is additive; a rate-gated miss only omits the rows.
 			}
@@ -248,7 +251,8 @@ export const GET: RequestHandler = async ({ url }) => {
 		const mediaTypeFilter = type === 'movie' ? 'movie' : type === 'tv' ? 'tv' : 'all';
 		const { results: filteredResults } = await contentFilterPipeline.apply(results, {
 			mediaType: mediaTypeFilter,
-			excludeInLibrary: exclude_in_library === 'true'
+			excludeInLibrary: exclude_in_library === 'true',
+			hiddenLibraries: hidden
 		});
 		const enrichedResults = await enrichWithReleaseDates(filteredResults);
 

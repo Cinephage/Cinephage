@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BlocklistTabs from '#lib/components/blocklist/BlocklistTabs.svelte';
 	import { Loader2, Plus, X, Sparkles, Search, Trash2 } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getSmartListHelpers } from '#lib/api/smartlists.js';
@@ -74,9 +75,9 @@
 			query = '';
 			searchResults = [];
 			await loadBlockedKeywords();
-			toasts.success(`Added "${keyword.name}" to blocked keywords`);
+			toasts.success(m.blocklist_keywords_added({ name: keyword.name }));
 		} catch {
-			toasts.error('Failed to add keyword');
+			toasts.error(m.blocklist_keywords_addFailed());
 		}
 	}
 
@@ -88,9 +89,9 @@
 			query = '';
 			searchResults = [];
 			await loadBlockedKeywords();
-			toasts.success(`Removed "${kw.name}" from blocked keywords`);
+			toasts.success(m.blocklist_keywords_removedNamed({ name: kw.name }));
 		} catch {
-			toasts.error('Failed to remove keyword');
+			toasts.error(m.blocklist_keywords_removeFailed());
 		}
 	}
 
@@ -99,9 +100,9 @@
 			await removeBlockedKeyword(id);
 			selectedIds.delete(id);
 			await loadBlockedKeywords();
-			toasts.success('Keyword removed');
+			toasts.success(m.blocklist_keywords_removed());
 		} catch {
-			toasts.error('Failed to remove keyword');
+			toasts.error(m.blocklist_keywords_removeFailed());
 		}
 	}
 
@@ -111,9 +112,9 @@
 			await Promise.all(ids.map((id) => removeBlockedKeyword(id)));
 			selectedIds.clear();
 			await loadBlockedKeywords();
-			toasts.success(`${ids.length} keyword${ids.length !== 1 ? 's' : ''} removed`);
+			toasts.success(m.blocklist_keywords_removedCount({ count: ids.length }));
 		} catch {
-			toasts.error('Failed to remove keywords');
+			toasts.error(m.blocklist_keywords_removeManyFailed());
 		} finally {
 			confirmBulkRemoveOpen = false;
 		}
@@ -124,9 +125,9 @@
 			await Promise.all(blockedKeywords.map((kw) => removeBlockedKeyword(kw.id)));
 			selectedIds.clear();
 			await loadBlockedKeywords();
-			toasts.success('All blocked keywords removed');
+			toasts.success(m.blocklist_keywords_allRemoved());
 		} catch {
-			toasts.error('Failed to remove all keywords');
+			toasts.error(m.blocklist_keywords_removeAllFailed());
 		} finally {
 			confirmRemoveAllOpen = false;
 		}
@@ -146,13 +147,13 @@
 		try {
 			const result = await seedBlockedKeywords();
 			if (result.added > 0) {
-				toasts.success(`Added ${result.added} default NSFW keywords`);
+				toasts.success(m.blocklist_keywords_defaultsAdded({ count: result.added }));
 				await loadBlockedKeywords();
 			} else {
-				toasts.success('All default keywords are already added');
+				toasts.success(m.blocklist_keywords_defaultsPresent());
 			}
 		} catch {
-			toasts.error('Failed to seed default keywords');
+			toasts.error(m.blocklist_keywords_defaultsFailed());
 		} finally {
 			seeding = false;
 		}
@@ -167,10 +168,8 @@
 	<title>{m.nav_blockedKeywords()}</title>
 </svelte:head>
 
-<SettingsPage
-	title="Blocked Keywords"
-	subtitle="Content matching these TMDB keywords will be hidden from discover and smartlist results."
->
+<SettingsPage title={m.nav_blockedKeywords()} subtitle={m.blocklist_keywords_subtitle()}>
+	<BlocklistTabs />
 	{#snippet actions()}
 		<button class="btn gap-2 btn-outline btn-sm" onclick={handleSeedDefaults} disabled={seeding}>
 			{#if seeding}
@@ -178,35 +177,35 @@
 			{:else}
 				<Sparkles class="h-4 w-4" />
 			{/if}
-			Add default NSFW keywords
+			{m.blocklist_keywords_addDefaults()}
 		</button>
 	{/snippet}
 
 	<!-- Search / Add -->
 	<div class="card border border-base-300 bg-base-200">
 		<div class="card-body">
-			<h2 class="card-title text-base">Add Keyword</h2>
-			<div class="relative">
+			<h2 class="card-title text-base">{m.blocklist_keywords_add()}</h2>
+			<div class="group relative">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+					class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 				{#if searching}
 					<Loader2
-						class="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/40"
+						class="absolute top-1/2 right-3 z-1 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
 					/>
 				{/if}
 				<input
 					type="text"
 					bind:value={query}
 					oninput={handleInput}
-					placeholder="Search TMDB keywords..."
-					class="input w-full rounded-full border-base-content/20 bg-base-100 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200/60 focus:border-primary/50 focus:bg-base-200/60 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					placeholder={m.blocklist_keywords_search()}
+					class="input w-full rounded-full border-base-content/20 bg-base-100 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200/60 focus:border-primary/50 focus:bg-base-200/60 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				/>
 			</div>
 			{#if searchResults.length > 0}
 				<div class="mt-1 max-h-48 overflow-y-auto rounded-lg border border-base-300 bg-base-100">
 					{#each searchResults as keyword (keyword.id)}
-						{@const alreadyBlocked = blockedKeywordIds.has(keyword.id)}
+						{const alreadyBlocked = $derived(blockedKeywordIds.has(keyword.id))}
 						<div
 							class="flex items-center justify-between border-b border-base-200 p-2 last:border-0"
 						>
@@ -217,7 +216,8 @@
 									class="btn gap-1 btn-outline btn-error btn-xs"
 									onclick={() => removeKeywordByKeywordId(keyword.id)}
 								>
-									<X class="h-3 w-3" /> Remove
+									<X class="h-3 w-3" />
+									{m.action_remove()}
 								</button>
 							{:else}
 								<button
@@ -225,7 +225,8 @@
 									class="btn gap-1 btn-primary btn-xs"
 									onclick={() => addKeyword(keyword)}
 								>
-									<Plus class="h-3 w-3" /> Add
+									<Plus class="h-3 w-3" />
+									{m.action_add()}
 								</button>
 							{/if}
 						</div>
@@ -240,24 +241,28 @@
 		<div class="card-body">
 			<div class="flex items-center justify-between gap-2">
 				<h2 class="card-title text-base">
-					Blocked Keywords ({blockedKeywords.length})
+					{m.blocklist_keywords_heading({ count: blockedKeywords.length })}
 				</h2>
 				{#if blockedKeywords.length > 0}
 					<div class="flex items-center gap-2">
 						{#if selectedIds.size > 0}
-							<span class="text-sm text-base-content/60">{selectedIds.size} selected</span>
+							<span class="text-sm text-base-content/60">
+								{m.common_selected({ count: selectedIds.size })}
+							</span>
 							<button
 								class="btn gap-1.5 btn-error btn-sm"
 								onclick={() => (confirmBulkRemoveOpen = true)}
 							>
-								<Trash2 class="h-3.5 w-3.5" /> Remove selected
+								<Trash2 class="h-3.5 w-3.5" />
+								{m.blocklist_removeSelected()}
 							</button>
 						{/if}
 						<button
 							class="btn gap-1.5 btn-ghost btn-error btn-sm"
 							onclick={() => (confirmRemoveAllOpen = true)}
 						>
-							<Trash2 class="h-3.5 w-3.5" /> Remove all
+							<Trash2 class="h-3.5 w-3.5" />
+							{m.blocklist_removeAll()}
 						</button>
 					</div>
 				{/if}
@@ -268,8 +273,8 @@
 					<Loader2 class="h-6 w-6 animate-spin" />
 				</div>
 			{:else if blockedKeywords.length === 0}
-				<div class="py-8 text-center text-base-content/50">
-					No blocked keywords yet. Search above to add one.
+				<div class="py-8 text-center text-base-content/60">
+					{m.blocklist_keywords_empty()}
 				</div>
 			{:else}
 				<div class="overflow-x-auto">
@@ -285,9 +290,9 @@
 										onchange={(e) => handleSelectAll((e.target as HTMLInputElement).checked)}
 									/>
 								</th>
-								<th>Keyword</th>
-								<th>TMDB ID</th>
-								<th>Added</th>
+								<th>{m.blocklist_keywords_col()}</th>
+								<th>{m.library_movieDetail_tmdbId()}</th>
+								<th>{m.blocklist_tableAdded()}</th>
 								<th></th>
 							</tr>
 						</thead>
@@ -306,14 +311,15 @@
 										/>
 									</td>
 									<td class="font-medium">{kw.name}</td>
-									<td class="text-base-content/50">{kw.keywordId}</td>
-									<td class="text-base-content/50">{formatDisplayDate(kw.createdAt)}</td>
+									<td class="text-base-content/60">{kw.keywordId}</td>
+									<td class="text-base-content/60">{formatDisplayDate(kw.createdAt)}</td>
 									<td>
 										<button
 											class="btn btn-ghost text-error btn-xs"
 											onclick={() => removeKeyword(kw.id)}
 										>
-											<X class="h-3 w-3" /> Remove
+											<X class="h-3 w-3" />
+											{m.action_remove()}
 										</button>
 									</td>
 								</tr>
@@ -328,11 +334,9 @@
 
 <ConfirmationModal
 	open={confirmBulkRemoveOpen}
-	title="Remove selected keywords"
-	message="Remove {selectedIds.size} keyword{selectedIds.size !== 1
-		? 's'
-		: ''} from the blocklist? Content matching only these keywords will become visible again."
-	confirmLabel="Remove"
+	title={m.blocklist_keywords_confirmSelected()}
+	message={m.blocklist_keywords_confirmSelectedDesc({ count: selectedIds.size })}
+	confirmLabel={m.action_remove()}
 	confirmVariant="error"
 	onConfirm={confirmBulkRemove}
 	onCancel={() => (confirmBulkRemoveOpen = false)}
@@ -340,9 +344,9 @@
 
 <ConfirmationModal
 	open={confirmRemoveAllOpen}
-	title="Remove all blocked keywords"
-	message="Remove all {blockedKeywords.length} blocked keywords? All previously hidden content will become visible again."
-	confirmLabel="Remove all"
+	title={m.blocklist_keywords_confirmAll()}
+	message={m.blocklist_keywords_confirmAllDesc({ count: blockedKeywords.length })}
+	confirmLabel={m.blocklist_removeAll()}
 	confirmVariant="error"
 	onConfirm={confirmRemoveAll}
 	onCancel={() => (confirmRemoveAllOpen = false)}

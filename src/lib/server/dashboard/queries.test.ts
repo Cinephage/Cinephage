@@ -3,6 +3,7 @@ import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db
 import {
 	indexers,
 	downloadClients,
+	downloadQueue,
 	rootFolders,
 	settings,
 	albums,
@@ -52,6 +53,7 @@ beforeEach(() => {
 	testDb.db.delete(mediaItems).run();
 	testDb.db.delete(artists).run();
 	testDb.db.delete(indexers).run();
+	testDb.db.delete(downloadQueue).run();
 	testDb.db.delete(downloadClients).run();
 	testDb.db.delete(rootFolders).run();
 	testDb.db.delete(settings).run();
@@ -129,6 +131,37 @@ describe('getDashboardStats config and storage', () => {
 		const stats = await getDashboardStats();
 
 		expect(stats.config.tmdbConfigured).toBe(false);
+	});
+});
+
+describe('failed downloads', () => {
+	it('lists the failed queue items by name, so the dashboard can retry them', async () => {
+		testDb.db
+			.insert(downloadClients)
+			.values({ id: 'dc-1', name: 'qB', implementation: 'qbittorrent', host: 'x', port: 1 })
+			.run();
+		testDb.db
+			.insert(downloadQueue)
+			.values(
+				(['failed', 'downloading', 'failed'] as const).map((status, i) => ({
+					id: `q-${i}`,
+					downloadClientId: 'dc-1',
+					downloadId: `hash-${i}`,
+					title: `Release ${i}`,
+					protocol: 'torrent',
+					status,
+					addedAt: `2026-01-0${i + 1}T00:00:00.000Z`
+				}))
+			)
+			.run();
+
+		expect((await getDashboardStats()).failedDownloads).toEqual({
+			count: 2,
+			items: [
+				{ id: 'q-2', title: 'Release 2' },
+				{ id: 'q-0', title: 'Release 0' }
+			]
+		});
 	});
 });
 

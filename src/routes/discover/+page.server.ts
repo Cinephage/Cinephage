@@ -26,6 +26,7 @@ import { languageSettings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
 import type { PageServerLoad } from './$types';
+import { hiddenLibrariesFor, type HiddenLibraries } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'DiscoverPage', logDomain: 'system' });
 
@@ -39,9 +40,11 @@ const LANGUAGE_SETTINGS_SINGLETON_ID = 'singleton';
  * as long as TMDB takes (a cold cache is several sequential TMDB round trips
  * plus one release-date lookup per movie tile).
  */
-export const load: PageServerLoad = ({ url }) => ({ discover: loadDiscover(url) });
+export const load: PageServerLoad = ({ locals, url }) => ({
+	discover: loadDiscover(url, hiddenLibrariesFor(locals.user))
+});
 
-async function loadDiscover(url: URL) {
+async function loadDiscover(url: URL, hiddenLibraries: HiddenLibraries) {
 	const params = parseDiscoverParams(url.searchParams);
 	const {
 		type,
@@ -253,7 +256,7 @@ async function loadDiscover(url: URL) {
 
 			const { results: filteredResults } = await contentFilterPipeline.apply(
 				trendingResults.results,
-				{ mediaType: 'all', excludeInLibrary }
+				{ mediaType: 'all', excludeInLibrary, hiddenLibraries }
 			);
 			const enrichedResults = await enrichWithReleaseDates(filteredResults, systemRegion);
 
@@ -310,7 +313,8 @@ async function loadDiscover(url: URL) {
 
 				const { results: filteredResults } = await contentFilterPipeline.apply(combinedResults, {
 					mediaType: 'all',
-					excludeInLibrary
+					excludeInLibrary,
+					hiddenLibraries
 				});
 				const enrichedResults = await enrichWithReleaseDates(filteredResults, systemRegion);
 
@@ -341,7 +345,7 @@ async function loadDiscover(url: URL) {
 			const mediaTypeFilter = type === 'movie' ? 'movie' : 'tv';
 			const { results: filteredResults } = await contentFilterPipeline.apply(
 				topRatedResults.results,
-				{ mediaType: mediaTypeFilter, excludeInLibrary }
+				{ mediaType: mediaTypeFilter, excludeInLibrary, hiddenLibraries }
 			);
 			const enrichedResults = await enrichWithReleaseDates(filteredResults, systemRegion);
 
@@ -374,7 +378,7 @@ async function loadDiscover(url: URL) {
 			)) as unknown as TmdbPaginatedResult;
 			const { results: filteredResults } = await contentFilterPipeline.apply(
 				nowPlayingResults.results,
-				{ mediaType: 'movie', excludeInLibrary }
+				{ mediaType: 'movie', excludeInLibrary, hiddenLibraries }
 			);
 			const enrichedResults = await enrichWithReleaseDates(filteredResults, systemRegion);
 
@@ -443,20 +447,35 @@ async function loadDiscover(url: URL) {
 				filteredTopRatedTV,
 				filteredNowPlaying
 			] = await Promise.all([
-				contentFilterPipeline.apply(trendingWeek.results, { mediaType: 'all', excludeInLibrary }),
+				contentFilterPipeline.apply(trendingWeek.results, {
+					mediaType: 'all',
+					excludeInLibrary,
+					hiddenLibraries
+				}),
 				contentFilterPipeline.apply(popularMovies.results, {
 					mediaType: 'movie',
-					excludeInLibrary
+					excludeInLibrary,
+					hiddenLibraries
 				}),
-				contentFilterPipeline.apply(popularTV.results, { mediaType: 'tv', excludeInLibrary }),
+				contentFilterPipeline.apply(popularTV.results, {
+					mediaType: 'tv',
+					excludeInLibrary,
+					hiddenLibraries
+				}),
 				contentFilterPipeline.apply(topRatedMovies.results, {
 					mediaType: 'movie',
-					excludeInLibrary
+					excludeInLibrary,
+					hiddenLibraries
 				}),
-				contentFilterPipeline.apply(topRatedTV.results, { mediaType: 'tv', excludeInLibrary }),
+				contentFilterPipeline.apply(topRatedTV.results, {
+					mediaType: 'tv',
+					excludeInLibrary,
+					hiddenLibraries
+				}),
 				contentFilterPipeline.apply(nowPlayingData.results, {
 					mediaType: 'movie',
-					excludeInLibrary
+					excludeInLibrary,
+					hiddenLibraries
 				})
 			]);
 
@@ -468,7 +487,7 @@ async function loadDiscover(url: URL) {
 					enrichWithReleaseDates(filteredNowPlaying.results, systemRegion)
 				]);
 
-			const topAlbums = markMusicRowsInLibrary(await musicShelfPromise);
+			const topAlbums = markMusicRowsInLibrary(await musicShelfPromise, hiddenLibraries);
 
 			return {
 				viewType: 'dashboard',
@@ -521,7 +540,7 @@ async function loadDiscover(url: URL) {
 							withRecordType: recordTypes.join(',')
 						});
 						if (music) {
-							musicRows = markMusicRowsInLibrary(musicLegacyRows(music.items));
+							musicRows = markMusicRowsInLibrary(musicLegacyRows(music.items), hiddenLibraries);
 							musicPagination = music.pagination;
 						}
 					}
@@ -536,7 +555,7 @@ async function loadDiscover(url: URL) {
 
 				const shelves = (landing?.shelves ?? []).map((shelf) => ({
 					...shelf,
-					rows: markMusicRowsInLibrary(shelf.rows)
+					rows: markMusicRowsInLibrary(shelf.rows, hiddenLibraries)
 				}));
 
 				return {
@@ -585,7 +604,8 @@ async function loadDiscover(url: URL) {
 			const mediaTypeFilter = type === 'movie' ? 'movie' : type === 'tv' ? 'tv' : 'all';
 			const { results: filteredResults } = await contentFilterPipeline.apply(results, {
 				mediaType: mediaTypeFilter,
-				excludeInLibrary
+				excludeInLibrary,
+				hiddenLibraries
 			});
 			const enrichedResults = await enrichWithReleaseDates(filteredResults, systemRegion);
 			const releaseStatuses = parseReleaseStatuses(releaseStatus);

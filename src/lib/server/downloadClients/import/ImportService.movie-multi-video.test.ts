@@ -252,13 +252,42 @@ describe('ImportService usenet source cleanup after a movie import', () => {
 		const result = await runImportMovie(queueItem, true).run;
 
 		expect(result.success).toBe(true);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
 		const [history] = await historyFor(queueItem);
 		expect(history.status).toBe('imported');
 		expect(history.statusReason).toBeNull();
+	});
+
+	it('records where the imported file came from and went to', async () => {
+		const sourcePath = join(downloadDir, `${RELEASE_TITLE}.mkv`);
+		await addVideo(`${RELEASE_TITLE}.mkv`, 70);
+		const queueItem = await seedMovieQueueItem();
+
+		await runImportMovie(queueItem, true).run;
+
+		const [history] = await historyFor(queueItem);
+		expect(history.importedFiles).toEqual([
+			{ sourcePath, destPath: history.importedPath, fileId: history.movieFileId }
+		]);
+	});
+
+	it('keeps the source when a DVD next to the imported video was left out', async () => {
+		await addVideo(`${RELEASE_TITLE}.mkv`, 700);
+		const dvdFile = await addVideo('VIDEO_TS/VTS_01_1.VOB', 1024);
+		await addVideo('VIDEO_TS/VTS_01_2.VOB', 1024);
+		const queueItem = await seedMovieQueueItem();
+
+		const run = runImportMovie(queueItem, true, { releaseTitle: RELEASE_TITLE }).run;
+		expect((await run).success).toBe(true);
+
+		expect(cleanupUsenetSource).not.toHaveBeenCalled();
+		expect(await exists(dvdFile)).toBe(true);
+		expect((await historyFor(queueItem))[0].statusReason).toBe(
+			`Imported ${RELEASE_TITLE}.mkv; a DVD or disc image next to it was not imported - download folder kept: ${downloadDir}`
+		);
 	});
 
 	it('keeps the source when the download holds a video the import did not take', async () => {
@@ -347,7 +376,7 @@ describe('ImportService usenet source cleanup after a movie import', () => {
 		const result = await runImportMovie(queueItem, true).run;
 
 		expect(result.success).toBe(true);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		const [history] = await historyFor(queueItem);
 		expect(history.statusReason).toBeNull();
 	});

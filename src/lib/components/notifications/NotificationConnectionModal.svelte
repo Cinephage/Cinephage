@@ -216,7 +216,7 @@
 			onchange={(checked) => (form.enabled = checked)}
 		/>
 
-		<div class="divider my-1 text-xs text-base-content/50 uppercase">
+		<div class="divider my-1 text-xs text-base-content/60">
 			{m.notifications_configSection()}
 		</div>
 
@@ -264,7 +264,7 @@
 			{/if}
 		{/each}
 
-		<div class="divider my-1 text-xs text-base-content/50 uppercase">
+		<div class="divider my-1 text-xs text-base-content/60">
 			{m.notifications_fieldEvents()}
 		</div>
 

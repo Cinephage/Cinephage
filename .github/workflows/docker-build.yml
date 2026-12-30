@@ -56,6 +56,8 @@ jobs:
   prepare:
     name: Prepare Build Metadata
     runs-on: ubuntu-latest
+    # Only computes strings: no checkout, no API call.
+    permissions: {}
     outputs:
       run_date: ${{ steps.meta.outputs.run_date }}
       apt_refresh: ${{ steps.meta.outputs.apt_refresh }}

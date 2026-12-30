@@ -2,6 +2,7 @@
  * Kodi-compatible .nfo sidecar generation.
  */
 
+import { extname } from 'node:path';
 import type { movies, series, seasons, episodes } from '#lib/server/db/schema.js';
 
 type Movie = typeof movies.$inferSelect;
@@ -207,8 +208,6 @@ export function buildEpisodeNfo(
 
 /** Sidecar path: same directory and base name as the media file, `.nfo` extension. */
 export function nfoPathFor(mediaFilePath: string): string {
-	const lastDot = mediaFilePath.lastIndexOf('.');
-	const base =
-		lastDot > mediaFilePath.lastIndexOf('/') ? mediaFilePath.slice(0, lastDot) : mediaFilePath;
-	return `${base}.nfo`;
+	const extension = extname(mediaFilePath);
+	return `${extension ? mediaFilePath.slice(0, -extension.length) : mediaFilePath}.nfo`;
 }

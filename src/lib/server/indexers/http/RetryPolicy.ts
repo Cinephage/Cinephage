@@ -116,21 +116,6 @@ const RETRYABLE_ERROR_CODES = new Set([
 ]);
 
 /**
- * Check if a status code is a Cloudflare origin error (origin server is down).
- * These should NOT be retried - fail fast and trigger failover instead.
- */
-export function isCloudflareOriginError(status: number): boolean {
-	return CLOUDFLARE_ORIGIN_ERRORS.has(status);
-}
-
-/**
- * Check if a status code is a Cloudflare transient error (worth one retry).
- */
-export function isCloudflareTransientError(status: number): boolean {
-	return CLOUDFLARE_TRANSIENT_ERRORS.has(status);
-}
-
-/**
  * Check if an HTTP status code is retryable.
  * Cloudflare origin errors are NOT retryable to allow faster failover.
  */
@@ -389,75 +374,4 @@ export class RetryPolicy {
 	private delay(ms: number): Promise<void> {
 		return new Promise((resolve) => setTimeout(resolve, ms));
 	}
-}
-
-/**
- * HTTP-specific retry decision maker.
- *
- * Use this with RetryPolicy.execute() when you have access to the response.
- */
-export function createHttpRetryDecision(
-	status: number,
-	headers: Headers,
-	additionalCodes?: number[]
-): RetryDecision {
-	// Don't retry 501 Not Implemented
-	if (status === 501) {
-		return {
-			shouldRetry: false,
-			reason: 'HTTP 501 Not Implemented'
-		};
-	}
-
-	if (isRetryableStatusCode(status, additionalCodes)) {
-		return {
-			shouldRetry: true,
-			suggestedDelayMs: parseRetryAfter(headers),
-			reason: `HTTP ${status}`
-		};
-	}
-
-	return {
-		shouldRetry: false,
-		reason: `HTTP ${status} not retryable`
-	};
-}
-
-/**
- * Create a default retry policy with sensible defaults.
- */
-export function createDefaultRetryPolicy(): RetryPolicy {
-	return new RetryPolicy({
-		maxRetries: 2,
-		initialDelayMs: 1000,
-		maxDelayMs: 10000,
-		backoffMultiplier: 2,
-		jitterFactor: 0.1
-	});
-}
-
-/**
- * Create an aggressive retry policy for important requests.
- */
-export function createAggressiveRetryPolicy(): RetryPolicy {
-	return new RetryPolicy({
-		maxRetries: 4,
-		initialDelayMs: 500,
-		maxDelayMs: 30000,
-		backoffMultiplier: 2,
-		jitterFactor: 0.2
-	});
-}
-
-/**
- * Create a conservative retry policy for rate-limited endpoints.
- */
-export function createConservativeRetryPolicy(): RetryPolicy {
-	return new RetryPolicy({
-		maxRetries: 2,
-		initialDelayMs: 2000,
-		maxDelayMs: 60000,
-		backoffMultiplier: 3,
-		jitterFactor: 0.3
-	});
 }

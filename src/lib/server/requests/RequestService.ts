@@ -64,6 +64,13 @@ import {
 	type RequestStatus
 } from './types.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import {
+	hiddenLibrariesFor,
+	isHidden,
+	isTmdbTitleHidden,
+	visibleRequest,
+	type Viewer
+} from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'RequestService', logDomain: 'system' });
 
@@ -72,6 +79,8 @@ export interface RequestListFilter {
 	requesterId?: string;
 	statuses?: RequestStatus[];
 	mediaType?: RequestMediaType;
+	/** Leaves out what others asked for in the libraries hidden from this account. */
+	viewer?: Viewer;
 }
 
 export type CreateRequestInput =
@@ -183,7 +192,11 @@ export class RequestService {
 			const unlimited = limit === null || limit === 0;
 
 			const windowStart = days ? new Date(Date.now() - days * 86_400_000).toISOString() : null;
-			const conditions = [eq(requests.requestedBy, requesterId), eq(requests.mediaType, mediaType)];
+			const conditions = [
+				eq(requests.requestedBy, requesterId),
+				eq(requests.mediaType, mediaType),
+				eq(requests.ignoreQuota, false)
+			];
 			if (windowStart) {
 				conditions.push(gt(requests.createdAt, windowStart));
 			}
@@ -310,6 +323,11 @@ export class RequestService {
 				input.mediaType === 'movie' ? 'movie' : 'tv'
 			)
 		) {
+			throw new RequestError('blocked_media', 'This media is blocked', 403);
+		}
+		// "Already in the library" would tell that a hidden title is there.
+		const hidden = hiddenLibrariesFor(requester);
+		if (isTmdbTitleHidden(input.mediaType, input.tmdbId, hidden)) {
 			throw new RequestError('blocked_media', 'This media is blocked', 403);
 		}
 
@@ -571,6 +589,9 @@ export class RequestService {
 		}
 
 		const album = matchStoredAlbum(storedAlbums(), identity);
+		if (album && isHidden('album', album.id, hiddenLibrariesFor(requester))) {
+			throw new RequestError('blocked_media', 'This media is blocked', 403);
+		}
 		if (album?.hasFile) {
 			throw new RequestError('already_available', 'Album is already in the library', 409);
 		}
@@ -1512,7 +1533,8 @@ export class RequestService {
 
 	/**
 	 * Movie: single-quality -> hasFile; multi-quality -> every effective
-	 * desiredQualities bucket filled. Series: every scope episode has a file
+	 * desiredQualities bucket filled, except those above the request's ceiling,
+	 * which nothing is downloaded for while it is open. Series: every scope episode has a file
 	 * (unaired episodes keep the request open; monitoring acquires them).
 	 */
 	async evaluatePredicate(request: {
@@ -1525,6 +1547,7 @@ export class RequestService {
 		seriesId: string | null;
 		seasons: number[] | null;
 		episodes: RequestEpisodeEntry[] | null;
+		maxResolution?: DesiredQuality | null;
 	}): Promise<boolean> {
 		if (request.mediaType === 'music') {
 			const albumId =
@@ -1568,7 +1591,9 @@ export class RequestService {
 			const filled = new Set(
 				files.map((f) => f.quality?.resolution).filter((r): r is string => typeof r === 'string')
 			);
-			return context.effective.every((bucket) => filled.has(bucket));
+			return context.effective.every(
+				(bucket) => filled.has(bucket) || isAboveResolution(bucket, request.maxResolution)
+			);
 		}
 
 		const seriesId = request.seriesId ?? (await this.findSeriesId(request.tmdbId));
@@ -2081,6 +2106,7 @@ export class RequestService {
 		if (options.mediaType) {
 			conditions.push(eq(requests.mediaType, options.mediaType));
 		}
+		if (options.viewer) conditions.push(visibleRequest(options.viewer));
 		return conditions.length > 0 ? and(...conditions) : undefined;
 	}
 

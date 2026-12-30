@@ -265,17 +265,6 @@ export interface PackPreference {
 // =============================================================================
 
 /**
- * Score assignment for a format within a profile
- */
-export interface FormatScore {
-	/** Format ID */
-	formatId: string;
-
-	/** Score to add when this format matches (can be negative) */
-	score: number;
-}
-
-/**
  * Profile category for UI grouping and styling
  */
 export type ProfileCategory = 'quality' | 'efficient' | 'micro' | 'streaming' | 'anime' | 'custom';
@@ -376,6 +365,12 @@ export interface ScoringProfile {
 	 * Format ID -> Score
 	 */
 	formatScores: Record<string, number>;
+
+	/**
+	 * Formats whose score came with an app update the admin accepted. A library
+	 * file is only replaced by a release that also wins without these scores.
+	 */
+	acceptedFormatIds?: string[] | null;
 
 	/**
 	 * Allowed protocols for this profile

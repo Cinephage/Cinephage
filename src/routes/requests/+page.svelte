@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { translatedRefusal } from '#lib/components/requests/failure-reason.js';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { createSSE } from '#lib/sse/index.js';
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		Loader2,
 		Check,
@@ -151,13 +152,7 @@
 	 * Only a request that was filed since can bring a new name, so changes to
 	 * the rows on screen do not fetch the names again.
 	 */
-	function onStreamEvent(event: MessageEvent<string>) {
-		let requestId: string | undefined;
-		try {
-			requestId = (JSON.parse(event.data) as { requestId?: string }).requestId;
-		} catch {
-			return;
-		}
+	function onStreamEvent({ requestId }: { requestId?: string }) {
 		if (isAdmin && requestId && !rows.some((row) => row.id === requestId)) {
 			void loadRequesters();
 		}
@@ -181,11 +176,19 @@
 
 	// Live refresh: the stream carries a nudge only, so re-fetch on event. Other
 	// people's changes are asked for only while their rows are on screen.
+	let wasPaused = false;
+	const sse = createSSE<{ 'requests:refresh': { requestId?: string } }>(
+		() => withBase(showAll ? '/api/requests/stream?scope=all' : '/api/requests/stream'),
+		{ 'requests:refresh': onStreamEvent }
+	);
+	// Nothing is heard while the tab is hidden: fetch once when it is shown again.
 	$effect(() => {
-		const url = showAll ? '/api/requests/stream?scope=all' : '/api/requests/stream';
-		const source = new EventSource(withBase(url));
-		source.addEventListener('requests:refresh', onStreamEvent);
-		return () => source.close();
+		if (sse.isPaused) {
+			wasPaused = true;
+		} else if (wasPaused) {
+			wasPaused = false;
+			untrack(() => void load({ background: true }));
+		}
 	});
 
 	function toggleSelected(id: string) {
@@ -320,11 +323,10 @@
 	<!-- Header -->
 	<div class="flex items-center justify-between">
 		<div>
-			<h1 class="flex items-center gap-2 text-2xl font-bold">
-				<Inbox class="h-8 w-8" />
+			<h1 class="text-2xl font-bold">
 				{showRequester ? m.requests_allRequests() : m.requests_myRequests()}
 			</h1>
-			<p class="text-base-content/70">{m.requests_pageSubtitle()}</p>
+			<p class="mt-1 text-sm text-base-content/70">{m.requests_pageSubtitle()}</p>
 		</div>
 		<div class="flex items-center gap-2">
 			{#if isAdmin && counts && counts.counts.pending > 0}
@@ -394,7 +396,7 @@
 					{#each [{ key: 'mine', label: m.requests_scopeMine() }, { key: 'all', label: m.requests_filterAll() }] as const as choice (choice.key)}
 						<button
 							type="button"
-							class="btn join-item btn-sm {scope === choice.key ? 'btn-primary' : 'btn-ghost'}"
+							class="btn join-item btn-sm {scope === choice.key ? 'btn-selected' : 'btn-ghost'}"
 							aria-pressed={scope === choice.key}
 							onclick={() => {
 								scope = choice.key;
@@ -480,7 +482,7 @@
 		<!-- List -->
 		{#if loading}
 			<div class="flex items-center justify-center py-12">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/40" />
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 			</div>
 		{:else if rows.length === 0}
 			<div class="py-12 text-center text-base-content/60">
@@ -497,11 +499,11 @@
 								<th class="w-10"></th>
 							{/if}
 							<th>{m.requests_colTitle()}</th>
-							<th>{m.requests_colStatus()}</th>
+							<th class="hidden md:table-cell">{m.requests_colStatus()}</th>
 							{#if showRequester}
-								<th>{m.requests_colRequestedBy()}</th>
+								<th class="hidden md:table-cell">{m.requests_colRequestedBy()}</th>
 							{/if}
-							<th>{m.requests_colRequested()}</th>
+							<th class="hidden md:table-cell">{m.requests_colRequested()}</th>
 							<th class="w-10"></th>
 						</tr>
 					</thead>
@@ -521,7 +523,7 @@
 								{/if}
 								<td>
 									<div class="flex items-center gap-3">
-										<div class="w-8 shrink-0 overflow-hidden rounded">
+										<div class="w-11 shrink-0 overflow-hidden rounded">
 											{#if row.mediaType === 'music'}
 												{#if row.coverUrl}
 													<img
@@ -571,31 +573,43 @@
 													</span>
 												{/if}
 											</div>
+											<div class="mt-0.5 text-xs text-base-content/60 md:hidden">
+												{#if showRequester && row.requestedByName}{row.requestedByName} ·{/if}
+												{formatDisplayDateShort(row.createdAt)}
+											</div>
+											<div class="mt-1 md:hidden">
+												<RequestStatusBadge
+													status={row.status}
+													derivedStatus={row.derivedStatus}
+													progress={row.downloadProgress}
+													size="xs"
+												/>
+											</div>
 											{#if scopeSummary(row)}
-												<div class="mt-0.5 text-xs text-base-content/50">{scopeSummary(row)}</div>
+												<div class="mt-0.5 text-xs text-base-content/60">{scopeSummary(row)}</div>
 											{/if}
 											{#if row.scoringProfileName}
-												<div class="mt-0.5 text-xs text-base-content/50">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_profileLabel({ name: row.scoringProfileName })}
 												</div>
 											{/if}
 											{#if row.desiredResolution}
-												<div class="mt-0.5 text-xs text-base-content/50">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_profileResolution({ range: row.desiredResolution })}
 												</div>
 											{/if}
 											{#if row.maxResolution}
-												<div class="mt-0.5 text-xs text-base-content/50">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_maxResolution({ resolution: row.maxResolution })}
 												</div>
 											{/if}
 											{#if (row.status === 'declined' || row.status === 'expired') && row.declineReason}
-												<div class="mt-0.5 text-xs text-base-content/45">
+												<div class="mt-0.5 text-xs text-base-content/60">
 													{m.requests_reason({ reason: row.declineReason })}
 												</div>
 											{/if}
 											{#if row.status === 'failed' && row.failureReason}
-												<div class="mt-0.5 text-xs text-error/80">
+												<div class="mt-0.5 text-xs text-error">
 													{m.requests_reason({
 														reason: translatedRefusal(row.failureReason) ?? row.failureReason
 													})}
@@ -604,7 +618,7 @@
 										</div>
 									</div>
 								</td>
-								<td>
+								<td class="hidden md:table-cell">
 									<RequestStatusBadge
 										status={row.status}
 										derivedStatus={row.derivedStatus}
@@ -613,40 +627,42 @@
 									/>
 								</td>
 								{#if showRequester}
-									<td class="text-sm">{row.requestedByName ?? '-'}</td>
+									<td class="hidden text-sm md:table-cell">{row.requestedByName ?? '-'}</td>
 								{/if}
-								<td class="text-sm whitespace-nowrap text-base-content/60">
+								<td class="hidden text-sm whitespace-nowrap text-base-content/60 md:table-cell">
 									{formatDisplayDateShort(row.createdAt)}
 								</td>
 								<td class="w-10">
-									<div class="flex items-center justify-end gap-0.5">
+									<div class="flex items-center justify-end gap-1">
 										{#if isAdmin}
 											{#if row.status === 'pending' || row.status === 'awaiting_target' || row.status === 'failed'}
 												<button
 													type="button"
-													class="btn btn-ghost text-success btn-xs"
+													class="btn gap-1.5 btn-primary btn-sm"
 													disabled={acting}
 													title={m.requests_approve()}
 													aria-label={m.requests_approve()}
 													onclick={() => act(() => approveRequest(row.id), m.requests_approved())}
 												>
 													<Check class="h-4 w-4" />
+													<span class="hidden lg:inline">{m.requests_approve()}</span>
 												</button>
 												<button
 													type="button"
-													class="btn btn-ghost text-error btn-xs"
+													class="btn gap-1.5 btn-ghost btn-sm"
 													disabled={acting}
 													title={m.requests_decline()}
 													aria-label={m.requests_decline()}
 													onclick={() => openDecline(row.id)}
 												>
 													<X class="h-4 w-4" />
+													<span class="hidden lg:inline">{m.requests_decline()}</span>
 												</button>
 											{/if}
 											{#if row.status === 'failed'}
 												<button
 													type="button"
-													class="btn btn-ghost btn-xs"
+													class="btn btn-square btn-ghost btn-sm"
 													disabled={acting}
 													title={m.requests_retry()}
 													aria-label={m.requests_retry()}
@@ -658,7 +674,7 @@
 											{#if row.status !== 'fulfilled' && row.status !== 'declined' && row.status !== 'expired' && row.status !== 'cancelled'}
 												<button
 													type="button"
-													class="btn btn-ghost btn-xs"
+													class="btn btn-square btn-ghost btn-sm"
 													disabled={acting}
 													title={m.requests_markFulfilledHint()}
 													aria-label={m.requests_markFulfilled()}

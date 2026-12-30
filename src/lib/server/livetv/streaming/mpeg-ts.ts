@@ -320,7 +320,8 @@ export function readPesTimes(
 	return { presented, decoded };
 }
 
-function readTime(data: Uint8Array, at: number): number {
+/** The five bytes of a PTS or DTS */
+export function readTime(data: Uint8Array, at: number): number {
 	return (
 		((data[at] >> 1) & 0x07) * 2 ** 30 +
 		((data[at + 1] << 22) | ((data[at + 2] >> 1) << 15) | (data[at + 3] << 7) | (data[at + 4] >> 1))
@@ -477,4 +478,62 @@ export function continuityCounter(data: Uint8Array, offset: number): number {
 /** Whether the packet at `offset` has a payload: only then does its counter go on. */
 export function hasPayload(data: Uint8Array, offset: number): boolean {
 	return (data[offset + 3] & 0x10) !== 0;
+}
+
+/** Whether the payload of the packet at `offset` is scrambled; its other fields never are. */
+export function isScrambled(data: Uint8Array, offset: number): boolean {
+	return (data[offset + 3] & 0xc0) !== 0;
+}
+
+/** Stream ids of PES packets that carry bare data, without a header that could hold times */
+const BARE_STREAM_IDS = new Set([0xbc, 0xbe, 0xbf, 0xf0, 0xf1, 0xf2, 0xf8, 0xff]);
+
+/**
+ * Where the PTS stands in a PES header, and the DTS after it, if there is one.
+ *
+ * @param header - Its first bytes; 19 are always enough
+ * @returns Nothing when it has no times or is no such header; null when more bytes
+ * are needed to tell
+ */
+export function pesTimesAt(header: Uint8Array): number[] | null {
+	if ([0, 0, 1].some((byte, at) => at < header.length && header[at] !== byte)) return [];
+	if (header.length > 3 && BARE_STREAM_IDS.has(header[3])) return [];
+	if (header.length < 9) return null;
+	const places = [[], [], [9], [9, 14]][header[7] >> 6];
+	if (header[8] < 5 * places.length) return [];
+	return header.length < 9 + 5 * places.length ? null : places;
+}
+
+/**
+ * Add to a PTS or DTS. Its marker bits stay.
+ *
+ * @param places - Of its five bytes, which can be in two packets
+ */
+export function moveTime(data: Uint8Array, places: number[], ticks: number): void {
+	const bytes = Uint8Array.from(places, (at) => data[at]);
+	const time = addTicks(readTime(bytes, 0), ticks);
+	const [first, second, third, fourth, fifth] = places;
+	data[first] = (data[first] & 0xf1) | (Math.floor(time / 2 ** 30) << 1);
+	data[second] = (time >>> 22) & 0xff;
+	data[third] = ((time >>> 14) & 0xfe) | (data[third] & 1);
+	data[fourth] = (time >>> 7) & 0xff;
+	data[fifth] = ((time << 1) & 0xfe) | (data[fifth] & 1);
+}
+
+/** Where the clock reference (PCR) of the packet at `offset` stands; null when it has none. */
+export function clockReferenceAt(data: Uint8Array, offset: number): number | null {
+	const hasField = (data[offset + 3] & 0x20) !== 0 && data[offset + 4] >= 7;
+	return hasField && data[offset + 5] & 0x10 ? offset + 6 : null;
+}
+
+/** Add to a clock reference, but for its extension, which counts parts of a tick. */
+export function moveClockReference(data: Uint8Array, at: number, ticks: number): void {
+	const low =
+		(data[at + 1] << 17) | (data[at + 2] << 9) | (data[at + 3] << 1) | (data[at + 4] >> 7);
+	const time = addTicks(data[at] * 2 ** 25 + low, ticks);
+	data[at] = Math.floor(time / 2 ** 25);
+	data[at + 1] = (time >>> 17) & 0xff;
+	data[at + 2] = (time >>> 9) & 0xff;
+	data[at + 3] = (time >>> 1) & 0xff;
+	data[at + 4] = (data[at + 4] & 0x7f) | ((time & 1) << 7);
 }

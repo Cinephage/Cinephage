@@ -4,6 +4,7 @@
 	import { FolderBrowser } from '#lib/components/library/index.js';
 	import { sortRootFoldersForMediaType } from '#lib/utils/root-folders.js';
 	import { formatBytes } from '#lib/utils/format.js';
+	import { pathWithin } from '#lib/shared/path-within.js';
 	import type { MusicLocation } from '#lib/types/music-location.js';
 	import type { RootFolderWithSpace as RootFolder } from '#lib/types/downloadClient.js';
 
@@ -95,7 +96,7 @@
 						class="tooltip tooltip-right before:z-10 before:max-w-48 after:z-10 sm:before:max-w-xs"
 						data-tip={m.music_location_folderHelp()}
 					>
-						<Info class="h-3 w-3 text-base-content/40" />
+						<Info class="h-3 w-3 text-base-content/60" />
 					</span>
 				</span>
 			</label>
@@ -104,9 +105,7 @@
 					value={selectedRoot?.path ?? '/'}
 					onSelect={(selected) => {
 						const root = selectedRoot?.path ?? '';
-						folderPath = selected.startsWith(`${root}/`)
-							? selected.slice(root.length + 1)
-							: selected;
+						folderPath = pathWithin(root, selected) ?? selected;
 						showFolderPicker = false;
 					}}
 					onCancel={() => (showFolderPicker = false)}
@@ -132,7 +131,7 @@
 				</div>
 			{/if}
 			{#if selectedRoot && folderPath.trim()}
-				<p class="mt-1 font-mono text-xs break-all text-base-content/50">
+				<p class="mt-1 font-mono text-xs break-all text-base-content/60">
 					{selectedRoot.path}/{folderPath.trim()}
 				</p>
 			{/if}

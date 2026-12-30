@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { goto } from '$app/navigation';
 	import { withBase } from '#lib/paths.js';
 	import {
@@ -22,6 +23,7 @@
 	import { formatBytes, formatDisplayDateShort, formatDuration } from '#lib/utils/format.js';
 	import { imageError } from '#lib/actions/image-error.js';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import SceneTitle from '#lib/components/scene/SceneTitle.svelte';
 	import DetailActionBar from '#lib/components/library/DetailActionBar.svelte';
 	import DetailMobileBar from '#lib/components/library/DetailMobileBar.svelte';
 	import type { DetailAction } from '#lib/components/library/detail-actions.js';
@@ -315,259 +317,234 @@
 <div class="flex flex-col gap-4">
 	<DetailActionBar backHref={backHref ?? '/library/music'} {backLabel} {actions} {menu} {onBack} />
 
-	<!-- Hero card -->
-	<div class="relative w-full overflow-hidden rounded-xl bg-base-200 shadow-xl">
-		<div class="absolute inset-0 h-full w-full">
-			{#if artUrl}
-				<img
-					src={withBase(artUrl)}
-					alt=""
-					aria-hidden="true"
-					class="h-full w-full scale-110 object-cover opacity-55 blur-sm"
-					use:imageError={onArtError}
-				/>
+	<div class="flex flex-col gap-6 pt-6 pb-2 md:flex-row md:flex-wrap md:gap-8 xl:flex-nowrap">
+		<!-- Artist art: square, in the poster slot. -->
+		<div class="hidden shrink-0 flex-col gap-2 sm:flex">
+			<div data-title-poster class="w-48 overflow-hidden rounded-lg shadow-2xl md:w-56 xl:w-66">
+				{#if artUrl}
+					<img
+						src={withBase(artUrl)}
+						alt={artist.name}
+						class="aspect-square h-auto w-full object-cover"
+						{@attach fromAction(imageError, () => onArtError)}
+					/>
+				{:else}
+					<div class="flex aspect-square w-full items-center justify-center bg-base-300">
+						<EighthNotes class="h-12 w-12 text-base-content/25" />
+					</div>
+				{/if}
+			</div>
+			<!-- Only a library artist has a monitored state; a catalog page does not. -->
+			{#if artist.added && !readOnly}
+				<span
+					class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium {artist.monitored
+						? 'bg-success/10 text-success'
+						: 'bg-base-content/5 text-base-content/60'}"
+				>
+					{#if artist.monitored}
+						<Eye size={13} />
+						{m.common_monitored()}
+					{:else}
+						<EyeOff size={13} />
+						{m.common_unmonitored()}
+					{/if}
+				</span>
 			{/if}
-			<div
-				class="absolute inset-0 bg-linear-to-t from-base-200 via-base-200/50 to-transparent"
-			></div>
-			<div
-				class="absolute inset-0 bg-linear-to-r from-base-200 via-base-200/40 to-transparent"
-			></div>
 		</div>
 
-		<div class="relative z-10">
-			<div class="flex flex-col gap-6 p-6 md:flex-row md:p-8">
-				<!-- Artist art: square, in the poster slot. -->
-				<div class="hidden shrink-0 flex-col gap-2 sm:flex">
-					<div class="w-48 overflow-hidden rounded-lg shadow-lg md:w-56">
-						{#if artUrl}
-							<img
-								src={withBase(artUrl)}
-								alt={artist.name}
-								class="aspect-square h-auto w-full object-cover"
-								use:imageError={onArtError}
-							/>
+		<!-- Main info -->
+		<div class="flex min-w-0 flex-1 flex-col gap-4">
+			<div class="min-w-0">
+				<SceneTitle title={artist.name} />
+				<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
+					{#each stats as fact, index (fact)}
+						{#if index > 0}<span class="hidden sm:inline">•</span>{/if}
+						<span>{fact}</span>
+					{/each}
+					{#if albumProgressPercent !== null}
+						<span>•</span>
+						{#if albumProgressPercent === 100}
+							<span class="badge badge-sm badge-success">
+								{m.library_seasonAccordion_completeBadge()}
+							</span>
+						{:else if albumProgressPercent > 0}
+							<span class="badge badge-ghost badge-sm">{albumProgressPercent}%</span>
 						{:else}
-							<div class="flex aspect-square w-full items-center justify-center bg-base-300">
-								<EighthNotes class="h-12 w-12 text-base-content/25" />
-							</div>
+							<span class="text-base-content/60">
+								{m.music_inLibraryCount({ count: inLibraryCount })}
+							</span>
 						{/if}
-					</div>
-					<!-- Only a library artist has a monitored state; a catalog page does not. -->
-					{#if artist.added && !readOnly}
-						<span
-							class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium {artist.monitored
-								? 'bg-success/10 text-success'
-								: 'bg-base-content/5 text-base-content/40'}"
-						>
-							{#if artist.monitored}
-								<Eye size={13} />
-								{m.common_monitored()}
-							{:else}
-								<EyeOff size={13} />
-								{m.common_unmonitored()}
-							{/if}
-						</span>
 					{/if}
 				</div>
+			</div>
 
-				<!-- Main info -->
-				<div class="flex min-w-0 flex-1 flex-col gap-4">
-					<div class="min-w-0">
-						<h1 class="text-2xl font-bold md:text-3xl">{artist.name}</h1>
-						<div
-							class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70"
-						>
-							{#each stats as fact, index (fact)}
-								{#if index > 0}<span class="hidden sm:inline">•</span>{/if}
-								<span>{fact}</span>
-							{/each}
-							{#if albumProgressPercent !== null}
-								<span>•</span>
-								{#if albumProgressPercent === 100}
-									<span class="badge badge-sm badge-success">
-										{m.library_seasonAccordion_completeBadge()}
-									</span>
-								{:else if albumProgressPercent > 0}
-									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
-								{:else}
-									<span class="text-base-content/50">
-										{m.music_inLibraryCount({ count: inLibraryCount })}
-									</span>
-								{/if}
-							{/if}
-						</div>
+			{#if similarArtists.length > 0}
+				<div>
+					<div class="mb-2 text-sm text-base-content/60">{m.music_similarArtists()}</div>
+					<div class="flex gap-3 overflow-x-auto pb-1">
+						{#each similarArtists.slice(0, 5) as similar (similar.deezerId)}
+							<a
+								href={resolvePath(`/discover/music/artist/deezer-artist-${similar.deezerId}`)}
+								class="flex w-16 shrink-0 flex-col items-center gap-1.5"
+							>
+								<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
+									{#if similar.imageUrl}
+										<img
+											src={similar.imageUrl}
+											alt={similar.name}
+											class="h-full w-full object-cover"
+										/>
+									{:else}
+										<div
+											class="flex h-full w-full items-center justify-center text-lg text-base-content/60"
+										>
+											{similar.name.charAt(0)}
+										</div>
+									{/if}
+								</div>
+								<div class="line-clamp-2 text-center text-xs leading-tight font-medium">
+									{similar.name}
+								</div>
+							</a>
+						{/each}
 					</div>
+				</div>
+			{/if}
 
-					{#if similarArtists.length > 0}
-						<div>
-							<div class="mb-2 text-sm text-base-content/60">{m.music_similarArtists()}</div>
-							<div class="flex gap-3 overflow-x-auto pb-1">
-								{#each similarArtists.slice(0, 5) as similar (similar.deezerId)}
-									<a
-										href={resolvePath(`/discover/music/artist/deezer-artist-${similar.deezerId}`)}
-										class="flex w-16 shrink-0 flex-col items-center gap-1.5"
-									>
-										<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
-											{#if similar.imageUrl}
-												<img
-													src={similar.imageUrl}
-													alt={similar.name}
-													class="h-full w-full object-cover"
-												/>
-											{:else}
-												<div
-													class="flex h-full w-full items-center justify-center text-lg text-base-content/40"
-												>
-													{similar.name.charAt(0)}
-												</div>
-											{/if}
-										</div>
-										<div class="line-clamp-2 text-center text-xs leading-tight font-medium">
-											{similar.name}
-										</div>
-									</a>
-								{/each}
-							</div>
-						</div>
-					{/if}
-
-					<div
-						class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
-					>
-						<div class="flex flex-wrap items-center gap-2">
-							<!-- The monitored toggle moved under the artist photo, matching the
+			<div
+				class="flex flex-col gap-2 border-t border-base-content/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
+			>
+				<div class="flex flex-wrap items-center gap-2">
+					<!-- The monitored toggle moved under the artist photo, matching the
 							     album hero; "Browse Discover" now rides the "Add missing
 							     albums" split button in the bar above instead of its own spot
 							     here. -->
-							{#if albumProgressPercent !== null}
-								<span class="text-sm text-base-content/70">
-									{inLibraryCount} / {albumCount}
-									{(listedReleases ? m.music_releases() : m.music_tabAlbums()).toLowerCase()}
-								</span>
-								{#if albumProgressPercent === 100}
-									<span class="badge badge-sm badge-success">
-										{m.library_seasonAccordion_completeBadge()}
-									</span>
-								{:else if albumProgressPercent > 0}
-									<span class="badge badge-sm badge-primary">{albumProgressPercent}%</span>
-								{/if}
-								{#if fileStats?.sizeBytes}
-									<span class="badge badge-sm badge-info">{formatBytes(fileStats.sizeBytes)}</span>
-								{/if}
-							{/if}
-							{#if downloadsFor}
-								<DownloadingBadge artistId={downloadsFor} />
-							{/if}
-							{#if libraryHref}
-								<a href={resolvePath(libraryHref)} class="btn gap-1 btn-outline btn-primary btn-sm">
-									<Check class="h-4 w-4" />
-									{m.hero_viewInLibrary()}
-								</a>
-							{:else if onAddToLibrary}
-								<button
-									class="btn gap-1 btn-primary btn-sm"
-									disabled={addToLibraryBusy}
-									onclick={onAddToLibrary}
-								>
-									<Plus class="h-4 w-4" />
-									{m.music_addArtist()}
-								</button>
-							{/if}
-						</div>
-						<div
-							class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
+					{#if albumProgressPercent !== null}
+						<span class="text-sm text-base-content/70">
+							{inLibraryCount} / {albumCount}
+							{(listedReleases ? m.music_releases() : m.music_tabAlbums()).toLowerCase()}
+						</span>
+						{#if albumProgressPercent === 100}
+							<span class="badge badge-sm badge-success">
+								{m.library_seasonAccordion_completeBadge()}
+							</span>
+						{:else if albumProgressPercent > 0}
+							<span class="badge badge-ghost badge-sm">{albumProgressPercent}%</span>
+						{/if}
+						{#if fileStats?.sizeBytes}
+							<span class="badge badge-ghost badge-sm">{formatBytes(fileStats.sizeBytes)}</span>
+						{/if}
+					{/if}
+					{#if downloadsFor}
+						<DownloadingBadge artistId={downloadsFor} />
+					{/if}
+					{#if libraryHref}
+						<a href={resolvePath(libraryHref)} class="btn gap-1 btn-outline btn-primary btn-sm">
+							<Check class="h-4 w-4" />
+							{m.hero_viewInLibrary()}
+						</a>
+					{:else if onAddToLibrary}
+						<button
+							class="btn gap-1 btn-primary btn-sm"
+							disabled={addToLibraryBusy}
+							onclick={onAddToLibrary}
 						>
-							{#if sourceUrl}
-								<a
-									href={sourceUrl}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									{sourceLabel}<ExternalLink size={12} />
-								</a>
-							{/if}
-							<a
-								href={spotifySearchUrl}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="btn shrink-0 gap-1 btn-ghost btn-xs"
-							>
-								Spotify<ExternalLink size={12} />
-							</a>
-							<a
-								href={ytMusicSearchUrl}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="btn shrink-0 gap-1 btn-ghost btn-xs"
-							>
-								YouTube Music<ExternalLink size={12} />
-							</a>
-							{#if deezerUrl}
-								<a
-									href={deezerUrl}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="btn shrink-0 gap-1 btn-ghost btn-xs"
-								>
-									Deezer<ExternalLink size={12} />
-								</a>
-							{/if}
-						</div>
-					</div>
+							<Plus class="h-4 w-4" />
+							{m.music_addArtist()}
+						</button>
+					{/if}
 				</div>
-
-				<!-- Right metadata panel -->
 				<div
-					class="hidden w-56 shrink-0 rounded-lg bg-base-100/30 p-4 backdrop-blur-sm md:block lg:w-64 lg:p-5"
+					class="flex w-full items-center gap-1 overflow-x-auto border-t border-base-content/10 pt-2 pb-0.5 sm:w-auto sm:shrink-0 sm:overflow-x-visible sm:border-0 sm:pt-0 sm:pb-0"
 				>
-					<div class="grid grid-cols-2 gap-x-4 gap-y-3">
-						{#if artist.added}
-							<div class="col-span-2">
-								<div class="text-xs text-base-content/50">{m.common_added()}</div>
-								<div class="font-medium">{formatDisplayDateShort(artist.added)}</div>
-							</div>
-						{/if}
-						<div>
-							<div class="text-xs text-base-content/50">
-								{listedReleases ? m.music_releases() : m.music_tabAlbums()}
-							</div>
-							<div class="font-medium">{albumCount}</div>
-						</div>
-
-						{#if artist.added}
-							<div>
-								<div class="text-xs text-base-content/50">{m.music_tabSongs()}</div>
-								<div class="font-medium">{songCount}</div>
-							</div>
-						{/if}
-
-						{#if fileStats}
-							<div>
-								<div class="text-xs text-base-content/50">{m.music_tracksPresentLabel()}</div>
-								<div class="font-medium">{fileStats.count}</div>
-							</div>
-							<div>
-								<div class="text-xs text-base-content/50">{m.common_size()}</div>
-								<div class="font-medium">{formatBytes(fileStats.sizeBytes)}</div>
-							</div>
-							{#if fileStats.durationSeconds > 0}
-								<div>
-									<div class="text-xs text-base-content/50">{m.music_totalDurationLabel()}</div>
-									<div class="font-medium">{formatDuration(fileStats.durationSeconds * 1000)}</div>
-								</div>
-							{/if}
-						{/if}
-
-						{#if artist.fans}
-							<div>
-								<div class="text-xs text-base-content/50">{m.music_fansLabel()}</div>
-								<div class="font-medium">{artist.fans.toLocaleString()}</div>
-							</div>
-						{/if}
-					</div>
+					{#if sourceUrl}
+						<a
+							href={sourceUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="btn shrink-0 gap-1 btn-ghost btn-xs"
+						>
+							{sourceLabel}<ExternalLink size={12} />
+						</a>
+					{/if}
+					<a
+						href={spotifySearchUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="btn shrink-0 gap-1 btn-ghost btn-xs"
+					>
+						Spotify<ExternalLink size={12} />
+					</a>
+					<a
+						href={ytMusicSearchUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="btn shrink-0 gap-1 btn-ghost btn-xs"
+					>
+						YouTube Music<ExternalLink size={12} />
+					</a>
+					{#if deezerUrl}
+						<a
+							href={deezerUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="btn shrink-0 gap-1 btn-ghost btn-xs"
+						>
+							Deezer<ExternalLink size={12} />
+						</a>
+					{/if}
 				</div>
+			</div>
+		</div>
+
+		<!-- Right metadata panel -->
+		<div
+			class="hidden w-full shrink-0 self-end rounded-lg bg-base-100/80 p-4 md:block lg:p-5 xl:w-64"
+		>
+			<div class="grid grid-cols-2 gap-x-4 gap-y-3 md:max-xl:grid-cols-4">
+				{#if artist.added}
+					<div class="col-span-2">
+						<div class="text-xs text-base-content/60">{m.common_added()}</div>
+						<div class="font-medium">{formatDisplayDateShort(artist.added)}</div>
+					</div>
+				{/if}
+				<div>
+					<div class="text-xs text-base-content/60">
+						{listedReleases ? m.music_releases() : m.music_tabAlbums()}
+					</div>
+					<div class="font-medium">{albumCount}</div>
+				</div>
+
+				{#if artist.added}
+					<div>
+						<div class="text-xs text-base-content/60">{m.music_tabSongs()}</div>
+						<div class="font-medium">{songCount}</div>
+					</div>
+				{/if}
+
+				{#if fileStats}
+					<div>
+						<div class="text-xs text-base-content/60">{m.music_tracksPresentLabel()}</div>
+						<div class="font-medium">{fileStats.count}</div>
+					</div>
+					<div>
+						<div class="text-xs text-base-content/60">{m.common_size()}</div>
+						<div class="font-medium">{formatBytes(fileStats.sizeBytes)}</div>
+					</div>
+					{#if fileStats.durationSeconds > 0}
+						<div>
+							<div class="text-xs text-base-content/60">{m.music_totalDurationLabel()}</div>
+							<div class="font-medium">{formatDuration(fileStats.durationSeconds * 1000)}</div>
+						</div>
+					{/if}
+				{/if}
+
+				{#if artist.fans}
+					<div>
+						<div class="text-xs text-base-content/60">{m.music_fansLabel()}</div>
+						<div class="font-medium">{artist.fans.toLocaleString()}</div>
+					</div>
+				{/if}
 			</div>
 		</div>
 	</div>

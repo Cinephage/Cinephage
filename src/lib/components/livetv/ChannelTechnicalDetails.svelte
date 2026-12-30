@@ -33,7 +33,7 @@
 	}: Props = $props();
 </script>
 
-<div class="collapse mt-4 rounded-lg bg-base-200" class:collapse-open={open}>
+<div class={['collapse mt-4 rounded-lg bg-base-200', { 'collapse-open': open }]}>
 	<button
 		type="button"
 		class="collapse-title flex min-h-0 items-center justify-between px-3 py-2 text-sm font-medium"
@@ -45,23 +45,23 @@
 	<div class="collapse-content px-3 pb-3">
 		<div class="space-y-2 text-sm">
 			<div class="flex justify-between gap-4">
-				<span class="text-base-content/50">{m.livetv_channelEditModal_originalName()}</span>
+				<span class="text-base-content/60">{m.livetv_channelEditModal_originalName()}</span>
 				<span class="truncate font-medium">{channelName}</span>
 			</div>
 			<div class="flex justify-between">
-				<span class="text-base-content/50">
+				<span class="text-base-content/60">
 					{m.livetv_channelEditModal_originalNumber({
-						number: channelNumber ?? 'None'
+						number: channelNumber ?? m.common_none()
 					})}
 				</span>
-				<span class="font-medium">{channelNumber || 'None'}</span>
+				<span class="font-medium">{channelNumber || m.common_none()}</span>
 			</div>
 			<div class="flex justify-between gap-4">
-				<span class="text-base-content/50">{m.livetv_channelEditModal_providerCategory()}</span>
-				<span class="truncate font-medium">{providerCategory || 'None'}</span>
+				<span class="text-base-content/60">{m.livetv_channelEditModal_providerCategory()}</span>
+				<span class="truncate font-medium">{providerCategory || m.common_none()}</span>
 			</div>
 			<div class="flex justify-between">
-				<span class="text-base-content/50">{m.livetv_channelEditModal_archive()}</span>
+				<span class="text-base-content/60">{m.livetv_channelEditModal_archive()}</span>
 				<span class="font-medium">
 					{#if tvArchive}
 						{m.livetv_channelEditModal_archiveYes({
@@ -73,7 +73,7 @@
 				</span>
 			</div>
 			<div>
-				<span class="text-base-content/50">{m.livetv_channelEditModal_streamCommand()}</span>
+				<span class="text-base-content/60">{m.livetv_channelEditModal_streamCommand()}</span>
 				<div class="mt-1 flex items-center gap-2">
 					<code
 						class="flex-1 truncate rounded bg-base-300 px-2 py-1 font-mono text-xs"
@@ -96,11 +96,11 @@
 				</div>
 			</div>
 			<div class="flex justify-between">
-				<span class="text-base-content/50">{m.livetv_channelEditModal_accountId()}</span>
+				<span class="text-base-content/60">{m.livetv_channelEditModal_accountId()}</span>
 				<span class="font-mono text-xs">{accountId}</span>
 			</div>
 			<div class="flex justify-between">
-				<span class="text-base-content/50">{m.livetv_channelEditModal_channelId()}</span>
+				<span class="text-base-content/60">{m.livetv_channelEditModal_channelId()}</span>
 				<span class="font-mono text-xs">{channelDbId}</span>
 			</div>
 		</div>

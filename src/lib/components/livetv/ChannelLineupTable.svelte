@@ -75,7 +75,7 @@
 <div class="divide-y divide-base-300">
 	<!-- Render each category section -->
 	{#each orderedCategories as category (category.id)}
-		{@const channels = groupedChannels.get(category.id) || []}
+		{const channels = $derived(groupedChannels.get(category.id) || [])}
 		<ChannelCategorySection
 			{category}
 			{channels}

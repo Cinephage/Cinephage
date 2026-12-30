@@ -4,6 +4,7 @@ import pino, { stdSerializers, type Logger as PinoLogger, type LoggerOptions } f
 
 import type { CapturedLogEntry } from './log-capture';
 import { PLACEHOLDER_PACKAGE_VERSION } from '#lib/version.js';
+import { redactLinkShapeKey, SENSITIVE_PARAMS } from '#lib/shared/download-link-secrets.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -76,6 +77,7 @@ const SENSITIVE_QUERY_KEYS = [
 	'passwd',
 	'pwd',
 	'passkey',
+	'torrent_pass',
 	'secret',
 	'token',
 	'access_token',
@@ -221,6 +223,19 @@ function redactString(input: string): string {
 
 	redacted = redacted.replace(
 		new RegExp(`([?&](?:${queryKeyPattern})=)[^&\\s;]+`, 'gi'),
+		(_match, prefix: string) => `${prefix}${REDACTED}`
+	);
+
+	redacted = redactLinkShapeKey(redacted);
+
+	// The list above matches whole names. Responses also match a name that only
+	// contains one (`authkey=`, `user_token=`), so log lines do the same.
+	redacted = redacted.replace(
+		new RegExp(
+			// The name is bounded: unbounded, a long run of `key` backtracks for seconds.
+			`([?&][\\w.-]{0,64}(?:${SENSITIVE_PARAMS.join('|')})[\\w.-]{0,64}=)[^&\\s;"'<>]+`,
+			'gi'
+		),
 		(_match, prefix: string) => `${prefix}${REDACTED}`
 	);
 

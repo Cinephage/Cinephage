@@ -75,7 +75,7 @@ describe('request dialog', () => {
 		);
 	});
 
-	it('names the ceiling for a title that is not in the library', async () => {
+	it('names the ceiling', async () => {
 		open({ maxResolution: '1080p' });
 
 		expect(await screen.findByText('Up to 1080p')).toBeTruthy();
@@ -149,7 +149,7 @@ describe('request dialog season locks', () => {
 		expect(reason(5)).not.toContain('(');
 	});
 
-	it('offers no quality choice for a title in the library, which approval would ignore', async () => {
+	it('offers no quality choice for a title in the library, but names the ceiling', async () => {
 		api.getRequestCounts.mockResolvedValue({
 			counts: {},
 			quota: { movie: quota, tv: quota, music: quota },
@@ -161,7 +161,7 @@ describe('request dialog season locks', () => {
 
 		expect(screen.queryByLabelText('Quality profile')).toBeNull();
 		expect(screen.queryByLabelText('Resolution')).toBeNull();
-		expect(screen.queryByText('Up to 1080p')).toBeNull();
+		expect(screen.getByText('Up to 1080p')).toBeTruthy();
 	});
 
 	it('selects and submits only the open season on "select all"', async () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { MoreHorizontal } from '@lucide/svelte';
 	import type { DetailAction } from './detail-actions.js';
 	import { blurOnEscape } from '#lib/actions/dismissable.js';
@@ -14,7 +15,7 @@
 		success: 'text-success',
 		error: 'text-error',
 		primary: 'text-primary',
-		default: 'text-base-content/55'
+		default: 'text-base-content/60'
 	};
 
 	function tone(action: DetailAction): string {
@@ -36,7 +37,7 @@
 	>
 		<div class="flex items-stretch justify-around">
 			{#each actions as action (action.key)}
-				{@const Icon = action.icon}
+				{const Icon = $derived(action.icon)}
 				{#if action.dropdown?.length}
 					<!-- Its own small menu, not the catch-all "More" sheet - the same
 					     choice the desktop dropdown opens. -->
@@ -49,7 +50,7 @@
 							)}"
 						>
 							<Icon size={20} />
-							<span class="text-[10px] tracking-wide">{action.compactLabel ?? action.label}</span>
+							<span class="text-[10px]">{action.compactLabel ?? action.label}</span>
 						</button>
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 						<ul
@@ -57,7 +58,7 @@
 							class="dropdown-content menu z-50 mb-2 ml-2 w-52 rounded-box border border-base-content/10 bg-base-200 p-2 shadow-lg"
 						>
 							{#each action.dropdown as entry (entry.key)}
-								{@const MenuIcon = entry.icon}
+								{const MenuIcon = $derived(entry.icon)}
 								<li>
 									<button
 										disabled={entry.disabled || entry.busy}
@@ -83,7 +84,7 @@
 						{:else}
 							<Icon size={20} />
 						{/if}
-						<span class="text-[10px] tracking-wide">{action.compactLabel ?? action.label}</span>
+						<span class="text-[10px]">{action.compactLabel ?? action.label}</span>
 					</button>
 				{/if}
 			{/each}
@@ -94,10 +95,10 @@
 				<div class="dropdown dropdown-end dropdown-top flex flex-1" onkeydown={blurOnEscape}>
 					<button
 						tabindex="0"
-						class="flex flex-1 flex-col items-center gap-1 py-3 text-error/60 transition-colors active:text-error"
+						class="flex flex-1 flex-col items-center gap-1 py-3 text-base-content/70 transition-colors active:text-base-content"
 					>
 						<MoreHorizontal size={20} />
-						<span class="text-[10px] tracking-wide">More</span>
+						<span class="text-[10px]">{m.common_moreActions()}</span>
 					</button>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<ul
@@ -105,7 +106,7 @@
 						class="dropdown-content menu z-50 mr-2 mb-2 w-52 rounded-box border border-base-content/10 bg-base-200 p-2 shadow-lg"
 					>
 						{#each menu as entry (entry.key)}
-							{@const MenuIcon = entry.icon}
+							{const MenuIcon = $derived(entry.icon)}
 							<li>
 								{#if entry.href}
 									<a href={entry.href} target="_blank" rel="noreferrer">

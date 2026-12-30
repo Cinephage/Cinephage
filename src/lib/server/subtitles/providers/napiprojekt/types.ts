@@ -4,24 +4,6 @@
  * Polish subtitle provider using MD5-based hash matching.
  */
 
-/** Napiprojekt API response */
-export interface NapiprojektSearchResult {
-	hash: string;
-	content: Buffer;
-	author?: string;
-	resolution?: string;
-	fps?: string;
-	size?: string;
-	addedDate?: string;
-	length?: string;
-}
-
-/** Search params */
-export interface NapiprojektSearchParams {
-	hash: string;
-	language: string;
-}
-
 /** Provider configuration */
 export interface NapiprojektConfig {
 	/** Only accept subtitles from human authors (filter out AI/machine translations) */
@@ -32,16 +14,6 @@ export interface NapiprojektConfig {
 
 /** Napiprojekt only supports Polish */
 export const NAPIPROJEKT_LANGUAGES = ['pl'];
-
-/**
- * Calculate Napiprojekt hash (NapiProjekt uses MD5 of first 10MB)
- */
-export async function calculateNapiprojektHash(buffer: Buffer): Promise<string> {
-	const crypto = await import('crypto');
-	// Use first 10MB (10485760 bytes)
-	const chunk = buffer.subarray(0, 10485760);
-	return crypto.createHash('md5').update(chunk).digest('hex');
-}
 
 /**
  * Calculate sub-hash (used for authentication)

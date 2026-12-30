@@ -91,8 +91,7 @@
 			<ol class="steps w-full text-xs">
 				{#each SETUP_STEPS as id, index (id)}
 					<li
-						class="step"
-						class:step-primary={index <= position}
+						class={['step', { 'step-primary': index <= position }]}
 						aria-current={id === step ? 'step' : undefined}
 					>
 						<!-- A phone only has room for the label of the current step. -->
@@ -115,7 +114,13 @@
 					onNext={goNext}
 				/>
 			{:else}
-				<SetupFinishStep onBack={goBack} onGoTo={goTo} onFinish={finish} />
+				<SetupFinishStep
+					askTelemetry={!data.telemetryAnswered}
+					onTelemetryAnswered={reload}
+					onBack={goBack}
+					onGoTo={goTo}
+					onFinish={finish}
+				/>
 			{/if}
 		</div>
 	</main>

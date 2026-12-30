@@ -1,4 +1,4 @@
-import { building } from '$app/env';
+import { building, dev } from '$app/env';
 import { createChildLogger, registerServerLogSinks } from '#lib/logging/index.js';
 import { getLibraryScheduler } from '#lib/server/library/library-scheduler.js';
 import { libraryJobWorker, LibraryJobWorker } from '#lib/server/library/jobs/LibraryJobWorker.js';
@@ -16,6 +16,7 @@ import { qualityFilter } from '#lib/server/quality/index.js';
 import { initializeDatabase } from '#lib/server/db/index.js';
 import { getCaptchaSolver } from '#lib/server/captcha/index.js';
 import { ensureCamoufoxBrowserInBackground } from '#lib/server/captcha/browser/browserProvisioning.js';
+import { getCamoufoxManager } from '#lib/server/captcha/browser/CamoufoxManager.js';
 import { getServiceManager } from '#lib/server/services/service-manager.js';
 import { getNntpManager } from '#lib/server/streaming/usenet/NntpManager.js';
 import { getExtractionCacheManager } from '#lib/server/streaming/nzb/extraction/ExtractionCacheManager.js';
@@ -36,13 +37,20 @@ import { ensureStreamingApiKeyRateLimit } from '#lib/server/auth/index.js';
 import { logCaptureStore } from '#lib/server/logging/log-capture-store.js';
 import { logHistoryService } from '#lib/server/logging/log-history.js';
 import { getCinephageApiService } from '#lib/server/cinephage/CinephageApiService.js';
+import { getInstallCountService } from '#lib/server/install-count/InstallCountService.js';
+import { ensureInstallId } from '#lib/server/install-id.js';
 import { getDebridPollService } from '#lib/server/downloadClients/debrid/DebridPollService.js';
 import { getRequestAvailabilityProjector } from '#lib/server/requests/RequestAvailabilityProjector.js';
 
 const logger = createChildLogger({ module: 'Initializer', logDomain: 'system' });
 
-let initializationPromise: Promise<void> | null = null;
-let initializationStarted = false;
+// Kept on globalThis, not in a module variable: in dev, Vite re-evaluates this
+// module after a server-side edit, and a fresh flag would start every service
+// again while the previous timers keep running. Once per process means an edit
+// to a background service needs a dev server restart to take effect.
+const processState = globalThis as typeof globalThis & {
+	__cinephageServicesInit?: Promise<void>;
+};
 
 async function initializeServices(): Promise<void> {
 	if (building) {
@@ -50,11 +58,11 @@ async function initializeServices(): Promise<void> {
 		return;
 	}
 
-	if (initializationPromise) {
-		return initializationPromise;
+	if (processState.__cinephageServicesInit) {
+		return processState.__cinephageServicesInit;
 	}
 
-	initializationPromise = (async () => {
+	processState.__cinephageServicesInit = (async () => {
 		try {
 			registerServerLogSinks({
 				logCaptureStore,
@@ -62,6 +70,8 @@ async function initializeServices(): Promise<void> {
 			});
 
 			await initializeDatabase();
+			// Every install gets its ID on first start, before any account exists.
+			await ensureInstallId();
 
 			// Before anything can start a task or a move of this run.
 			await mediaMoveService.cleanUpInterruptedMoves();
@@ -75,6 +85,15 @@ async function initializeServices(): Promise<void> {
 					},
 					'Updated streaming API key rate limits'
 				);
+			}
+
+			// Opt-in for UI work: what pages read is still set up, but nothing runs
+			// in the background (no scans, searches, imports or download polling).
+			if (dev && process.env.DEV_SKIP_SERVICES === 'true') {
+				await qualityFilter.seedDefaultScoringProfiles();
+				await initializeProviderFactory();
+				logger.warn('DEV_SKIP_SERVICES is set: background services are not running');
+				return;
 			}
 			logger.info('Initializing background services...');
 
@@ -239,6 +258,8 @@ async function initializeServices(): Promise<void> {
 			const cinephageApiService = getCinephageApiService();
 			serviceManager.register(cinephageApiService);
 
+			serviceManager.register(getInstallCountService());
+
 			// WL-05E: Debrid polling and exactly-once import handoff. A narrowly
 			// scoped background service that polls submitted debrid provider items,
 			// projects status, and invokes map → materialize → finalize exactly
@@ -255,7 +276,9 @@ async function initializeServices(): Promise<void> {
 			// Camoufox launcher provisioned for self-hosted deployments
 			// (see browserProvisioning.ts).
 			setImmediate(() => {
-				void ensureCamoufoxBrowserInBackground();
+				void ensureCamoufoxBrowserInBackground().then(() =>
+					getCamoufoxManager().browserInstalled()
+				);
 			});
 		} catch (error) {
 			logger.error('Failed to initialize services', error);
@@ -263,15 +286,14 @@ async function initializeServices(): Promise<void> {
 		}
 	})();
 
-	return initializationPromise;
+	return processState.__cinephageServicesInit;
 }
 
 function ensureServicesInitialized(): void {
-	if (building || initializationStarted) {
+	if (building || processState.__cinephageServicesInit) {
 		return;
 	}
 
-	initializationStarted = true;
 	initializeServices().catch((error) => {
 		logger.error('Service initialization failed', error);
 	});

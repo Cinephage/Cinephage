@@ -2,6 +2,7 @@ import type { PageServerLoad } from './$types';
 import { matchStoredAlbum } from '#lib/server/music/album-identity.js';
 import { loadAlbumPage } from '#lib/server/music/detail.js';
 import { requestedAlbums } from '#lib/server/requests/music-request-match.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 /**
  * `/discover/music/<id>` - an MBID, or `deezer-album-<id>` from a browse tile.
@@ -9,7 +10,7 @@ import { requestedAlbums } from '#lib/server/requests/music-request-match.js';
  * waits on the rate-gated one just to render.
  */
 export const load: PageServerLoad = async ({ params, locals }) => {
-	const album = await loadAlbumPage(params.mbid);
+	const album = await loadAlbumPage(params.mbid, hiddenLibrariesFor(locals.user));
 	// Adding is an admin action; everyone else requests.
 	const isAdmin = locals.user?.role === 'admin';
 	const { mbid, deezerId, title, artist, primaryType } = album.group;

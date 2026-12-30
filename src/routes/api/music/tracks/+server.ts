@@ -3,12 +3,15 @@ import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { musicTrackService } from '#lib/server/music/MusicTrackService.js';
 import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const querySchema = z.object({
 	q: z.string().trim().max(200).optional(),
 	file: z.enum(['all', 'downloaded', 'missing']).default('all'),
 	libraryId: z.string().trim().min(1).optional(),
 	quality: z.string().trim().min(1).optional(),
+	/** One artist's songs (the player's artist page). */
+	artistId: z.string().trim().min(1).optional(),
 	sort: z.enum(['title-asc', 'artist-asc', 'album-asc', 'duration-desc']).default('title-asc'),
 	offset: z.coerce.number().int().min(0).default(0),
 	limit: z.coerce.number().int().min(1).max(180).default(90)
@@ -30,7 +33,11 @@ export const GET: RequestHandler = async (event) => {
 		quality && quality !== 'all'
 			? musicAlbumService.albumIdsForEffectiveProfile(quality)
 			: undefined;
-	const { rows, total } = musicTrackService.listTracksPage({ ...page, albumIds });
+	const { rows, total } = musicTrackService.listTracksPage({
+		...page,
+		albumIds,
+		hidden: hiddenLibrariesFor(event.locals.user)
+	});
 	return Response.json({
 		success: true,
 		tracks: rows,

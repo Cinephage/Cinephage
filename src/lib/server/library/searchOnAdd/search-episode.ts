@@ -10,16 +10,30 @@ import { grabService } from '#lib/server/downloads/GrabService.js';
 import type { SearchForEpisodeParams, GrabResult } from './types.js';
 import type { AltTitleRefresher } from './alt-titles.js';
 import { preflightIndexerSearch, buildSearchCriteria, searchReleases } from './search-request.js';
+import { getEpisodeInfo, type EnhancedReleaseResult } from '#lib/server/indexers/types/release.js';
+import {
+	parseEpisodePointerFromGuid,
+	parseEpisodePointerFromTitle
+} from '#lib/server/downloads/episode-pointer.js';
 import { toGrabRelease } from '#lib/server/downloads/grab-release.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'SearchEpisode', logDomain: 'scans' });
 
+/** A season pack, unless it is a pointer that selects one episode of it. */
+function isWholePack(release: EnhancedReleaseResult): boolean {
+	return (
+		!!getEpisodeInfo(release)?.isSeasonPack &&
+		!parseEpisodePointerFromGuid(release.guid) &&
+		!parseEpisodePointerFromTitle(release.title)
+	);
+}
+
 export async function searchForEpisode(
 	params: SearchForEpisodeParams,
 	altTitles: AltTitleRefresher
 ): Promise<GrabResult> {
-	const { episodeId, bypassMonitoring = false } = params;
+	const { episodeId, bypassMonitoring = false, withoutPacks = false } = params;
 
 	logger.info({ episodeId }, '[SearchOnAdd] Starting episode search');
 
@@ -137,6 +151,8 @@ export async function searchForEpisode(
 
 			// Find the first release that qualifies as an upgrade
 			for (const release of searchResult.releases) {
+				if (withoutPacks && isWholePack(release)) continue;
+
 				const grabResult = await grabService.grab({
 					release: toGrabRelease(release),
 					target: {
@@ -150,7 +166,8 @@ export async function searchForEpisode(
 						allowSidegrade: false,
 						isAutomatic: true,
 						isUpgrade: true,
-						grabReason: params.grabReason
+						grabReason: params.grabReason,
+						requireMonitored: !bypassMonitoring
 					}
 				});
 
@@ -181,32 +198,50 @@ export async function searchForEpisode(
 			};
 		}
 
-		// No existing file - grab the top-ranked release
-		const bestRelease = searchResult.releases[0];
-		const grabResult = await grabService.grab({
-			release: toGrabRelease(bestRelease),
-			target: {
-				type: 'episode' as const,
-				episodeId,
-				seriesId: seriesData.id
-			},
-			options: {
-				force: false,
-				skipBlocklist: false,
-				allowSidegrade: false,
-				isAutomatic: true,
-				isUpgrade: false,
-				grabReason: params.grabReason
+		// No existing file: only a refusal for its resolution (a ceiling or the desired resolution)
+		// moves on to the next release: a lower one may be further down the list.
+		// Not to a season pack, which is more than was asked for.
+		let firstRefusal: string | undefined;
+		for (const [index, release] of searchResult.releases.entries()) {
+			if ((index > 0 || withoutPacks) && isWholePack(release)) continue;
+
+			const grabResult = await grabService.grab({
+				release: toGrabRelease(release),
+				target: {
+					type: 'episode' as const,
+					episodeId,
+					seriesId: seriesData.id
+				},
+				options: {
+					force: false,
+					skipBlocklist: false,
+					allowSidegrade: false,
+					isAutomatic: true,
+					isUpgrade: false,
+					grabReason: params.grabReason,
+					requireMonitored: !bypassMonitoring
+				}
+			});
+
+			if (!grabResult.success && grabResult.decision?.rejectionType === 'desired_quality') {
+				firstRefusal ??= grabResult.error ?? grabResult.decision.reason;
+				continue;
 			}
-		});
+
+			return {
+				success: grabResult.success,
+				releaseName: grabResult.success ? release.title : undefined,
+				queueItemId: grabResult.download?.queueId,
+				error: grabResult.error ?? (grabResult.success ? undefined : grabResult.decision?.reason),
+				indexerId: grabResult.success ? release.indexerId : undefined,
+				indexerName: grabResult.success ? release.indexerName : undefined,
+				indexersQueried
+			};
+		}
 
 		return {
-			success: grabResult.success,
-			releaseName: grabResult.success ? bestRelease.title : undefined,
-			queueItemId: grabResult.download?.queueId,
-			error: grabResult.error ?? (grabResult.success ? undefined : grabResult.decision?.reason),
-			indexerId: grabResult.success ? bestRelease.indexerId : undefined,
-			indexerName: grabResult.success ? bestRelease.indexerName : undefined,
+			success: false,
+			error: firstRefusal ?? 'No suitable releases found',
 			indexersQueried
 		};
 	} catch (error) {

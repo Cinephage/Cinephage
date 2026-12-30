@@ -472,7 +472,8 @@ const NON_DEBRID_IMPLEMENTATIONS = [
 	'rtorrent',
 	'aria2',
 	'sabnzbd',
-	'nzbget'
+	'nzbget',
+	'slskd'
 ] as const;
 function isDebridImplementation(implementation: string): boolean {
 	return DEBRID_IMPLEMENTATIONS.includes(implementation as (typeof DEBRID_IMPLEMENTATIONS)[number]);
@@ -1277,6 +1278,7 @@ export const nntpServerCreateSchema = z.object({
 	host: z.string().min(1, 'Host is required'),
 	port: z.number().int().min(1).max(65535).default(563),
 	useSsl: z.boolean().default(true),
+	allowInvalidCerts: z.boolean().default(false),
 	username: z.string().optional().nullable(),
 	password: z.string().optional().nullable(),
 	maxConnections: z.number().int().min(1).max(50).default(10),
@@ -1297,6 +1299,7 @@ export const nntpServerTestSchema = z.object({
 	host: z.string().min(1, 'Host is required'),
 	port: z.number().int().min(1).max(65535),
 	useSsl: z.boolean().default(true),
+	allowInvalidCerts: z.boolean().default(false),
 	username: z.string().optional().nullable(),
 	password: z.string().optional().nullable()
 });
@@ -2055,9 +2058,10 @@ export const playbackSettingsSchema = z.object({
 	maxEncodeAheadSec: z.number().int().min(0).max(3600).default(60),
 	/**
 	 * Video transcode encoder: 'auto' uses the first graphics card whose probe passes,
-	 * NVENC (NVIDIA) then VA-API (Intel, AMD), else libx264.
+	 * NVENC (NVIDIA) then VA-API (Intel, AMD), else libx264. Quick Sync (recent Intel
+	 * chips) has to be chosen: it uses the same unit as VA-API, for the same picture.
 	 */
-	transcodeAcceleration: z.enum(['auto', 'nvenc', 'vaapi', 'off']).default('auto'),
+	transcodeAcceleration: z.enum(['auto', 'nvenc', 'vaapi', 'qsv', 'off']).default('auto'),
 	/** CUDA device index passed to NVENC (`-gpu N`); pick the intended GPU when several are exposed. */
 	transcodeGpuIndex: z.number().int().min(0).max(7).default(0),
 	/** Render node used for VA-API; empty = the first one that works. */
@@ -2137,6 +2141,8 @@ export const manualImportSchema = z
 		libraryId: z.string().optional(),
 		seasonNumber: z.number().int().min(0).optional(),
 		episodeNumber: z.number().int().min(1).optional(),
+		// Last episode when one file holds several, starting at episodeNumber
+		episodeEnd: z.number().int().min(1).optional(),
 		importMode: importMethodSchema.optional(),
 		// Per-import hardlink override; omitted means the global File Management
 		// setting applies (resolved at execution time). Must live in this schema:
@@ -2154,6 +2160,18 @@ export const manualImportSchema = z
 				code: z.ZodIssueCode.custom,
 				message: 'sourcePath or selectedFilePath is required',
 				path: ['sourcePath']
+			});
+		}
+		if (
+			value.episodeEnd !== undefined &&
+			(value.episodeNumber === undefined ||
+				value.episodeEnd < value.episodeNumber ||
+				value.episodeEnd - value.episodeNumber >= 50)
+		) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'episodeEnd must follow episodeNumber by fewer than 50 episodes',
+				path: ['episodeEnd']
 			});
 		}
 		if (value.mediaType === 'music' && !value.musicId) {
@@ -2227,6 +2245,7 @@ export const addSeriesSchema = z.object({
 		.default('all'),
 	monitorNewItems: z.enum(['all', 'none']).default('all'),
 	monitorSpecials: z.boolean().default(false),
+	/** The seasons to monitor, none when empty; absent = as monitorType says. */
 	monitoredSeasons: z.array(z.number().int()).optional(),
 	searchOnAdd: z.boolean().default(true),
 	wantsSubtitles: z.boolean().default(true),
@@ -2511,6 +2530,7 @@ export const unmatchedMatchSchema = z
 		mediaType: z.enum(['movie', 'tv', 'music']),
 		season: z.number().int().optional(),
 		episode: z.number().int().optional(),
+		episodeEnd: z.number().int().optional(),
 		trackMapping: z
 			.record(z.string(), z.object({ discNumber: z.number().int(), trackNumber: z.number().int() }))
 			.optional(),
@@ -2556,7 +2576,9 @@ export const unmatchedSingleMatchSchema = z.object({
 	tmdbId: z.number().int(),
 	mediaType: z.enum(['movie', 'tv']),
 	season: z.number().int().optional(),
-	episode: z.number().int().optional()
+	episode: z.number().int().optional(),
+	// Last episode when the file holds several, starting at `episode`
+	episodeEnd: z.number().int().optional()
 });
 
 // ============================================================================
@@ -2686,6 +2708,12 @@ export const scoringProfileUpdateBodySchema = scoringProfileUpdateSchema
 		id: z.string().min(1, 'Profile ID is required')
 	})
 	.passthrough();
+
+/** The admin's answer to format scores that came with an app update. */
+export const newFormatScoresSchema = z.object({
+	formatIds: z.array(z.string().min(1)).min(1),
+	accept: z.boolean()
+});
 
 export const scoringProfileDeleteSchema = z.object({
 	id: z.string().min(1, 'Profile ID is required')

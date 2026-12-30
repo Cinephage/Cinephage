@@ -19,6 +19,7 @@
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { importedFiles } from '#lib/server/arr-import/imported-files.js';
 import { activityService } from '#lib/server/activity/ActivityService.js';
 import type { SearchActivityStatus } from '#lib/server/activity/activity-transformers.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
@@ -87,7 +88,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			limit
 		});
 
-		return json({ success: true, ...result });
+		return json({ success: true, ...result, importWait: await importedFiles.status() });
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'Unknown error';
 		logger.error({ error: message }, 'Search activity listing failed');

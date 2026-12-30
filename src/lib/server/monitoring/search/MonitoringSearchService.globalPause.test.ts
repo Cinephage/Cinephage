@@ -94,9 +94,13 @@ describe('MonitoringSearchService - global auto-search pause', () => {
 		isAutoSearchGloballyPausedMock.mockResolvedValue(false);
 		areWaitingMock.mockResolvedValue(true);
 		const service = new MonitoringSearchService();
-		await service.searchMissingMovies();
-		await service.searchMissingEpisodes();
-		await service.searchNewEpisodes(48);
+		for (const results of [
+			await service.searchMissingMovies(),
+			await service.searchMissingEpisodes(),
+			await service.searchNewEpisodes(48)
+		]) {
+			expect(results.waitingForImport).toBe(true);
+		}
 		expect(findManyMoviesMock).not.toHaveBeenCalled();
 		expect(findManyEpisodesMock).not.toHaveBeenCalled();
 	});

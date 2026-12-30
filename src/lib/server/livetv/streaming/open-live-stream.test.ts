@@ -35,7 +35,16 @@ vi.mock('#lib/server/db/index.js', () => ({
 
 vi.mock('#lib/server/http/ssrf-protection.js', () => ({
 	resolveAndValidateUrl: vi.fn().mockResolvedValue({ safe: true }),
-	isPrivateLanIpv4: () => false
+	isPrivateLanIpv4: () => false,
+	fetchWithTimeout: vi.fn(async (url: string, init?: RequestInit) => {
+		const {
+			trustedPrivateOrigin: _trusted,
+			allowPrivateLan: _lan,
+			...rest
+		} = (init ?? {}) as RequestInit & { trustedPrivateOrigin?: string; allowPrivateLan?: boolean };
+		return fetch(url, rest);
+	}),
+	UnsafeUrlError: class UnsafeUrlError extends Error {}
 }));
 
 let provider: Server;

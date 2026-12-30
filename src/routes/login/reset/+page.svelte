@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { withBase } from '#lib/paths.js';
 	import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '#lib/auth/password-policy.js';
@@ -63,13 +64,13 @@
 				<form
 					method="POST"
 					class="space-y-4"
-					use:enhance={() => {
+					{@attach fromAction(enhance, () => () => {
 						submitting = true;
 						return async ({ update }) => {
 							await update({ reset: false });
 							submitting = false;
 						};
-					}}
+					})}
 				>
 					<input type="hidden" name="token" value={data.token} />
 					<input
@@ -103,8 +104,8 @@
 							/>
 							<button
 								type="button"
-								class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
-								aria-label={showPassword ? 'Hide password' : 'Show password'}
+								class="btn absolute top-1/2 right-2 z-1 -translate-y-1/2 btn-ghost btn-sm"
+								aria-label={showPassword ? m.common_hidePassword() : m.common_showPassword()}
 								aria-pressed={showPassword}
 								onclick={() => (showPassword = !showPassword)}
 							>
@@ -128,8 +129,7 @@
 							id="confirm"
 							name="confirm"
 							type={showPassword ? 'text' : 'password'}
-							class="input-bordered input w-full"
-							class:input-error={mismatch}
+							class={['input-bordered input w-full', { 'input-error': mismatch }]}
 							placeholder="••••••••"
 							bind:value={confirm}
 							required

@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends { id: number | string }">
+	import { fromAction } from 'svelte/attachments';
 	import MediaCard from '#lib/components/tmdb/MediaCard.svelte';
 	import type { TmdbMediaItem } from '#lib/types/tmdb.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -139,15 +140,11 @@
 
 <div class="group/section space-y-4">
 	<div class="flex items-center justify-between px-1">
-		<h2 class="flex items-center gap-2 text-xl font-bold text-base-content">
-			<span class="h-6 w-1 rounded-full bg-primary"></span>
+		<h2 class="flex items-center gap-2 text-lg font-semibold">
 			{title}
 		</h2>
 		{#if link}
-			<a
-				href={resolvePath(link)}
-				class="hover:text-primary-focus group/link flex items-center gap-1 text-sm font-bold text-primary transition-colors"
-			>
+			<a href={resolvePath(link)} class="group/link btn gap-1 btn-ghost btn-sm">
 				{m.common_viewAll()}
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
@@ -192,7 +189,7 @@
 		     posters load and the browser re-snaps. -->
 		<div
 			bind:this={container}
-			use:dragScroll
+			{@attach fromAction(dragScroll, () => ({}))}
 			onscroll={handleScroll}
 			class="flex snap-x snap-mandatory scroll-px-1 scrollbar-none gap-3 overflow-x-auto scroll-smooth px-1 pb-4 sm:gap-4 [&::-webkit-scrollbar]:hidden"
 		>

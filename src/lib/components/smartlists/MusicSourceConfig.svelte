@@ -22,6 +22,11 @@
 	}: Props = $props();
 
 	const RELEASE_TYPES = ['Album', 'EP', 'Single', 'Other'];
+	const RELEASE_TYPE_LABELS: Record<string, () => string> = {
+		Album: m.music_recordType_album,
+		Single: m.music_recordType_single,
+		Other: m.library_movies_other
+	};
 
 	const musicSource = $derived(
 		sourceType === 'musicbrainz-new-releases' ? 'musicbrainz-new-releases' : 'playlist'
@@ -42,7 +47,7 @@
 
 	<div class="join mb-4 w-full">
 		<button
-			class="btn join-item flex-1 btn-sm {musicSource === 'playlist' ? 'btn-active' : ''}"
+			class="btn join-item flex-1 btn-sm {musicSource === 'playlist' ? 'btn-selected' : ''}"
 			onclick={() => (sourceType = 'playlist')}
 		>
 			<ListMusic class="h-4 w-4" />
@@ -50,7 +55,7 @@
 		</button>
 		<button
 			class="btn join-item flex-1 btn-sm {musicSource === 'musicbrainz-new-releases'
-				? 'btn-active'
+				? 'btn-selected'
 				: ''}"
 			onclick={() => (sourceType = 'musicbrainz-new-releases')}
 		>
@@ -63,7 +68,7 @@
 		<div class="space-y-3">
 			<div class="form-control">
 				<label class="label py-1" for="playlistUrl">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+					<span class="label-text text-xs font-medium text-base-content/60">
 						{m.smartlists_music_playlistUrl()}
 					</span>
 				</label>
@@ -81,7 +86,7 @@
 
 			<div class="form-control">
 				<label class="label py-1" for="trackLimit">
-					<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+					<span class="label-text text-xs font-medium text-base-content/60">
 						{m.smartlists_music_trackLimit()}
 					</span>
 				</label>
@@ -98,9 +103,7 @@
 	{:else}
 		<div class="space-y-3">
 			<div class="form-control">
-				<span
-					class="label-text mb-1 text-xs font-medium tracking-wide text-base-content/60 uppercase"
-				>
+				<span class="label-text mb-1 text-xs font-medium text-base-content/60">
 					{m.smartlists_music_releaseTypes()}
 				</span>
 				<div class="flex flex-wrap gap-3">
@@ -112,7 +115,7 @@
 								checked={releaseTypes.includes(type)}
 								onchange={(event) => toggleReleaseType(type, event.currentTarget.checked)}
 							/>
-							{type}
+							{RELEASE_TYPE_LABELS[type]?.() ?? type}
 						</label>
 					{/each}
 				</div>
@@ -121,9 +124,7 @@
 			<div class="grid grid-cols-2 gap-3">
 				<div class="form-control">
 					<label class="label py-1" for="lookbackDays">
-						<span
-							class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>
+						<span class="label-text text-xs font-medium text-base-content/60">
 							{m.smartlists_music_lookback()}
 						</span>
 					</label>
@@ -138,9 +139,7 @@
 				</div>
 				<div class="form-control">
 					<label class="label py-1" for="artistLimit">
-						<span
-							class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase"
-						>
+						<span class="label-text text-xs font-medium text-base-content/60">
 							{m.smartlists_music_artistLimit()}
 						</span>
 					</label>

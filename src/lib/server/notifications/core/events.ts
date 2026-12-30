@@ -56,8 +56,6 @@ export const PERSONAL_ADMIN_EVENTS = [
 	'report_opened'
 ] as const satisfies readonly NotificationEvent[];
 
-export type NotificationEventKey = (typeof NOTIFICATION_EVENTS)[number];
-
 export interface NotificationMediaRef {
 	type: 'movie' | 'series' | 'album';
 	title: string;

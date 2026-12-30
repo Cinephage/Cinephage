@@ -450,7 +450,7 @@
 
 	{#if loading}
 		<div class="flex items-center justify-center py-10">
-			<Loader2 class="h-6 w-6 animate-spin text-base-content/40" />
+			<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 		</div>
 	{:else}
 		<div class="flex flex-col gap-4">
@@ -471,17 +471,19 @@
 
 				{#if seasons.length === 0}
 					<div
-						class="rounded-xl border border-dashed border-base-content/15 py-8 text-center text-sm text-base-content/50"
+						class="rounded-xl border border-dashed border-base-content/15 py-8 text-center text-sm text-base-content/60"
 					>
 						{m.requests_noSeasons()}
 					</div>
 				{:else}
 					<div class="-mx-1 max-h-72 space-y-1.5 overflow-y-auto px-1">
 						{#each seasons as season (season.seasonNumber)}
-							{@const seasonSelected = selectedSeasons.has(season.seasonNumber)}
-							{@const pickedForSeason = selectedEpisodes.get(season.seasonNumber)?.size ?? 0}
-							{@const lockedBecause = seasonLockReason(season.seasonNumber)}
-							{@const unairedCount = seasonUnairedCount(season)}
+							{const seasonSelected = $derived(selectedSeasons.has(season.seasonNumber))}
+							{const pickedForSeason = $derived(
+								selectedEpisodes.get(season.seasonNumber)?.size ?? 0
+							)}
+							{const lockedBecause = $derived(seasonLockReason(season.seasonNumber))}
+							{const unairedCount = $derived(seasonUnairedCount(season))}
 							<div
 								class="rounded-xl border transition-colors {seasonSelected
 									? 'border-primary/40 bg-primary/5'
@@ -506,16 +508,16 @@
 									>
 										<span class="text-sm font-medium" title={lockedBecause ?? undefined}>
 											{m.requests_seasonNumber({ number: season.seasonNumber })}
-											<span class="ml-1.5 font-normal text-base-content/45">
+											<span class="ml-1.5 font-normal text-base-content/60">
 												{m.requests_episodeCount({ count: seasonEpisodeCount(season) })}
 											</span>
 											{#if lockedBecause}
-												<span class="ml-1.5 text-xs font-normal text-base-content/40">
+												<span class="ml-1.5 text-xs font-normal text-base-content/60">
 													({lockedBecause})
 												</span>
 											{/if}
 											{#if unairedCount > 0}
-												<span class="ml-1.5 text-xs font-normal text-base-content/40">
+												<span class="ml-1.5 text-xs font-normal text-base-content/60">
 													({m.requests_unairedCount({ count: unairedCount })})
 												</span>
 											{/if}
@@ -535,7 +537,7 @@
 												</span>
 											{/if}
 											<ChevronDown
-												class="h-4 w-4 text-base-content/35 transition-transform {expanded.has(
+												class="h-4 w-4 text-base-content/60 transition-transform {expanded.has(
 													season.seasonNumber
 												)
 													? ''
@@ -548,24 +550,28 @@
 									<div class="flex flex-wrap gap-1.5 px-3.5 pb-3">
 										{#each season.episodes as episode (episode.episodeNumber)}
 											{#if episode.episodeNumber > 0}
-												{@const episodeSelected =
+												{const episodeSelected = $derived(
 													seasonSelected ||
-													selectedEpisodes.get(season.seasonNumber)?.has(episode.episodeNumber)}
-												{@const lockReason = episodeLocked(
-													season.seasonNumber,
-													episode.episodeNumber
+														selectedEpisodes.get(season.seasonNumber)?.has(episode.episodeNumber)
 												)}
-												{@const unaired = isUnaired(episode.airDate)}
+												{const lockReason = $derived(
+													episodeLocked(season.seasonNumber, episode.episodeNumber)
+												)}
+												{const unaired = $derived(isUnaired(episode.airDate))}
 												<button
 													type="button"
-													class="h-7 min-w-9 rounded-lg border px-1.5 text-xs font-medium transition-colors {episodeSelected
-														? 'border-primary bg-primary text-primary-content'
-														: lockReason
-															? 'border-base-content/10 text-base-content/35'
-															: unaired
-																? 'border-dashed border-base-content/25 text-base-content/60 hover:border-primary/50 hover:text-base-content'
-																: 'border-base-content/15 text-base-content/70 hover:border-primary/50 hover:text-base-content'}"
-													class:opacity-45={seasonSelected || !!lockReason}
+													class={[
+														`h-7 min-w-9 rounded-lg border px-1.5 text-xs font-medium transition-colors ${
+															episodeSelected
+																? 'border-primary bg-primary text-primary-content'
+																: lockReason
+																	? 'border-base-content/10 text-base-content/35'
+																	: unaired
+																		? 'border-dashed border-base-content/25 text-base-content/60 hover:border-primary/50 hover:text-base-content'
+																		: 'border-base-content/15 text-base-content/70 hover:border-primary/50 hover:text-base-content'
+														}`,
+														{ 'opacity-45': seasonSelected || !!lockReason }
+													]}
 													disabled={seasonSelected || !!lockReason}
 													onclick={() => toggleEpisode(season.seasonNumber, episode.episodeNumber)}
 													title={lockReason
@@ -601,7 +607,7 @@
 							<option value={profile.id}>{profile.name}</option>
 						{/each}
 					</select>
-					<p class="mt-1.5 text-xs text-base-content/50">
+					<p class="mt-1.5 text-xs text-base-content/60">
 						{#if selectedProfile}
 							{m.requests_profileResolution({ range: resolutionRange(selectedProfile) })}
 							{#if selectedProfile.description}
@@ -630,13 +636,13 @@
 						{/each}
 					</select>
 					{#if resolution}
-						<p class="mt-1.5 text-xs text-base-content/50">{m.library_resolutionHint()}</p>
+						<p class="mt-1.5 text-xs text-base-content/60">{m.library_resolutionHint()}</p>
 					{/if}
 				</div>
 			{/if}
 
-			{#if offersQuality && counts?.maxResolution}
-				<p class="text-xs text-base-content/50">
+			{#if !isMusic && counts?.maxResolution}
+				<p class="text-xs text-base-content/60">
 					{m.requests_maxResolution({ resolution: counts.maxResolution })}
 				</p>
 			{/if}
@@ -652,7 +658,7 @@
 					/>
 					<span class="min-w-0">
 						<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
-						<span class="mt-0.5 block text-xs text-base-content/55">
+						<span class="mt-0.5 block text-xs text-base-content/60">
 							{m.stream_while_download_hint()}
 						</span>
 					</span>

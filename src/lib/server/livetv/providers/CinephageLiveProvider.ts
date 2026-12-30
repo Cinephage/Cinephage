@@ -829,7 +829,3 @@ export function getCinephageLiveProvider(): CinephageLiveProvider {
 	}
 	return instance;
 }
-
-export function resetCinephageLiveProvider(): void {
-	instance = null;
-}

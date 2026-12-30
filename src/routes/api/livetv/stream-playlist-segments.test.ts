@@ -123,6 +123,37 @@ describe('segments of a Live TV playlist', () => {
 		expect(fetchWithTimeoutMock.mock.calls[0][0]).toBe('https://edge7.test/abc/live1.ts');
 	});
 
+	it('serve the key and init segment of another host than the playlist', async () => {
+		source('https://provider.test/live.m3u8');
+		fetchFromUrlMock.mockResolvedValue({
+			response: playlistOf(
+				'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://keys.test/k1"\n' +
+					'#EXT-X-MAP:URI="https://init.test/init.mp4"\n#EXTINF:4,\nlive1.m4s\n'
+			),
+			finalUrl: 'https://provider.test/live.m3u8'
+		});
+		const key = new Uint8Array(16).fill(0x5a);
+		const init = new TextEncoder().encode('\0\0\0\x10ftypiso6\0\0\0\0');
+		fetchWithTimeoutMock.mockImplementation(
+			async (url: string) => new Response(url.startsWith('https://keys.test/') ? key : init)
+		);
+		const url = new URL('http://cinephage.test/api/livetv/stream/keys?format=hls');
+		const playlist = await (await handleStreamGet('keys', new Request(url), url)).text();
+		const [keyUrl, initUrl] = Array.from(
+			playlist.matchAll(/URI="([^"]+)"/g),
+			(match) => new URL(match[1], url).href
+		);
+
+		for (const [asked, body] of [
+			[keyUrl, key],
+			[initUrl, init]
+		] as const) {
+			const response = await GET(event('keys', asked));
+			expect(response.status).toBe(200);
+			expect(new Uint8Array(await response.arrayBuffer())).toEqual(body);
+		}
+	});
+
 	it('follow a redirected variant playlist', async () => {
 		source('https://provider.test/master.m3u8');
 		fetchFromUrlMock.mockResolvedValue({

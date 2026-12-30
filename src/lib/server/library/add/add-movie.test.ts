@@ -11,7 +11,7 @@ import {
 	clearTestDb,
 	type TestDatabase
 } from '../../../../test/db-helper';
-import { movies, rootFolders, libraries } from '#lib/server/db/schema.js';
+import { movies, rootFolders, libraries, scoringProfiles } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -42,7 +42,7 @@ const libraryAddMock = vi.hoisted(() => ({
 	fetchMovieExternalIds: vi.fn(async () => ({ imdbId: 'tt0000111' })),
 	validateRootFolder: vi.fn(async () => undefined),
 	getAnimeSubtypeEnforcement: vi.fn(async () => false),
-	getEffectiveScoringProfileId: vi.fn(async () => null),
+	getEffectiveScoringProfileId: vi.fn(async (): Promise<string | null> => null),
 	triggerMovieSearch: vi.fn(async () => ({ triggered: true }))
 }));
 vi.mock('#lib/server/library/LibraryAddService.js', () => libraryAddMock);
@@ -135,6 +135,18 @@ describe('addMovieToLibrary', () => {
 		expect(row!.title).toContain('Test Movie');
 		expect(row!.path).toContain('Test Movie');
 		expect(libraryAddMock.triggerMovieSearch).toHaveBeenCalledTimes(1);
+	});
+
+	it("searches with the library's quality profile when the request names none", async () => {
+		testDb.db.insert(scoringProfiles).values({ id: 'library-default', name: 'Default' }).run();
+		libraryAddMock.getEffectiveScoringProfileId.mockResolvedValueOnce('library-default');
+
+		await addMovieToLibrary({ ...baseInput });
+
+		expect(testDb.db.select().from(movies).get()!.scoringProfileId).toBe('library-default');
+		expect(libraryAddMock.triggerMovieSearch).toHaveBeenCalledWith(
+			expect.objectContaining({ scoringProfileId: 'library-default' })
+		);
 	});
 
 	it('keeps the folder the movie already has', async () => {

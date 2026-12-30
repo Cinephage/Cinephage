@@ -1,15 +1,11 @@
 <script lang="ts">
 	import { X, Loader2, AlertTriangle, Trash2, Download } from '@lucide/svelte';
 	import ModalWrapper from '#lib/components/ui/modal/ModalWrapper.svelte';
-	import { mediaTypeCountLabel, type MediaType } from '#lib/utils/media-type.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		open: boolean;
 		selectedCount: number;
-		mediaType?: MediaType;
-		/** Names what is selected when it is not a movie or series. */
-		itemNoun?: string;
 		hasActiveDownloads?: boolean;
 		activeDownloadCount?: number;
 		loading: boolean;
@@ -20,8 +16,6 @@
 	let {
 		open,
 		selectedCount,
-		mediaType = 'movie',
-		itemNoun,
 		hasActiveDownloads = false,
 		activeDownloadCount = 0,
 		loading,
@@ -42,7 +36,6 @@
 		}
 	});
 
-	const itemLabel = $derived(itemNoun ?? mediaTypeCountLabel(mediaType, selectedCount));
 	const actionMode = $derived.by<ActionMode>(() => {
 		if (removeFromLibrary && deleteFiles) return 'remove_and_delete';
 		if (removeFromLibrary) return 'remove_only';
@@ -137,23 +130,20 @@
 		<div class="mt-3 alert alert-error">
 			<Trash2 class="h-4 w-4" />
 			<span class="text-sm">
-				{m.library_bulkDelete_alertRemoveAndDelete({
-					count: selectedCount,
-					items: itemLabel
-				})}
+				{m.library_bulkDelete_alertRemoveAndDelete()}
 			</span>
 		</div>
 	{:else if actionMode === 'remove_only'}
 		<div class="mt-3 alert alert-error">
 			<Trash2 class="h-4 w-4" />
 			<span class="text-sm">
-				{m.library_bulkDelete_alertRemoveOnly({ count: selectedCount, items: itemLabel })}
+				{m.library_bulkDelete_alertRemoveOnly()}
 			</span>
 		</div>
 	{:else if actionMode === 'delete_files'}
 		<div class="mt-3 alert alert-warning">
 			<AlertTriangle class="h-4 w-4" />
-			<span class="text-sm">{m.library_bulkDelete_alertDeleteFiles({ count: selectedCount })}</span>
+			<span class="text-sm">{m.library_bulkDelete_alertDeleteFiles()}</span>
 		</div>
 	{:else}
 		<div class="mt-3 alert alert-info">

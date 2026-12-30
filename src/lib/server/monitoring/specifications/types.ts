@@ -3,6 +3,7 @@
  * Based on Radarr/Sonarr architecture
  */
 
+import type { AudioGap } from '#lib/server/languages/language-shortfall.js';
 import type {
 	movies,
 	movieFiles,
@@ -20,12 +21,18 @@ export interface SpecificationResult {
 	reason?: string;
 }
 
+/** What `markMislabelledFiles` adds to a file. */
+interface ProbeFindings {
+	probedAudioLanguages?: string[];
+	audioGap?: AudioGap;
+}
+
 /**
  * Context for movie-related monitoring decisions
  */
 export interface MovieContext {
 	movie: typeof movies.$inferSelect;
-	existingFile?: (typeof movieFiles.$inferSelect & { probedAudioLanguages?: string[] }) | null;
+	existingFile?: (typeof movieFiles.$inferSelect & ProbeFindings) | null;
 	profile?: typeof scoringProfiles.$inferSelect | null;
 }
 
@@ -35,7 +42,7 @@ export interface MovieContext {
 export interface EpisodeContext {
 	series: typeof series.$inferSelect;
 	episode: typeof episodes.$inferSelect;
-	existingFile?: (typeof episodeFiles.$inferSelect & { probedAudioLanguages?: string[] }) | null;
+	existingFile?: (typeof episodeFiles.$inferSelect & ProbeFindings) | null;
 	profile?: typeof scoringProfiles.$inferSelect | null;
 }
 

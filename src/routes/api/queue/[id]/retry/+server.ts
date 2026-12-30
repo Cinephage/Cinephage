@@ -1,11 +1,17 @@
-import { error } from '@sveltejs/kit';
+import { normalizeReleaseKey } from '#lib/server/activity/dedup-utils.js';
+import { inSharedScripts } from '#lib/utils/shared-scripts.js';
+import { join } from 'node:path';
+import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db/index.js';
 import { downloadQueue, downloadClients } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { resolveSeedLimits } from '#lib/server/downloads/seed-limits.js';
-import { getImportService } from '#lib/server/downloadClients/import/index.js';
+import {
+	getImportService,
+	type ImportRequestResult
+} from '#lib/server/downloadClients/import/index.js';
 import {
 	getContentPath,
 	buildTorrentRecoveryPath,
@@ -13,12 +19,18 @@ import {
 } from '#lib/server/downloadClients/monitoring/index.js';
 import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { redactUrl } from '#lib/server/utils/urlSecurity.js';
+import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { matchesImportError } from '#lib/types/activity.js';
+import { albumSavePath } from '#lib/server/music/save-path.js';
+import {
+	isHeldDownload,
+	rearmHeldDownload
+} from '#lib/server/downloadClients/import/newer-library-file.js';
 import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
+import { findTrustedDownloadOrigin } from '#lib/server/downloads/trustedDownloadOrigin.js';
 
 const logger = createChildLogger({ module: 'QueueRetryApi', logDomain: 'downloads' });
 
@@ -42,14 +54,6 @@ function isAmbiguousDebridSubmission(value: unknown): boolean {
 	return message.toLowerCase().includes(AMBIGUOUS_SUBMISSION_MARKER);
 }
 
-function normalizeReleaseKey(value: string | null | undefined): string {
-	if (!value) return '';
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '')
-		.trim();
-}
-
 function isImportRetryCandidate(queueItem: typeof downloadQueue.$inferSelect): boolean {
 	if (queueItem.status !== 'failed') return false;
 
@@ -69,6 +73,55 @@ function isImportRetryCandidate(queueItem: typeof downloadQueue.$inferSelect): b
 	if (Number.isFinite(progress) && progress >= 1 && !reason) return true;
 
 	return false;
+}
+
+/**
+ * An album goes to the music importer and sits under the client's music
+ * category. The music modules are loaded for rows that need them, as the
+ * download monitor does.
+ */
+async function isAlbumDownload(queueItem: typeof downloadQueue.$inferSelect): Promise<boolean> {
+	if (!queueItem.mediaItemId) return false;
+	const { isMusicMediaItem } = await import('#lib/server/music/MusicImportService.js');
+	return isMusicMediaItem(queueItem.mediaItemId);
+}
+
+/**
+ * Ask the importer that owns the download. The music importer answers when the
+ * album is imported and throws when that fails; the failure is reported in the
+ * shape the video importer uses.
+ */
+async function requestImport(
+	queueId: string,
+	isAlbum: boolean
+): Promise<{ status: ImportRequestResult['status'] | 'imported'; reason?: string }> {
+	if (!isAlbum) return getImportService().requestImport(queueId);
+	const { musicImportService } = await import('#lib/server/music/MusicImportService.js');
+	try {
+		return await musicImportService.importFromQueue(queueId);
+	} catch (importError) {
+		// The monitor or a second retry got there first, and that import goes on.
+		if (musicImportService.isImporting(queueId)) return { status: 'already_importing' };
+		return {
+			status: 'failed',
+			reason: importError instanceof Error ? importError.message : String(importError)
+		};
+	}
+}
+
+function importFailedResponse(reason: string | undefined): Response {
+	return Response.json(
+		{
+			success: false,
+			error: reason || 'Import retry failed. Consider re-searching and grabbing again.'
+		},
+		{ status: 400 }
+	);
+}
+
+/** Another download holds the place of a held one; nothing was changed. */
+function rearmRefusedResponse(reason: string): Response {
+	return Response.json({ success: false, error: reason }, { status: 409 });
 }
 
 function isCompletedInClient(download: DownloadInfo): boolean {
@@ -100,8 +153,10 @@ function matchesQueueItemByTitleAndSize(
 	queueItem: typeof downloadQueue.$inferSelect,
 	download: DownloadInfo
 ): boolean {
-	const queueKey = normalizeReleaseKey(queueItem.title);
-	const downloadKey = normalizeReleaseKey(download.name);
+	// The client may name the files in one script and the tracker in two.
+	const [queueTitle, downloadName] = inSharedScripts(queueItem.title ?? '', download.name ?? '');
+	const queueKey = normalizeReleaseKey(queueTitle);
+	const downloadKey = normalizeReleaseKey(downloadName);
 	if (!queueKey || !downloadKey) return false;
 
 	const titleMatches =
@@ -160,10 +215,7 @@ async function findBlocklistReason(
 
 function toSafeQueueItem(item: typeof downloadQueue.$inferSelect | undefined) {
 	if (!item) return null;
-	return {
-		...item,
-		downloadUrl: item.downloadUrl ? redactUrl(item.downloadUrl) : null
-	};
+	return redactReleaseLinks(item);
 }
 
 /**
@@ -191,6 +243,23 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		// Only allow retrying failed downloads
 		if (queueItem.status !== 'failed') {
 			throw error(400, `Cannot retry download with status: ${queueItem.status}`);
+		}
+
+		// An album takes no acquisition slot, so its other downloads are looked
+		// for here. A second one would add every track of the album once more.
+		const isAlbum = await isAlbumDownload(queueItem);
+		if (isAlbum) {
+			const { musicGrabService } = await import('#lib/server/music/MusicGrabService.js');
+			if (musicGrabService.activeQueueForMediaItem(queueItem.mediaItemId!)) {
+				return Response.json(
+					{
+						success: false,
+						error:
+							'Another download of this album is still in the queue. Wait for it or remove it first.'
+					},
+					{ status: 409 }
+				);
+			}
 		}
 
 		if (queueItem.protocol === 'debrid') {
@@ -258,7 +327,10 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		}
 
 		// Check if max import attempts exceeded
-		const currentAttempts = queueItem.importAttempts || 0;
+		// A held row can have used its last attempt on the hold itself, and its
+		// message offers a retry. The count starts anew, as from the reports.
+		const held = isHeldDownload(queueItem);
+		const currentAttempts = held ? 0 : queueItem.importAttempts || 0;
 		if (currentAttempts >= MAX_IMPORT_ATTEMPTS) {
 			throw error(
 				400,
@@ -346,6 +418,9 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					: null;
 
 			if (mappedOutputPath || safeStoredOutputPath) {
+				const rearm = await rearmHeldDownload(queueItem);
+				if (!rearm.ok) return rearmRefusedResponse(rearm.reason);
+
 				const now = new Date().toISOString();
 				const existingProgress = Number(queueItem.progress ?? 0);
 				const normalizedExistingProgress = Number.isFinite(existingProgress) ? existingProgress : 0;
@@ -370,17 +445,13 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						outputPath: mappedOutputPath || safeStoredOutputPath,
 						errorMessage: null,
 						completedAt: queueItem.completedAt || now,
-						lastAttemptAt: now
+						lastAttemptAt: now,
+						...(held ? { importAttempts: 0 } : {})
 					})
 					.where(eq(downloadQueue.id, id));
 
-				const importResult = await getImportService().requestImport(id);
-				if (importResult.status === 'failed') {
-					throw error(
-						400,
-						importResult.reason || 'Import retry failed. Consider re-searching and grabbing again.'
-					);
-				}
+				const importResult = await requestImport(id, isAlbum);
+				if (importResult.status === 'failed') return importFailedResponse(importResult.reason);
 
 				const updatedItem = await db
 					.select()
@@ -418,7 +489,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 				client.downloadPathLocal &&
 				queueItem.title
 			) {
-				const fsCategory = (queueItem.seriesId ? client.tvCategory : client.movieCategory) ?? '';
+				const mediaCategory = queueItem.seriesId ? client.tvCategory : client.movieCategory;
+				const fsCategory = (isAlbum ? client.categoryMap?.music : mediaCategory) ?? '';
 				// Reuse the shared path reconstruction; fall back to the queue title
 				// when the stored outputPath has no usable last component.
 				const candidatePath =
@@ -426,13 +498,16 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						queueItem.outputPath || '',
 						client.downloadPathLocal,
 						fsCategory
-					) ?? `${client.downloadPathLocal.replace(/\/+$/, '')}/${fsCategory}/${queueItem.title}`;
+					) ?? join(client.downloadPathLocal, fsCategory, queueItem.title);
 
 				// A reconstructed path is a guess: never import from a
 				// client/category root or a directory another active download
 				// owns (#532).
 				if (await isSafeRecoveryCandidate(candidatePath, queueItem, client, downloads)) {
 					// Found! Update and import
+					const rearm = await rearmHeldDownload(queueItem);
+					if (!rearm.ok) return rearmRefusedResponse(rearm.reason);
+
 					await db
 						.update(downloadQueue)
 						.set({
@@ -446,7 +521,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						})
 						.where(eq(downloadQueue.id, id));
 
-					const importResult = await getImportService().requestImport(id);
+					const importResult = await requestImport(id, isAlbum);
+					if (importResult.status === 'failed') return importFailedResponse(importResult.reason);
 					return Response.json({
 						success: true,
 						message: 'Files located and import initiated',
@@ -460,9 +536,12 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 
 		let newInfoHash: string | undefined;
 
-		// We need either a magnet URL or download URL to re-download
+		// We need either a magnet URL or download URL to re-download. A Soulseek row
+		// has neither: slskd asks the peer again for what it already recorded.
 		const downloadUrl = queueItem.magnetUrl || queueItem.downloadUrl;
-		if (!downloadUrl) {
+		const retriesInClient =
+			queueItem.protocol === 'soulseek' && !!queueItem.downloadId && !!clientInstance.retryDownload;
+		if (!downloadUrl && !retriesInClient) {
 			throw error(
 				400,
 				'No download URL available for retry. Consider re-searching and grabbing again.'
@@ -477,9 +556,12 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		// Re-arm the acquisition authority before touching the client: the
 		// retried transport must reserve its slot like any other acquisition,
 		// or a concurrent automatic grab can claim it.
-		const rearm = await acquisitionService.rearmForQueueId(id);
-		if (!rearm.ok) {
-			return Response.json({ success: false, error: rearm.reason }, { status: 409 });
+		// Music grabs reserve no acquisition slot, so there is none to re-arm.
+		if (!isAlbum) {
+			const rearm = await acquisitionService.rearmForQueueId(id);
+			if (!rearm.ok) {
+				return Response.json({ success: false, error: rearm.reason }, { status: 409 });
+			}
 		}
 
 		// Try native client retry first (SABnzbd/NZBGet can retry from history cache)
@@ -501,11 +583,38 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 
 		// Fall back to re-adding the download if native retry didn't work
 		if (!newInfoHash) {
+			// Nothing to re-add it from.
+			if (!downloadUrl) {
+				throw error(
+					400,
+					'The download client could not retry this download. Consider re-searching and grabbing again.'
+				);
+			}
+
 			// Determine category based on media type
 			const clientConfig = await getDownloadClientManager().getClient(client.id);
-			const category = queueItem.movieId
+			let category = queueItem.movieId
 				? (clientConfig?.movieCategory ?? 'movies')
 				: (clientConfig?.tvCategory ?? 'tv');
+			let savePath: string | undefined;
+			if (isAlbum) {
+				// The same category and torrent folder as the original grab
+				// (MusicGrabService): elsewhere the importer may not find the files.
+				const musicCategory = clientConfig?.categoryMap?.music ?? '';
+				if (!musicCategory && !clientInstance.hasNoCategories) {
+					return Response.json(
+						{
+							success: false,
+							error: `Download client "${client.name}" has no music category configured`
+						},
+						{ status: 400 }
+					);
+				}
+				category = musicCategory;
+				if (queueItem.protocol === 'torrent') {
+					savePath = albumSavePath(clientConfig?.downloadPathRemote, category);
+				}
+			}
 
 			// A retry re-adds the same release, so it must carry the same seeding
 			// floor the original grab did: re-adding without it silently re-seeds
@@ -519,7 +628,12 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			newInfoHash = await clientInstance.addDownload({
 				magnetUri: queueItem.magnetUrl || undefined,
 				downloadUrl: queueItem.magnetUrl ? undefined : queueItem.downloadUrl || undefined,
+				trustedDownloadOrigin:
+					queueItem.protocol === 'usenet'
+						? await findTrustedDownloadOrigin(queueItem.downloadUrl, queueItem.indexerId)
+						: undefined,
 				category,
+				savePath,
 				title: queueItem.title,
 				seedRatioLimit: seedLimits.ratio,
 				seedTimeLimit: seedLimits.timeMinutes
@@ -539,7 +653,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 				errorMessage: null,
 				startedAt: null,
 				completedAt: null,
-				importAttempts: (queueItem.importAttempts || 0) + 1,
+				importAttempts: currentAttempts + 1,
 				lastAttemptAt: new Date().toISOString()
 			})
 			.where(eq(downloadQueue.id, id));
@@ -557,6 +671,16 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		});
 	} catch (err) {
 		if (err instanceof Error && 'status' in err) throw err;
+		// What error() threw above carries the status and the reason the client
+		// shows. Answer with it here: rethrown, the server error hook would
+		// replace the message of a 500 with a generic one.
+		if (isHttpError(err)) {
+			const details = { queueItemId: id, status: err.status, reason: err.body.message };
+			// A 4xx is an expected refusal, not a fault of the server.
+			if (err.status < 500) logger.warn(details, 'Download retry refused');
+			else logger.error(details, 'Error retrying download');
+			return Response.json({ success: false, error: err.body.message }, { status: err.status });
+		}
 		logger.error('Error retrying download', err instanceof Error ? err : undefined);
 		const message = err instanceof Error ? err.message : 'Failed to retry download';
 		return Response.json({ success: false, error: message }, { status: 500 });

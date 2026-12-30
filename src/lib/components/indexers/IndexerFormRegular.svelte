@@ -213,8 +213,11 @@
 
 	const restrictionSummary = $derived.by(() => {
 		if (allCatIds.length === 0) return '';
-		if (selectedIds.size === 0) return 'Open search';
-		return `${selectedIds.size} / ${allCatIds.length} categories`;
+		if (selectedIds.size === 0) return m.settings_indexers_openSearch();
+		return m.settings_indexers_categoriesSelected({
+			count: selectedIds.size,
+			total: allCatIds.length
+		});
 	});
 
 	function shouldTreatSettingConfigured(name: string, type: string): boolean {
@@ -224,20 +227,23 @@
 	}
 
 	const authSummary = $derived.by(() => {
-		if (!definition?.settings) return 'No configuration required';
+		if (!definition?.settings) return m.settings_indexers_noConfigRequired();
 
 		const editableSettings = definition.settings.filter((s) => !s.type.startsWith('info'));
 
-		if (editableSettings.length === 0) return 'No configuration required';
+		if (editableSettings.length === 0) return m.settings_indexers_noConfigRequired();
 
 		const configuredCount = editableSettings.filter((s) => {
 			const val = settings[s.name];
 			return shouldTreatSettingConfigured(s.name, s.type) || (val && val.trim() !== '');
 		}).length;
 
-		if (configuredCount === 0) return 'Not configured';
-		if (configuredCount === editableSettings.length) return 'Fully configured';
-		return `${configuredCount}/${editableSettings.length} fields configured`;
+		if (configuredCount === 0) return m.settings_indexers_notConfigured();
+		if (configuredCount === editableSettings.length) return m.settings_indexers_fullyConfigured();
+		return m.settings_indexers_partiallyConfigured({
+			configured: configuredCount,
+			total: editableSettings.length
+		});
 	});
 
 	const authIcon = $derived.by(() => {
@@ -258,30 +264,34 @@
 	// Build a concise summary of current torrent settings for the collapsed header
 	const torrentSummary = $derived.by(() => {
 		const parts: string[] = [];
-		parts.push(`Min Seeders: ${minimumSeeders}`);
+		parts.push(m.settings_indexers_summarySeeders({ count: minimumSeeders }));
 		if (seedRatio) {
-			parts.push(`Ratio: ${seedRatio}`);
+			parts.push(m.settings_indexers_summaryRatio({ ratio: seedRatio }));
 		}
 		if (seedTime !== '' && seedTime > 0) {
-			parts.push(`Seed: ${seedTime}m`);
+			parts.push(m.settings_indexers_summarySeed({ minutes: seedTime }));
 		}
 		if (packSeedTime !== '' && packSeedTime > 0) {
-			parts.push(`Pack: ${packSeedTime}m`);
+			parts.push(m.settings_indexers_summaryPack({ minutes: packSeedTime }));
 		}
-		parts.push(rejectDeadTorrents ? 'Reject Dead' : 'Allow Dead');
+		parts.push(
+			rejectDeadTorrents
+				? m.settings_indexers_summaryRejectDead()
+				: m.settings_indexers_summaryAllowDead()
+		);
 		return parts.join(' · ');
 	});
 </script>
 
 <div class="space-y-4">
 	<!-- Connection Section -->
-	<SectionHeader title="Connection" />
+	<SectionHeader title={m.common_connection()} />
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 		<!-- Name -->
 		<div class="form-control">
 			<label class="label py-1" for="regular-name">
-				<span class="label-text">Name</span>
+				<span class="label-text">{m.common_name()}</span>
 				{#if !prowlarrManaged && !jackettManaged}
 					<span
 						class="label-text-alt text-xs {nameTooLong ? 'text-error' : 'text-base-content/60'}"
@@ -300,11 +310,13 @@
 					value={name}
 					oninput={(e) => onNameChange(e.currentTarget.value)}
 					maxlength={MAX_NAME_LENGTH}
-					placeholder={definition?.name ?? 'My Indexer'}
+					placeholder={definition?.name ?? m.settings_indexers_namePlaceholder()}
 				/>
 				{#if nameTooLong}
 					<p class="label py-0">
-						<span class="label-text-alt text-xs text-error">Max {MAX_NAME_LENGTH} characters.</span>
+						<span class="label-text-alt text-xs text-error">
+							{m.settings_indexers_nameTooLong({ count: MAX_NAME_LENGTH })}
+						</span>
 					</p>
 				{/if}
 			{/if}
@@ -313,10 +325,10 @@
 		<!-- URL -->
 		<div class="form-control">
 			<label class="label py-1" for="regular-url">
-				<span class="label-text">URL</span>
+				<span class="label-text">{m.settings_indexers_url()}</span>
 				{#if !prowlarrManaged && !jackettManaged && alternateUrls.length > 0}
 					<span class="label-text-alt text-xs text-base-content/60">
-						+{alternateUrls.length} failover{alternateUrls.length > 1 ? 's' : ''}
+						{m.settings_indexers_failoverCountShort({ count: alternateUrls.length })}
 					</span>
 				{/if}
 			</label>
@@ -334,7 +346,7 @@
 					{#each definitionUrls as availableUrl (availableUrl)}
 						<option value={availableUrl}>
 							{availableUrl}
-							{#if availableUrl === definition?.siteUrl}(default){/if}
+							{#if availableUrl === definition?.siteUrl}{m.settings_indexers_default()}{/if}
 						</option>
 					{/each}
 				</select>
@@ -359,8 +371,8 @@
 		<!-- Priority -->
 		<div class="form-control">
 			<label class="label py-1" for="regular-priority">
-				<span class="label-text">Priority</span>
-				<span class="label-text-alt text-xs">1-100, lower = higher</span>
+				<span class="label-text">{m.common_priority()}</span>
+				<span class="label-text-alt text-xs">{m.settings_indexers_priorityHint()}</span>
 			</label>
 			<input
 				id="regular-priority"
@@ -376,8 +388,8 @@
 		<!-- Rate limit -->
 		<div class="form-control">
 			<label class="label py-1" for="regular-rate-limit">
-				<span class="label-text">Rate limit</span>
-				<span class="label-text-alt text-xs">requests/min, blank = default</span>
+				<span class="label-text">{m.settings_indexers_rateLimit()}</span>
+				<span class="label-text-alt text-xs">{m.settings_indexers_rateLimitHint()}</span>
 			</label>
 			<input
 				id="regular-rate-limit"
@@ -390,7 +402,7 @@
 				}}
 				min="1"
 				max="600"
-				placeholder="Default"
+				placeholder={m.common_default()}
 			/>
 		</div>
 	</div>
@@ -399,7 +411,7 @@
 		<!-- Enabled -->
 		<div class="form-control">
 			<label class="label py-1" for="regular-enabled">
-				<span class="label-text">Status</span>
+				<span class="label-text">{m.common_status()}</span>
 			</label>
 			<label class="flex cursor-pointer items-center gap-2 py-2">
 				<input
@@ -409,7 +421,7 @@
 					checked={enabled}
 					onchange={(e) => onEnabledChange(e.currentTarget.checked)}
 				/>
-				<span class="text-sm">{enabled ? 'Enabled' : 'Disabled'}</span>
+				<span class="text-sm">{enabled ? m.common_enabled() : m.common_disabled()}</span>
 			</label>
 		</div>
 
@@ -435,13 +447,12 @@
 		>
 			<Lock class="h-4 w-4 shrink-0" />
 			<span>
-				Authentication is managed by {prowlarrManaged ? 'Prowlarr' : 'Jackett'}. Use the sync action
-				to apply credential changes.
+				{m.settings_indexers_managedAuth({ manager: prowlarrManaged ? 'Prowlarr' : 'Jackett' })}
 			</span>
 		</div>
 	{:else if hasAuthSettings && definition}
-		{@const AuthIcon = authIcon}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={authSettingsOpen}>
+		{const AuthIcon = $derived(authIcon)}
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': authSettingsOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
@@ -449,9 +460,13 @@
 			>
 				<div class="flex min-w-0 items-center gap-2">
 					<AuthIcon class="h-4 w-4 shrink-0 text-base-content/70" />
-					<span>{isStreaming ? 'Configuration' : 'Authentication'}</span>
+					<span>
+						{isStreaming
+							? m.livetv_portalScanModal_stepConfig()
+							: m.settings_indexers_authentication()}
+					</span>
 					{#if !authSettingsOpen}
-						<span class="ml-2 text-xs font-normal text-base-content/50">
+						<span class="ml-2 text-xs font-normal text-base-content/60">
 							{authSummary}
 						</span>
 					{/if}
@@ -475,16 +490,16 @@
 
 	<!-- Torrent Settings (collapsible, torrent protocol only) -->
 	{#if isTorrent}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={torrentSettingsOpen}>
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': torrentSettingsOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
 				onclick={() => (torrentSettingsOpen = !torrentSettingsOpen)}
 			>
 				<div class="min-w-0">
-					<span>Torrent Settings</span>
+					<span>{m.settings_indexers_torrentSettings()}</span>
 					{#if !torrentSettingsOpen}
-						<span class="ml-3 text-xs font-normal text-base-content/50">
+						<span class="ml-3 text-xs font-normal text-base-content/60">
 							{torrentSummary}
 						</span>
 					{/if}
@@ -499,7 +514,7 @@
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 					<div class="form-control">
 						<label class="label py-1" for="minimumSeeders">
-							<span class="label-text">Min Seeders</span>
+							<span class="label-text">{m.settings_indexers_minSeeders()}</span>
 							<span class="label-text-alt text-xs">0+</span>
 						</label>
 						<input
@@ -511,13 +526,13 @@
 							min="0"
 						/>
 						<p class="label py-0">
-							<span class="label-text-alt text-xs">Skip releases below this</span>
+							<span class="label-text-alt text-xs">{m.settings_indexers_skipReleasesBelow()}</span>
 						</p>
 					</div>
 
 					<div class="form-control">
 						<label class="label py-1" for="seedRatio">
-							<span class="label-text">Seed Ratio</span>
+							<span class="label-text">{m.settings_indexers_seedRatio()}</span>
 						</label>
 						<input
 							id="seedRatio"
@@ -528,14 +543,16 @@
 							placeholder="e.g., 1.0"
 						/>
 						<p class="label py-0">
-							<span class="label-text-alt text-xs">Empty = tracker rule, else client default</span>
+							<span class="label-text-alt text-xs">
+								{m.settings_indexers_seedRatioFallbackHint()}
+							</span>
 						</p>
 					</div>
 
 					<div class="form-control">
 						<label class="label py-1" for="seedTime">
-							<span class="label-text">Seed Time</span>
-							<span class="label-text-alt text-xs">minutes</span>
+							<span class="label-text">{m.settings_indexers_seedTime()}</span>
+							<span class="label-text-alt text-xs">{m.settings_indexers_seedTimeUnit()}</span>
 						</label>
 						<input
 							id="seedTime"
@@ -547,14 +564,14 @@
 								onSeedTimeChange(val === '' ? '' : parseInt(val) || 0);
 							}}
 							min="0"
-							placeholder="Minutes"
+							placeholder={m.settings_indexers_minutesPlaceholder()}
 						/>
 					</div>
 
 					<div class="form-control">
 						<label class="label py-1" for="packSeedTime">
-							<span class="label-text">Pack Seed Time</span>
-							<span class="label-text-alt text-xs">minutes</span>
+							<span class="label-text">{m.settings_indexers_packSeedTime()}</span>
+							<span class="label-text-alt text-xs">{m.settings_indexers_seedTimeUnit()}</span>
 						</label>
 						<input
 							id="packSeedTime"
@@ -566,7 +583,7 @@
 								onPackSeedTimeChange(val === '' ? '' : parseInt(val) || 0);
 							}}
 							min="0"
-							placeholder="Minutes"
+							placeholder={m.settings_indexers_minutesPlaceholder()}
 						/>
 					</div>
 				</div>
@@ -585,17 +602,17 @@
 
 	<!-- Usenet Settings (collapsible, usenet protocol only) -->
 	{#if isUsenet}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={usenetSettingsOpen}>
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': usenetSettingsOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
 				onclick={() => (usenetSettingsOpen = !usenetSettingsOpen)}
 			>
 				<div class="min-w-0">
-					<span>Usenet Settings</span>
+					<span>{m.settings_indexers_usenetSettings()}</span>
 					{#if !usenetSettingsOpen}
-						<span class="ml-3 text-xs font-normal text-base-content/50">
-							Min completion: {minimumCompletionPercentage}%
+						<span class="ml-3 text-xs font-normal text-base-content/60">
+							{m.settings_indexers_minCompletionSummary({ percent: minimumCompletionPercentage })}
 						</span>
 					{/if}
 				</div>
@@ -609,7 +626,7 @@
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<div class="form-control">
 						<label class="label py-1" for="minimumCompletionPercentage">
-							<span class="label-text">Minimum Completion %</span>
+							<span class="label-text">{m.settings_indexers_minCompletion()}</span>
 							<span class="label-text-alt text-xs">0-100</span>
 						</label>
 						<input
@@ -623,7 +640,7 @@
 							max="100"
 						/>
 						<p class="label py-0">
-							<span class="label-text-alt text-xs">Reject releases below this completion %</span>
+							<span class="label-text-alt text-xs">{m.settings_indexers_minCompletionHint()}</span>
 						</p>
 					</div>
 				</div>
@@ -631,8 +648,8 @@
 				<div class="mt-3">
 					<ToggleSetting
 						checked={rejectPasswordProtected}
-						label="Reject Password Protected"
-						description="Skip releases that require a password to extract"
+						label={m.settings_indexers_rejectPassword()}
+						description={m.settings_indexers_rejectPasswordDesc()}
 						onchange={() => onRejectPasswordProtectedChange(!rejectPasswordProtected)}
 					/>
 				</div>
@@ -644,28 +661,28 @@
 	{#if isStreaming}
 		<div class="rounded-lg bg-info/10 p-4">
 			<p class="text-sm text-base-content/70">
-				Streaming indexers provide instant playback via .strm files. No torrent client required.
+				{m.settings_indexers_streamingIndexerInfo()}
 			</p>
 			<ul class="mt-2 list-inside list-disc text-sm text-base-content/60">
-				<li>Results are automatically scored lower than torrents</li>
-				<li>Can be upgraded to higher quality torrent releases</li>
-				<li>Perfect for watching content immediately</li>
+				<li>{m.settings_indexers_streamingScoredLower()}</li>
+				<li>{m.settings_indexers_streamingUpgradable()}</li>
+				<li>{m.settings_indexers_streamingImmediate()}</li>
 			</ul>
 		</div>
 	{/if}
 
 	<!-- Category Restriction (Newznab/Torznab only) -->
 	{#if isNewznabLike && categoryTree.length > 0}
-		<div class="collapse rounded-lg bg-base-200" class:collapse-open={categoriesOpen}>
+		<div class={['collapse rounded-lg bg-base-200', { 'collapse-open': categoriesOpen }]}>
 			<button
 				type="button"
 				class="collapse-title flex min-h-0 items-center justify-between px-4 py-3 text-sm font-medium"
 				onclick={() => (categoriesOpen = !categoriesOpen)}
 			>
 				<div class="min-w-0">
-					<span>Category Restriction</span>
+					<span>{m.settings_indexers_categoryRestriction()}</span>
 					{#if !categoriesOpen}
-						<span class="ml-3 text-xs font-normal text-base-content/50">
+						<span class="ml-3 text-xs font-normal text-base-content/60">
 							{restrictionSummary}
 						</span>
 					{/if}
@@ -676,21 +693,27 @@
 			</button>
 			<div class="collapse-content px-4 pb-4">
 				<p class="mb-2 text-xs text-base-content/60">
-					Select which categories to send for this indexer. Nothing selected = open search (no
-					<code>cat=</code> filter). Selecting categories restricts searches to only those.
+					{m.settings_indexers_categoryRestrictionDesc()}
 				</p>
 				<div class="mb-3 flex gap-2">
-					<button type="button" class="btn btn-ghost btn-xs" onclick={selectAll}>Select All</button>
-					<button type="button" class="btn btn-ghost btn-xs" onclick={clearAll}>Clear</button>
+					<button type="button" class="btn btn-ghost btn-xs" onclick={selectAll}>
+						{m.action_selectAll()}
+					</button>
+					<button type="button" class="btn btn-ghost btn-xs" onclick={clearAll}>
+						{m.action_clear()}
+					</button>
 				</div>
 				<div class="space-y-3">
 					{#each categoryTree as group (group.id)}
-						{@const childrenChecked = group.children.filter((c) => selectedIds.has(c.id)).length}
-						{@const allChildrenChecked =
+						{const childrenChecked = $derived(
+							group.children.filter((c) => selectedIds.has(c.id)).length
+						)}
+						{const allChildrenChecked = $derived(
 							group.children.length === 0
 								? selectedIds.has(group.id)
-								: childrenChecked === group.children.length}
-						{@const someChildrenChecked = childrenChecked > 0 && !allChildrenChecked}
+								: childrenChecked === group.children.length
+						)}
+						{const someChildrenChecked = $derived(childrenChecked > 0 && !allChildrenChecked)}
 						<div>
 							<!-- Parent row -->
 							<label
@@ -704,7 +727,7 @@
 									onchange={() => toggleParent(group)}
 								/>
 								<span class="text-sm font-medium">{group.name}</span>
-								<span class="text-xs text-base-content/40">({group.id})</span>
+								<span class="text-xs text-base-content/60">({group.id})</span>
 							</label>
 							<!-- Children grid -->
 							{#if group.children.length > 0}
@@ -723,7 +746,7 @@
 												{child.name.includes('/')
 													? child.name.split('/').slice(1).join('/')
 													: child.name}
-												<span class="text-xs text-base-content/40">({child.id})</span>
+												<span class="text-xs text-base-content/60">({child.id})</span>
 											</span>
 										</label>
 									{/each}

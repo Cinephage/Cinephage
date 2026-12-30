@@ -12,14 +12,8 @@
 /** Canonical BCP-47 language tag: 'en', 'pt-BR', 'zh-Hans', 'und' */
 export type LanguageTag = string;
 
-/** TMDB response locale: 'en-US', 'fr-FR' */
-export type MetadataLocale = string;
-
 /** TMDB original-language / discover filter value: 'ja', 'en' */
 export type TmdbLanguage = string;
-
-/** Release filename markers that are not languages */
-export type ReleaseMarker = 'multi' | 'original' | 'unknown';
 
 export interface LanguageVariant {
 	/** Canonical BCP-47 tag, e.g. 'pt-BR', 'zh-Hans' */
@@ -212,9 +206,6 @@ export const ALL_LANGUAGE_OPTIONS: readonly { code: string; name: string }[] =
 		{ code: lang.code, name: lang.name },
 		...(lang.variants ?? []).map((variant) => ({ code: variant.code, name: variant.name }))
 	]);
-
-/** Set of canonical tags recognized by the curated registry */
-export const VALID_LANGUAGE_CODES: ReadonlySet<string> = new Set(LANGUAGE_BY_TAG.keys());
 
 /** Map for quick language name lookup by canonical tag */
 export const LANGUAGE_CODE_TO_NAME: ReadonlyMap<string, string> = new Map(

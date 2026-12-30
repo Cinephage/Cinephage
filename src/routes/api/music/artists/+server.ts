@@ -10,6 +10,7 @@ import { musicAlbumService } from '#lib/server/music/MusicAlbumService.js';
 import { searchAddedAlbums } from '#lib/server/music/MusicAutoSearch.js';
 import { MusicBrainzError } from '#lib/server/music/musicbrainz.js';
 import { invalidatePageCache } from '#lib/server/music/pageCache.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'MusicArtistsApi', logDomain: 'system' });
 
@@ -63,7 +64,8 @@ export const GET: RequestHandler = async (event) => {
 		return Response.json({ error: 'Invalid query' }, { status: 400 });
 	}
 
-	const { idsOnly, offset, limit, sort, ...filters } = parsed.data;
+	const { idsOnly, offset, limit, sort, ...query } = parsed.data;
+	const filters = { ...query, hidden: hiddenLibrariesFor(event.locals.user) };
 	if (idsOnly) {
 		const ids = musicArtistService.listArtistIds(filters);
 		return Response.json({ success: true, ids, total: ids.length });

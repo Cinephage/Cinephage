@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { z } from 'zod';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'DiscoverApi', logDomain: 'system' });
 
@@ -43,7 +44,7 @@ const discoverQuerySchema = z.object({
 /** The row shape this route has always returned: provider fields plus media_type. */
 type DiscoverRow = { id: number; media_type?: string; vote_average?: number };
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ locals, url }) => {
 	// Parse query parameters into an object
 	const queryParams = Object.fromEntries(url.searchParams.entries());
 	const result = discoverQuerySchema.safeParse(queryParams);
@@ -135,7 +136,8 @@ export const GET: RequestHandler = async ({ url }) => {
 		const mediaTypeFilter = params.type === 'movie' ? 'movie' : params.type === 'tv' ? 'tv' : 'all';
 		const { results: filteredResults } = await contentFilterPipeline.apply(results, {
 			mediaType: mediaTypeFilter,
-			excludeInLibrary: params.exclude_in_library === 'true'
+			excludeInLibrary: params.exclude_in_library === 'true',
+			hiddenLibraries: hiddenLibrariesFor(locals.user)
 		});
 		const enrichedResults = await enrichWithReleaseDates(filteredResults, region);
 		const releaseStatuses = parseReleaseStatuses(params.release_status);

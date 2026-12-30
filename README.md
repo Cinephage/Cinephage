@@ -48,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/Cinephage/Cinephage/main/install.sh
 
 It speaks English, French, German, Spanish and Russian. Everything it writes is in the `Cinephage` folder of your user folder (`cinephage` on Linux and macOS).
 
-- **One folder or several** - one main folder for everything is best: a download takes its space once, even while it is seeding. Movies, series and downloads can also be in separate folders, for example on several disks; each download is then copied, and takes twice the space for as long as it is kept.
+- **One folder or several** - one main folder for everything is best: a download takes its space once, even while it is seeding. Movies, series, music and downloads can also be in separate folders, for example on several disks; each download is then copied, and takes twice the space for as long as it is kept.
 - **Run it again** - the same command updates everything, keeps your settings, and finishes an install that was interrupted. If you deleted the install folder, it offers to bring back your accounts and settings where they are still there.
 
 **Proxmox** - paste the Linux command in the shell of the server, as root. Everything goes in an LXC container of its own, without Docker: Cinephage is built there from its sources, which takes a few minutes.

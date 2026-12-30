@@ -118,6 +118,55 @@ describe('ImportedFiles with the real worker and scan', () => {
 		expect(await files.areWaiting()).toBe(false);
 	});
 
+	it('tells which folder the searches wait for, and why, without acting on it', async () => {
+		await rename(join(root, 'b'), join(root, 'away'));
+		await files.expect(['a', 'b']);
+		expect(await files.status()).toMatchObject({
+			folders: [
+				{ id: 'a', failed: false },
+				{ id: 'b', failed: false }
+			]
+		});
+		await files.match();
+		expect(await files.status()).toMatchObject({
+			folders: [
+				{ id: 'a', failed: false },
+				{ id: 'b', failed: false }
+			]
+		});
+		await work();
+
+		const [error] = failures();
+		expect(error).toBeTruthy();
+		const wait = {
+			folders: [{ id: 'b', name: 'b', path: join(root, 'b'), failed: true, error }]
+		};
+		expect(await files.status()).toEqual(wait);
+		expect(await files.status()).toEqual(wait);
+		expect(libraryJobService.listActiveJobs()).toEqual([]);
+
+		await rename(join(root, 'away'), join(root, 'b'));
+		expect(await files.areWaiting()).toBe(true);
+		expect(await files.status()).toMatchObject({ folders: [{ id: 'b', failed: false }] });
+		await work();
+		expect(await files.status()).toBeNull();
+		expect(testDb.db.select().from(monitoringSettings).all()).toHaveLength(1);
+		expect(await files.areWaiting()).toBe(false);
+		expect(await files.status()).toBeNull();
+	});
+
+	it('still tells about the wait after a restart, until the folder is removed', async () => {
+		await files.expect(['a']);
+		await files.match();
+		await work();
+		files = new ImportedFiles();
+		expect(await files.status()).toMatchObject({ folders: [{ id: 'a', failed: false }] });
+		expect(libraryJobService.listActiveJobs()).toEqual([]);
+
+		testDb.db.delete(rootFolders).where(eq(rootFolders.id, 'a')).run();
+		expect(await files.status()).toBeNull();
+	});
+
 	it('takes a scan that someone else asked for', async () => {
 		await files.expect(['a']);
 		await files.match();

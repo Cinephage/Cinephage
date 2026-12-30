@@ -11,7 +11,7 @@ import {
 } from '#lib/server/languages/language-shortfall.js';
 import { stat } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import { join, dirname, relative, basename } from 'path';
+import { join, dirname, normalize, relative, basename } from 'path';
 import { db } from '#lib/server/db/index.js';
 import { refreshEpisodeCounts } from './episode-counts.js';
 import {
@@ -45,9 +45,11 @@ import {
 	matchSpecialEpisodeByTitle,
 	type SpecialEpisodeTitleMatch
 } from './episode-title-matcher.js';
+import { isCopyInProgress } from '#lib/server/downloadClients/import/FileTransfer.js';
 import { StreamingDiskScanner } from './jobs/StreamingDiskScanner.js';
 import { isKindId } from '#lib/media-kinds/registry.js';
 import { libraryOperationLock } from './library-operation-lock.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
 
@@ -207,6 +209,8 @@ export class DiskScanService extends EventEmitter {
 
 	private constructor() {
 		super();
+		// One listener or two per open tab; the default 10-cap would spam warnings.
+		this.setMaxListeners(0);
 		this.parser = new ReleaseParser();
 	}
 
@@ -344,7 +348,10 @@ export class DiskScanService extends EventEmitter {
 					seenSizes.set(file.path, file.size);
 					const existingFile = existingFiles.get(file.path);
 
-					if (!existingFile) {
+					if (!existingFile && isCopyInProgress(file.path)) {
+						// Still partial; the import registers it when the copy is done (#1054).
+						logger.debug({ path: file.path }, '[DiskScan] Skipping a file that is being copied');
+					} else if (!existingFile) {
 						newDiskFiles.push({ path: file.path, size: file.size });
 
 						let wasLinked = false;
@@ -497,9 +504,13 @@ export class DiskScanService extends EventEmitter {
 			}
 
 			// Insert unmatched rows for new files that neither auto-linked nor
-			// served as a heal target.
+			// served as a heal target. An import may have registered some of them
+			// since the scan began, so look at the records as they are now.
+			const recordedNow = pendingUnmatched.length
+				? await this.getExistingFiles(rootFolderId, rootFolder.mediaType)
+				: existingFiles;
 			for (const file of pendingUnmatched) {
-				if (claimedHealTargets.has(file.path)) continue;
+				if (claimedHealTargets.has(file.path) || recordedNow.has(file.path)) continue;
 				await this.addUnmatchedFile(file, rootFolderId, rootFolder.mediaType);
 				progress.unmatchedCount++;
 			}
@@ -908,7 +919,7 @@ export class DiskScanService extends EventEmitter {
 		for (const uf of unmatched) {
 			const underSeries = seriesInFolder.some((s) => {
 				const seriesDir = join(rootFolderPath, s.path);
-				return uf.path.startsWith(seriesDir + '/') || uf.path.startsWith(seriesDir + '\\');
+				return relativeWithin(seriesDir, uf.path) !== null;
 			});
 			if (!underSeries) continue;
 
@@ -1183,6 +1194,12 @@ export class DiskScanService extends EventEmitter {
 			.where(eq(unmatchedFiles.rootFolderId, rootFolderId));
 
 		for (const file of unmatched) {
+			// A tracked file is not waiting to be matched: the entry is left over
+			// from before its import finished (#1054).
+			if (existingMap.has(file.path)) {
+				await db.delete(unmatchedFiles).where(eq(unmatchedFiles.id, file.id));
+				continue;
+			}
 			existingMap.set(file.path, {
 				id: file.id,
 				path: file.path,
@@ -1214,8 +1231,8 @@ export class DiskScanService extends EventEmitter {
 		for (const s of seriesInFolder) {
 			const seriesFullPath = join(rootFolderPath, s.path);
 
-			if (file.path.startsWith(seriesFullPath + '/')) {
-				const relativePath = relative(seriesFullPath, file.path);
+			const relativePath = relativeWithin(seriesFullPath, file.path);
+			if (relativePath !== null) {
 				const fileName = getMediaParseStem(file.path);
 				const parsed = this.parser.parse(fileName);
 				const identifiers = resolveTvEpisodeIdentifiers({
@@ -1493,11 +1510,11 @@ export class DiskScanService extends EventEmitter {
 			// heal, the first heal already updated the parent path (movies.path),
 			// so exact reconstruction against the CURRENT parent would fail for
 			// every later file and those rows would fall through to deletion.
-			// A suffix check on the row's relativePath (posix separators, the
-			// same format getExistingFiles uses to join paths) still confirms
+			// A suffix check on the row's relativePath (in the
+			// separators getExistingFiles joins paths with) still confirms
 			// this map entry belongs to this row while tolerating a parent that
 			// moved since the map was built.
-			if (!existingFile.path.endsWith(row.relativePath)) {
+			if (!normalize(existingFile.path).endsWith(normalize(row.relativePath))) {
 				return 'skipped-stale';
 			}
 
@@ -1534,7 +1551,7 @@ export class DiskScanService extends EventEmitter {
 			// heal in the same scan instead of being deleted. splitRenamedPath
 			// still keys off this row's old relativePath depth, which the
 			// relaxation leaves untouched.
-			if (!existingFile.path.endsWith(row.relativePath)) {
+			if (!normalize(existingFile.path).endsWith(normalize(row.relativePath))) {
 				return 'skipped-stale';
 			}
 

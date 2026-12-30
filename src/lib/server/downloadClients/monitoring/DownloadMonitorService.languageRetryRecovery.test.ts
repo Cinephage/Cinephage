@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
+import { asMappedPath } from '../../../../test/path-helper';
 import {
 	blocklist,
 	deadDownloadSearches,
@@ -87,6 +88,7 @@ vi.mock('#lib/server/library/media-info.js', async (importOriginal) => ({
 }));
 
 const { getDownloadMonitor } = await import('./DownloadMonitorService');
+const { acquisitionService } = await import('#lib/server/acquisition/AcquisitionService.js');
 const { importService } = await import('../import');
 
 const CLIENT_ID = randomUUID();
@@ -253,6 +255,18 @@ async function finishDownload(
 		isAutomatic: true,
 		...row
 	});
+	// The record that a grab makes, and that keeps the row's place.
+	const grab = acquisitionService.createIntent({
+		mediaType: row.seriesId ? 'tv' : 'movie',
+		movieId: row.movieId ?? undefined,
+		seriesId: row.seriesId ?? undefined,
+		episodeIds: row.episodeIds ?? undefined,
+		qualitySlot: row.seriesId ? 'episodes' : 'single',
+		protocol: 'usenet',
+		releaseTitle: row.title,
+		source: 'automatic'
+	});
+	if (grab.ok) acquisitionService.attachQueueId(grab.intentId, id);
 	reported = [
 		{
 			id: `nzo-${id}`,
@@ -510,7 +524,7 @@ describe('a download that is a language case and looks like a release fault', ()
 		expect(searchedEpisodes()).toEqual([[episodeIds[2]]]);
 		expect(await recordedSearches()).toEqual([`episode:${episodeIds[2]}#`]);
 		// The refused file exists nowhere else.
-		expect(reason).toContain(`download folder kept: ${dir}`);
+		expect(reason).toContain(`download folder kept: ${asMappedPath(dir)}`);
 		expect(existsSync(join(dir, 'Example.Show.S01E01.mkv'))).toBe(true);
 		expect(removeDownload).not.toHaveBeenCalled();
 	});
@@ -524,7 +538,7 @@ describe('a download that is a language case and looks like a release fault', ()
 		);
 
 		expect(row).toMatchObject({ status: 'imported', importFailed: false });
-		expect(reason).toContain(`download folder kept: ${dir}`);
+		expect(reason).toContain(`download folder kept: ${asMappedPath(dir)}`);
 		expect(existsSync(join(dir, 'Example.Show.S01E01.mkv'))).toBe(true);
 		expect(removeDownload).not.toHaveBeenCalled();
 		// The language retry searches; the recovery neither searches nor counts.

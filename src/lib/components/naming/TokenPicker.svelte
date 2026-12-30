@@ -174,22 +174,22 @@
 
 <div class="space-y-4">
 	<!-- Search -->
-	<div class="form-control relative">
+	<div class="group form-control relative">
 		<Search
-			class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+			class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 		/>
 		<input
 			type="text"
 			placeholder={m.naming_tokenSearchPlaceholder()}
-			class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-8 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+			class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-8 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 			bind:value={searchQuery}
 		/>
 		{#if searchQuery}
 			<button
 				type="button"
-				class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 hover:text-base-content"
+				class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 hover:text-base-content"
 				onclick={() => (searchQuery = '')}
-				aria-label="Clear search"
+				aria-label={m.discover_clearSearch()}
 			>
 				×
 			</button>
@@ -198,12 +198,16 @@
 
 	<!-- Category Tabs -->
 	{#if !searchQuery}
-		<div class="flex flex-wrap gap-1" aria-label="Token categories">
+		<div class="flex flex-wrap gap-1" aria-label={m.naming_tokenCategories()}>
 			<button
 				type="button"
-				class="badge cursor-pointer gap-1 badge-sm"
-				class:badge-primary={selectedCategory === 'recommended'}
-				class:badge-ghost={selectedCategory !== 'recommended'}
+				class={[
+					'badge cursor-pointer gap-1 badge-sm',
+					{
+						'badge-primary': selectedCategory === 'recommended',
+						'badge-ghost': selectedCategory !== 'recommended'
+					}
+				]}
 				onclick={() => (selectedCategory = 'recommended')}
 			>
 				<Sparkles class="h-3 w-3" />
@@ -213,9 +217,13 @@
 			{#each tokenCategories as category (category.name)}
 				<button
 					type="button"
-					class="badge cursor-pointer gap-1 badge-sm"
-					class:badge-primary={selectedCategory === category.name}
-					class:badge-ghost={selectedCategory !== category.name}
+					class={[
+						'badge cursor-pointer gap-1 badge-sm',
+						{
+							'badge-primary': selectedCategory === category.name,
+							'badge-ghost': selectedCategory !== category.name
+						}
+					]}
 					onclick={() => (selectedCategory = category.name)}
 				>
 					<category.icon class="h-3 w-3" />
@@ -225,9 +233,13 @@
 
 			<button
 				type="button"
-				class="badge cursor-pointer gap-1 badge-sm"
-				class:badge-primary={selectedCategory === 'conditional'}
-				class:badge-ghost={selectedCategory !== 'conditional'}
+				class={[
+					'badge cursor-pointer gap-1 badge-sm',
+					{
+						'badge-primary': selectedCategory === 'conditional',
+						'badge-ghost': selectedCategory !== 'conditional'
+					}
+				]}
 				onclick={() => (selectedCategory = 'conditional')}
 			>
 				<Zap class="h-3 w-3" />
@@ -265,7 +277,7 @@
 										class="btn btn-ghost btn-xs"
 										onclick={() => handleInsert(token.token)}
 										disabled={!canInsert}
-										aria-label={`Insert ${token.token}`}
+										aria-label={m.naming_insertToken({ token: token.token })}
 										title={getInsertTitle(token.token)}
 									>
 										<Plus class="h-3 w-3" />
@@ -274,8 +286,8 @@
 										type="button"
 										class="btn btn-ghost btn-xs"
 										onclick={() => handleCopy(token.token)}
-										aria-label={`Copy ${token.token}`}
-										title="Copy to clipboard"
+										aria-label={m.naming_copyToken({ token: token.token })}
+										title={m.naming_tokenCopy()}
 									>
 										{#if copiedToken === token.token}
 											<Check class="h-3 w-3 text-success" />
@@ -382,7 +394,7 @@
 			</div>
 		{:else}
 			<!-- Category View -->
-			{@const category = tokenCategories.find((c) => c.name === selectedCategory)}
+			{const category = $derived(tokenCategories.find((c) => c.name === selectedCategory))}
 			{#if category}
 				<div class="space-y-2">
 					<div class="flex items-center gap-2 text-xs font-medium text-base-content/70">

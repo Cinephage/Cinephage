@@ -4,6 +4,7 @@ import { createScoringProfile } from '../../../test/fixtures/releases.js';
 
 vi.mock('./formats/registry.js', () => ({
 	getActiveFormats: () => ALL_FORMATS,
+	readsLanguages: () => false,
 	invalidateFormatCache: () => {}
 }));
 
@@ -853,6 +854,59 @@ describe('Upgrade Detection - existing file without a release name', () => {
 			const result = isUpgrade(renamed, poor, BALANCED_PROFILE);
 			expect(result.improvement).toBe(result.candidate.totalScore - result.existing.totalScore);
 		});
+	});
+});
+
+describe('Upgrade Detection - a release with a missing audio language', () => {
+	const file = 'The.Mummy.1999.1080p.BluRay.x264-DON';
+	const equal = 'The.Mummy.1999.German.DL.1080p.BluRay.x264-DON';
+	const upgrade = (candidate: string, options = {}, existing = file, profile = BALANCED_PROFILE) =>
+		isUpgrade(existing, candidate, profile, {
+			minimumImprovement: 500,
+			closesAudioGap: true,
+			...options
+		});
+
+	it('is an upgrade at equal quality, whatever the minimum improvement', () => {
+		expect(upgrade(equal)).toMatchObject({ isUpgrade: true, closesAudioGap: true, improvement: 0 });
+		expect(upgrade(equal, { closesAudioGap: false }).isUpgrade).toBe(false);
+	});
+
+	it('is not one with a worse source or resolution, even if downgrades are allowed', () => {
+		const lenient = { ...BALANCED_PROFILE, preventDowngrades: false };
+		for (const profile of [BALANCED_PROFILE, lenient]) {
+			for (const worse of [
+				equal.replace('BluRay', 'HDTV'),
+				equal.replace('1080p', '720p'),
+				equal.replace('DON', 'YTS')
+			]) {
+				expect(upgrade(worse, {}, file, profile).isUpgrade, worse).toBe(false);
+			}
+		}
+	});
+
+	it('does not count a lower resolution as equal when the profile scores it the same', () => {
+		const flat = { ...BALANCED_PROFILE, formatScores: {}, preventDowngrades: false };
+		expect(upgrade(equal, {}, file, flat).isUpgrade).toBe(true);
+		expect(upgrade(equal.replace('1080p', '720p'), {}, file, flat).isUpgrade).toBe(false);
+	});
+
+	it('is not one when the existing name does not identify a release', () => {
+		const attrs = { existingAttrs: { ...parseRelease('The Mummy (1999)'), resolution: '1080p' } };
+		expect(upgrade(equal, attrs, 'The Mummy (1999).mkv').isUpgrade).toBe(false);
+	});
+
+	it('is not one when it is a stream, whose audio is never checked', () => {
+		const anyProtocol = {
+			...BALANCED_PROFILE,
+			allowedProtocols: ['torrent', 'usenet', 'streaming'] as const
+		} as unknown as typeof BALANCED_PROFILE;
+		const as = (candidateProtocol: string) =>
+			upgrade(equal, { candidateProtocol, existingProtocol: candidateProtocol }, file, anyProtocol);
+		expect(as('usenet').isUpgrade).toBe(true);
+		expect(
+			upgrade(equal, { candidateProtocol: 'streaming' }, file, anyProtocol)
+		).not.toHaveProperty('closesAudioGap');
 	});
 });
 

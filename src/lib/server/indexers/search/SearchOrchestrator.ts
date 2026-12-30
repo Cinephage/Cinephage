@@ -85,7 +85,11 @@ import { isAiredEpisode } from '#lib/server/library/aired-episodes.js';
 import { formatEpisodePointerToken } from '#lib/server/downloads/episode-pointer.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
-import { matchTitleContainment } from '#lib/server/releases/release-identity.js';
+import {
+	hasReleaseEvidence,
+	matchTitleContainment,
+	releaseTitleNames
+} from '#lib/server/releases/release-identity.js';
 import { resolveAllowedIndexerIds } from './profile-indexer-filter.js';
 
 /** Options for search orchestration */
@@ -1391,7 +1395,8 @@ export class SearchOrchestrator {
 	 *
 	 * Architecture note: Episode format handling is now driven by:
 	 * 1. Indexer's searchFormats.episode capability (if specified in YAML)
-	 * 2. Default fallback to all common formats (standard, european, compact)
+	 * 2. Default fallback to all common formats (standard, european, compact),
+	 *    only the standard one for usenet
 	 *
 	 * The query passed downstream is CLEAN (just the title). TemplateEngine is the
 	 * sole component responsible for composing the final search keywords by adding
@@ -1435,9 +1440,10 @@ export class SearchOrchestrator {
 			if (!hasEpisode && !hasPositiveSeason) {
 				episodeFormats = [];
 			} else {
+				// Usenet releases are named S01E05; the title alone still follows for the rest.
 				const formatTypes = getEffectiveEpisodeFormats(
 					indexer.capabilities.searchFormats?.episode,
-					true
+					indexer.protocol !== 'usenet'
 				);
 				// Anime uses absolute episode numbering (01, 02...) in addition to standard
 				// S01E05. Merge absolute into the format list so both query variants are tried.
@@ -1528,8 +1534,15 @@ export class SearchOrchestrator {
 		let successfulVariants = 0;
 		const variantErrors: string[] = [];
 		const BATCH_SIZE = 3;
+		// Usenet indexers count every request against a daily limit, and the first
+		// variant is nearly always the one that finds something: it goes alone there.
+		const firstBatchSize = indexer.protocol === 'usenet' ? 1 : BATCH_SIZE;
 
-		for (let i = 0; i < variantCriteria.length; i += BATCH_SIZE) {
+		for (
+			let i = 0, size = firstBatchSize;
+			i < variantCriteria.length;
+			i += size, size = BATCH_SIZE
+		) {
 			// Early exit: a matching release from a previous batch means an earlier
 			// title already answered the search - skip remaining variants to avoid
 			// redundant requests. This prevents FlareSolverr-backed indexers from being
@@ -1540,7 +1553,7 @@ export class SearchOrchestrator {
 				break;
 			}
 
-			const batch = variantCriteria.slice(i, i + BATCH_SIZE);
+			const batch = variantCriteria.slice(i, i + size);
 			// Movie variants are redundant reformulations of the same query
 			// (title±year), so the first variant that returns a matching release
 			// answers the search - don't block on slower siblings stuck in Cloudflare
@@ -3342,9 +3355,16 @@ export class SearchOrchestrator {
 					// ("Title (Director) [year, country, genre…]") the parser
 					// cannot reduce to a clean title.
 					const allowContainment = isInteractiveSearch || releasePrefersNativeCyrillic;
+					// A dual-named release ("Romaji (English)") matches on either name.
+					const releaseNames = releaseTitleNames(parsedRelease.cleanTitle, titleCandidates, {
+						hasEvidence: hasReleaseEvidence(parsedRelease, isMovieSearch(criteria) ? 'movie' : 'tv')
+					})
+						.map((name) => this.normalizeForComparison(name))
+						.filter((name) => name.length > 0);
 					titleMatch = normalizedCandidates.some((expectedName) => {
-						const similarity = this.calculateTitleSimilarity(releaseName, expectedName);
-						if (similarity >= 0.7) {
+						if (
+							releaseNames.some((name) => this.calculateTitleSimilarity(name, expectedName) >= 0.7)
+						) {
 							return true;
 						}
 						if (!allowContainment) {
@@ -3816,11 +3836,6 @@ export function getSearchOrchestrator(): SearchOrchestrator {
 		orchestratorInstance = new SearchOrchestrator();
 	}
 	return orchestratorInstance;
-}
-
-/** Reset the singleton (for testing) */
-export function resetSearchOrchestrator(): void {
-	orchestratorInstance = null;
 }
 
 /** Clear all cached search results (call when indexer config changes). */

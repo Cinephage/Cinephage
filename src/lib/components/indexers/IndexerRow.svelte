@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import {
 		Loader2,
@@ -110,7 +111,7 @@
 	<td class="w-10">
 		{#if reorderMode}
 			<div class="flex justify-center">
-				<GripVertical class="h-4 w-4 cursor-grab text-base-content/50" />
+				<GripVertical class="h-4 w-4 cursor-grab text-base-content/60" />
 			</div>
 		{:else}
 			<input
@@ -146,7 +147,7 @@
 					{indexer.name}
 					<ExternalLink class="h-3 w-3" />
 				</a>
-				<span class="badge badge-xs badge-primary">Managed</span>
+				<span class="badge badge-xs badge-primary">{m.settings_indexers_badgeManaged()}</span>
 			{:else}
 				<button class="link font-bold link-hover" onclick={() => onEdit(indexer)}>
 					{indexer.name}
@@ -155,14 +156,16 @@
 			{#if isProwlarrIndexer()}
 				<span class="badge badge-xs badge-primary">Prowlarr</span>
 				{#if indexer.orphaned}
-					<span class="badge badge-xs badge-error">Deleted</span>
+					<span class="badge badge-xs badge-error">{m.settings_indexers_badgeDeleted()}</span>
 				{:else if indexer.upstreamEnabled === false}
-					<span class="badge badge-xs badge-warning">Disabled in Prowlarr</span>
+					<span class="badge badge-xs badge-warning">
+						{m.settings_indexers_badgeDisabledInProwlarr()}
+					</span>
 				{/if}
 			{:else if isJackettIndexer()}
 				<span class="badge badge-xs badge-secondary">Jackett</span>
 				{#if indexer.orphaned}
-					<span class="badge badge-xs badge-error">Deleted</span>
+					<span class="badge badge-xs badge-error">{m.settings_indexers_badgeDeleted()}</span>
 				{/if}
 			{/if}
 		</div>
@@ -185,7 +188,9 @@
 		<div class="flex justify-center gap-1">
 			<div
 				class="tooltip"
-				data-tip="Auto Search {indexer.enableAutomaticSearch ? 'enabled' : 'disabled'}"
+				data-tip="{m.smartlists_settings_autoSearch()} {indexer.enableAutomaticSearch
+					? 'enabled'
+					: 'disabled'}"
 			>
 				<Zap
 					class="h-3.5 w-3.5 {indexer.enableAutomaticSearch
@@ -195,7 +200,9 @@
 			</div>
 			<div
 				class="tooltip"
-				data-tip="Interactive Search {indexer.enableInteractiveSearch ? 'enabled' : 'disabled'}"
+				data-tip="{m.indexer_label_interactiveSearch()} {indexer.enableInteractiveSearch
+					? 'enabled'
+					: 'disabled'}"
 			>
 				<Search
 					class="h-3.5 w-3.5 {indexer.enableInteractiveSearch
@@ -227,7 +234,7 @@
 				class="btn btn-ghost btn-xs"
 				onclick={() => onTest(indexer)}
 				disabled={testing || reorderMode}
-				title="Test connection"
+				title={m.common_testConnection()}
 			>
 				{#if testing}
 					<Loader2 class="h-4 w-4 animate-spin" />
@@ -243,12 +250,12 @@
 					reorderMode ||
 					(indexer.upstreamEnabled === false && !indexer.orphaned)}
 				title={indexer.orphaned
-					? 'Deleted from upstream - click to test connection and restore'
+					? m.settings_indexers_orphanedRestoreHint()
 					: indexer.upstreamEnabled === false
-						? 'Disabled in Prowlarr - enable it there first'
+						? m.settings_indexers_disabledInProwlarrHint()
 						: indexer.enabled
-							? 'Disable'
-							: 'Enable'}
+							? m.action_disable()
+							: m.action_enable()}
 			>
 				{#if toggling}
 					<Loader2 class="h-4 w-4 animate-spin" />
@@ -266,7 +273,9 @@
 				class="btn btn-ghost btn-xs"
 				onclick={() => onEdit(indexer)}
 				disabled={reorderMode || indexer.isBuiltIn}
-				title={indexer.isBuiltIn ? 'Managed by Cinephage' : 'Edit indexer'}
+				title={indexer.isBuiltIn
+					? m.settings_indexers_managedByCinephage()
+					: m.settings_indexers_edit()}
 			>
 				<Settings class="h-4 w-4" />
 			</button>
@@ -274,7 +283,9 @@
 				class="btn btn-ghost text-error btn-xs"
 				onclick={() => onDelete(indexer)}
 				disabled={reorderMode || indexer.isBuiltIn}
-				title={indexer.isBuiltIn ? 'Built-in indexers cannot be deleted' : 'Delete indexer'}
+				title={indexer.isBuiltIn
+					? m.settings_indexers_builtInNoDelete()
+					: m.settings_indexers_delete()}
 			>
 				<Trash2 class="h-4 w-4" />
 			</button>

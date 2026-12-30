@@ -164,7 +164,7 @@
 		<p class="truncate font-medium" title={folder.folderPath}>{folder.folderName}</p>
 		<p class="text-sm text-base-content/70">
 			{folder.fileCount === 1
-				? m.library_matchFolder_fileCount_one({ count: folder.fileCount })
+				? m.library_matchFolder_fileCount_one()
 				: m.library_matchFolder_fileCount_other({ count: folder.fileCount })} • {folder.mediaType ===
 			'movie'
 				? m.common_movie()
@@ -180,7 +180,7 @@
 					<TmdbImage
 						path={selectedMedia.poster_path}
 						size="w92"
-						alt={selectedMedia.title || selectedMedia.name || 'Media poster'}
+						alt={selectedMedia.title || selectedMedia.name || m.common_mediaPoster()}
 						class="h-16 w-12 rounded object-cover"
 					/>
 				{:else}
@@ -238,8 +238,9 @@
 				</p>
 				<div class="max-h-48 space-y-1 overflow-y-auto rounded-lg bg-base-200 p-2">
 					{#each matchPreview.slice(0, 10) as item, index (`${item.file}-${index}`)}
-						{@const resolvedSeason =
-							item.season ?? (seasonOverride !== null ? seasonOverride : undefined)}
+						{const resolvedSeason = $derived(
+							item.season ?? (seasonOverride !== null ? seasonOverride : undefined)
+						)}
 						<div class="flex items-center justify-between rounded bg-base-300/50 px-2 py-1 text-sm">
 							<span class="flex-1 truncate" title={item.file}>{item.file}</span>
 							{#if resolvedSeason !== undefined && item.episode !== undefined}
@@ -258,7 +259,7 @@
 						</div>
 					{/each}
 					{#if matchPreview.length > 10}
-						<p class="py-1 text-center text-xs text-base-content/50">
+						<p class="py-1 text-center text-xs text-base-content/60">
 							{m.library_matchFolder_andMoreFiles({ count: matchPreview.length - 10 })}
 						</p>
 					{/if}
@@ -291,14 +292,14 @@
 		{#if !typeLocked}
 			<div class="mb-4 flex gap-2">
 				<button
-					class="btn btn-sm {searchType === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {searchType === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => (searchType = 'movie')}
 				>
 					<Clapperboard class="h-4 w-4" />
 					{m.common_movie()}
 				</button>
 				<button
-					class="btn btn-sm {searchType === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {searchType === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => (searchType = 'tv')}
 				>
 					<Tv class="h-4 w-4" />
@@ -317,7 +318,7 @@
 
 		<!-- Search Results -->
 		{#if search.results.length > 0}
-			<p class="mt-3 text-xs text-base-content/40">
+			<p class="mt-3 text-xs text-base-content/60">
 				{search.results.length === 1
 					? m.library_matchFolder_resultCountSingular()
 					: m.library_matchFolder_resultCount({ count: search.results.length })}
@@ -326,17 +327,12 @@
 				<MatchResultList results={search.results} mediaType={searchType} onpick={selectMedia} />
 			</div>
 		{:else if searchQuery && !search.searching}
-			<div class="mt-4 py-8 text-center text-base-content/50">
+			<div class="mt-4 py-8 text-center text-base-content/60">
 				<p>{m.common_noResults()}</p>
 			</div>
 		{:else if !search.searching}
-			<p class="mt-4 py-8 text-center text-base-content/50">
-				{m.library_matchFolder_searchHint({
-					type:
-						searchType === 'movie'
-							? m.common_movie().toLowerCase()
-							: m.common_tvShow().toLowerCase()
-				})}
+			<p class="mt-4 py-8 text-center text-base-content/60">
+				{m.library_matchFolder_searchHint()}
 			</p>
 		{/if}
 	{/if}

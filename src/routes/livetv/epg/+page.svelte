@@ -22,15 +22,12 @@
 	import {
 		getLineup,
 		getEpgNow,
-		getEpgStatus,
 		syncEpg,
 		syncEpgForAccount,
 		cancelEpgSync,
 		cancelEpgSyncForAccount,
-		updateLineupItem,
-		updateEpgSettings
+		updateLineupItem
 	} from '#lib/api/index.js';
-	import { toasts } from '#lib/stores/toast.svelte.js';
 
 	type TabId = 'status' | 'coverage' | 'guide';
 
@@ -178,19 +175,6 @@
 		}
 	}
 
-	async function handleSaveEpgSettings(settings: {
-		syncIntervalHours: number;
-		retentionHours: number;
-	}) {
-		const result = await updateEpgSettings(settings);
-		if (!result.success) {
-			throw new Error(result.error || m.livetv_epgSettings_saveFailed());
-		}
-		const refreshed = await getEpgStatus();
-		epgStatus = refreshed;
-		toasts.success(m.livetv_epgSettings_saved());
-	}
-
 	async function triggerEpgSync() {
 		if (epgSyncingAny) return;
 		epgCancelRequestedAll = false;
@@ -283,7 +267,7 @@
 	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 		<div>
 			<h1 class="text-2xl font-bold">{m.livetv_epg_heading()}</h1>
-			<p class="mt-1 text-base-content/60">{m.livetv_epg_subtitle()}</p>
+			<p class="mt-1 text-sm text-base-content/70">{m.livetv_epg_subtitle()}</p>
 		</div>
 		<!-- Desktop only: mobile already has a bell inline in its own app-bar
 		     header (see root +layout.svelte). -->
@@ -323,7 +307,6 @@
 			onSyncAccount={triggerAccountSync}
 			onCancel={handleCancelEpgSync}
 			onCancelAccount={cancelAccountSync}
-			onSaveSettings={handleSaveEpgSettings}
 		/>
 	{:else if activeTab === 'coverage'}
 		<EpgCoverageTable

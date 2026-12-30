@@ -14,6 +14,7 @@ import type {
 import { isActiveActivity, isDownloadingTileStatus } from '#lib/types/activity.js';
 import {
 	ACTIVE_TAB_STATUSES,
+	ACTIVITY_PAGE_SIZE,
 	BASE_FILTERS,
 	HISTORY_TAB_STATUSES,
 	type ActivityTab,
@@ -394,35 +395,24 @@ export function matchesActivityFilters(
 
 // ── Queue action error parsing ────────────────────────────────────────
 
-export async function getQueueActionErrorMessage(
-	response: Response,
-	fallback: string
-): Promise<string> {
-	let message = fallback;
-	try {
-		const payload = await response.json();
-		if (payload?.message && typeof payload.message === 'string') {
-			message = payload.message;
-		} else if (payload?.error && typeof payload.error === 'string') {
-			message = payload.error;
-		}
-	} catch {
-		// Ignore JSON parse errors and fall back to default message.
-	}
-	return message;
-}
-
 // ── Live list updates ─────────────────────────────────────────────────
 
 export interface ActivityUpsertResult {
 	activities: UnifiedActivity[];
 	total: number;
 	/**
-	 * True when a row joined or left the list. The live stream does not carry
-	 * the card counts, so the page re-reads list and counts from the server
-	 * then; otherwise the heading and the tiles drift apart.
+	 * True when the list or the counts may be out of date: a row joined or left
+	 * the list, moved to another tile, or is not on the loaded page. The live
+	 * stream does not carry the card counts, so the page re-reads list and
+	 * counts from the server then; otherwise the heading and the tiles drift
+	 * apart.
 	 */
-	membershipChanged: boolean;
+	needsRefresh: boolean;
+}
+
+/** The stats tile a row is counted in. */
+function tileOf(status: UnifiedActivity['status']): string {
+	return isDownloadingTileStatus(status) ? 'downloading' : status;
 }
 
 function removeStaleQueueLinkedRows(
@@ -444,16 +434,21 @@ function removeStaleQueueLinkedRows(
 }
 
 /**
- * Applies one live (SSE) activity to the loaded list: updates a known row in
- * place, drops it when it leaves the current tab or filter, adds a new row
- * that matches, and removes history rows that the queue row now stands for.
+ * Applies one live (SSE) activity to the loaded page: updates a known row in
+ * place, drops it when it leaves the current tab or filter, and removes history
+ * rows that the queue row now stands for.
+ *
+ * Only a download that has just been added (`isNew`) joins the page at once. Any
+ * other unknown row may simply be on another page: adding it would show the
+ * whole queue on one page and count the row twice.
  */
 export function upsertActivityInList(
 	activities: UnifiedActivity[],
 	total: number,
 	activity: UnifiedActivity,
 	filters: FiltersType,
-	tab: ActivityTab
+	tab: ActivityTab,
+	isNew = false
 ): ActivityUpsertResult {
 	const inScope = matchesActivityFilters(activity, filters, tab);
 	const existing = activities.find((entry) => entry.id === activity.id);
@@ -463,30 +458,35 @@ export function upsertActivityInList(
 			return {
 				activities: activities.filter((entry) => entry.id !== activity.id),
 				total: Math.max(0, total - 1),
-				membershipChanged: true
+				needsRefresh: true
 			};
 		}
 
+		const previousTile = tileOf(existing.status);
 		Object.assign(existing, activity);
 		const next = removeStaleQueueLinkedRows(activities, existing);
 		const removed = activities.length - next.length;
 		return {
 			activities: next,
 			total: Math.max(0, total - removed),
-			membershipChanged: removed > 0
+			needsRefresh: removed > 0 || tileOf(existing.status) !== previousTile
 		};
 	}
 
 	if (!inScope) {
-		return { activities, total, membershipChanged: false };
+		return { activities, total, needsRefresh: false };
+	}
+
+	if (!isNew) {
+		return { activities, total, needsRefresh: true };
 	}
 
 	const added = [activity, ...activities];
 	const next = removeStaleQueueLinkedRows(added, activity);
 	const removed = added.length - next.length;
 	return {
-		activities: next,
+		activities: next.slice(0, ACTIVITY_PAGE_SIZE),
 		total: Math.max(0, total + 1 - removed),
-		membershipChanged: true
+		needsRefresh: true
 	};
 }

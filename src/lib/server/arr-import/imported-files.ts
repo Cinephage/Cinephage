@@ -22,6 +22,39 @@ const logger = createChildLogger({ module: 'ArrImport', logDomain: 'system' });
 
 const SETTING_KEY = 'arr_import_folders_to_match';
 
+/** Imported folders whose files are not matched yet: searches for missing titles wait. */
+export interface ImportWait {
+	folders: {
+		id: string;
+		name: string;
+		path: string;
+		/** The last scan or matching did not get through, and none is under way. */
+		failed: boolean;
+		error: string | null;
+	}[];
+}
+
+interface Blocker {
+	job: 'scan_root_folder' | 'match_unmatched';
+	/** For the log. */
+	reason: string;
+	failed: boolean;
+	error: string | null;
+}
+
+function blockedBy(
+	type: Blocker['job'],
+	job: { status: string; errorMessage: string | null } | undefined,
+	missing: string
+): Blocker {
+	return {
+		job: type,
+		reason: job?.errorMessage ?? job?.status ?? missing,
+		failed: job?.status === 'failed' || job?.status === 'cancelled',
+		error: job?.errorMessage ?? null
+	};
+}
+
 export class ImportedFiles {
 	private importing = false;
 	/** Whether this process asked for the scans. */
@@ -67,61 +100,82 @@ export class ImportedFiles {
 	}
 
 	/**
-	 * Whether the last scan of the folder got through, and the matching after it.
-	 *
-	 * The worker marks the scan completed before it enqueues the matching, so a
-	 * search in between must not take an older completed match for this scan.
+	 * What the searches wait for, or null. Only reads: unlike `areWaiting`, it neither
+	 * asks for a scan nor ends the wait, so a page can show it.
 	 */
-	private isMatched(rootFolderId: string): boolean {
-		const [scan] = libraryJobService.listJobs({
-			type: 'scan_root_folder',
-			rootFolderId,
-			limit: 1
-		});
-		let job: 'scan_root_folder' | 'match_unmatched' | null = null;
-		let reason: string | undefined;
-		if (scan?.status !== 'completed') {
-			job = 'scan_root_folder';
-			reason = scan?.errorMessage ?? scan?.status ?? 'no scan job';
-		} else {
-			const [match] = libraryJobService.listJobs({
-				type: 'match_unmatched',
-				rootFolderId,
-				limit: 1
-			});
-			const matched =
-				match?.status === 'completed' &&
-				scan.completedAt !== null &&
-				match.createdAt !== null &&
-				match.createdAt >= scan.completedAt;
-			if (!matched) {
-				job = 'match_unmatched';
-				reason =
-					match?.status === 'completed'
-						? 'completed before this scan'
-						: (match?.errorMessage ?? match?.status ?? 'no match job');
-			}
+	async status(): Promise<ImportWait | null> {
+		const folders = await this.existingFolders();
+		if (this.importing) {
+			return { folders: folders.map((folder) => ({ ...folder, failed: false, error: null })) };
 		}
-		if (job === null) return true;
+		const active = new Set(libraryJobService.listActiveJobs().map((job) => job.rootFolderId));
+		const waiting = folders.flatMap((folder) => {
+			if (active.has(folder.id)) return [{ ...folder, failed: false, error: null }];
+			const blocker = this.blocker(folder.id);
+			// After a restart, the next search scans the folders again in any case.
+			if (!blocker && this.scanned) return [];
+			return [{ ...folder, failed: blocker?.failed ?? false, error: blocker?.error ?? null }];
+		});
+		return waiting.length > 0 ? { folders: waiting } : null;
+	}
+
+	/** Whether the last scan of the folder got through, and the matching after it. */
+	private isMatched(rootFolderId: string): boolean {
+		const blocker = this.blocker(rootFolderId);
+		if (!blocker) return true;
 		logger.warn(
-			{ rootFolderId, job, reason },
+			{ rootFolderId, job: blocker.job, reason: blocker.reason },
 			'[ArrImport] The files of an imported folder are not matched yet: scanning it again. Searches for missing titles wait until that works or the root folder is removed'
 		);
 		return false;
 	}
 
-	/** Those that were not removed since. */
+	/**
+	 * The job that keeps the files of the folder from being matched, if any.
+	 *
+	 * The worker marks the scan completed before it enqueues the matching, so a
+	 * search in between must not take an older completed match for this scan.
+	 */
+	private blocker(rootFolderId: string): Blocker | null {
+		const [scan] = libraryJobService.listJobs({
+			type: 'scan_root_folder',
+			rootFolderId,
+			limit: 1
+		});
+		if (scan?.status !== 'completed') return blockedBy('scan_root_folder', scan, 'no scan job');
+		const [match] = libraryJobService.listJobs({
+			type: 'match_unmatched',
+			rootFolderId,
+			limit: 1
+		});
+		if (match?.status !== 'completed') return blockedBy('match_unmatched', match, 'no match job');
+		const followsScan =
+			scan.completedAt !== null && match.createdAt !== null && match.createdAt >= scan.completedAt;
+		return followsScan
+			? null
+			: {
+					job: 'match_unmatched',
+					reason: 'completed before this scan',
+					failed: false,
+					error: null
+				};
+	}
+
 	private async folders(): Promise<string[]> {
+		return (await this.existingFolders()).map(({ id }) => id);
+	}
+
+	/** Those that were not removed since. */
+	private async existingFolders(): Promise<{ id: string; name: string; path: string }[]> {
 		const [row] = await db
 			.select({ value: monitoringSettings.value })
 			.from(monitoringSettings)
 			.where(eq(monitoringSettings.key, SETTING_KEY));
 		if (!row) return [];
-		const existing = await db
-			.select({ id: rootFolders.id })
+		return db
+			.select({ id: rootFolders.id, name: rootFolders.name, path: rootFolders.path })
 			.from(rootFolders)
 			.where(inArray(rootFolders.id, JSON.parse(row.value)));
-		return existing.map(({ id }) => id);
 	}
 }
 

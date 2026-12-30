@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { CamoucatFetcher } from 'camoucat';
 import { join, resolve } from 'node:path';
 
 import {
@@ -19,6 +20,8 @@ import {
 	writeProvisionState,
 	MIN_FETCH_MEMORY_BYTES,
 	MIN_FETCH_DISK_BYTES,
+	MIN_INSTALL_DISK_BYTES,
+	diskSpace,
 	MAX_CRASHED_ATTEMPTS,
 	CRASH_BACKOFF_MS,
 	type ProvisionState
@@ -133,18 +136,48 @@ describe('cleanupStaleFetchTempDirs', () => {
 
 describe('checkFetchResources', () => {
 	it('refuses when memory is short', () => {
-		const result = checkFetchResources(MIN_FETCH_MEMORY_BYTES - 1, null);
+		const result = checkFetchResources(MIN_FETCH_MEMORY_BYTES - 1, null, null);
 		expect(result.ok).toBe(false);
 	});
 
-	it('refuses when the temp dir has no room for the zip', () => {
-		const result = checkFetchResources(MIN_FETCH_MEMORY_BYTES, MIN_FETCH_DISK_BYTES - 1);
-		expect(result.ok).toBe(false);
+	const check = (temp: [free: number, device: number], install: [free: number, device: number]) =>
+		checkFetchResources(
+			MIN_FETCH_MEMORY_BYTES,
+			{ dir: '/data/tmp', free: temp[0], device: temp[1] },
+			{ dir: '/cache', free: install[0], device: install[1] }
+		);
+
+	it('wants room for the zip and the extracted browser when one disk holds both', () => {
+		const both = MIN_FETCH_DISK_BYTES + MIN_INSTALL_DISK_BYTES;
+		expect(check([both, 1], [both, 1]).ok).toBe(true);
+		expect(check([both - 1, 1], [both - 1, 1]).ok).toBe(false);
 	});
 
-	it('allows the fetch when both fit, or disk is unknown', () => {
-		expect(checkFetchResources(MIN_FETCH_MEMORY_BYTES, MIN_FETCH_DISK_BYTES).ok).toBe(true);
-		expect(checkFetchResources(MIN_FETCH_MEMORY_BYTES, null).ok).toBe(true);
+	it('looks at each disk by itself when there are two, and names the full one', () => {
+		expect(check([MIN_FETCH_DISK_BYTES, 1], [MIN_INSTALL_DISK_BYTES, 2]).ok).toBe(true);
+		expect(check([MIN_FETCH_DISK_BYTES - 1, 1], [MIN_INSTALL_DISK_BYTES, 2])).toMatchObject({
+			ok: false,
+			reason: expect.stringContaining('/data/tmp')
+		});
+		expect(check([MIN_FETCH_DISK_BYTES, 1], [MIN_INSTALL_DISK_BYTES - 1, 2])).toMatchObject({
+			ok: false,
+			reason: expect.stringContaining('/cache')
+		});
+	});
+
+	it('allows the fetch when the disk is unknown', () => {
+		expect(checkFetchResources(MIN_FETCH_MEMORY_BYTES, null, null).ok).toBe(true);
+	});
+
+	it('measures a directory that does not exist yet on the disk it will be on', () => {
+		const missing = join(tmpdir(), 'not-there-yet', 'browsers');
+		expect(diskSpace(missing)).toMatchObject({ dir: missing, device: diskSpace(tmpdir())!.device });
+	});
+});
+
+describe('the launcher', () => {
+	it('can no longer download a browser by itself', async () => {
+		await expect(CamoucatFetcher.prototype.install()).rejects.toThrow('does not fit');
 	});
 });
 

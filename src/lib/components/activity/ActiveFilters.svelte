@@ -53,9 +53,9 @@
 			case 'pausedOnly':
 				return m.activity_searches_pausedOnly();
 			case 'startDate':
-				return m.activity_activeFilters_from({ date: String(value) });
+				return `${m.activity_activeFilters_from()} ${value}`;
 			case 'endDate':
-				return m.activity_activeFilters_to({ date: String(value) });
+				return `${m.activity_activeFilters_to()} ${value}`;
 			case 'search':
 				return m.activity_activeFilters_search({ value: String(value) });
 			case 'downloadClientId': {
@@ -122,7 +122,7 @@
 		if (filters.startDate && filters.endDate) {
 			return `${filters.startDate} ${m.activity_activeFilters_toSeparator()} ${filters.endDate}`;
 		} else if (filters.startDate) {
-			return m.activity_activeFilters_from({ date: filters.startDate });
+			return `${m.activity_activeFilters_from()} ${filters.startDate}`;
 		} else if (filters.endDate) {
 			return m.activity_activeFilters_until({ date: filters.endDate });
 		}
@@ -136,7 +136,7 @@
 
 		{#each activeFilters as [key, value] (key)}
 			{#if key !== 'startDate' && key !== 'endDate'}
-				{@const Icon = getFilterIcon(key)}
+				{const Icon = $derived(getFilterIcon(key))}
 				<div class="badge gap-1 badge-sm badge-primary">
 					{#if Icon}
 						<Icon class="h-3 w-3" />

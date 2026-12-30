@@ -1,5 +1,6 @@
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './client.js';
 import type {
+	WatchlistAccount,
 	WatchlistOverview,
 	WatchlistProviderId,
 	WatchlistSyncResult
@@ -49,4 +50,19 @@ export function syncWatchlist(id: string) {
 
 export function unlinkWatchlist(id: string) {
 	return apiDelete<{ success: boolean }>(`${BASE}/${id}`);
+}
+
+const ofUser = (userId: string) => `/api/settings/users/${userId}/watchlists`;
+
+/** Admin only: the watchlists another user linked. */
+export function getUserWatchlists(userId: string) {
+	return apiGet<{ accounts: WatchlistAccount[] }>(ofUser(userId));
+}
+
+export function updateUserWatchlist(
+	userId: string,
+	id: string,
+	changes: { enabled?: boolean; requestMovies?: boolean; requestSeries?: boolean }
+) {
+	return apiPatch<{ success: boolean }>(`${ofUser(userId)}/${id}`, changes);
 }

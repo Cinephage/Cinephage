@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types.js';
 import { basename } from 'node:path';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { musicScanIssueService } from '#lib/server/music/MusicScanIssueService.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 /**
  * GET /api/music/scan-issues - folders the scanner could not identify.
@@ -14,7 +15,9 @@ export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
 
-	const issues = musicScanIssueService.listPending();
+	// The folders may lie in a library that is hidden from this account.
+	const restricted = hiddenLibrariesFor(event.locals.user).size > 0;
+	const issues = restricted ? [] : musicScanIssueService.listPending();
 	const redacted = event.locals.user?.role === 'admin';
 	return Response.json({
 		success: true,

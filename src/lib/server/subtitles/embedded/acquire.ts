@@ -14,6 +14,7 @@ import { getSubtitleDownloadService } from '../services/SubtitleDownloadService.
 import { resetSearchFailure } from '../subtitle-search-state.js';
 import type { SubtitleDownloadResult } from '../types.js';
 import type { EmbeddedExtractOptions } from './extract.js';
+import { TrackReads } from './track-reads.js';
 
 const logger = createChildLogger({ logDomain: 'subtitles' as const });
 
@@ -51,10 +52,18 @@ export async function extractMissingFromEmbeddedTracks(
 	const extracted: EmbeddedAcquisition['extracted'] = [];
 	const remaining: SubtitleRequirement[] = [];
 	const now = Date.now();
+	const keyOf = (requirement: SubtitleRequirement) =>
+		`${ownerType}:${ownerId}:${requirementKey(requirement)}:${opts.allowText}:${opts.allowImage}`;
+	const triedRecently = (requirement: SubtitleRequirement) =>
+		(unsatisfiable.get(keyOf(requirement)) ?? 0) > now;
+	// The video is read once for all of them when it has no usable index.
+	opts.search = {
+		requirements: missing.filter((requirement) => !triedRecently(requirement)),
+		reads: new TrackReads()
+	};
 
 	for (const requirement of missing) {
-		const key = `${ownerType}:${ownerId}:${requirementKey(requirement)}:${opts.allowText}:${opts.allowImage}`;
-		if ((unsatisfiable.get(key) ?? 0) > now) {
+		if (triedRecently(requirement)) {
 			remaining.push(requirement);
 			continue;
 		}
@@ -83,7 +92,7 @@ export async function extractMissingFromEmbeddedTracks(
 				'Could not write out an embedded subtitle track'
 			);
 		}
-		unsatisfiable.set(key, now + RETRY_AFTER_MS);
+		unsatisfiable.set(keyOf(requirement), now + RETRY_AFTER_MS);
 		remaining.push(requirement);
 	}
 	return { extracted, remaining };

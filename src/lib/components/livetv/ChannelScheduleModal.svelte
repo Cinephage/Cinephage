@@ -143,17 +143,17 @@
 		<div class="max-h-96 overflow-y-auto">
 			{#if loading}
 				<div class="flex justify-center py-8">
-					<Loader2 class="h-6 w-6 animate-spin text-base-content/50" />
+					<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 				</div>
 			{:else if programs.length === 0}
-				<div class="py-8 text-center text-base-content/50">
+				<div class="py-8 text-center text-base-content/60">
 					{m.livetv_channelScheduleModal_noPrograms()}
 				</div>
 			{:else}
 				<div class="space-y-1">
 					{#each programs as program (program.id)}
-						{@const isCurrent = isCurrentlyAiring(program)}
-						{@const progress = isCurrent ? getProgress(program) : 0}
+						{const isCurrent = $derived(isCurrentlyAiring(program))}
+						{const progress = $derived(isCurrent ? getProgress(program) : 0)}
 						<div
 							class="rounded-lg p-3 transition-colors {isCurrent
 								? 'border border-primary/20 bg-primary/10'
@@ -165,7 +165,7 @@
 										<Clock class="h-3 w-3" />
 										{formatTime(program.startTime)}
 									</span>
-									<span class="text-xs text-base-content/50">
+									<span class="text-xs text-base-content/60">
 										{formatTime(program.endTime)}
 									</span>
 								</div>
@@ -193,7 +193,7 @@
 												value={progress}
 												max="100"
 											></progress>
-											<span class="text-xs text-base-content/50">
+											<span class="text-xs text-base-content/60">
 												{m.livetv_channelScheduleModal_percentRemaining({
 													percent: Math.round(100 - progress)
 												})}

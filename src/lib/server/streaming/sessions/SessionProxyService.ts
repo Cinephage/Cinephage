@@ -313,7 +313,7 @@ async function fetchUpstream(
 		}
 		visitedUrls.add(currentUrl);
 
-		const safetyCheck = await resolveAndValidateUrl(currentUrl);
+		const safetyCheck = await resolveAndValidateUrl(currentUrl, { pinnedFetch: true });
 		if (!safetyCheck.safe) {
 			throw new Error(safetyCheck.reason || 'URL not allowed');
 		}

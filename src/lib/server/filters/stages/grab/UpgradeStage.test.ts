@@ -129,6 +129,22 @@ describe('UpgradeStage', () => {
 			expect(result.accepted).toBe(true);
 			expect(ctx.computed.upgradeStatus).toBe('sidegrade');
 		});
+
+		it('is an upgrade at equal score when it brings a missing audio language', async () => {
+			mockIsUpgrade.mockReturnValue({
+				isUpgrade: true,
+				improvement: 0,
+				existing: { totalScore: 100 },
+				candidate: { totalScore: 100 },
+				closesAudioGap: true
+			});
+
+			const ctx = makeGrabDecisionContext({
+				existingFiles: [{ id: 'f1', relativePath: '/movies/movie.mkv' }]
+			});
+			expect((await stage.evaluate(ctx)).accepted).toBe(true);
+			expect(ctx.computed).toMatchObject({ upgradeStatus: 'upgrade', takenForLanguages: [] });
+		});
 	});
 
 	describe('evaluate - streaming rules', () => {

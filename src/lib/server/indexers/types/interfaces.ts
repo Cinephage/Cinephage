@@ -96,6 +96,9 @@ export interface IIndexer {
 	 * @returns Download result with file data or magnet redirect
 	 */
 	downloadTorrent?(url: string, options?: DownloadTorrentOptions): Promise<IndexerDownloadResult>;
+
+	/** The origin of a link on the address the operator typed in, which may be private. */
+	getTrustedDownloadOrigin?(url: string): string | undefined;
 }
 
 // =============================================================================
@@ -136,82 +139,6 @@ export interface IndexerDownloadResult {
 	error?: string;
 	/** Response time in milliseconds */
 	responseTimeMs?: number;
-}
-
-// =============================================================================
-// HTTP INDEXER INTERFACE
-// =============================================================================
-
-/**
- * HTTP request details
- */
-export interface IndexerRequest {
-	url: string;
-	method: 'GET' | 'POST';
-	headers: Record<string, string>;
-	body?: string | URLSearchParams;
-	/** Expected response type */
-	responseType: 'json' | 'xml' | 'html';
-}
-
-/**
- * Request generator interface
- */
-export interface IIndexerRequestGenerator {
-	/** Build request for the given search criteria */
-	buildRequest(criteria: SearchCriteria): IndexerRequest;
-	/** Build request for fetching a download URL */
-	buildDownloadRequest?(releaseUrl: string): IndexerRequest;
-}
-
-/**
- * Response parser interface
- */
-export interface IIndexerResponseParser {
-	/** Parse response into release results */
-	parse(response: string, indexerId: string, indexerName: string): ReleaseResult[];
-}
-
-/**
- * Extended interface for HTTP-based indexers
- */
-export interface IHttpIndexer extends IIndexer {
-	/** Request generator */
-	readonly requestGenerator: IIndexerRequestGenerator;
-	/** Response parser */
-	readonly responseParser: IIndexerResponseParser;
-	/** Execute an HTTP request */
-	executeRequest(request: IndexerRequest): Promise<string>;
-}
-
-// =============================================================================
-// PROTOCOL-SPECIFIC INTERFACES
-// =============================================================================
-
-/**
- * Torrent-specific indexer interface
- */
-export interface ITorrentIndexer extends IHttpIndexer {
-	/** Get magnet URL for a release */
-	getMagnetUrl(release: ReleaseResult): Promise<string>;
-}
-
-/**
- * Usenet-specific indexer interface
- */
-export interface IUsenetIndexer extends IHttpIndexer {
-	/** Get NZB URL */
-	getNzbUrl(release: ReleaseResult): Promise<string>;
-}
-
-/**
- * Streaming-specific indexer interface
- */
-export interface IStreamingIndexer extends IIndexer {
-	/** Get stream URL */
-	getStreamUrl(release: ReleaseResult): Promise<string>;
-	/** Get available qualities for a release */
-	getAvailableQualities(release: ReleaseResult): Promise<string[]>;
 }
 
 // =============================================================================

@@ -31,7 +31,7 @@
 	const hasFile = $derived(credit.hasFile ?? false);
 
 	// Determine the title and link
-	const title = $derived(credit.title || credit.name || 'Unknown');
+	const title = $derived(credit.title || credit.name || m.common_unknown());
 	const link = $derived(
 		credit.media_type === 'movie' ? `/discover/movie/${credit.id}` : `/discover/tv/${credit.id}`
 	);

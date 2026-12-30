@@ -138,14 +138,16 @@
 						<input
 							id="m3u-url"
 							type="url"
-							class="input-bordered input w-full pr-8 input-sm"
-							class:input-error={url.length > 0 && !isUrlValid()}
+							class={[
+								'input-bordered input w-full pr-8 input-sm',
+								{ 'input-error': url.length > 0 && !isUrlValid() }
+							]}
 							value={url}
 							oninput={(e) => onUrlChange(e.currentTarget.value)}
 							placeholder={m.livetv_form_m3u_m3uUrlPlaceholder()}
 						/>
 						{#if url.length > 0}
-							<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+							<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 								{#if isUrlValid()}
 									<CheckCircle2 class="h-4 w-4 text-success" />
 								{:else}
@@ -201,14 +203,16 @@
 						<input
 							id="epg-url"
 							type="url"
-							class="input-bordered input w-full pr-8 input-sm"
-							class:input-error={epgUrl.length > 0 && !isEpgUrlValid()}
+							class={[
+								'input-bordered input w-full pr-8 input-sm',
+								{ 'input-error': epgUrl.length > 0 && !isEpgUrlValid() }
+							]}
 							value={epgUrl}
 							oninput={(e) => onEpgUrlChange(e.currentTarget.value)}
 							placeholder={m.livetv_form_m3u_epgUrlPlaceholder()}
 						/>
 						{#if epgUrl.length > 0}
-							<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+							<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 								{#if isEpgUrlValid()}
 									<CheckCircle2 class="h-4 w-4 text-success" />
 								{:else}
@@ -240,14 +244,16 @@
 						<input
 							id="epg-url"
 							type="url"
-							class="input-bordered input w-full pr-8 input-sm"
-							class:input-error={epgUrl.length > 0 && !isEpgUrlValid()}
+							class={[
+								'input-bordered input w-full pr-8 input-sm',
+								{ 'input-error': epgUrl.length > 0 && !isEpgUrlValid() }
+							]}
 							value={epgUrl}
 							oninput={(e) => onEpgUrlChange(e.currentTarget.value)}
 							placeholder={m.livetv_form_m3u_epgUrlPlaceholder()}
 						/>
 						{#if epgUrl.length > 0}
-							<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+							<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 								{#if isEpgUrlValid()}
 									<CheckCircle2 class="h-4 w-4 text-success" />
 								{:else}

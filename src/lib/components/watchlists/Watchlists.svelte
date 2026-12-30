@@ -160,7 +160,7 @@
 		{:else}
 			<ul class="divide-y divide-base-content/10">
 				{#each overview.accounts as account (account.id)}
-					{@const busy = busyId === account.id}
+					{const busy = $derived(busyId === account.id)}
 					<li class="flex flex-wrap items-start gap-3 py-3 first:pt-0 last:pb-0">
 						<input
 							type="checkbox"
@@ -174,7 +174,7 @@
 							<div class="flex flex-wrap items-center gap-x-2">
 								<span class="text-sm font-medium">{NAMES[account.provider]}</span>
 								{#if account.username}
-									<span class="truncate text-sm text-base-content/50">{account.username}</span>
+									<span class="truncate text-sm text-base-content/60">{account.username}</span>
 								{/if}
 							</div>
 							<div class="text-xs text-base-content/60">

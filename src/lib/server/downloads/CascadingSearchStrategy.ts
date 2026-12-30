@@ -98,6 +98,8 @@ export interface CascadingSearchOptions {
 	searchSource: 'interactive' | 'automatic';
 	/** Recorded as the reason of every grab; derived from the grab when absent */
 	grabReason?: GrabReason;
+	/** Leave out what is no longer monitored when it is about to be grabbed. */
+	requireMonitored?: boolean;
 	/** Minimum percentage of season missing to try pack (default: 50) */
 	seasonPackThreshold?: number;
 	/** Releases it returns false for are not considered. */
@@ -257,6 +259,7 @@ class CascadingSearchStrategy {
 				profile,
 				searchSource,
 				grabReason,
+				requireMonitored: options.requireMonitored,
 				minScore
 			});
 
@@ -339,6 +342,7 @@ class CascadingSearchStrategy {
 					profile,
 					searchSource,
 					grabReason,
+					requireMonitored: options.requireMonitored,
 					minScore
 				});
 
@@ -419,6 +423,7 @@ class CascadingSearchStrategy {
 		profile?: ScoringProfile;
 		searchSource: 'interactive' | 'automatic';
 		grabReason?: GrabReason;
+		requireMonitored?: boolean;
 		minScore: number;
 	}): Promise<{
 		grabbed: boolean;
@@ -554,7 +559,8 @@ class CascadingSearchStrategy {
 						allowSidegrade: false,
 						isAutomatic: searchSource === 'automatic',
 						isUpgrade: seasonEpisodes.some((episode) => episode.hasFile === true),
-						grabReason
+						grabReason,
+						requireMonitored: options.requireMonitored
 					}
 				});
 
@@ -599,6 +605,7 @@ class CascadingSearchStrategy {
 		profile?: ScoringProfile;
 		searchSource: 'interactive' | 'automatic';
 		grabReason?: GrabReason;
+		requireMonitored?: boolean;
 		minScore: number;
 	}): Promise<{
 		found: boolean;
@@ -744,7 +751,8 @@ class CascadingSearchStrategy {
 						// Without this the occupancy stage refuses an episode that has a
 						// file. The upgrade stage decides whether the release is better.
 						isUpgrade: episode.hasFile === true,
-						grabReason
+						grabReason,
+						requireMonitored: options.requireMonitored
 					}
 				});
 
@@ -879,13 +887,6 @@ export function getCascadingSearchStrategy(): CascadingSearchStrategy {
 		strategyInstance = new CascadingSearchStrategy();
 	}
 	return strategyInstance;
-}
-
-/**
- * Reset the singleton (for testing)
- */
-export function resetCascadingSearchStrategy(): void {
-	strategyInstance = null;
 }
 
 // Also export the class for type usage

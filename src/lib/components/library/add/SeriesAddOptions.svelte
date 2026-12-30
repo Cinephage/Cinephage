@@ -367,7 +367,7 @@
 								</span>
 							</div>
 							{#if season.air_date}
-								<span class="text-xs text-base-content/50">
+								<span class="text-xs text-base-content/60">
 									{new Date(season.air_date).getFullYear()}
 								</span>
 							{/if}
@@ -381,7 +381,7 @@
 
 <!-- Monitoring Preview -->
 {#if monitoringSummary}
-	{@const summary = monitoringSummary}
+	{const summary = $derived(monitoringSummary)}
 	<div class="rounded-lg border border-primary/20 bg-primary/5 p-4">
 		<h4 class="mb-2 flex items-center gap-2 text-sm font-semibold text-primary">
 			<Eye class="h-4 w-4" />
@@ -390,23 +390,23 @@
 		<p class="mb-3 text-sm text-base-content/70">{summary.monitorDescription}</p>
 		<div class="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
 			<div class="rounded bg-base-200 px-2 py-1">
-				<span class="text-base-content/50">{m.common_seasons()}:</span>
+				<span class="text-base-content/60">{m.common_seasons()}:</span>
 				<span class="ml-1 font-medium">{summary.monitoredSeasons}/{summary.totalSeasons}</span>
 			</div>
 			{#if summary.estimatedMonitoredEpisodes >= 0}
 				<div class="rounded bg-base-200 px-2 py-1">
-					<span class="text-base-content/50">{m.common_episodes()}:</span>
+					<span class="text-base-content/60">{m.common_episodes()}:</span>
 					<span class="ml-1 font-medium">~{summary.estimatedMonitoredEpisodes}</span>
 				</div>
 			{:else}
 				<div class="rounded bg-base-200 px-2 py-1">
-					<span class="text-base-content/50">{m.common_episodes()}:</span>
+					<span class="text-base-content/60">{m.common_episodes()}:</span>
 					<span class="ml-1 font-medium italic">{m.common_dynamic()}</span>
 				</div>
 			{/if}
 			{#if summary.hasSpecials}
 				<div class="rounded bg-base-200 px-2 py-1 sm:col-span-2">
-					<span class="text-base-content/50">{m.library_add_specials()}:</span>
+					<span class="text-base-content/60">{m.library_add_specials()}:</span>
 					<span class="ml-1 font-medium">
 						{summary.specialsMonitored
 							? m.library_add_monitoredEps({ count: summary.specialsEpisodes })
@@ -421,7 +421,7 @@
 <!-- Advanced Options -->
 <button
 	type="button"
-	class="divider cursor-pointer text-xs text-base-content/50"
+	class="divider cursor-pointer text-xs text-base-content/60"
 	onclick={() => (showAdvanced = !showAdvanced)}
 >
 	{showAdvanced ? m.common_hide() : m.common_show()}

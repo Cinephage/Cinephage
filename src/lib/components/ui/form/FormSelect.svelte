@@ -62,7 +62,7 @@
 		{#if tooltip}
 			<span class="label-text-alt">
 				<div class="tooltip" data-tip={tooltip}>
-					<Info class="h-4 w-4 text-base-content/50" />
+					<Info class="h-4 w-4 text-base-content/60" />
 				</div>
 			</span>
 		{/if}
@@ -70,8 +70,7 @@
 
 	<select
 		{id}
-		class="select-bordered select select-{size} w-full"
-		class:select-error={error}
+		class={[`select-bordered select select-${size ?? ''} w-full`, { 'select-error': error }]}
 		{disabled}
 		bind:value={selectedValue}
 		onchange={handleChange}

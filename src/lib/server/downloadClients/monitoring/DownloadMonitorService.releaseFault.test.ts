@@ -5,12 +5,13 @@
  * notification publisher.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestDb, destroyTestDb, clearTestDb } from '../../../../test/db-helper';
+import { asMappedPath } from '../../../../test/path-helper';
 import {
 	albums,
 	artists,
@@ -19,9 +20,11 @@ import {
 	downloadClients,
 	downloadHistory,
 	downloadQueue,
+	episodeFiles,
 	episodes,
 	importFailures,
 	mediaItems,
+	movieFiles,
 	monitoringSettings,
 	movies,
 	rootFolders,
@@ -149,7 +152,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	await rm(baseDir, { recursive: true, force: true });
+	// Windows refuses for a moment to remove a folder whose files were just deleted.
+	await rm(baseDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 afterAll(() => destroyTestDb(testDb));
@@ -249,7 +253,7 @@ async function insertFinishedDownload(options: {
 	});
 	reported.push({
 		id: downloadId,
-		name: title,
+		name: basename(dir),
 		hash: downloadId,
 		progress: 1,
 		status: 'completed',
@@ -261,7 +265,7 @@ async function insertFinishedDownload(options: {
 		canMoveFiles: true,
 		canBeRemoved: true
 	});
-	return { id, dir };
+	return { id, dir: asMappedPath(dir) };
 }
 
 async function getRow(id: string) {
@@ -295,6 +299,8 @@ async function poll(id: string) {
 }
 
 const NO_VIDEO = 'Release fault: no video file in the download';
+const ONLY_JUNK = 'Release fault: the download only has files that cannot hold a video';
+const DISC = 'Release fault: the download is an untouched DVD or a disc image';
 const TOO_SMALL = 'Release fault: every video in the download is too small to be the real file';
 const WRONG_EPISODES = 'Release fault: the files are not the episodes the release title names';
 
@@ -481,6 +487,239 @@ describe('a release proven to be at fault', () => {
 	});
 });
 
+describe('a disc', () => {
+	const DVD = {
+		'VIDEO_TS/VTS_01_1.VOB': 1024,
+		'VIDEO_TS/VTS_01_2.VOB': 1024,
+		'VIDEO_TS/VTS_01_3.VOB': 1024,
+		'VIDEO_TS/VTS_01_4.VOB': 900
+	};
+	const DISCS: [string, Record<string, number>][] = [
+		['a DVD with four parts', DVD],
+		[
+			'a DVD with index files and menus',
+			{
+				...DVD,
+				'VIDEO_TS/VIDEO_TS.IFO': 0.1,
+				'VIDEO_TS/VIDEO_TS.BUP': 0.1,
+				'VIDEO_TS/VTS_01_0.IFO': 0.1,
+				'VIDEO_TS/VTS_01_0.VOB': 120
+			}
+		],
+		['a DVD with an unmarked clip', { ...DVD, 'example.mkv': 60 }],
+		['a DVD with a making-of', { ...DVD, 'Making.of.mkv': 600 }],
+		['a DVD with scans', { ...DVD, 'Scans/cover.jpg': 20 }],
+		['a DVD with parity data', { ...DVD, 'example.vol000+01.par2': 300 }],
+		['a DVD with packed subtitles', { ...DVD, 'Subs/subs.rar': 12 }],
+		['a disc image with a clip', { 'example.iso': 4000, 'clip.mkv': 80 }],
+		['a disc image', { 'example.iso': 4000 }]
+	];
+	const libraryFiles = async () => [
+		...(await testDb.db.select().from(movieFiles)),
+		...(await testDb.db.select().from(episodeFiles))
+	];
+	const enableRecovery = () =>
+		testDb.db.insert(monitoringSettings).values({ key: 'import_recovery_enabled', value: 'true' });
+
+	it.each(DISCS)('is not imported as a movie: %s', async (_name, files) => {
+		const movieId = await insertMovie();
+		const { id, dir } = await insertFinishedDownload({
+			files,
+			row: { movieId, title: 'Example Movie 2024' }
+		});
+
+		expect(await poll(id)).toMatchObject({
+			status: 'failed',
+			importFailed: true,
+			importAttempts: 1,
+			errorMessage: `${DISC} - blocklisted - files kept: ${dir}`
+		});
+		expect(await libraryFiles()).toHaveLength(0);
+		const [movie] = await testDb.db.select().from(movies).where(eq(movies.id, movieId));
+		expect(movie).toMatchObject({ hasFile: false, monitored: true });
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(1);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchForMovie).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+	});
+
+	it.each(DISCS)('is searched for again but kept: %s', async (_name, files) => {
+		await enableRecovery();
+		const { id, dir } = await insertFinishedDownload({
+			files,
+			row: { movieId: await insertMovie() }
+		});
+
+		expect((await poll(id)).errorMessage).toBe(
+			`${DISC} - blocklisted, searching for another release - files kept: ${dir}`
+		);
+		expect(await libraryFiles()).toHaveLength(0);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+	});
+
+	const TITLES = { 'VIDEO_TS/VTS_01_1.VOB': 900, 'VIDEO_TS/VTS_02_1.VOB': 900 };
+	it.each([
+		['one episode, cut into parts', EPISODE_RELEASE, DVD, false],
+		['one episode, several titles', EPISODE_RELEASE, TITLES, false],
+		['a season, several titles', 'Example.Show.S01.PAL.DVD9-GROUP', TITLES, false],
+		['a season, several titles, replaced', 'Example.Show.S01.PAL.DVD9-GROUP', TITLES, true]
+	])('is not imported as episodes: %s', async (_name, title, files, replace) => {
+		if (replace) await enableRecovery();
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const wanted = title === EPISODE_RELEASE ? [episodeIds[1]] : episodeIds;
+		const { id, dir } = await insertFinishedDownload({
+			files,
+			row: { seriesId, episodeIds: wanted, seasonNumber: 1, title }
+		});
+
+		const row = await poll(id);
+
+		expect(row.status).toBe('failed');
+		expect(row.errorMessage).toBe(
+			`${DISC} - blocklisted` +
+				(replace ? ', searching for another release' : '') +
+				` - files kept: ${dir}`
+		);
+		expect(await libraryFiles()).toHaveLength(0);
+		expect((await testDb.db.select().from(episodes)).every((e) => !e.hasFile)).toBe(true);
+		expect(searchBulkEpisodes).toHaveBeenCalledTimes(replace ? 1 : 0);
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('says where the files are for a manual grab', async () => {
+		await enableRecovery();
+		const { id, dir } = await insertFinishedDownload({
+			files: DVD,
+			row: { movieId: await insertMovie(), isAutomatic: false }
+		});
+
+		expect((await poll(id)).errorMessage).toBe(`${DISC} - files kept: ${dir}`);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	it('says where the files are when nothing is searched for', async () => {
+		await enableRecovery();
+		const { id, dir } = await insertFinishedDownload({
+			files: DVD,
+			row: { movieId: await insertMovie({ hasFile: true }) }
+		});
+
+		const { errorMessage } = await poll(id);
+		expect(errorMessage).toContain(', no other release searched: ');
+		expect(errorMessage).toMatch(/ - files kept: /);
+		expect(errorMessage?.endsWith(dir)).toBe(true);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
+	const EXTRAS_DVD = { 'Extras/VIDEO_TS/VTS_01_1.VOB': 1024, 'Extras/VIDEO_TS/VTS_01_2.VOB': 1024 };
+	it.each([
+		[
+			'named episodes, disc beside them',
+			DVD,
+			['Example.Show.S01E01.mkv', 'Example.Show.S01E02.mkv'],
+			true
+		],
+		['bare episode numbers, disc beside them', DVD, ['E01.mkv', 'E02.mkv'], true],
+		['bare episode numbers, disc in the extras', EXTRAS_DVD, ['E01.mkv', 'E02.mkv'], false]
+	])('imports the episodes next to a DVD: %s', async (_name, disc, videos, kept) => {
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { ...disc, ...Object.fromEntries(videos.map((name) => [name, 300])) },
+			row: { seriesId, episodeIds, seasonNumber: 1, title: 'Example.Show.S01.1080p.WEB-DL-GROUP' }
+		});
+
+		expect((await poll(id)).status).toBe('imported');
+		expect(await testDb.db.select().from(episodeFiles)).toHaveLength(2);
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		const [history] = await testDb.db.select().from(downloadHistory);
+		if (kept) {
+			expect(history.statusReason).toBe(
+				`a DVD or disc image next to it was not imported - download folder kept: ${dir}`
+			);
+			expect(await exists(join(dir, 'VIDEO_TS/VTS_01_1.VOB'))).toBe(true);
+		} else {
+			expect(history.statusReason).toBeNull();
+		}
+	});
+
+	it.each([
+		['a DVD', DVD, 'VIDEO_TS/VTS_01_1.VOB'],
+		['a disc image', { 'example.iso': 4000 }, 'example.iso']
+	])(
+		'never deletes %s next to the imported film, even with a broken link',
+		async (_n, disc, kept) => {
+			const { id, dir } = await insertFinishedDownload({
+				files: { ...(disc as Record<string, number>), 'Example.Movie.2024.mkv': 700 },
+				row: { movieId: await insertMovie() }
+			});
+			await symlink(join(dir, 'gone'), join(dir, 'link.mkv'));
+
+			expect((await poll(id)).status).toBe('imported');
+			// The import does not wait for the clean-up of the folder.
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(await exists(join(dir, kept))).toBe(true);
+		}
+	);
+
+	it('waits out the import grace and imports nothing meanwhile', async () => {
+		const { id } = await insertFinishedDownload({
+			files: DVD,
+			row: { movieId: await insertMovie() },
+			minutesAgo: 5
+		});
+
+		expect(await poll(id)).toMatchObject({ status: 'completed', importFailed: false });
+		expect(await libraryFiles()).toHaveLength(0);
+	});
+
+	it('imports nothing and retries when the download is not all there', async () => {
+		const { id } = await insertFinishedDownload({
+			files: DVD,
+			sizeMb: 9000,
+			row: { movieId: await insertMovie() }
+		});
+
+		expect(await poll(id)).toMatchObject({ status: 'failed', importFailed: false });
+		expect(await libraryFiles()).toHaveLength(0);
+	});
+
+	it.each([
+		['a film in one .vob', { 'Example.Movie.1999.vob': 1100 }, 1100],
+		['a DVD with its title in one file', { 'VIDEO_TS/VTS_01_1.VOB': 900 }, 900],
+		['a small conversion next to a DVD', { ...DVD, 'Example.Movie.2024.mkv': 480 }, 480],
+		[
+			'a film with a DVD in its extras',
+			{
+				'film.mkv': 450,
+				'Extras/VIDEO_TS/VTS_01_1.VOB': 1024,
+				'Extras/VIDEO_TS/VTS_01_2.VOB': 1024
+			},
+			450
+		],
+		[
+			'the largest stream of a Blu-ray folder',
+			{
+				'BDMV/index.bdmv': 0,
+				'BDMV/STREAM/00001.m2ts': 200,
+				'BDMV/STREAM/00800.m2ts': 3000
+			},
+			3000
+		]
+	])('still imports %s', async (_name, files, sizeMb) => {
+		const movieId = await insertMovie();
+		const { id } = await insertFinishedDownload({
+			files: files as unknown as Record<string, number>,
+			row: { movieId }
+		});
+
+		expect((await poll(id)).status).toBe('imported');
+		const imported = await testDb.db.select().from(movieFiles);
+		expect(imported.map((file) => file.size)).toEqual([sizeMb * MB]);
+	});
+});
+
 describe('a failure that is not proven to be the fault of the release', () => {
 	async function expectRetryable(id: string) {
 		const row = await poll(id);
@@ -497,6 +736,91 @@ describe('a failure that is not proven to be the fault of the release', () => {
 			row: { movieId: await insertMovie() }
 		});
 		await expectRetryable(id);
+	});
+
+	it('keeps retrying large junk while bad downloads are not replaced', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'padded.txt': 700 },
+			row: { movieId: await insertMovie() }
+		});
+		await expectRetryable(id);
+		expect((await getRow(id)).errorMessage).toBe('No video files found in download');
+	});
+
+	it('refuses a program as before while bad downloads are not replaced', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'setup.exe': 700 },
+			row: { movieId: await insertMovie() }
+		});
+
+		expect(await poll(id)).toMatchObject({
+			importFailed: true,
+			errorMessage: 'Caution: Found potentially dangerous files: setup.exe (.exe)'
+		});
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		await vi.waitFor(async () =>
+			expect(await testDb.db.select().from(importFailures)).toMatchObject([
+				{ reason: 'dangerous_files_detected' }
+			])
+		);
+	});
+
+	describe('with bad downloads being replaced', () => {
+		beforeEach(async () => {
+			await testDb.db
+				.insert(monitoringSettings)
+				.values({ key: 'import_recovery_enabled', value: 'true' });
+		});
+
+		it.each([
+			['a disc image next to unknown data', { 'example.iso': 700, 'example.bin': 700 }],
+			['a disc folder without its videos', { 'VIDEO_TS/VIDEO_TS.IFO': 1, 'padded.txt': 700 }],
+			['parity data next to junk', { 'example.vol00+01.par2': 1, 'padded.txt': 700 }],
+			['an obfuscated name', { a1b2c3d4: 700, 'padded.txt': 700 }],
+			['a video that is too small next to junk', { 'example.mkv': 2, 'padded.txt': 700 }]
+		])('keeps retrying with %s', async (_name, files) => {
+			const { id } = await insertFinishedDownload({
+				files: files as Record<string, number>,
+				row: { movieId: await insertMovie() }
+			});
+			await expectRetryable(id);
+		});
+
+		it('keeps retrying when junk is less than half of the download', async () => {
+			const { id } = await insertFinishedDownload({
+				files: { 'padded.txt': 700 },
+				sizeMb: 1500,
+				row: { movieId: await insertMovie() }
+			});
+			await expectRetryable(id);
+		});
+
+		it('keeps retrying when the large text is a video by its content', async () => {
+			const { id, dir } = await insertFinishedDownload({
+				files: { 'example.txt': 700 },
+				row: { movieId: await insertMovie() }
+			});
+			await writeFile(join(dir, 'example.txt'), Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+			await truncate(join(dir, 'example.txt'), 700 * MB);
+			await expectRetryable(id);
+		});
+
+		it.each([
+			['a video', { 'example.mkv': 700, 'setup.exe': 1 }],
+			['a small video', { 'example.mkv': 2, 'setup.exe': 700 }],
+			['an archive', { 'example.rar': 50, 'setup.exe': 700 }]
+		])('refuses dangerous files next to %s without blaming the release', async (_name, files) => {
+			const { id } = await insertFinishedDownload({
+				files: files as Record<string, number>,
+				row: { movieId: await insertMovie() }
+			});
+
+			expect(await poll(id)).toMatchObject({
+				importFailed: true,
+				errorMessage: 'Caution: Found potentially dangerous files: setup.exe (.exe)'
+			});
+			expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		});
 	});
 
 	it('keeps retrying when the folder is empty', async () => {
@@ -633,6 +957,77 @@ describe('recovery (import_recovery_enabled)', () => {
 		expect(await testDb.db.select().from(deadDownloadSearches)).toHaveLength(0);
 	}
 
+	it('recognises a fake that is a large file but no video', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'Example.Movie.2024.txt': 700, 'cover.jpg': 1 },
+			row: { movieId: await insertMovie() }
+		});
+
+		expect(await poll(id)).toMatchObject({
+			importFailed: true,
+			importAttempts: 1,
+			errorMessage: expect.stringMatching(`^${ONLY_JUNK} - blocklisted, `)
+		});
+	});
+
+	it.each(['movie', 'series'])('names the program a fake %s consists of', async (kind) => {
+		const { seriesId, episodeIds } = await insertShow([2]);
+		// Dangerous files are refused without a wait, proven fake or not.
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Setup.exe': 700, 'readme.txt': 0 },
+			row:
+				kind === 'series'
+					? { seriesId, episodeIds, seasonNumber: 1, title: EPISODE_RELEASE }
+					: { movieId: await insertMovie() },
+			minutesAgo: 5
+		});
+
+		expect(await poll(id)).toMatchObject({
+			status: 'failed',
+			importFailed: true,
+			errorMessage: expect.stringContaining(
+				`${ONLY_JUNK}. Caution: Found potentially dangerous files: Setup.exe (.exe) - blocklisted, `
+			)
+		});
+		await vi.waitFor(async () =>
+			expect(await testDb.db.select().from(importFailures)).toMatchObject([
+				{
+					failureStage: 'dangerous_files',
+					reason: 'release_fault',
+					dangerousFiles: [{ path: join(dir, 'Setup.exe'), extension: '.exe' }]
+				}
+			])
+		);
+	});
+
+	it.each(['movie', 'series'])(
+		'waits out the import grace for a %s folder with junk',
+		async (kind) => {
+			const { seriesId, episodeIds } = await insertShow([2]);
+			const { id } = await insertFinishedDownload({
+				files: { 'padded.txt': 700 },
+				row:
+					kind === 'series'
+						? { seriesId, episodeIds, seasonNumber: 1, title: EPISODE_RELEASE }
+						: { movieId: await insertMovie() },
+				minutesAgo: 5
+			});
+
+			expect(await poll(id)).toMatchObject({ status: 'completed', importFailed: false });
+		}
+	);
+
+	it('names the junk of a manual grab but does not blocklist or replace it', async () => {
+		const { id } = await insertFinishedDownload({
+			files: { 'padded.txt': 700 },
+			row: { movieId: await insertMovie(), isAutomatic: false }
+		});
+
+		expect((await poll(id)).errorMessage).toBe(ONLY_JUNK);
+		expect(await testDb.db.select().from(blocklist)).toHaveLength(0);
+		expect(searchForMovie).not.toHaveBeenCalled();
+	});
+
 	it('removes the job and its data, then searches for another release', async () => {
 		const movieId = await insertMovie();
 		const { id, dir } = await insertBadMovieDownload(movieId);
@@ -685,30 +1080,60 @@ describe('recovery (import_recovery_enabled)', () => {
 		}
 	});
 
-	it('leaves a video that is too small and its job alone, and searches', async () => {
-		const { id, dir } = await insertFinishedDownload({
-			files: { 'short.film.mkv': 40 },
-			row: { movieId: await insertMovie() }
-		});
+	/** The faults whose download is removed, beside the one without a video. */
+	const FAULTS: [string, string, Record<string, number>][] = [
+		['only junk', ONLY_JUNK, { 'padded.txt': 700, 'cover.jpg': 1 }],
+		['a video that is too small', TOO_SMALL, { 'short.film.mkv': 40 }]
+	];
+	const PRIVATE = {
+		protocol: 'torrent',
+		swarmHealth: { isPrivate: true } as typeof downloadQueue.$inferInsert.swarmHealth
+	};
+
+	const insertFaultyDownload = async (
+		files: Record<string, number>,
+		row: Partial<typeof downloadQueue.$inferInsert> = {}
+	) => insertFinishedDownload({ files, row: { movieId: await insertMovie(), ...row } });
+
+	it.each(FAULTS)('removes a download with %s, and searches', async (_name, fault, files) => {
+		const { id, dir } = await insertFaultyDownload(files);
 
 		const row = await poll(id);
 
-		expect(removeDownload).not.toHaveBeenCalled();
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+		expect(await exists(dir)).toBe(false);
+		expect(row.errorMessage).toBe(`${fault} - blocklisted, ${SEARCHING}`);
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
-		expect(await exists(join(dir, 'short.film.mkv'))).toBe(true);
-		expect(row.errorMessage).toBe(`${TOO_SMALL} - ${ONLY_SEARCHING} - files kept: ${dir}`);
 	});
 
-	it('does not touch an episode with the word sample in its title', async () => {
-		const { seriesId, episodeIds } = await insertShow([1, 2]);
-		const { id, dir } = await insertFinishedDownload({
-			files: { 'Example.Show.S01E02.The.Sample.720p.mkv': 200 },
-			row: { seriesId, episodeIds: [episodeIds[1]], seasonNumber: 1, title: EPISODE_RELEASE }
-		});
+	it.each(FAULTS)('keeps the folder of %s in copy mode', async (_name, fault, files) => {
+		await setFileManagementSettings(fileManagementSchema.parse({ importMode: 'copy' }));
+		const { id, dir } = await insertFaultyDownload(files);
 
-		expect(await poll(id)).toMatchObject({ status: 'failed', importFailed: false });
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, false);
+		expect(await exists(dir)).toBe(true);
+		expect(row.errorMessage).toBe(`${fault} - blocklisted, ${SEARCHING} - files kept: ${dir}`);
+	});
+
+	it('removes a fake that consists of a program', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'setup.exe': 700 });
+
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+		expect(await exists(dir)).toBe(false);
+		expect(row.errorMessage).toMatch(/files: setup\.exe \(\.exe\) - blocklisted, removed from/);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not remove or replace dangerous files next to a video', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'example.mkv': 700, 'setup.exe': 1 });
+
+		expect((await poll(id)).errorMessage).toMatch(/^Caution: /);
 		expect(removeDownload).not.toHaveBeenCalled();
-		expect(searchBulkEpisodes).not.toHaveBeenCalled();
+		expect(searchForMovie).not.toHaveBeenCalled();
 		expect(await exists(dir)).toBe(true);
 	});
 
@@ -725,8 +1150,188 @@ describe('recovery (import_recovery_enabled)', () => {
 		expect(await exists(join(dir, 'Other.Series.S05E03.1080p.WEB-DL-GROUP.mkv'))).toBe(true);
 		expect(row.errorMessage).toBe(`${WRONG_EPISODES} - ${ONLY_SEARCHING} - files kept: ${dir}`);
 		expect(searchBulkEpisodes).toHaveBeenCalledExactlyOnceWith([episodeIds[1]], undefined, {
-			searchSource: 'automatic'
+			searchSource: 'automatic',
+			requireMonitored: true
 		});
+	});
+
+	it('keeps a right episode whose file is numbered in another order', async () => {
+		await setFileManagementSettings(fileManagementSchema.parse({ importMode: 'copy' }));
+		const { seriesId, episodeIds } = await insertShow([13]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Example.Show.S02E01.1080p.WEB-DL-GROUP.mkv': 700 },
+			row: {
+				seriesId,
+				episodeIds,
+				seasonNumber: 1,
+				title: 'Example.Show.S01E13.1080p.WEB-DL-GROUP',
+				protocol: 'torrent'
+			}
+		});
+
+		const row = await poll(id);
+
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(row.errorMessage).toBe(`${WRONG_EPISODES} - ${ONLY_SEARCHING} - files kept: ${dir}`);
+	});
+
+	it.each([
+		['junk', { 'Example.Show.S01E01.mkv': 300, 'padded.txt': 700 }],
+		[
+			'videos that are too small',
+			{ 'Example.Show.S01E01.mkv': 12, 'Example.Show.S01E02.mkv': 9, 'Example.Show.S01E03.mkv': 9 }
+		]
+	])('keeps the rest of a pack that was imported in part, %s', async (_name, files) => {
+		const { seriesId, episodeIds } = await insertShow([1, 2, 3]);
+		const { id, dir } = await insertFinishedDownload({
+			files: files as Record<string, number>,
+			row: { seriesId, episodeIds, title: 'Example.Show.S01.1080p.WEB-DL-GROUP' }
+		});
+		// The first episode is moved into the library, then the attempt fails.
+		vi.spyOn(getDownloadMonitor(), 'markImported').mockRejectedValueOnce(
+			new Error('database is locked')
+		);
+		await poll(id);
+		expect(await exists(join(dir, 'Example.Show.S01E01.mkv'))).toBe(false);
+		expect(await testDb.db.select().from(episodeFiles)).toHaveLength(1);
+		await testDb.db
+			.update(downloadQueue)
+			.set({ status: 'completed' })
+			.where(eq(downloadQueue.id, id));
+
+		const row = await poll(id);
+
+		expect(row.errorMessage).toMatch(/^Release fault: /);
+		expect(row.errorMessage).toContain(
+			`${ONLY_SEARCHING} - job kept: part of the download is already in the library`
+		);
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(searchBulkEpisodes).toHaveBeenCalledTimes(1);
+		expect([...searchBulkEpisodes.mock.calls[0][0]].sort()).toEqual(episodeIds.slice(1).sort());
+	});
+
+	describe('the folder of a usenet job', () => {
+		/** The client reports `folder` for a job of that name with only junk in it. */
+		async function insertJobIn(folder: string, name: string, files = { 'book.pdf': 700 }) {
+			const { id, dir } = await insertFaultyDownload({ 'x.txt': 700 });
+			await rm(dir, { recursive: true });
+			await writeFiles(folder, files);
+			Object.assign(reported.at(-1)!, { name, contentPath: folder, savePath: folder });
+			await testDb.db
+				.update(downloadQueue)
+				.set({ outputPath: folder, clientDownloadPath: folder })
+				.where(eq(downloadQueue.id, id));
+			return id;
+		}
+
+		async function expectFolderKept(id: string, folder: string) {
+			const row = await poll(id);
+			// The client may still delete what it knows to be the job's.
+			expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+			expect(await exists(join(folder, 'book.pdf'))).toBe(true);
+			expect(row.errorMessage).toBe(
+				`${ONLY_JUNK} - blocklisted, ${SEARCHING} - files kept: ${folder}`
+			);
+		}
+
+		it('is deleted when it lies below a category folder and is named after the job', async () => {
+			const folder = join(baseDir, 'complete/movies/Example.Job');
+			const row = await poll(await insertJobIn(folder, 'Example.Job'));
+
+			expect(row.errorMessage).toBe(`${ONLY_JUNK} - blocklisted, ${SEARCHING}`);
+			expect(await exists(folder)).toBe(false);
+			expect(await exists(dirname(folder))).toBe(true);
+		});
+
+		it('is kept when it has another name than the job', async () => {
+			const folder = join(baseDir, 'complete/other-category');
+			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), asMappedPath(folder));
+		});
+
+		it('is kept when no download folder is configured', async () => {
+			await testDb.db.update(downloadClients).set({ downloadPathLocal: null });
+			clientConfig = { ...clientConfig, downloadPathLocal: null } as unknown as DownloadClient;
+			const folder = join(baseDir, 'complete/movies/Example.Job');
+			await expectFolderKept(await insertJobIn(folder, 'Example.Job'), folder);
+		});
+
+		it('is not judged when it is the category folder', async () => {
+			const folder = join(baseDir, 'complete/movies');
+			const id = await insertJobIn(folder, 'movies');
+
+			await importService.processImport(id);
+
+			expect((await getRow(id)).errorMessage).toBe('No video files found in download');
+			expect(removeDownload).not.toHaveBeenCalled();
+			expect(await exists(join(folder, 'book.pdf'))).toBe(true);
+		});
+	});
+
+	it.each(['copy', 'symlink'])('deletes the data of a torrent in %s mode as well', async (mode) => {
+		await setFileManagementSettings(
+			fileManagementSchema.parse({ importMode: mode as 'copy' | 'symlink' })
+		);
+		const { id } = await insertFaultyDownload({ 'padded.txt': 700 }, { protocol: 'torrent' });
+
+		const row = await poll(id);
+
+		expect(removeDownload).toHaveBeenCalledExactlyOnceWith(row.downloadId, true);
+	});
+
+	it('does not touch the junk of a movie that has a file', async () => {
+		const { id, dir } = await insertFaultyDownload(
+			{ 'padded.txt': 700 },
+			{ movieId: await insertMovie({ hasFile: true }), isUpgrade: true }
+		);
+		await expectUntouched(id, dir, 'no automatic search for this item');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('searches although the job of a small video has to stay', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'short.film.mkv': 40 }, PRIVATE);
+
+		const row = await poll(id);
+
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
+		expect(row.errorMessage).toBe(
+			`${TOO_SMALL} - ${ONLY_SEARCHING} - job kept: the torrent is from a private tracker` +
+				` - files kept: ${dir}`
+		);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('searches and keeps the files when the client does not remove a small video', async () => {
+		removeDownload.mockRejectedValue(new Error('connection refused'));
+		const { id, dir } = await insertFaultyDownload({ 'short.film.mkv': 40 });
+
+		expect((await poll(id)).errorMessage).toBe(
+			`${TOO_SMALL} - ${ONLY_SEARCHING} - job kept: the download client did not confirm the` +
+				` removal - files kept: ${dir}`
+		);
+		expect(await exists(dir)).toBe(true);
+		expect(searchForMovie).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not touch junk from a private tracker', async () => {
+		const { id, dir } = await insertFaultyDownload({ 'padded.txt': 700 }, PRIVATE);
+		await expectUntouched(id, dir, 'the torrent is from a private tracker');
+		expect(removeDownload).not.toHaveBeenCalled();
+	});
+
+	it('does not touch an episode with the word sample in its title', async () => {
+		const { seriesId, episodeIds } = await insertShow([1, 2]);
+		const { id, dir } = await insertFinishedDownload({
+			files: { 'Example.Show.S01E02.The.Sample.720p.mkv': 200 },
+			row: { seriesId, episodeIds: [episodeIds[1]], seasonNumber: 1, title: EPISODE_RELEASE }
+		});
+
+		expect(await poll(id)).toMatchObject({ status: 'failed', importFailed: false });
+		expect(removeDownload).not.toHaveBeenCalled();
+		expect(searchBulkEpisodes).not.toHaveBeenCalled();
+		expect(await exists(dir)).toBe(true);
 	});
 
 	it('keeps the usenet folder in copy mode', async () => {
@@ -966,6 +1571,8 @@ describe('recovery (import_recovery_enabled)', () => {
 	});
 
 	it('does not search a second time when the import is retried by hand', async () => {
+		// Copy mode, so that the files are still there for the retry.
+		await setFileManagementSettings(fileManagementSchema.parse({ importMode: 'copy' }));
 		const { id } = await insertFinishedDownload({
 			files: { 'short.film.mkv': 40 },
 			row: { movieId: await insertMovie() }
@@ -982,7 +1589,7 @@ describe('recovery (import_recovery_enabled)', () => {
 		expect((await getRow(id)).errorMessage).toBe(
 			`${TOO_SMALL} - blocklisted, no other release searched: a replacement was already started for this download`
 		);
-		expect(removeDownload).not.toHaveBeenCalled();
+		expect(removeDownload).toHaveBeenCalledTimes(1);
 		expect(searchForMovie).toHaveBeenCalledTimes(1);
 	});
 
@@ -1063,7 +1670,7 @@ describe('recovery (import_recovery_enabled)', () => {
 			expect(removeDownload).toHaveBeenCalledTimes(5);
 		});
 
-		it('keeps apart from the daily search after a download the client failed', async () => {
+		it('keeps apart from the daily searches after a download the client failed', async () => {
 			const movieId = await insertMovie();
 			const failInClient = async () => {
 				const { id } = await insertFinishedDownload({
@@ -1073,25 +1680,30 @@ describe('recovery (import_recovery_enabled)', () => {
 				});
 				Object.assign(reported.at(-1)!, { status: 'error', errorMessage: 'Aborted' });
 				await poll(id);
+				// Only the daily limits are looked at here, not the failure cap.
+				await testDb.db.update(movies).set({ consecutiveFailureCount: 0 });
 			};
 
 			await poll((await insertBadMovieDownload(movieId)).id);
 			expect(searchForMovie).toHaveBeenCalledTimes(1);
-			// The recovery did not use up the one search of the other path ...
-			await failInClient();
-			expect(searchForMovie).toHaveBeenCalledTimes(2);
-			// ... which still allows exactly one ...
-			await failInClient();
-			expect(searchForMovie).toHaveBeenCalledTimes(2);
+			// The recovery did not use up a search of the other path, which still
+			// allows exactly three for usenet ...
+			for (const searches of [2, 3, 4, 4]) {
+				await failInClient();
+				expect(searchForMovie).toHaveBeenCalledTimes(searches);
+			}
 			// ... and did not use up a recovery either.
 			await poll((await insertBadMovieDownload(movieId, { title: 'Bad.Release.2' })).id);
-			expect(searchForMovie).toHaveBeenCalledTimes(3);
+			expect(searchForMovie).toHaveBeenCalledTimes(5);
 		});
 	});
 
 	describe('music', () => {
 		/** An automatic album grab without any audio or video in it. */
-		async function insertAlbumDownload(row: Partial<typeof downloadQueue.$inferInsert> = {}) {
+		async function insertAlbumDownload(
+			row: Partial<typeof downloadQueue.$inferInsert> = {},
+			files: Record<string, number> = { 'readme.txt': 1 }
+		) {
 			const mediaItemId = randomUUID();
 			const artistId = randomUUID();
 			await testDb.db.insert(mediaItems).values({ id: mediaItemId, kind: 'album', title: 'Album' });
@@ -1107,7 +1719,7 @@ describe('recovery (import_recovery_enabled)', () => {
 				.insert(albums)
 				.values({ mediaItemId, artistId, rootFolderId, title: 'Album' });
 			return insertFinishedDownload({
-				files: { 'readme.txt': 1 },
+				files,
 				row: { mediaItemId, title: 'Artist-Album-2024-GROUP', ...row }
 			});
 		}
@@ -1168,6 +1780,21 @@ describe('recovery (import_recovery_enabled)', () => {
 			});
 			await expectNoRecovery(dir, []);
 		});
+
+		it.each([
+			['a padded text', { 'padded.txt': 700 }],
+			['a program', { 'setup.exe': 700 }]
+		])('does not judge or remove an album that is %s', async (_name, files) => {
+			const importAlbum = vi.spyOn(musicImportService, 'importFromQueue');
+			const { id, dir } = await insertAlbumDownload({}, files as Record<string, number>);
+
+			await poll(id);
+			await Promise.allSettled(importAlbum.mock.results.map((result) => result.value));
+			await importService.processImport(id);
+
+			expect((await getRow(id)).errorMessage).not.toContain('Release fault');
+			await expectNoRecovery(dir, []);
+		});
 	});
 
 	describe('a release that delivered none of the wanted episodes (#653)', () => {
@@ -1188,7 +1815,8 @@ describe('recovery (import_recovery_enabled)', () => {
 			expect(row.status).toBe('imported');
 			expect(removeDownload).not.toHaveBeenCalled();
 			expect(searchBulkEpisodes).toHaveBeenCalledExactlyOnceWith([wanted], undefined, {
-				searchSource: 'automatic'
+				searchSource: 'automatic',
+				requireMonitored: true
 			});
 			expect(history.statusReason).toMatch(/, searching for another release$/);
 		});

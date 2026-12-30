@@ -31,19 +31,19 @@
 	const lastRunStatus = $derived(history.length > 0 ? (history[0]?.status ?? null) : null);
 
 	const liveTimeAgo = $derived.by(() => {
-		if (!task.lastRunTime) return 'Never';
+		if (!task.lastRunTime) return m.settings_tasks_never();
 		const date = new Date(task.lastRunTime).getTime();
 		const diffMs = now - date;
-		if (diffMs < 0 || diffMs < 60000) return 'Just now';
-		return `${formatDuration(diffMs)} ago`;
+		if (diffMs < 0 || diffMs < 60000) return m.activity_relativeTime_justNow();
+		return m.common_durationAgo({ duration: formatDuration(diffMs) });
 	});
 
 	const liveTimeUntil = $derived.by(() => {
 		if (!task.nextRunTime) return '-';
 		const date = new Date(task.nextRunTime).getTime();
 		const diffMs = date - now;
-		if (diffMs <= 0) return 'Overdue';
-		return `in ${formatDuration(diffMs)}`;
+		if (diffMs <= 0) return m.settings_tasks_overdue();
+		return m.common_durationIn({ duration: formatDuration(diffMs) });
 	});
 
 	const isOverdue = $derived(
@@ -63,7 +63,7 @@
 		try {
 			await onRunTask(task.id);
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Task failed');
+			toasts.error(error instanceof Error ? error.message : m.settings_tasks_taskFailedGeneric());
 		}
 	}
 
@@ -73,7 +73,7 @@
 		try {
 			await onCancelTask(task.id);
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to cancel task');
+			toasts.error(error instanceof Error ? error.message : m.settings_tasks_failedToCancelTask());
 		}
 	}
 
@@ -84,7 +84,7 @@
 	}
 </script>
 
-<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+<div class="py-4">
 	<div class="flex items-start justify-between gap-3">
 		<div class="min-w-0">
 			<div class="truncate font-medium">
@@ -103,8 +103,6 @@
 			</span>
 		{:else if lastRunStatus === 'failed'}
 			<span class="badge badge-sm badge-error">{m.task_card_failed()}</span>
-		{:else if lastRunStatus === 'completed'}
-			<span class="badge badge-sm badge-success">OK</span>
 		{/if}
 	</div>
 
@@ -139,7 +137,7 @@
 						{liveTimeUntil}
 					</span>
 				{:else}
-					<span class="text-base-content/40">-</span>
+					<span class="text-base-content/60">-</span>
 				{/if}
 			</div>
 		{:else}
@@ -156,7 +154,7 @@
 			<span class="text-xs text-base-content/70">{m.task_card_enabled()}</span>
 			<input
 				type="checkbox"
-				class="toggle toggle-xs"
+				class="toggle toggle-primary toggle-xs"
 				checked={task.enabled}
 				onchange={toggleEnabled}
 				disabled={task.isRunning}
@@ -177,11 +175,11 @@
 					{/if}
 				</button>
 			{:else}
-				<button class="btn gap-1 btn-primary btn-xs" onclick={runTask} disabled={!task.enabled}>
+				<button class="btn gap-1 btn-sm" onclick={runTask} disabled={!task.enabled}>
 					{m.action_run()}
 				</button>
 			{/if}
-			<button class="btn gap-1 btn-ghost btn-xs" onclick={onShowHistory}>
+			<button class="btn gap-1 btn-ghost btn-sm" onclick={onShowHistory}>
 				{m.task_card_history()}
 			</button>
 		</div>

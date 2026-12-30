@@ -51,11 +51,6 @@ export type ImportCandidateStatus =
 	| 'username-taken'
 	| 'email-taken';
 
-/** Statuses the admin can select; everything else is blocked. */
-export function isSelectableStatus(status: ImportCandidateStatus): boolean {
-	return status === 'importable' || status === 'link-existing';
-}
-
 export type ImportCandidate = {
 	id: string;
 	name: string;

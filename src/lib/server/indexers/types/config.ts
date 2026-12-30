@@ -111,68 +111,6 @@ export interface IndexerConfig {
 	rejectPasswordProtected?: boolean;
 }
 
-/**
- * Data required to create a new indexer
- */
-export interface CreateIndexerData {
-	/** User-provided display name */
-	name: string;
-	/** Definition ID to base this instance on */
-	definitionId: string;
-	/** Whether the indexer is enabled */
-	enabled?: boolean;
-	/** Base URL (optional, uses definition default if not provided) */
-	baseUrl?: string;
-	/** Alternative URLs */
-	alternateUrls?: string[];
-	/** Priority */
-	priority?: number;
-	/** User override for max requests/minute sent to this indexer */
-	rateLimitPerMinute?: number | null;
-
-	// Search toggles
-	enableAutomaticSearch?: boolean;
-	enableInteractiveSearch?: boolean;
-
-	// User settings (auth credentials, etc.)
-	settings?: Record<string, string>;
-
-	// Protocol-specific settings
-	torrentSettings?: Partial<TorrentProtocolSettings>;
-	usenetSettings?: Partial<UsenetProtocolSettings>;
-	streamingSettings?: Partial<StreamingProtocolSettings>;
-}
-
-/**
- * Data for updating an existing indexer
- */
-export interface UpdateIndexerData {
-	/** User-provided display name */
-	name?: string;
-	/** Whether the indexer is enabled */
-	enabled?: boolean;
-	/** Base URL */
-	baseUrl?: string;
-	/** Alternative URLs */
-	alternateUrls?: string[];
-	/** Priority */
-	priority?: number;
-	/** User override for max requests/minute sent to this indexer */
-	rateLimitPerMinute?: number | null;
-
-	// Search toggles
-	enableAutomaticSearch?: boolean;
-	enableInteractiveSearch?: boolean;
-
-	// User settings (auth credentials, etc.)
-	settings?: Record<string, string>;
-
-	// Protocol-specific settings
-	torrentSettings?: Partial<TorrentProtocolSettings>;
-	usenetSettings?: Partial<UsenetProtocolSettings>;
-	streamingSettings?: Partial<StreamingProtocolSettings>;
-}
-
 // =============================================================================
 // STATUS TYPES
 // =============================================================================
@@ -216,24 +154,6 @@ export interface IndexerStatus {
 	}>;
 }
 
-/**
- * Indexer status snapshot (for quick checks)
- */
-export interface IndexerStatusSnapshot {
-	/** Whether the indexer is enabled by user */
-	isEnabled: boolean;
-	/** Whether the indexer is auto-disabled due to failures */
-	isDisabled: boolean;
-	/** When the indexer can be retried (if disabled) */
-	disabledUntil?: Date;
-	/** Overall health assessment */
-	health: HealthStatus;
-	/** Consecutive failure count */
-	consecutiveFailures: number;
-	/** Priority (from config) */
-	priority: number;
-}
-
 // =============================================================================
 // COMBINED TYPES FOR UI
 // =============================================================================
@@ -268,84 +188,4 @@ export interface IndexerSort {
 	field: 'name' | 'priority' | 'health' | 'protocol';
 	/** Sort direction */
 	direction: 'asc' | 'desc';
-}
-
-// =============================================================================
-// CONVERSION UTILITIES
-// =============================================================================
-
-/**
- * Convert legacy flat config to new structured config
- */
-export function convertLegacyConfig(legacy: {
-	id: string;
-	name: string;
-	implementation: string;
-	enabled: boolean;
-	url: string;
-	alternateUrls?: string[];
-	priority: number;
-	protocol: IndexerProtocol;
-	settings?: Record<string, string>;
-	minimumSeeders?: number;
-	seedRatio?: string | null;
-	seedTime?: number | null;
-	packSeedTime?: number | null;
-	enableAutomaticSearch?: boolean;
-	enableInteractiveSearch?: boolean;
-}): IndexerConfig {
-	const config: IndexerConfig = {
-		id: legacy.id,
-		name: legacy.name,
-		definitionId: legacy.implementation,
-		enabled: legacy.enabled,
-		baseUrl: legacy.url,
-		alternateUrls: legacy.alternateUrls ?? [],
-		priority: legacy.priority,
-		protocol: legacy.protocol,
-		enableAutomaticSearch: legacy.enableAutomaticSearch ?? true,
-		enableInteractiveSearch: legacy.enableInteractiveSearch ?? true,
-		settings: legacy.settings ?? {}
-	};
-
-	// Convert torrent-specific settings
-	if (legacy.protocol === 'torrent') {
-		config.torrentSettings = {
-			minimumSeeders: legacy.minimumSeeders ?? 1,
-			seedRatio: legacy.seedRatio ?? null,
-			seedTime: legacy.seedTime ?? null,
-			packSeedTime: legacy.packSeedTime ?? null
-		};
-	}
-
-	return config;
-}
-
-/**
- * Convert structured config back to flat format (for backwards compatibility)
- */
-export function convertToFlatConfig(config: IndexerConfig): Record<string, unknown> {
-	const flat: Record<string, unknown> = {
-		id: config.id,
-		name: config.name,
-		implementation: config.definitionId,
-		enabled: config.enabled,
-		url: config.baseUrl,
-		alternateUrls: config.alternateUrls,
-		priority: config.priority,
-		protocol: config.protocol,
-		settings: config.settings,
-		enableAutomaticSearch: config.enableAutomaticSearch,
-		enableInteractiveSearch: config.enableInteractiveSearch
-	};
-
-	// Flatten torrent settings
-	if (config.torrentSettings) {
-		flat.minimumSeeders = config.torrentSettings.minimumSeeders;
-		flat.seedRatio = config.torrentSettings.seedRatio;
-		flat.seedTime = config.torrentSettings.seedTime;
-		flat.packSeedTime = config.torrentSettings.packSeedTime;
-	}
-
-	return flat;
 }

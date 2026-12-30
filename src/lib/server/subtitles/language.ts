@@ -197,14 +197,3 @@ export interface LanguageOptions {
 	country?: string;
 	script?: string;
 }
-
-/**
- * Language equivalence pair
- *
- * Shape used by the subtitle pool to treat certain language pairs as equal
- * (e.g. `pt-br` ↔ `pt`).
- */
-export interface LanguageEquivalencePair {
-	from: string;
-	to: string;
-}

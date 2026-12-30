@@ -5,27 +5,7 @@
  * information like API keys, passwords, and tokens.
  */
 
-/**
- * Sensitive URL parameter names that should be redacted.
- * Case-insensitive matching is used.
- */
-const SENSITIVE_PARAMS = [
-	'apikey',
-	'api_key',
-	'api-key',
-	'password',
-	'passwd',
-	'pwd',
-	'secret',
-	'token',
-	'access_token',
-	'auth',
-	'authorization',
-	'key',
-	'credential',
-	'session',
-	'cookie'
-];
+import { redactLinkShapeKey, SENSITIVE_PARAMS } from '#lib/shared/download-link-secrets.js';
 
 /**
  * Redact sensitive parameters from a URL for safe logging/display.
@@ -45,26 +25,22 @@ export function redactUrl(url: string): string {
 		const parsed = new URL(url);
 		let hasRedactions = false;
 
-		for (const [key] of parsed.searchParams) {
+		// Rebuilt entry by entry: a magnet repeats `tr=`, and set() would drop all
+		// but one of them.
+		const params = [...parsed.searchParams].map(([key, value]): [string, string] => {
 			const lowerKey = key.toLowerCase();
 			// Magnet `tr=` values are themselves announce URLs that often carry a
 			// passkey query parameter; recurse so those are redacted too.
+			let safe = value;
 			if (lowerKey === 'tr' || lowerKey === 'xs') {
-				const value = parsed.searchParams.get(key);
-				if (value) {
-					const nested = redactUrl(value);
-					if (nested !== value) {
-						parsed.searchParams.set(key, nested);
-						hasRedactions = true;
-					}
-				}
-				continue;
+				safe = value ? redactUrl(value) : value;
+			} else if (SENSITIVE_PARAMS.some((param) => lowerKey.includes(param))) {
+				safe = '[REDACTED]';
 			}
-			if (SENSITIVE_PARAMS.some((param) => lowerKey.includes(param))) {
-				parsed.searchParams.set(key, '[REDACTED]');
-				hasRedactions = true;
-			}
-		}
+			if (safe !== value) hasRedactions = true;
+			return [key, safe];
+		});
+		if (hasRedactions) parsed.search = new URLSearchParams(params).toString();
 
 		// Also check for Basic auth in URL (user:pass@host)
 		if (parsed.username || parsed.password) {
@@ -73,65 +49,61 @@ export function redactUrl(url: string): string {
 			hasRedactions = true;
 		}
 
-		return hasRedactions ? parsed.toString() : url;
+		return redactLinkShapeKey(hasRedactions ? parsed.toString() : url);
 	} catch {
 		// If URL parsing fails, do a simple regex-based redaction
-		return url.replace(
-			/([?&])(apikey|api_key|api-key|password|secret|token|key)=([^&]*)/gi,
-			'$1$2=[REDACTED]'
+		return redactLinkShapeKey(
+			url.replace(
+				/([?&])(apikey|api_key|api-key|password|secret|token|key)=([^&]*)/gi,
+				'$1$2=[REDACTED]'
+			)
 		);
 	}
 }
 
 /**
- * Check if a URL contains sensitive parameters.
- *
- * @param url - The URL to check
- * @returns true if the URL contains sensitive parameters
+ * Redact the links inside free text, such as an error message from a handler or
+ * a download client.
  */
-export function urlContainsSensitiveData(url: string): boolean {
-	if (!url) return false;
+export function redactText(text: string): string {
+	return redactLinkShapeKey(text.replace(/\b(?:https?|udp|magnet):[^\s"'<>]+/gi, redactUrl));
+}
 
-	try {
-		const parsed = new URL(url);
+/** Fields of a release, or of a stored row about one, that can hold a link. */
+const RELEASE_LINK_FIELDS = [
+	'downloadUrl',
+	'magnetUrl',
+	'commentsUrl',
+	'guid',
+	'indexerGuid',
+	// Falls back to the magnet or download link when no hash is known.
+	'downloadId'
+] as const;
 
-		// Check query parameters
-		for (const [key] of parsed.searchParams) {
-			const lowerKey = key.toLowerCase();
-			if (SENSITIVE_PARAMS.some((param) => lowerKey.includes(param))) {
-				return true;
-			}
-		}
-
-		// Check for credentials in URL
-		if (parsed.username || parsed.password) {
-			return true;
-		}
-
-		return false;
-	} catch {
-		// Fallback regex check
-		return /[?&](apikey|api_key|api-key|password|secret|token|key)=/i.test(url);
+/**
+ * Redact every link-bearing field before a release leaves the server.
+ *
+ * The guid is included because ResponseParser falls back to the download URL
+ * when a definition has no guid mapping, and `magnetUrl` can carry tracker
+ * passkeys inside its `tr=` parameters.
+ */
+export function redactReleaseLinks<T extends object>(release: T): T {
+	const safe = { ...release } as Record<string, unknown>;
+	for (const field of RELEASE_LINK_FIELDS) {
+		const value = safe[field];
+		if (typeof value === 'string') safe[field] = redactUrl(value);
 	}
+	const torrent = safe.torrent as { magnetUrl?: string } | undefined;
+	if (torrent?.magnetUrl) {
+		safe.torrent = { ...torrent, magnetUrl: redactUrl(torrent.magnetUrl) };
+	}
+	return safe as T;
 }
 
 /**
- * Strip all query parameters from a URL.
- * Useful when you need the base URL without any parameters.
- *
- * @param url - The URL to strip
- * @returns The URL without query parameters
+ * Whether a link is the one a response showed: a caller sends back what it was
+ * given, and responses redact keys.
  */
-export function stripQueryParams(url: string): string {
-	if (!url) return url;
-
-	try {
-		const parsed = new URL(url);
-		parsed.search = '';
-		return parsed.toString();
-	} catch {
-		// Fallback: strip everything after ?
-		const queryIndex = url.indexOf('?');
-		return queryIndex !== -1 ? url.substring(0, queryIndex) : url;
-	}
+export function isShownLink(link: string | null | undefined, shown: string): boolean {
+	return !!link && (link === shown || redactUrl(link) === shown);
 }

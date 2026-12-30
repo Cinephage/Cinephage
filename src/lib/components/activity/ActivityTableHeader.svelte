@@ -10,6 +10,8 @@
 		someSelectableSelected: boolean;
 		selectableCount: number;
 		onToggleSelectionAll: (selected: boolean) => void;
+		/** The reason column only earns its width when a row has one. */
+		showReason: boolean;
 	}
 
 	let {
@@ -19,7 +21,8 @@
 		allSelectableSelected,
 		someSelectableSelected,
 		selectableCount,
-		onToggleSelectionAll
+		onToggleSelectionAll,
+		showReason
 	}: Props = $props();
 
 	let selectAllCheckbox = $state<HTMLInputElement | null>(null);
@@ -44,9 +47,7 @@
 	}
 </script>
 
-<tr
-	class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
->
+<tr class="border-b border-base-content/10 text-xs font-medium text-base-content/60">
 	<th class="w-10 px-2">
 		{#if selectableCount > 0}
 			<label
@@ -73,7 +74,7 @@
 		<span class="flex items-center gap-1">
 			{m.common_status()}
 			{#if onSort}
-				{@const Icon = getSortIcon('status')}
+				{const Icon = $derived(getSortIcon('status'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
@@ -85,7 +86,7 @@
 		<span class="flex items-center gap-1">
 			{m.activity_table_media()}
 			{#if onSort}
-				{@const Icon = getSortIcon('media')}
+				{const Icon = $derived(getSortIcon('media'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
@@ -97,13 +98,11 @@
 		<span class="flex items-center gap-1">
 			{m.activity_table_release()}
 			{#if onSort}
-				{@const Icon = getSortIcon('release')}
+				{const Icon = $derived(getSortIcon('release'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
 	</th>
-	<th class="hidden lg:table-cell">{m.activity_table_quality()}</th>
-	<th class="hidden lg:table-cell">{m.activity_table_group()}</th>
 	<th
 		class="hidden cursor-pointer select-none hover:bg-base-300/40 lg:table-cell"
 		onclick={() => handleSort('size')}
@@ -111,13 +110,15 @@
 		<span class="flex items-center gap-1">
 			{m.common_size()}
 			{#if onSort}
-				{@const Icon = getSortIcon('size')}
+				{const Icon = $derived(getSortIcon('size'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>
 	</th>
 	<th class="hidden lg:table-cell">{m.activity_table_source()}</th>
-	<th class="hidden lg:table-cell">{m.activity_table_reason()}</th>
+	{#if showReason}
+		<th class="hidden lg:table-cell">{m.activity_table_reason()}</th>
+	{/if}
 	<th
 		class="cursor-pointer px-2 select-none hover:bg-base-300/40"
 		onclick={() => handleSort('time')}
@@ -125,7 +126,7 @@
 		<span class="flex items-center gap-1">
 			{m.activity_table_time()}
 			{#if onSort}
-				{@const Icon = getSortIcon('time')}
+				{const Icon = $derived(getSortIcon('time'))}
 				<Icon class="h-3 w-3 opacity-50" />
 			{/if}
 		</span>

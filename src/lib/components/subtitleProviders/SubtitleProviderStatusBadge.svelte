@@ -32,7 +32,7 @@
 						hour: 'numeric',
 						minute: '2-digit'
 					})
-				: 'unknown time';
+				: m.subtitleProviders_unknownTime();
 			return {
 				text: m.subtitleProviders_status_throttled(),
 				class: 'badge-warning',

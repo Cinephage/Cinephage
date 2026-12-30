@@ -1,6 +1,13 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { X, ChevronRight } from '@lucide/svelte';
-	import { severityBadgeClass, insightTypeLabel, dismissInsight, formatBytes } from './utils.js';
+	import {
+		severityBadgeClass,
+		insightTypeLabel,
+		insightTitle,
+		dismissInsight,
+		formatBytes
+	} from './utils.js';
 	import type { Insight } from './utils.js';
 
 	interface Props {
@@ -31,7 +38,7 @@
 	onkeydown={(e) => {
 		if (e.key === 'Enter') onOpen();
 	}}
-	class={`w-full rounded-lg border p-4 text-left ${severityBadgeClass(insight.severity)} cursor-pointer transition-colors hover:bg-base-300/30`}
+	class="w-full cursor-pointer rounded-lg bg-base-200 p-4 text-left transition-colors hover:bg-base-300/60"
 >
 	<div class="flex items-start justify-between gap-3">
 		<div class="min-w-0 flex-1">
@@ -40,12 +47,12 @@
 					{insightTypeLabel(insight.insightType)}
 				</span>
 				{#if insight.reclaimableBytes}
-					<span class="text-xs text-base-content/50">
-						{formatBytes(insight.reclaimableBytes)} reclaimable
+					<span class="text-xs text-base-content/60">
+						{m.storage_insight_reclaimable({ size: formatBytes(insight.reclaimableBytes) })}
 					</span>
 				{/if}
 			</div>
-			<h4 class="mt-1 font-semibold text-base-content">{insight.title}</h4>
+			<h4 class="mt-1 font-semibold text-base-content">{insightTitle(insight)}</h4>
 			{#if insight.summary}
 				<p class="mt-1 text-sm text-base-content/70">{insight.summary}</p>
 			{/if}
@@ -56,7 +63,7 @@
 				class="btn btn-ghost btn-xs"
 				onclick={handleDismiss}
 				disabled={dismissing}
-				title="Dismiss"
+				title={m.reports_dismiss()}
 			>
 				{#if dismissing}
 					<span class="loading loading-sm loading-spinner"></span>

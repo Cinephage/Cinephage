@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { ReadyProviderFileMapper } from './ReadyProviderFileMapper';
 import type { ProviderFile, ProviderItem } from './debrid-adapter';
 
@@ -99,10 +102,39 @@ describe('ReadyProviderFileMapper', () => {
 			providerFileRef: { providerItemId: 'provider-item', providerFileId: 'main' },
 			media: { movieId: 'movie' },
 			plan: {
-				finalPath: '/library/movies/Movie (2026)/Movie (2026) Bluray-1080p.mkv'
+				finalPath: resolve('/library/movies', 'Movie (2026)', 'Movie (2026) Bluray-1080p.mkv')
 			}
 		});
 		expect(JSON.stringify(result)).not.toMatch(/hostile|provider name|secret|https?:/i);
+	});
+
+	it('does not plan a movie onto the file of another resolution', async () => {
+		const rootPath = mkdtempSync(join(tmpdir(), 'cinephage-mapper-versions-'));
+		onTestFinished(() => rmSync(rootPath, { recursive: true, force: true }));
+		mkdirSync(join(rootPath, 'Movie (2026)'));
+		writeFileSync(join(rootPath, 'Movie (2026)', 'Movie (2026) Bluray-1080p.mkv'), 'uhd');
+		const providerItem = item([file('main', '/movie.mkv', { sizeBytes: 9 * GIB })]);
+		const planWith = async (resolution: string) => {
+			const versions = {
+				resolution,
+				existingFiles: [
+					{ relativePath: 'Movie (2026) Bluray-1080p.mkv', quality: { resolution: '2160p' } }
+				]
+			};
+			const context = {
+				...movie,
+				library: { rootPath },
+				media: { ...movie.media, movie: { ...movie.media.movie, versions } }
+			};
+			return (await mapper().map({ providerItem, context })).files[0].plan;
+		};
+
+		expect(await planWith('1080p')).toEqual({
+			fileName: 'Movie (2026) Bluray-1080p - 1080p.mkv',
+			relativePath: 'Movie (2026) Bluray-1080p - 1080p.mkv',
+			finalPath: resolve(rootPath, 'Movie (2026)', 'Movie (2026) Bluray-1080p - 1080p.mkv')
+		});
+		expect((await planWith('2160p')).fileName).toBe('Movie (2026) Bluray-1080p.mkv');
 	});
 
 	it('prefers the preferred-language variant among equal-size movie files', async () => {

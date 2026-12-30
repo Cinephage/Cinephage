@@ -96,6 +96,7 @@ export const GET: RequestHandler = async () => {
 
 		const onQueueFailed = async () => {
 			scheduleRecentHistoryRefresh();
+			await sendDashboardUpdate();
 		};
 
 		// Library scheduler events

@@ -11,7 +11,7 @@
 
 	const currentThemeLabel = $derived.by(() => {
 		const current = theme.current ?? 'system';
-		return current.charAt(0).toUpperCase() + current.slice(1);
+		return (current.charAt(0).toUpperCase() + current.slice(1)).replace('-', ' ');
 	});
 
 	// The account preference rides the same per-user preferences table as
@@ -51,7 +51,7 @@
 
 <svelte:window onkeydown={handleKeydown} onclick={handleClickOutside} />
 
-<div class="theme-selector dropdown {className}" class:dropdown-open={isOpen}>
+<div class={[`theme-selector dropdown ${className ?? ''}`, { 'dropdown-open': isOpen }]}>
 	<button
 		id={triggerId || undefined}
 		class="btn w-full justify-between btn-ghost btn-sm"
@@ -67,18 +67,22 @@
 		{/if}
 	</button>
 	<ul
-		class="dropdown-content menu z-1 h-96 w-40 flex-col flex-nowrap overflow-x-hidden overflow-y-auto rounded-box bg-base-200 p-2 shadow"
-		class:hidden={!isOpen}
+		class={[
+			'dropdown-content menu z-1 h-96 w-40 flex-col flex-nowrap overflow-x-hidden overflow-y-auto rounded-box bg-base-200 p-2 shadow',
+			{ hidden: !isOpen }
+		]}
 		role="menu"
 	>
 		{#each themes as t (t)}
 			<li role="menuitem" class="w-full">
 				<button
-					class="flex w-full items-center justify-between capitalize"
-					class:active={theme.current === t}
+					class={[
+						'flex w-full items-center justify-between capitalize',
+						{ active: theme.current === t }
+					]}
 					onclick={() => handleThemeChange(t)}
 				>
-					<span>{t}</span>
+					<span>{t.replace('-', ' ')}</span>
 					{#if theme.current === t}
 						<Check class="h-4 w-4 text-success" />
 					{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import {
@@ -67,10 +68,10 @@
 
 <ul class="space-y-2">
 	{#each albums as album (album.id)}
-		{@const open = openAlbumId === album.id}
-		{@const busy = busyAlbumIds.has(album.id)}
-		{@const progress = trackProgress(album)}
-		{@const partiallyMonitored = isAlbumPartiallyMonitored(album)}
+		{const open = $derived(openAlbumId === album.id)}
+		{const busy = $derived(busyAlbumIds.has(album.id))}
+		{const progress = $derived(trackProgress(album))}
+		{const partiallyMonitored = $derived(isAlbumPartiallyMonitored(album))}
 		<li class="overflow-hidden rounded-xl border border-base-content/10 bg-base-100">
 			<div class="flex items-center gap-2 p-3">
 				<button
@@ -89,7 +90,7 @@
 
 					<div class="min-w-0 flex-1">
 						<p class="truncate font-medium">{album.title}</p>
-						<p class="truncate text-xs text-base-content/50">
+						<p class="truncate text-xs text-base-content/60">
 							{[album.year, album.primaryType, m.music_tracksShort({ count: album.tracks.length })]
 								.filter(Boolean)
 								.join(' · ')}
@@ -106,13 +107,13 @@
 									{m.library_seasonAccordion_completeBadge()}
 								</span>
 							{:else if progress.percent >= 0}
-								<span class="badge badge-sm badge-primary">{progress.percent}%</span>
+								<span class="badge badge-ghost badge-sm">{progress.percent}%</span>
 							{/if}
 						{/if}
 					</div>
 
 					<ChevronDown
-						class="h-4 w-4 shrink-0 text-base-content/40 transition-transform {open
+						class="h-4 w-4 shrink-0 text-base-content/60 transition-transform {open
 							? 'rotate-180'
 							: ''}"
 					/>
@@ -124,14 +125,14 @@
 						class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {!artistMonitored
 							? album.monitored
 								? partiallyMonitored
-									? 'text-warning/60'
-									: 'text-success/60'
-								: 'text-base-content/40'
+									? 'text-warning'
+									: 'text-success'
+								: 'text-base-content/60'
 							: album.monitored
 								? partiallyMonitored
 									? 'text-warning'
 									: 'text-success'
-								: 'text-base-content/40'}"
+								: 'text-base-content/60'}"
 						title={!artistMonitored
 							? m.music_artistUnmonitoredTooltip()
 							: album.monitored
@@ -180,7 +181,7 @@
 				{/if}
 
 				{#if onRemove || album.id}
-					<div class="dropdown dropdown-end" use:viewportDropdown>
+					<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 						<div tabindex="0" role="button" class="btn btn-ghost btn-xs">
 							<MoreVertical class="h-4 w-4" />
 						</div>
@@ -211,7 +212,7 @@
 			{#if open}
 				<div class="border-t border-base-content/10">
 					{#if album.tracks.length === 0}
-						<p class="px-2 py-6 text-center text-sm text-base-content/50">{m.music_noTracks()}</p>
+						<p class="px-2 py-6 text-center text-sm text-base-content/60">{m.music_noTracks()}</p>
 					{:else}
 						<TrackList
 							tracks={album.tracks}

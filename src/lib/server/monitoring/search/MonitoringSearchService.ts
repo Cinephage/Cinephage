@@ -19,14 +19,17 @@ import {
 	episodeFiles,
 	scoringProfiles,
 	downloadQueue,
+	monitoringHistory,
 	settings
 } from '#lib/server/db/schema.js';
-import { eq, and, lte, gte, inArray, isNotNull } from 'drizzle-orm';
+import { eq, and, desc, lte, gte, inArray, isNotNull } from 'drizzle-orm';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { getFeaturesByIndexerId, NO_INDEXER_FEATURES } from '#lib/server/indexers/features.js';
 import { AUTO_GRAB_MIN_SCORE } from '#lib/server/library/searchOnAdd/search-utils.js';
 import { summarizeRejections } from '#lib/server/downloads/rejection-summary.js';
+import { getLanguageName } from '#lib/shared/languages.js';
 import { toGrabRelease } from '#lib/server/downloads/grab-release.js';
+import type { GrabRequest } from '#lib/server/downloads/grab-types.js';
 import {
 	countAiredSeasonEpisodes,
 	getAiredSeasonEpisodeIds,
@@ -40,16 +43,23 @@ import {
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import {
+	closesAudioGap,
 	recalculateMovieShortfall,
 	markMislabelledFiles
 } from '#lib/server/languages/language-shortfall.js';
 import type { SearchCriteria, EnhancedReleaseResult } from '#lib/server/indexers/types/index.js';
-import { scoreRelease, isUpgrade } from '#lib/server/scoring/scorer.js';
+import { scoreRelease } from '#lib/server/scoring/scorer.js';
+import { compareWithLibraryFile } from '#lib/server/library/compare-library-file.js';
+import { withProbeRun } from '#lib/server/library/probe-run.js';
 import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
 import type { ScoringProfile } from '#lib/server/scoring/types.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
-import { getFilledResolutions } from '#lib/server/quality/buckets.js';
+import {
+	getFilledResolutions,
+	selectBestExistingFileInBucket,
+	unfilledBuckets
+} from '#lib/server/quality/buckets.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import { isAutoSearchGloballyPaused } from '../global-search-pause.js';
@@ -163,6 +173,8 @@ export interface SearchResults {
 	};
 	/** Detailed upgrade decisions (only populated in dry-run mode) */
 	upgradeDetails?: UpgradeDecisionDetail[];
+	/** Nothing was searched: imported titles still wait for their files. */
+	waitingForImport?: boolean;
 }
 
 /**
@@ -222,6 +234,30 @@ export interface UpgradeSearchOptions {
 	cooldownHours?: number;
 }
 
+/** Releases an upgrade search may still take only for a missing audio language. */
+interface LanguageGrabs {
+	left: number;
+}
+
+interface GrabAttempt {
+	success: boolean;
+	releaseName?: string;
+	error?: string;
+	rejectionType?: string;
+	queueItemId?: string;
+	addedToQueue?: boolean;
+	/** Missing audio languages without which the release would not be taken. */
+	takenForLanguages?: string[];
+	/** Indexer that supplied the grabbed release (for the retry record). */
+	indexerId?: string;
+	indexerName?: string;
+}
+
+/** Refused for what this release is, not for the state of the item. */
+function mayFitFurtherDown({ rejectionType }: GrabAttempt): boolean {
+	return rejectionType === 'not_upgrade' || rejectionType === 'desired_quality';
+}
+
 interface MissingSearchOptions {
 	/**
 	 * When true, bypass search cooldown checks.
@@ -248,6 +284,12 @@ export class MonitoringSearchService {
 	// season) into this per-episode loop and can fire hundreds of
 	// sequential indexer requests, exhausting a real indexer's API quota.
 	private readonly MAX_INDIVIDUAL_EPISODE_SEARCHES_PER_SERIES = 40;
+
+	// Releases that one upgrade search may take only because the library file
+	// lacks a wanted audio language. The first search after a language list was
+	// set, or after an update that brought this rule, may find one for every
+	// item. Later searches take the rest.
+	private readonly MAX_LANGUAGE_GRABS_PER_SEARCH = 10;
 
 	// Queue statuses that can block new searches for the same media.
 	// 'paused' and 'seeding' are only blocking when import has not completed yet.
@@ -597,6 +639,13 @@ export class MonitoringSearchService {
 		signal?: AbortSignal,
 		options: MissingSearchOptions = {}
 	): Promise<SearchResults> {
+		return withProbeRun(signal, () => this.runMissingMoviesSearch(signal, options));
+	}
+
+	private async runMissingMoviesSearch(
+		signal: AbortSignal | undefined,
+		options: MissingSearchOptions
+	): Promise<SearchResults> {
 		logger.info('[MonitoringSearch] Starting missing movies search');
 
 		if (await isAutoSearchGloballyPaused()) {
@@ -605,7 +654,9 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
-		if (await this.waitsForImport('missing movies')) return this.emptySearchResults();
+		if (await this.waitsForImport('missing movies')) {
+			return { ...this.emptySearchResults(), waitingForImport: true };
+		}
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -960,6 +1011,19 @@ export class MonitoringSearchService {
 		return results;
 	}
 
+	/** When a scheduled upgrade or cutoff search last asked the indexers about a movie. */
+	private async getLastUpgradeSearchTime(movieId: string): Promise<string | null> {
+		const last = await db.query.monitoringHistory.findFirst({
+			where: and(
+				eq(monitoringHistory.movieId, movieId),
+				inArray(monitoringHistory.taskType, ['upgrade', 'cutoffUnmet'])
+			),
+			orderBy: desc(monitoringHistory.executedAt),
+			columns: { executedAt: true }
+		});
+		return last?.executedAt ?? null;
+	}
+
 	/**
 	 * For movies in multi-quality mode, search for within-tier upgrades across
 	 * each filled resolution bucket. A single title-based search is run; the best
@@ -974,12 +1038,13 @@ export class MonitoringSearchService {
 		effective: Resolution[],
 		options: {
 			signal?: AbortSignal;
-			ignoreCooldown?: boolean;
-			cooldownHours?: number;
+			/** False while a bucket is empty: that time belongs to the missing search then. */
+			stampSearchTime: boolean;
 			grabReason: GrabReason;
+			languageGrabs: LanguageGrabs;
 		}
 	): Promise<ItemSearchResult[]> {
-		const { signal } = options;
+		const { signal, languageGrabs } = options;
 		const results: ItemSearchResult[] = [];
 
 		if (signal?.aborted) throw new TaskCancelledException('search');
@@ -989,6 +1054,13 @@ export class MonitoringSearchService {
 		// Only buckets that are both desired and currently filled are upgrade targets
 		const upgradeTargets = effective.filter((r) => filled.includes(r));
 		if (upgradeTargets.length === 0) return results;
+
+		if (options.stampSearchTime) {
+			await db
+				.update(movies)
+				.set({ lastSearchTime: new Date().toISOString() })
+				.where(eq(movies.id, movie.id));
+		}
 
 		const [indexerManager, globalIncludeAdult] = await Promise.all([
 			getIndexerManager(),
@@ -1013,16 +1085,19 @@ export class MonitoringSearchService {
 			}
 		});
 
-		if (searchResult.releases.length === 0) return results;
-
 		const indexersQueried = searchResult.indexerResults?.length ?? 0;
+		let lastRefusal: GrabAttempt | undefined;
 		const blocklistSpec = new ReleaseBlocklistSpecification({ movieId: movie.id });
+		const judgedFiles = await markMislabelledFiles('movie', movie.id, existingFiles);
 
 		for (const targetResolution of upgradeTargets) {
 			if (signal?.aborted) throw new TaskCancelledException('search');
 
-			// Best-scoring non-blocklisted release matching this bucket
+			// Best-scoring non-blocklisted release matching this bucket, and the best
+			// one that promises an audio language the file of the bucket lacks
+			const { audioGap } = selectBestExistingFileInBucket(judgedFiles, targetResolution) ?? {};
 			let bestRelease: (typeof searchResult.releases)[number] | undefined;
+			let bestForLanguage: typeof bestRelease;
 			for (const release of searchResult.releases) {
 				if (release.parsed.resolution !== targetResolution) continue;
 				const bc: ReleaseCandidate = {
@@ -1036,18 +1111,35 @@ export class MonitoringSearchService {
 				if (!bestRelease || (release.totalScore ?? 0) > (bestRelease.totalScore ?? 0)) {
 					bestRelease = release;
 				}
+				if (
+					closesAudioGap(audioGap, release) &&
+					(!bestForLanguage || (release.totalScore ?? 0) > (bestForLanguage.totalScore ?? 0))
+				) {
+					bestForLanguage = release;
+				}
 			}
 			if (!bestRelease) continue;
 
 			// isUpgrade bypasses occupancy for the filled bucket; the grab pipeline's
 			// UpgradeStage performs the within-bucket comparison and only grabs if better.
-			const grabResult = await this.grabRelease(bestRelease, {
-				mediaType: 'movie',
-				movieId: movie.id,
-				isAutomatic: true,
-				isUpgrade: true,
-				grabReason: options.grabReason
-			});
+			const grab = (release: EnhancedReleaseResult) =>
+				this.grabRelease(release, {
+					mediaType: 'movie',
+					movieId: movie.id,
+					isAutomatic: true,
+					isUpgrade: true,
+					grabReason: options.grabReason,
+					languageGrabs
+				});
+			let grabResult = await grab(bestRelease);
+			if (
+				grabResult.rejectionType === 'not_upgrade' &&
+				bestForLanguage &&
+				bestForLanguage !== bestRelease
+			) {
+				bestRelease = bestForLanguage;
+				grabResult = await grab(bestRelease);
+			}
 			if (grabResult.success) {
 				results.push({
 					itemId: movie.id,
@@ -1062,7 +1154,26 @@ export class MonitoringSearchService {
 					indexerName: bestRelease.indexerName,
 					indexersQueried
 				});
+			} else {
+				lastRefusal = grabResult;
 			}
+		}
+
+		// Reported even without a grab: the history row is what the next upgrade
+		// search reads its cooldown from.
+		if (results.length === 0) {
+			results.push({
+				itemId: movie.id,
+				itemType: 'movie',
+				title: movie.title,
+				searched: true,
+				releasesFound: searchResult.releases.length,
+				grabbed: false,
+				...(lastRefusal?.rejectionType
+					? { notGrabbedReason: lastRefusal.error, rejectionType: lastRefusal.rejectionType }
+					: { error: lastRefusal?.error }),
+				indexersQueried
+			});
 		}
 
 		return results;
@@ -1077,6 +1188,13 @@ export class MonitoringSearchService {
 		signal?: AbortSignal,
 		options: MissingSearchOptions = {}
 	): Promise<SearchResults> {
+		return withProbeRun(signal, () => this.runMissingEpisodesSearch(signal, options));
+	}
+
+	private async runMissingEpisodesSearch(
+		signal: AbortSignal | undefined,
+		options: MissingSearchOptions
+	): Promise<SearchResults> {
 		logger.info('[MonitoringSearch] Starting missing episodes search with cascading strategy');
 
 		if (await isAutoSearchGloballyPaused()) {
@@ -1085,7 +1203,9 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
-		if (await this.waitsForImport('missing episodes')) return this.emptySearchResults();
+		if (await this.waitsForImport('missing episodes')) {
+			return { ...this.emptySearchResults(), waitingForImport: true };
+		}
 
 		const results: ItemSearchResult[] = [];
 		const ignoreCooldown = options.ignoreCooldown ?? false;
@@ -1771,6 +1891,10 @@ export class MonitoringSearchService {
 	 * @param options.dryRun - If true, don't grab - just log what would happen
 	 */
 	async searchForUpgrades(options: UpgradeSearchOptions = {}): Promise<SearchResults> {
+		return withProbeRun(options.signal, () => this.runUpgradeSearch(options));
+	}
+
+	private async runUpgradeSearch(options: UpgradeSearchOptions): Promise<SearchResults> {
 		const cutoffUnmetOnly = options.cutoffUnmetOnly ?? true; // Default to legacy behavior
 		const signal = options.signal;
 		const dryRun = options.dryRun ?? false;
@@ -1799,6 +1923,7 @@ export class MonitoringSearchService {
 		const results: ItemSearchResult[] = [];
 		const upgradeDetails: UpgradeDecisionDetail[] = [];
 		const maxItems = options.maxItems;
+		const languageGrabs: LanguageGrabs = { left: this.MAX_LANGUAGE_GRABS_PER_SEARCH };
 
 		try {
 			// Check for cancellation
@@ -1816,7 +1941,8 @@ export class MonitoringSearchService {
 					signal,
 					dryRun,
 					ignoreCooldown,
-					cooldownHours
+					cooldownHours,
+					languageGrabs
 				);
 				results.push(...movieItems);
 				if (movieDetails) {
@@ -1839,7 +1965,8 @@ export class MonitoringSearchService {
 					signal,
 					dryRun,
 					ignoreCooldown,
-					cooldownHours
+					cooldownHours,
+					languageGrabs
 				);
 				results.push(...episodeItems);
 				if (episodeDetails) {
@@ -1893,7 +2020,8 @@ export class MonitoringSearchService {
 		signal?: AbortSignal,
 		dryRun: boolean = false,
 		ignoreCooldown: boolean = false,
-		cooldownHours?: number
+		cooldownHours?: number,
+		languageGrabs: LanguageGrabs = { left: this.MAX_LANGUAGE_GRABS_PER_SEARCH }
 	): Promise<{ items: ItemSearchResult[]; details?: UpgradeDecisionDetail[] }> {
 		const results: ItemSearchResult[] = [];
 		const details: UpgradeDecisionDetail[] = [];
@@ -2010,31 +2138,29 @@ export class MonitoringSearchService {
 					continue;
 				}
 
-				// Multi-quality movies: evaluate each filled bucket for within-tier
-				// upgrades instead of a single best-file baseline. The dry-run preview
-				// still uses the best-file path below for simplicity. Runs after the
-				// checks above so that a paused movie or a read-only folder is
-				// respected here too.
-				if (!dryRun) {
-					const multiCtx = await resolveMovieMultiQuality(
-						movie.desiredQualities,
-						movie.scoringProfileId
-					);
-					if (multiCtx.multiQuality) {
-						const bucketResults = await this.searchMovieQualityBucketUpgrades(
-							movie,
-							existingFiles,
-							multiCtx.effective,
-							{ signal, ignoreCooldown, cooldownHours, grabReason }
-						);
-						results.push(...bucketResults);
-						continue;
-					}
-				}
+				// Multi-quality movies are searched per filled bucket instead of against
+				// a single best file. The dry-run preview still uses the best-file path
+				// below for simplicity.
+				const multiCtx = dryRun
+					? undefined
+					: await resolveMovieMultiQuality(movie.desiredQualities, movie.scoringProfileId);
+				const hasEmptyBucket =
+					multiCtx?.multiQuality === true &&
+					unfilledBuckets(multiCtx.effective, getFilledResolutions(existingFiles)).length > 0;
 
 				// Check search cooldown (prevent hammering indexers) - skip in dry-run mode
 				if (!dryRun && !ignoreCooldown) {
-					const cooldownResult = await cooldownSpec.isSatisfied(context);
+					// The missing search stamps lastSearchTime too while a bucket is empty.
+					// Sharing it would let whichever search runs first keep the other out
+					// for good, for as long as no release fills that bucket.
+					const cooldownResult = await cooldownSpec.isSatisfied(
+						hasEmptyBucket
+							? {
+									...context,
+									movie: { ...movie, lastSearchTime: await this.getLastUpgradeSearchTime(movie.id) }
+								}
+							: context
+					);
 					if (!cooldownResult.accepted) {
 						results.push({
 							itemId: movie.id,
@@ -2071,6 +2197,17 @@ export class MonitoringSearchService {
 					}
 				}
 
+				if (multiCtx?.multiQuality) {
+					const bucketResults = await this.searchMovieQualityBucketUpgrades(
+						movie,
+						existingFiles,
+						multiCtx.effective,
+						{ signal, stampSearchTime: !hasEmptyBucket, grabReason, languageGrabs }
+					);
+					results.push(...bucketResults);
+					continue;
+				}
+
 				if (!dryRun) {
 					await db
 						.update(movies)
@@ -2083,7 +2220,8 @@ export class MonitoringSearchService {
 					movie,
 					existingFile,
 					dryRun,
-					grabReason
+					grabReason,
+					languageGrabs
 				);
 				results.push(searchResult);
 				if (detail) {
@@ -2113,7 +2251,8 @@ export class MonitoringSearchService {
 		signal?: AbortSignal,
 		dryRun: boolean = false,
 		ignoreCooldown: boolean = false,
-		cooldownHours?: number
+		cooldownHours?: number,
+		languageGrabs: LanguageGrabs = { left: this.MAX_LANGUAGE_GRABS_PER_SEARCH }
 	): Promise<{ items: ItemSearchResult[]; details?: UpgradeDecisionDetail[] }> {
 		const results: ItemSearchResult[] = [];
 		const details: UpgradeDecisionDetail[] = [];
@@ -2255,7 +2394,8 @@ export class MonitoringSearchService {
 					episode,
 					existingFile,
 					dryRun,
-					grabReason
+					grabReason,
+					languageGrabs
 				);
 				for (const id of settledEpisodeIds ?? []) settled.add(id);
 				results.push(searchResult);
@@ -2285,8 +2425,9 @@ export class MonitoringSearchService {
 			scoringProfile?: typeof scoringProfiles.$inferSelect | null;
 		},
 		existingFile: typeof movieFiles.$inferSelect,
-		dryRun: boolean = false,
-		grabReason: GrabReason = 'upgrade'
+		dryRun: boolean,
+		grabReason: GrabReason,
+		languageGrabs: LanguageGrabs
 	): Promise<{ result: ItemSearchResult; detail?: UpgradeDecisionDetail }> {
 		// Get existing file name for scoring
 		const existingFileName = existingFile.sceneName || existingFile.relativePath;
@@ -2478,14 +2619,23 @@ export class MonitoringSearchService {
 
 				// Get comparison details for dry-run
 				if (dryRun && profile) {
-					const comparison = isUpgrade(existingFileName, release.title, profile, {
-						existingAttrs: context.existingFile
-							? buildExistingAttrs(context.existingFile)
-							: undefined,
-						minimumImprovement: movie.scoringProfile?.minScoreIncrement || 0,
-						allowSidegrade: false,
-						candidateSizeBytes: release.size
-					});
+					const comparison = await compareWithLibraryFile(
+						'movie',
+						judgedFile,
+						release.title,
+						profile,
+						{
+							minimumImprovement: movie.scoringProfile?.minScoreIncrement || 0,
+							allowSidegrade: false,
+							candidateSizeBytes: release.size,
+							closesAudioGap: closesAudioGap(judgedFile.audioGap, release)
+						}
+					);
+					// The comparison may have probed the file.
+					existingScore = comparison.existing.totalScore;
+					existingBreakdown = Object.fromEntries(
+						Object.entries(comparison.existing.breakdown).map(([k, v]) => [k, v.score])
+					);
 
 					const candidateBreakdown = Object.fromEntries(
 						Object.entries(comparison.candidate.breakdown).map(([k, v]) => [k, v.score])
@@ -2516,6 +2666,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
+						} else if (comparison.keptReason) {
+							wouldGrabReason = comparison.keptReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
@@ -2533,6 +2685,40 @@ export class MonitoringSearchService {
 					lastRejectionReason = upgradeResult.reason;
 				}
 				if (upgradeResult.accepted) {
+					// This is an upgrade! Grab it.
+					// A dry run goes by the comparison above. Only a swap for the language needs
+					// the full decision: it depends on more than this file.
+					const grabResult: GrabAttempt =
+						dryRun && !judgedFile.audioGap
+							? { success: true }
+							: await this.grabRelease(release, {
+									mediaType: 'movie',
+									movieId: movie.id,
+									isAutomatic: true,
+									isUpgrade: true,
+									grabReason,
+									languageGrabs,
+									dryRun
+								});
+
+					if (!grabResult.success && bestCandidate?.name === release.title) {
+						wouldGrabReason = grabResult.error ?? wouldGrabReason;
+					}
+
+					// The grab knows more about a swap for the language (other files,
+					// debrid, a ceiling): a release further down may be better by score,
+					// or have the language in a lower resolution.
+					if (judgedFile.audioGap && mayFitFurtherDown(grabResult)) {
+						lastRejectionReason = grabResult.error;
+						continue;
+					}
+
+					if (dryRun && !grabResult.success) {
+						lastRejectionReason = grabResult.error;
+						wouldGrabReason = grabResult.error ?? wouldGrabReason;
+						break;
+					}
+
 					if (dryRun) {
 						// In dry-run mode, don't actually grab - just report what would happen
 						logger.info(
@@ -2572,19 +2758,12 @@ export class MonitoringSearchService {
 							},
 							candidatesChecked,
 							wouldGrab: true,
-							reason: 'Upgrade accepted - would grab'
+							reason: grabResult.takenForLanguages
+								? `Upgrade accepted for its ${grabResult.takenForLanguages.map(getLanguageName).join(', ')} audio - would grab`
+								: 'Upgrade accepted - would grab'
 						};
 						return { result, detail };
 					}
-
-					// This is an upgrade! Grab it
-					const grabResult = await this.grabRelease(release, {
-						mediaType: 'movie',
-						movieId: movie.id,
-						isAutomatic: true,
-						isUpgrade: true,
-						grabReason
-					});
 
 					return {
 						result: {
@@ -2674,8 +2853,9 @@ export class MonitoringSearchService {
 		},
 		episode: typeof episodes.$inferSelect,
 		existingFile: typeof episodeFiles.$inferSelect,
-		dryRun: boolean = false,
-		grabReason: GrabReason = 'upgrade'
+		dryRun: boolean,
+		grabReason: GrabReason,
+		languageGrabs: LanguageGrabs
 	): Promise<{
 		result: ItemSearchResult;
 		detail?: UpgradeDecisionDetail;
@@ -2855,14 +3035,23 @@ export class MonitoringSearchService {
 
 				// Get comparison details for dry-run
 				if (dryRun && profile) {
-					const comparison = isUpgrade(existingFileName, release.title, profile, {
-						existingAttrs: context.existingFile
-							? buildExistingAttrs(context.existingFile)
-							: undefined,
-						minimumImprovement: seriesData.scoringProfile?.minScoreIncrement || 0,
-						allowSidegrade: false,
-						candidateSizeBytes: release.size
-					});
+					const comparison = await compareWithLibraryFile(
+						'episode',
+						judgedFile,
+						release.title,
+						profile,
+						{
+							minimumImprovement: seriesData.scoringProfile?.minScoreIncrement || 0,
+							allowSidegrade: false,
+							candidateSizeBytes: release.size,
+							closesAudioGap: closesAudioGap(judgedFile.audioGap, release)
+						}
+					);
+					// The comparison may have probed the file.
+					existingScore = comparison.existing.totalScore;
+					existingBreakdown = Object.fromEntries(
+						Object.entries(comparison.existing.breakdown).map(([k, v]) => [k, v.score])
+					);
 
 					const candidateBreakdown = Object.fromEntries(
 						Object.entries(comparison.candidate.breakdown).map(([k, v]) => [k, v.score])
@@ -2893,6 +3082,8 @@ export class MonitoringSearchService {
 						};
 						if (comparison.isUpgrade) {
 							wouldGrabReason = 'Upgrade accepted';
+						} else if (comparison.keptReason) {
+							wouldGrabReason = comparison.keptReason;
 						} else if (comparison.existingUnidentified) {
 							wouldGrabReason =
 								describeRejectionReason(RejectionReason.EXISTING_FILE_UNIDENTIFIED) ??
@@ -2910,6 +3101,49 @@ export class MonitoringSearchService {
 					lastRejectionReason = upgradeResult.reason;
 				}
 				if (upgradeResult.accepted) {
+					// This is an upgrade! Grab it, with a pack for all of its episodes: the
+					// grab then checks that most of them gain from it.
+					const episodeIds = await this.getEpisodesOfRelease(release, seriesData.id, episode);
+					// A dry run goes by the comparison above. Only a swap for the language needs
+					// the full decision: it depends on more than this file.
+					const grabResult: GrabAttempt =
+						dryRun && !judgedFile.audioGap
+							? { success: true }
+							: await this.grabRelease(release, {
+									mediaType: 'tv',
+									seriesId: seriesData.id,
+									episodeIds,
+									seasonNumber: episode.seasonNumber,
+									isAutomatic: true,
+									isUpgrade: true,
+									grabReason,
+									languageGrabs,
+									dryRun
+								});
+
+					if (!grabResult.success && bestCandidate?.name === release.title) {
+						wouldGrabReason = grabResult.error ?? wouldGrabReason;
+					}
+
+					// What is wrong with a pack may concern its other episodes, one of
+					// them being downloaded for instance: a release further down may be
+					// the episode by itself. A swap for the language: as for a movie.
+					if (
+						(episodeIds.length > 1 &&
+							grabResult.rejectionType &&
+							grabResult.rejectionType !== 'pending_delay') ||
+						(judgedFile.audioGap && mayFitFurtherDown(grabResult))
+					) {
+						lastRejectionReason = grabResult.error;
+						continue;
+					}
+
+					if (dryRun && !grabResult.success) {
+						lastRejectionReason = grabResult.error;
+						wouldGrabReason = grabResult.error ?? wouldGrabReason;
+						break;
+					}
+
 					if (dryRun) {
 						// In dry-run mode, don't actually grab - just report what would happen
 						logger.info(
@@ -2949,34 +3183,15 @@ export class MonitoringSearchService {
 							},
 							candidatesChecked,
 							wouldGrab: true,
-							reason: 'Upgrade accepted - would grab'
+							reason: grabResult.takenForLanguages
+								? `Upgrade accepted for its ${grabResult.takenForLanguages.map(getLanguageName).join(', ')} audio - would grab`
+								: 'Upgrade accepted - would grab'
 						};
-						return { result, detail };
-					}
-
-					// This is an upgrade! Grab it, with a pack for all of its episodes: the
-					// grab then checks that most of them gain from it.
-					const episodeIds = await this.getEpisodesOfRelease(release, seriesData.id, episode);
-					const grabResult = await this.grabRelease(release, {
-						mediaType: 'tv',
-						seriesId: seriesData.id,
-						episodeIds,
-						seasonNumber: episode.seasonNumber,
-						isAutomatic: true,
-						isUpgrade: true,
-						grabReason
-					});
-
-					// What is wrong with a pack may concern its other episodes, one of
-					// them being downloaded for instance: a release further down may be
-					// the episode by itself.
-					if (
-						episodeIds.length > 1 &&
-						grabResult.rejectionType &&
-						grabResult.rejectionType !== 'pending_delay'
-					) {
-						lastRejectionReason = grabResult.error;
-						continue;
+						return {
+							result,
+							detail,
+							settledEpisodeIds: grabResult.takenForLanguages && episodeIds
+						};
 					}
 
 					return {
@@ -3067,6 +3282,13 @@ export class MonitoringSearchService {
 	 * @param signal - Optional AbortSignal for cancellation support
 	 */
 	async searchNewEpisodes(intervalHours: number, signal?: AbortSignal): Promise<SearchResults> {
+		return withProbeRun(signal, () => this.runNewEpisodesSearch(intervalHours, signal));
+	}
+
+	private async runNewEpisodesSearch(
+		intervalHours: number,
+		signal?: AbortSignal
+	): Promise<SearchResults> {
 		logger.info({ intervalHours }, '[MonitoringSearch] Starting new episode search');
 
 		if (await isAutoSearchGloballyPaused()) {
@@ -3075,7 +3297,9 @@ export class MonitoringSearchService {
 			);
 			return this.emptySearchResults();
 		}
-		if (await this.waitsForImport('new episode')) return this.emptySearchResults();
+		if (await this.waitsForImport('new episode')) {
+			return { ...this.emptySearchResults(), waitingForImport: true };
+		}
 
 		const results: ItemSearchResult[] = [];
 
@@ -3703,6 +3927,17 @@ export class MonitoringSearchService {
 	}
 
 	/**
+	 * Only the upgrade searches replace files for a missing audio language: they
+	 * have the limit for it.
+	 */
+	private whyNotForLanguage(languageGrabs?: LanguageGrabs): string | undefined {
+		if (!languageGrabs) return 'only upgrade searches do that';
+		return languageGrabs.left > 0
+			? undefined
+			: `this search has already taken ${this.MAX_LANGUAGE_GRABS_PER_SEARCH} releases for one`;
+	}
+
+	/**
 	 * Grab a release and add to download queue.
 	 * Delegates to GrabService for proper protocol-specific handling.
 	 */
@@ -3717,18 +3952,11 @@ export class MonitoringSearchService {
 			isAutomatic?: boolean;
 			isUpgrade?: boolean;
 			grabReason: GrabReason;
+			languageGrabs?: LanguageGrabs;
+			/** Only ask for the decision. */
+			dryRun?: boolean;
 		}
-	): Promise<{
-		success: boolean;
-		releaseName?: string;
-		error?: string;
-		rejectionType?: string;
-		queueItemId?: string;
-		addedToQueue?: boolean;
-		/** Indexer that supplied the grabbed release (for the retry record). */
-		indexerId?: string;
-		indexerName?: string;
-	}> {
+	): Promise<GrabAttempt> {
 		const { grabService } = await import('#lib/server/downloads/GrabService.js');
 
 		let target;
@@ -3755,7 +3983,7 @@ export class MonitoringSearchService {
 			};
 		}
 
-		const result = await grabService.grab({
+		const request: GrabRequest = {
 			release: toGrabRelease(release),
 			target,
 			options: {
@@ -3764,9 +3992,20 @@ export class MonitoringSearchService {
 				allowSidegrade: false,
 				isAutomatic: options.isAutomatic ?? true,
 				isUpgrade: options.isUpgrade,
-				grabReason: options.grabReason
+				grabReason: options.grabReason,
+				ignoreAudioGap: this.whyNotForLanguage(options.languageGrabs),
+				requireMonitored: true
 			}
-		});
+		};
+		const result = await (options.dryRun
+			? grabService.preview(request)
+			: grabService.grab(request));
+
+		// One that is held back counts as well: it is taken later, outside a search.
+		const isTaken = result.success || result.decision?.rejectionType === 'pending_delay';
+		if (options.languageGrabs && isTaken && result.decision?.takenForLanguages) {
+			options.languageGrabs.left--;
+		}
 
 		return {
 			success: result.success,
@@ -3775,6 +4014,7 @@ export class MonitoringSearchService {
 			rejectionType: result.success ? undefined : result.decision?.rejectionType,
 			queueItemId: result.download?.queueId,
 			addedToQueue: result.download?.addedToQueue,
+			takenForLanguages: result.decision?.takenForLanguages,
 			indexerId: release.indexerId,
 			indexerName: release.indexerName
 		};

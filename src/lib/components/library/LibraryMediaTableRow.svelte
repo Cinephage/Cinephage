@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { withBase } from '#lib/paths.js';
@@ -121,7 +122,7 @@
 					alt={row.title}
 					class="h-full w-full object-cover"
 					loading="lazy"
-					use:imageError={() => (artFailed = true)}
+					{@attach fromAction(imageError, () => () => (artFailed = true))}
 				/>
 			{:else if row.kind === 'album'}
 				<AlbumCoverPlaceholder title={row.title} textClass="text-[0.45rem]" />
@@ -143,7 +144,7 @@
 		{#if row.tag}
 			<span class="mt-0.5 badge badge-outline badge-xs">{row.tag}</span>
 		{:else if row.subtitle}
-			<span class="mt-0.5 block max-w-xs truncate text-xs text-base-content/50">
+			<span class="mt-0.5 block max-w-xs truncate text-xs text-base-content/60">
 				{row.subtitle}
 			</span>
 		{/if}
@@ -204,7 +205,7 @@
 				{/each}
 			</div>
 		{:else}
-			<span class="text-base text-base-content/40">-</span>
+			<span class="text-base text-base-content/60">-</span>
 		{/if}
 	</td>
 
@@ -238,12 +239,11 @@
 
 	<td>
 		{#if onMonitorToggle || onAutoGrab || onManualGrab || onDelete}
-			<div class="dropdown dropdown-end" class:dropdown-top={isNearBottom}>
+			<div class={['dropdown dropdown-end', { 'dropdown-top': isNearBottom }]}>
 				<div
 					tabindex={isLoading ? -1 : 0}
 					role="button"
-					class="btn btn-ghost btn-xs"
-					class:btn-disabled={isLoading}
+					class={['btn btn-ghost btn-xs', { 'btn-disabled': isLoading }]}
 				>
 					<MoreVertical class="h-4 w-4" />
 				</div>
@@ -255,7 +255,7 @@
 					{#if onMonitorToggle}
 						<li>
 							<button
-								class:opacity-40={row.monitorLockedReason}
+								class={{ 'opacity-40': row.monitorLockedReason }}
 								disabled={Boolean(row.monitorLockedReason)}
 								title={row.monitorLockedReason}
 								onclick={() => onMonitorToggle(row.id, row.monitored)}

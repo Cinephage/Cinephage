@@ -37,6 +37,9 @@ export type ImportFailureReason =
 	| 'archive_only'
 	| 'audio_language_loss'
 	| 'release_fault'
+	| 'newer_library_file'
+	| 'not_monitored'
+	| 'not_upgrade'
 	| 'no_linked_media'
 	// Unmatched tab skip reasons - see DownloadMonitorService's
 	// enrollUnmatchedDownloads/trackUnmatchedDownloads result.skipped reasons.

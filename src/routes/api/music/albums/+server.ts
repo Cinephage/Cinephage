@@ -14,6 +14,7 @@ import {
 	AddAlbumValidationError,
 	UnknownMusicLibraryError
 } from '#lib/server/music/addAlbum.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'MusicAlbumsApi', logDomain: 'system' });
 
@@ -48,6 +49,8 @@ const listQuerySchema = z.object({
 	libraryId: z.string().trim().min(1).optional(),
 	quality: z.string().trim().min(1).optional(),
 	release: z.enum(['Album', 'EP', 'Single']).optional(),
+	/** One artist's discography (the player's artist page). */
+	artistId: z.string().trim().min(1).optional(),
 	sort: z
 		.enum([
 			'artist-asc',
@@ -80,7 +83,8 @@ export const GET: RequestHandler = async (event) => {
 		return Response.json({ error: 'Invalid query' }, { status: 400 });
 	}
 
-	const { idsOnly, offset, limit, sort, ...filters } = parsed.data;
+	const { idsOnly, offset, limit, sort, ...query } = parsed.data;
+	const filters = { ...query, hidden: hiddenLibrariesFor(event.locals.user) };
 	if (idsOnly) {
 		const ids = musicAlbumService.listAlbumIds(filters);
 		return Response.json({ success: true, ids, total: ids.length });

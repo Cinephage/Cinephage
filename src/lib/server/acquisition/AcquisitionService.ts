@@ -308,6 +308,26 @@ export class AcquisitionService {
 		return { released, heldBack };
 	}
 
+	/** The missing audio languages that alone made this download an upgrade. */
+	languagesTakenFor(queueId: string): string[] {
+		return db
+			.select({ decision: acquisitionIntents.decision })
+			.from(acquisitionIntents)
+			.where(eq(acquisitionIntents.queueId, queueId))
+			.all()
+			.flatMap((intent) => (intent.decision?.takenForLanguages as string[] | undefined) ?? []);
+	}
+
+	/** Whether the grab skipped the upgrade check, to replace what is there in any case. */
+	wasForced(queueId: string): boolean {
+		return db
+			.select({ decision: acquisitionIntents.decision })
+			.from(acquisitionIntents)
+			.where(eq(acquisitionIntents.queueId, queueId))
+			.all()
+			.some((intent) => intent.decision?.forced === true);
+	}
+
 	findActiveByQueueId(queueId: string) {
 		return db
 			.select()

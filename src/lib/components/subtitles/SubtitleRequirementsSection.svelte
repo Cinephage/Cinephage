@@ -12,7 +12,8 @@
 	import { untrack } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { requirementKey, type SubtitleRequirement } from '#lib/shared/language-profile.js';
-	import { ALL_LANGUAGE_OPTIONS, getLanguageName } from '#lib/shared/languages.js';
+	import { localLanguageName, localLanguageOptions } from '#lib/utils/language-names.js';
+	import { accessibilityLabel, variantLabel } from '#lib/components/settings/languages/labels.js';
 	import { Search, MoveUp, MoveDown, X } from '@lucide/svelte';
 	interface Props {
 		/** Effective requirements in force (override or profile chain). */
@@ -49,6 +50,7 @@
 		onSearch
 	}: Props = $props();
 
+	const languageOptions = localLanguageOptions();
 	const VARIANT_OPTIONS = ['regular', 'forced', 'both'] as const;
 	const ACCESSIBILITY_OPTIONS = ['any', 'prefer-hi', 'require-hi', 'exclude-hi'] as const;
 
@@ -120,9 +122,9 @@
 	}
 </script>
 
-<section class="rounded-box border border-base-300 bg-base-100 p-4">
+<section class="rounded-xl bg-base-200 p-4 md:p-6">
 	<div class="mb-2 flex items-center justify-between gap-2">
-		<h3 class="text-sm font-semibold">{m.library_subtitleRequirements_title()}</h3>
+		<h3 class="font-semibold">{m.library_subtitleRequirements_title()}</h3>
 		{#if isCustomized}
 			<span class="badge badge-sm badge-primary">
 				{m.library_subtitleRequirements_customized()}
@@ -143,7 +145,7 @@
 
 	<ul class="flex flex-col gap-1.5">
 		{#each list as requirement, index (requirementKey(requirement) + index)}
-			<li class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200/50 px-2.5 py-1.5">
+			<li class="flex flex-wrap items-center gap-2 rounded-lg bg-base-100 px-2.5 py-2">
 				<span
 					class="badge badge-sm {isMissing(requirement) ? 'badge-warning' : 'badge-success'}"
 					title={statusTitle(requirement)}
@@ -156,9 +158,9 @@
 						class="select-bordered select w-42 cursor-pointer select-sm"
 						bind:value={requirement.tag}
 						onchange={() => (dirty = true)}
-						aria-label={getLanguageName(requirement.tag)}
+						aria-label={localLanguageName(requirement.tag)}
 					>
-						{#each ALL_LANGUAGE_OPTIONS as option (option.code)}
+						{#each languageOptions as option (option.code)}
 							<option value={option.code}>{option.name}</option>
 						{/each}
 					</select>
@@ -169,7 +171,7 @@
 						aria-label={m.library_subtitleRequirements_variant()}
 					>
 						{#each VARIANT_OPTIONS as variant (variant)}
-							<option value={variant}>{variant}</option>
+							<option value={variant}>{variantLabel(variant)}</option>
 						{/each}
 					</select>
 					<select
@@ -179,7 +181,7 @@
 						aria-label={m.library_subtitleRequirements_accessibility()}
 					>
 						{#each ACCESSIBILITY_OPTIONS as accessibility (accessibility)}
-							<option value={accessibility}>{accessibility}</option>
+							<option value={accessibility}>{accessibilityLabel(accessibility)}</option>
 						{/each}
 					</select>
 					<button
@@ -221,10 +223,12 @@
 					{/if}
 				{:else}
 					<span class="text-sm">
-						{getLanguageName(requirement.tag)}
-						<span class="text-base-content/50">
-							· {requirement.variant}
-							{#if requirement.accessibility !== 'any'}· {requirement.accessibility}{/if}
+						{localLanguageName(requirement.tag)}
+						<span class="text-base-content/60">
+							· {variantLabel(requirement.variant)}
+							{#if requirement.accessibility !== 'any'}
+								· {accessibilityLabel(requirement.accessibility)}
+							{/if}
 						</span>
 					</span>
 				{/if}

@@ -4,16 +4,6 @@
  * Portuguese subtitle provider (Portugal).
  */
 
-/** Search result from Legendasdivx */
-export interface LegendasdivxResult {
-	link: string;
-	hits: number;
-	exactMatch: boolean;
-	description: string;
-	frameRate?: string;
-	uploader?: string;
-}
-
 /** Provider configuration */
 export interface LegendasdivxConfig {
 	username: string;

@@ -8,7 +8,6 @@ import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 import type { CsvImportResult, CsvImportSnapshot } from '#lib/server/smartlists/import/types.js';
 
 import { apiGet, apiPost, apiPostForm, apiPut, apiDelete } from './client.js';
-import type { MonitoringTaskResult } from './monitoring.js';
 
 // ---------------------------------------------------------------------------
 // Response payload types (client mirrors of the JSON the server emits)
@@ -194,20 +193,9 @@ export interface SmartListExternalTestResponse {
 	failedCount: number;
 }
 
-/** Response of POST /api/smartlists/refresh-all. */
-export interface SmartListRefreshAllResponse {
-	message: string;
-	result: MonitoringTaskResult;
-}
-
 // ---------------------------------------------------------------------------
 // Wrappers
 // ---------------------------------------------------------------------------
-
-export async function getSmartLists(): Promise<SmartListSummary[]> {
-	const response = await apiGet('/api/smartlists');
-	return response as unknown as SmartListSummary[];
-}
 
 export async function getSmartList(id: string): Promise<SmartListSummary> {
 	const response = await apiGet(`/api/smartlists/${id}`);
@@ -235,10 +223,6 @@ export async function deleteSmartList(id: string) {
 export async function refreshSmartList(id: string): Promise<SmartListRefreshResponse> {
 	const response = await apiPost(`/api/smartlists/${id}/refresh`);
 	return response as unknown as SmartListRefreshResponse;
-}
-
-export async function refreshAllSmartLists() {
-	return apiPost<SmartListRefreshAllResponse>('/api/smartlists/refresh-all');
 }
 
 export async function getSmartListPresets(): Promise<SmartListPreset[]> {

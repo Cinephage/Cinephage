@@ -95,4 +95,3 @@ jobs:
     with:
       release_tag: ${{ needs.release.outputs.release_tag }}
       checkout_ref: ${{ needs.release.outputs.release_tag }}
-    secrets: inherit

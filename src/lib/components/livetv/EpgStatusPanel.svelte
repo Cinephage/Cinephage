@@ -23,10 +23,6 @@
 		onSyncAccount: (accountId: string) => void;
 		onCancel: () => void;
 		onCancelAccount: (accountId: string) => void;
-		onSaveSettings?: (settings: {
-			syncIntervalHours: number;
-			retentionHours: number;
-		}) => Promise<void>;
 	}
 
 	let {
@@ -39,52 +35,8 @@
 		onSync,
 		onSyncAccount,
 		onCancel,
-		onCancelAccount,
-		onSaveSettings
+		onCancelAccount
 	}: Props = $props();
-
-	// Scheduler settings (sync interval / retention), editable inline.
-	let settingsIntervalHours = $state(6);
-	let settingsRetentionHours = $state(48);
-	let settingsDirty = $state(false);
-	let settingsSaving = $state(false);
-	let settingsJustSaved = $state(false);
-	let settingsError = $state<string | null>(null);
-
-	$effect(() => {
-		if (!settingsDirty && status) {
-			settingsIntervalHours = status.syncIntervalHours;
-			settingsRetentionHours = status.retentionHours;
-		}
-	});
-
-	const settingsValid = $derived(
-		Number.isInteger(settingsIntervalHours) &&
-			settingsIntervalHours >= 1 &&
-			settingsIntervalHours <= 168 &&
-			Number.isInteger(settingsRetentionHours) &&
-			settingsRetentionHours >= 24 &&
-			settingsRetentionHours <= 720
-	);
-
-	async function handleSaveSettings() {
-		if (!onSaveSettings || !settingsValid) return;
-		settingsSaving = true;
-		settingsError = null;
-		try {
-			await onSaveSettings({
-				syncIntervalHours: settingsIntervalHours,
-				retentionHours: settingsRetentionHours
-			});
-			settingsDirty = false;
-			settingsJustSaved = true;
-			setTimeout(() => (settingsJustSaved = false), 2500);
-		} catch (e) {
-			settingsError = e instanceof Error ? e.message : String(e);
-		} finally {
-			settingsSaving = false;
-		}
-	}
 
 	function formatRelativeTime(isoDate: string | null): string {
 		if (!isoDate) return m.livetv_epgStatus_never();
@@ -171,6 +123,31 @@
 				message: m.livetv_epgStatusPanel_noEpgDataMessage()
 			})) ?? []
 	);
+
+	const summary = $derived(
+		status
+			? [
+					{
+						label: m.livetv_epgStatus_programsLabel(),
+						value: status.totalPrograms.toLocaleString(undefined),
+						icon: Database,
+						color: 'text-primary'
+					},
+					{
+						label: m.livetv_epgStatusPanel_lastSync(),
+						value: formatRelativeTime(status.lastSyncAt),
+						icon: Check,
+						color: 'text-success'
+					},
+					{
+						label: m.livetv_epgStatusPanel_nextSync(),
+						value: formatFutureTime(status.nextSyncAt),
+						icon: Clock,
+						color: 'text-info'
+					}
+				]
+			: []
+	);
 </script>
 
 <div class="space-y-6">
@@ -179,115 +156,16 @@
 			<Loader2 class="h-8 w-8 animate-spin text-primary" />
 		</div>
 	{:else if status}
-		<!-- Summary cards -->
-		<div class="grid gap-4 sm:grid-cols-3">
-			<div class="card bg-base-200">
-				<div class="card-body p-4">
-					<div class="flex items-center gap-3">
-						<div class="rounded-lg bg-primary/10 p-2">
-							<Database class="h-5 w-5 text-primary" />
-						</div>
-						<div>
-							<div class="text-2xl font-bold">{status.totalPrograms.toLocaleString(undefined)}</div>
-							<div class="text-sm text-base-content/60">
-								{m.livetv_epgStatusPanel_totalPrograms({ count: status.totalPrograms })}
-							</div>
-						</div>
-					</div>
+		<!-- Summary -->
+		<dl class="grid gap-2 sm:grid-cols-3">
+			{#each summary as { label, value, icon: Icon, color } (label)}
+				<div class="flex items-center gap-2 rounded-lg bg-base-200 px-4 py-3">
+					<Icon class="h-4 w-4 {color}" />
+					<dt class="text-sm text-base-content/70">{label}</dt>
+					<dd class="ml-auto font-semibold tabular-nums">{value}</dd>
 				</div>
-			</div>
-
-			<div class="card bg-base-200">
-				<div class="card-body p-4">
-					<div class="flex items-center gap-3">
-						<div class="rounded-lg bg-success/10 p-2">
-							<Check class="h-5 w-5 text-success" />
-						</div>
-						<div>
-							<div class="text-lg font-bold">{formatRelativeTime(status.lastSyncAt)}</div>
-							<div class="text-sm text-base-content/60">{m.livetv_epgStatusPanel_lastSync()}</div>
-						</div>
-					</div>
-				</div>
-			</div>
-
-			<div class="card bg-base-200">
-				<div class="card-body p-4">
-					<div class="flex items-center gap-3">
-						<div class="rounded-lg bg-info/10 p-2">
-							<Clock class="h-5 w-5 text-info" />
-						</div>
-						<div>
-							<div class="text-lg font-bold">{formatFutureTime(status.nextSyncAt)}</div>
-							<div class="text-sm text-base-content/60">{m.livetv_epgStatusPanel_nextSync()}</div>
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
-
-		{#if onSaveSettings}
-			<div class="card bg-base-200">
-				<div class="card-body gap-3 p-4">
-					<div class="font-medium">{m.livetv_epgSettings_heading()}</div>
-					<div class="flex flex-wrap items-end gap-3">
-						<label class="form-control">
-							<span class="label-text pb-1 text-xs text-base-content/60">
-								{m.livetv_epgSettings_syncInterval()}
-							</span>
-							<input
-								type="number"
-								class="input-bordered input w-24 input-sm"
-								min="1"
-								max="168"
-								bind:value={settingsIntervalHours}
-								oninput={() => {
-									settingsDirty = true;
-									settingsJustSaved = false;
-								}}
-							/>
-						</label>
-						<label class="form-control">
-							<span class="label-text pb-1 text-xs text-base-content/60">
-								{m.livetv_epgSettings_retention()}
-							</span>
-							<input
-								type="number"
-								class="input-bordered input w-24 input-sm"
-								min="24"
-								max="720"
-								bind:value={settingsRetentionHours}
-								oninput={() => {
-									settingsDirty = true;
-									settingsJustSaved = false;
-								}}
-							/>
-						</label>
-						<button
-							type="button"
-							class="btn btn-primary btn-sm"
-							disabled={!settingsDirty || !settingsValid || settingsSaving}
-							onclick={handleSaveSettings}
-						>
-							{#if settingsSaving}
-								<Loader2 class="h-4 w-4 animate-spin" />
-							{/if}
-							{m.livetv_epgSettings_save()}
-						</button>
-						{#if settingsJustSaved}
-							<span class="text-sm text-success">{m.livetv_epgSettings_saved()}</span>
-						{/if}
-						{#if !settingsValid}
-							<span class="text-sm text-error">{m.livetv_epgSettings_invalid()}</span>
-						{/if}
-						{#if settingsError}
-							<span class="text-sm text-error">{settingsError}</span>
-						{/if}
-					</div>
-					<p class="text-xs text-base-content/60">{m.livetv_epgSettings_hint()}</p>
-				</div>
-			</div>
-		{/if}
+			{/each}
+		</dl>
 
 		{#if syncErrors.length > 0 || syncWarnings.length > 0}
 			<div class="space-y-2">
@@ -297,7 +175,7 @@
 						<div class="min-w-0 space-y-1">
 							<div class="font-medium">
 								{#if syncErrors.length === 1}
-									{m.livetv_epgStatusPanel_errorTitle({ count: syncErrors.length })}
+									{m.livetv_epgStatusPanel_errorTitle()}
 								{:else}
 									{m.livetv_epgStatusPanel_errorTitlePlural({ count: syncErrors.length })}
 								{/if}
@@ -325,7 +203,7 @@
 						<div class="min-w-0 space-y-1">
 							<div class="font-medium">
 								{#if syncWarnings.length === 1}
-									{m.livetv_epgStatusPanel_warningTitle({ count: syncWarnings.length })}
+									{m.livetv_epgStatusPanel_warningTitle()}
 								{:else}
 									{m.livetv_epgStatusPanel_warningTitlePlural({ count: syncWarnings.length })}
 								{/if}
@@ -401,9 +279,10 @@
 		{#if status.accounts && status.accounts.length > 0}
 			<div class="space-y-2">
 				{#each status.accounts as account (account.id)}
-					{@const isAccountSyncing = syncingAll || syncingAccountIdSet.has(account.id)}
-					{@const isCancelRequested =
-						cancelRequestedAll || cancelRequestedAccountIdSet.has(account.id)}
+					{const isAccountSyncing = $derived(syncingAll || syncingAccountIdSet.has(account.id))}
+					{const isCancelRequested = $derived(
+						cancelRequestedAll || cancelRequestedAccountIdSet.has(account.id)
+					)}
 					<div class="card bg-base-200">
 						<div class="card-body flex-row items-center justify-between p-4">
 							<div class="flex items-center gap-4">
@@ -426,10 +305,12 @@
 									<span class="font-medium">{account.name}</span>
 								</div>
 								<div class="text-sm text-base-content/60">
-									{account.programCount.toLocaleString(undefined)} programs
+									{m.livetv_epgStatusPanel_totalPrograms({
+										count: account.programCount.toLocaleString(undefined)
+									})}
 								</div>
 								{#if account.lastEpgSyncAt}
-									<div class="text-sm text-base-content/50">
+									<div class="text-sm text-base-content/60">
 										{m.livetv_epgStatusPanel_syncedRelative({
 											time: formatRelativeTime(account.lastEpgSyncAt)
 										})}
@@ -466,11 +347,11 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="py-8 text-center text-base-content/50">
+			<div class="py-8 text-center text-base-content/60">
 				{m.livetv_epgStatusPanel_noAccounts()}
 			</div>
 		{/if}
 	{:else}
-		<div class="py-8 text-center text-base-content/50">{m.livetv_epgStatus_unableToLoad()}</div>
+		<div class="py-8 text-center text-base-content/60">{m.livetv_epgStatus_unableToLoad()}</div>
 	{/if}
 </div>

@@ -360,9 +360,7 @@
 				toasts.info(m.toast_library_tvDetail_noSubtitlesFound());
 			}
 		} catch (error) {
-			toasts.error(
-				error instanceof Error ? error.message : 'Failed to auto-search collection subtitles'
-			);
+			toasts.error(error instanceof Error ? error.message : m.errors_collectionSubtitles());
 		} finally {
 			collectionSubtitleAutoSearching.delete(collectionId);
 			subtitleProgress.reset();
@@ -606,15 +604,19 @@
 			{#if data.uniqueCollections.length > 0}
 				<button
 					class="btn gap-1.5 btn-xs sm:btn-sm {viewPreferences.groupByCollection
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => viewPreferences.toggleGroupByCollection()}
 					aria-pressed={viewPreferences.groupByCollection}
-					aria-label={viewPreferences.groupByCollection ? 'Hide collections' : 'Show collections'}
-					title={viewPreferences.groupByCollection ? 'Hide collections' : 'Show collections'}
+					aria-label={viewPreferences.groupByCollection
+						? m.library_movies_hideCollections()
+						: m.library_movies_showCollections()}
+					title={viewPreferences.groupByCollection
+						? m.library_movies_hideCollections()
+						: m.library_movies_showCollections()}
 				>
 					<Layers class="h-4 w-4" />
-					<span class="hidden xl:inline">Collections</span>
+					<span class="hidden xl:inline">{m.library_movies_collections()}</span>
 				</button>
 			{/if}
 
@@ -624,10 +626,10 @@
 						tabindex="0"
 						role="button"
 						class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm"
-						aria-label="Monitoring actions"
+						aria-label={m.library_movies_monitoringActions()}
 					>
 						<Eye class="h-4 w-4" />
-						<span class="hidden xl:inline">Monitoring</span>
+						<span class="hidden xl:inline">{m.nav_monitoring()}</span>
 						<ChevronDown class="hidden h-3 w-3 sm:block" />
 					</div>
 					<ul
@@ -688,7 +690,7 @@
 			discoverHref={resolvePath('/discover?type=movie')}
 			discoverLabel={m.library_movies_discoverMovies()}
 			searchDiscoverHref={resolvePath(`/discover?type=movie&q=${encodeURIComponent(searchQuery)}`)}
-			searchDiscoverLabel="Search in Discover"
+			searchDiscoverLabel={m.music_searchInDiscover()}
 			noSearchTitle={m.library_movies_noSearchMatch({ query: searchQuery })}
 			noSearchHint={m.library_movies_tryDifferentSearch()}
 			clearSearchLabel={m.library_movies_clearSearchBtn()}
@@ -708,10 +710,10 @@
 			{#if viewPreferences.isReady}
 				<div class="animate-in fade-in slide-in-from-bottom-4 duration-500">
 					{#if data.uniqueCollections.length > 0 && viewPreferences.groupByCollection}
-						{@const collectionGroups = groupMoviesByCollection(filteredMovies)}
+						{const collectionGroups = $derived(groupMoviesByCollection(filteredMovies))}
 						{#each collectionGroups as group (group.name ?? '__none__')}
-							{@const fileCount = group.movies.filter((mv) => mv.hasFile).length}
-							{@const monitoredCount = group.movies.filter((mv) => mv.monitored).length}
+							{const fileCount = $derived(group.movies.filter((mv) => mv.hasFile).length)}
+							{const monitoredCount = $derived(group.movies.filter((mv) => mv.monitored).length)}
 							<div class="mb-8">
 								<div class="flex items-center">
 									<button
@@ -742,8 +744,12 @@
 											</span>
 										</div>
 										<span
-											class="flex shrink-0 items-center gap-3 text-xs text-base-content/50"
-											aria-label={`${fileCount}/${group.movies.length} files, ${monitoredCount}/${group.movies.length} monitored`}
+											class="flex shrink-0 items-center gap-3 text-xs text-base-content/60"
+											aria-label={m.library_movies_collectionCounts({
+												files: fileCount,
+												total: group.movies.length,
+												monitored: monitoredCount
+											})}
 										>
 											<span class="inline-flex items-center gap-1">
 												<HardDrive class="h-3.5 w-3.5" />
@@ -761,7 +767,7 @@
 											onclick={() =>
 												handleCollectionSubtitleAutoSearch(group.collectionId!, group.name ?? '')}
 											disabled={collectionSubtitleAutoSearching.has(group.collectionId)}
-											title="Auto-download subtitles for collection"
+											title={m.library_movies_collectionSubtitles()}
 										>
 											{#if collectionSubtitleAutoSearching.has(group.collectionId)}
 												<Loader2 size={14} class="animate-spin" />
@@ -820,7 +826,7 @@
 						<!-- Progressive rendering sentinel -->
 						{#if renderer.hasMore}
 							<div bind:this={renderer.sentinel} class="flex justify-center py-8">
-								<span class="loading loading-md loading-dots text-base-content/30"></span>
+								<span class="loading loading-md loading-dots text-base-content/60"></span>
 							</div>
 						{/if}
 					{/if}
@@ -834,7 +840,7 @@
 		id="movies-monitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance={stayOnPage}
+		{@attach (form) => enhance(form, stayOnPage).destroy}
 		class="hidden"
 		aria-hidden="true"
 	>
@@ -845,7 +851,7 @@
 		id="movies-unmonitor-all"
 		action="?/toggleAllMonitored"
 		method="POST"
-		use:enhance={stayOnPage}
+		{@attach (form) => enhance(form, stayOnPage).destroy}
 		class="hidden"
 		aria-hidden="true"
 	>

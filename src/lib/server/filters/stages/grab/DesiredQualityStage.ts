@@ -25,7 +25,9 @@ import { isAboveResolution } from '#lib/types/library.js';
  *    automatic search falls through to the next candidate
  *
  * `max_resolution` is the ceiling an admin put on the title or on the user who
- * asked for it. It holds whatever the declared list and the profile say.
+ * asked for it. It holds whatever the declared list and the profile say. A title
+ * that was in the library before it was asked for keeps its own settings; there
+ * the ceiling of the open request holds for what that request covers.
  *
  * A forced/manual grab is the user's deliberate choice and bypasses it, like
  * the other policy stages.
@@ -47,6 +49,18 @@ export class DesiredQualityStage implements DecisionStage<GrabDecisionContext> {
 					rejectionType: 'desired_quality',
 					resolution,
 					maxResolution: ctx.maxResolution
+				}
+			};
+		}
+
+		if (isAboveResolution(resolution, ctx.requestMaxResolution)) {
+			return {
+				accepted: false,
+				reason: `Resolution ${resolution} is above the ceiling of ${ctx.requestMaxResolution} of an open request`,
+				details: {
+					rejectionType: 'desired_quality',
+					resolution,
+					maxResolution: ctx.requestMaxResolution
 				}
 			};
 		}
