@@ -1,4 +1,5 @@
 import type { RequestHandler } from './$types';
+import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
 import { downloadHistory, movies, series } from '#lib/server/db/schema.js';
 import { eq, desc, and, isNotNull, isNull, inArray } from 'drizzle-orm';
@@ -88,7 +89,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			} else if (item.seriesId && seriesMap.has(item.seriesId)) {
 				media = { type: 'series' as const, ...seriesMap.get(item.seriesId) };
 			}
-			return { ...item, media };
+			return { ...redactReleaseLinks(item), media };
 		});
 
 		// Get total count for pagination

@@ -1,0 +1,112 @@
+---
+# NZBIndex - public Usenet search engine with a JSON API
+#
+# It indexes what is posted, not releases: a row is named after the subject of a
+# post, which quotes one of its files:
+#   [1/7] - "Some.Movie.2020.1080p.WEB-DL-GROUP.vol00+01.par2" yEnc  5384
+# The release name is that file name without its extension. The API knows no
+# categories and no IDs, so everything is a title search. Its `max` is not the
+# `limit` that paging goes by; one page of 100 is plenty for a title.
+id: nzbindex
+name: NZBIndex
+description: 'A public Usenet search engine. It finds posts by name and knows no categories or IDs.'
+language: en-US
+type: public
+protocol: usenet
+encoding: UTF-8
+requestdelay: 2
+
+links:
+  - https://nzbindex.com/
+
+caps:
+  categories:
+    '2000': Movies
+    '3000': Audio
+    '5000': TV
+
+  # Rows carry no category, so every kind of search is allowed to ask.
+  categorymappings:
+    - { id: all, cat: '2000', desc: Movies, default: true }
+    - { id: all, cat: '3000', desc: Audio, default: true }
+    - { id: all, cat: '5000', desc: TV, default: true }
+
+  modes:
+    search: [q]
+    movie-search: [q]
+    tv-search: [q]
+    music-search: [q]
+
+settings:
+  - name: apikey
+    type: password
+    label: API Key
+    required: false
+  - name: info_key
+    type: info
+    label: About the API key
+    default: 'Optional: searches work without one. NZBIndex says a key allows more requests per second.'
+
+search:
+  paths:
+    - path: api/search
+      method: get
+      inputs:
+        q: '{{ .Keywords }}'
+        max: '100'
+        # Left out when no key is set; NZBIndex rejects a wrong one with 403.
+        key: '{{ .Config.apikey }}'
+
+  response:
+    type: json
+
+  rows:
+    selector: data.content
+
+  fields:
+    _id:
+      selector: id
+    _complete:
+      selector: complete
+      optional: true
+      case:
+        'True': '1'
+        'true': '1'
+        '*': ''
+    _name:
+      selector: name
+      filters:
+        # The quoted file name; some subjects are nothing but the name.
+        - name: re_replace
+          args: ['^[^"]*"([^"]+)".*$', '$1']
+        # Unquoted subjects keep the yEnc marker behind the file name.
+        - name: re_replace
+          args: ['\s+yEnc\b.*$', '']
+        # Three digits are a split volume only behind an archive or video
+        # extension; on their own they can be the codec, as in H.264.
+        - name: re_replace
+          args:
+            - '(\.(vol\d+\+\d+|part\d+|[Pp][Aa][Rr]2|[Rr][Aa][Rr]|[Rr]\d\d|(7z|zip|mkv)\.\d{3}|7z|zip|nzb|nfo|sfv|srr|rev|srt|mkv|mp4|avi|ts|m2ts|iso|flac|mp3|m4a|m4b|ogg))+$'
+            - ''
+    title:
+      # A row without a title is dropped: a post with missing parts would only fail.
+      text: '{{ if .Result._complete }}{{ .Result._name }}{{ end }}'
+    guid:
+      text: '{{ .Config.sitelink }}collection/{{ .Result._id }}'
+    details:
+      text: '{{ .Config.sitelink }}collection/{{ .Result._id }}'
+    download:
+      text: '{{ .Config.sitelink }}api/download/{{ .Result._id }}.nzb{{ if .Config.apikey }}?key={{ .Config.apikey }}{{ end }}'
+    size:
+      selector: size
+    files:
+      selector: fileCount
+      optional: true
+    date:
+      selector: posted
+      filters:
+        - name: dateparse
+          args: unix
+    poster:
+      selector: poster
+      optional: true

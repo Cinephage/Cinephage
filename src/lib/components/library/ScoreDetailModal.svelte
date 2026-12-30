@@ -46,7 +46,7 @@
 	function getScoreColor(score: number): string {
 		if (score > 0) return 'text-success';
 		if (score < 0) return 'text-error';
-		return 'text-base-content/50';
+		return 'text-base-content/60';
 	}
 
 	function formatAudioAttributes(
@@ -84,18 +84,18 @@
 							<div class="text-sm text-base-content/70">
 								{m.library_scoreDetail_normalizedScore()}
 							</div>
-							<div class="text-xs text-base-content/50">{m.library_scoreDetail_compareHint()}</div>
+							<div class="text-xs text-base-content/60">{m.library_scoreDetail_compareHint()}</div>
 						</div>
 						<div class="border-l border-base-300 pl-6">
 							<div class="text-xl font-medium text-base-content/70">
 								{scoreData.scoringResult.totalScore.toLocaleString()}
 							</div>
-							<div class="text-xs text-base-content/50">{m.library_scoreDetail_rawScore()}</div>
+							<div class="text-xs text-base-content/60">{m.library_scoreDetail_rawScore()}</div>
 						</div>
 					</div>
 					<div class="text-right">
 						<div class="text-sm font-medium">{scoreData.profileInfo.name}</div>
-						<div class="text-xs text-base-content/50">{m.library_scoreDetail_scoringProfile()}</div>
+						<div class="text-xs text-base-content/60">{m.library_scoreDetail_scoringProfile()}</div>
 					</div>
 				</div>
 			</div>
@@ -248,7 +248,7 @@
 				>
 					<h4 class="font-semibold">
 						{m.library_scoreDetail_detectedAttributes()}
-						<span class="ml-2 text-xs font-normal text-base-content/50">
+						<span class="ml-2 text-xs font-normal text-base-content/60">
 							({m.library_scoreDetail_sourceLabel({ source: scoreData.dataSource })})
 						</span>
 					</h4>
@@ -262,39 +262,39 @@
 					<div class="border-t border-base-300 p-4">
 						<div class="grid gap-2 text-sm sm:grid-cols-2">
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_resolutionLabel()}</span>
+								<span class="text-base-content/60">{m.library_scoreDetail_resolutionLabel()}</span>
 								<span class="ml-2">{scoreData.attributes.resolution || m.common_unknown()}</span>
 							</div>
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_sourceLabelShort()}</span>
+								<span class="text-base-content/60">{m.library_scoreDetail_sourceLabelShort()}</span>
 								<span class="ml-2">{scoreData.attributes.source || m.common_unknown()}</span>
 							</div>
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_codecLabel()}</span>
+								<span class="text-base-content/60">{m.library_scoreDetail_codecLabel()}</span>
 								<span class="ml-2">{scoreData.attributes.codec || m.common_unknown()}</span>
 							</div>
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_audioLabel()}</span>
+								<span class="text-base-content/60">{m.library_scoreDetail_audioLabel()}</span>
 								<span class="ml-2">
 									{formatAudioAttributes(scoreData.attributes) || m.common_unknown()}
 								</span>
 							</div>
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_hdrLabel()}</span>
+								<span class="text-base-content/60">{m.library_scoreDetail_hdrLabel()}</span>
 								<span class="ml-2">
 									{formatHdrFormats(scoreData.attributes.hdrFormats ?? scoreData.attributes.hdr) ||
 										m.library_scoreDetail_none()}
 								</span>
 							</div>
 							<div>
-								<span class="text-base-content/50">
+								<span class="text-base-content/60">
 									{m.library_scoreDetail_releaseGroupLabel()}
 								</span>
 								<span class="ml-2">{scoreData.attributes.releaseGroup || m.common_unknown()}</span>
 							</div>
 							{#if scoreData.attributes.streamingService}
 								<div>
-									<span class="text-base-content/50">
+									<span class="text-base-content/60">
 										{m.library_scoreDetail_streamingServiceLabel()}
 									</span>
 									<span class="ml-2">{scoreData.attributes.streamingService}</span>
@@ -302,18 +302,18 @@
 							{/if}
 							{#if scoreData.attributes.edition}
 								<div>
-									<span class="text-base-content/50">{m.library_scoreDetail_editionLabel()}</span>
+									<span class="text-base-content/60">{m.library_scoreDetail_editionLabel()}</span>
 									<span class="ml-2">{scoreData.attributes.edition}</span>
 								</div>
 							{/if}
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_remuxLabel()}</span>
+								<span class="text-base-content/60">{m.library_scoreDetail_remuxLabel()}</span>
 								<span class="ml-2">
 									{scoreData.attributes.isRemux ? m.common_yes() : m.common_no()}
 								</span>
 							</div>
 							<div>
-								<span class="text-base-content/50">{m.library_scoreDetail_repackLabel()}</span>
+								<span class="text-base-content/60">{m.library_scoreDetail_repackLabel()}</span>
 								<span class="ml-2">
 									{scoreData.attributes.isRepack
 										? m.library_scoreDetail_repack()
@@ -325,7 +325,7 @@
 						</div>
 						{#if scoreData.sceneName}
 							<div class="mt-3 border-t border-base-300 pt-3">
-								<div class="text-xs text-base-content/50">
+								<div class="text-xs text-base-content/60">
 									{m.library_scoreDetail_sceneNameLabel()}
 								</div>
 								<div class="mt-1 font-mono text-xs break-all">{scoreData.sceneName}</div>
@@ -361,6 +361,6 @@
 			{/if}
 		</div>
 	{:else}
-		<div class="py-8 text-center text-base-content/50">{m.library_scoreDetail_noData()}</div>
+		<div class="py-8 text-center text-base-content/60">{m.library_scoreDetail_noData()}</div>
 	{/if}
 </ModalWrapper>

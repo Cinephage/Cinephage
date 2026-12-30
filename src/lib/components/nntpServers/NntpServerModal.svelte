@@ -11,6 +11,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean | null;
+		allowInvalidCerts: boolean | null;
 		username: string | null;
 		hasPassword?: boolean;
 		maxConnections: number | null;
@@ -23,6 +24,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean;
+		allowInvalidCerts: boolean;
 		username: string | null;
 		password: string | null;
 		maxConnections: number;
@@ -65,6 +67,7 @@
 	let host = $state('');
 	let port = $state(563);
 	let useSsl = $state(true);
+	let allowInvalidCerts = $state(false);
 	let username = $state('');
 	let password = $state('');
 	let maxConnections = $state(10);
@@ -90,6 +93,7 @@
 			host = server?.host ?? '';
 			port = server?.port ?? 563;
 			useSsl = server?.useSsl ?? true;
+			allowInvalidCerts = server?.allowInvalidCerts ?? false;
 			username = server?.username ?? '';
 			password = '';
 			maxConnections = server?.maxConnections ?? 10;
@@ -112,6 +116,7 @@
 			host,
 			port,
 			useSsl,
+			allowInvalidCerts: useSsl ? allowInvalidCerts : false,
 			username: username || null,
 			password: password || null,
 			maxConnections,
@@ -270,6 +275,17 @@
 					<span class="label-text">{m.common_enabled()}</span>
 				</label>
 			</div>
+
+			{#if useSsl}
+				<label class="label cursor-pointer justify-start gap-2">
+					<input
+						type="checkbox"
+						class="checkbox checkbox-sm checkbox-primary"
+						bind:checked={allowInvalidCerts}
+					/>
+					<span class="label-text">{m.notifications_field_smtpAllowInvalidCerts()}</span>
+				</label>
+			{/if}
 		</div>
 
 		<!-- Right Column: Settings -->

@@ -1,16 +1,17 @@
 /**
  * CutoffUnmetSpecification
  *
- * Previously checked if an existing file's quality was below the profile's upgradeUntilScore cutoff.
+ * Checks if an existing file scores below the profile's upgradeUntilScore. A file
+ * that has reached it is good enough, and the scheduled cutoff search leaves it
+ * alone. A profile without one (0 or less) never stops looking.
  *
- * UPDATED: Hard cutoffs have been removed. As long as upgrades are allowed by the profile,
- * this specification will always return accepted. The minScoreIncrement check in
- * ReleaseDecisionService will prevent frivolous upgrades by requiring meaningful improvement.
- *
- * This allows the system to always search for and grab better quality releases,
- * rather than stopping at an arbitrary score threshold.
+ * Only the cutoff search asks this. The upgrade task and searches started by the
+ * user look for a better release whatever the file scores.
  */
 
+import { qualityFilter } from '#lib/server/quality/index.js';
+import { scoreRelease } from '#lib/server/scoring/scorer.js';
+import { buildExistingAttrs, type ExistingFileRecord } from '#lib/server/scoring/utils.js';
 import type {
 	IMonitoringSpecification,
 	MovieContext,
@@ -20,12 +21,30 @@ import type {
 } from './types.js';
 import { reject, accept, RejectionReason } from './types.js';
 
+async function isAtCutoff(
+	file: ExistingFileRecord,
+	profile: { id: string; upgradeUntilScore: number | null },
+	mediaType: 'movie' | 'tv'
+): Promise<boolean> {
+	const cutoff = profile.upgradeUntilScore ?? -1;
+	if (cutoff <= 0) return false;
+
+	// The context may hold the bare row; the scores of a built-in profile are in code.
+	const fullProfile = await qualityFilter.getProfile(profile.id);
+	if (!fullProfile) return false;
+
+	const { totalScore } = scoreRelease(
+		file.sceneName || file.relativePath,
+		fullProfile,
+		buildExistingAttrs(file),
+		undefined,
+		{ mediaType }
+	);
+	return totalScore >= cutoff;
+}
+
 /**
- * Check if a movie's existing file is eligible for upgrade searching
- *
- * Now simply checks if upgrades are allowed - no hard cutoff enforcement.
- * Better releases will always be considered; the score comparison logic
- * ensures only genuine improvements are grabbed.
+ * Check if a movie's existing file is still below the cutoff of its profile
  */
 export class MovieCutoffUnmetSpecification implements IMonitoringSpecification<MovieContext> {
 	async isSatisfied(
@@ -47,18 +66,16 @@ export class MovieCutoffUnmetSpecification implements IMonitoringSpecification<M
 			return reject(RejectionReason.UPGRADES_NOT_ALLOWED);
 		}
 
-		// Always allow searching for upgrades - the minScoreIncrement check
-		// in ReleaseDecisionService will ensure only meaningful improvements are grabbed
+		if (await isAtCutoff(context.existingFile, context.profile, 'movie')) {
+			return reject(RejectionReason.ALREADY_AT_CUTOFF);
+		}
+
 		return accept();
 	}
 }
 
 /**
- * Check if an episode's existing file is eligible for upgrade searching
- *
- * Now simply checks if upgrades are allowed - no hard cutoff enforcement.
- * Better releases will always be considered; the score comparison logic
- * ensures only genuine improvements are grabbed.
+ * Check if an episode's existing file is still below the cutoff of its profile
  */
 export class EpisodeCutoffUnmetSpecification implements IMonitoringSpecification<EpisodeContext> {
 	async isSatisfied(
@@ -80,8 +97,10 @@ export class EpisodeCutoffUnmetSpecification implements IMonitoringSpecification
 			return reject(RejectionReason.UPGRADES_NOT_ALLOWED);
 		}
 
-		// Always allow searching for upgrades - the minScoreIncrement check
-		// in ReleaseDecisionService will ensure only meaningful improvements are grabbed
+		if (await isAtCutoff(context.existingFile, context.profile, 'tv')) {
+			return reject(RejectionReason.ALREADY_AT_CUTOFF);
+		}
+
 		return accept();
 	}
 }

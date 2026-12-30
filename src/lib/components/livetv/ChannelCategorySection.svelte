@@ -169,9 +169,9 @@
 	>
 		<!-- Expand/Collapse -->
 		{#if isExpanded}
-			<ChevronDown class="h-4 w-4 text-base-content/50" />
+			<ChevronDown class="h-4 w-4 text-base-content/60" />
 		{:else}
-			<ChevronRight class="h-4 w-4 text-base-content/50" />
+			<ChevronRight class="h-4 w-4 text-base-content/60" />
 		{/if}
 
 		<!-- Select All Checkbox -->
@@ -193,18 +193,18 @@
 			{#if category.color}
 				<span class="h-3 w-3 rounded-full" style="background-color: {category.color}"></span>
 			{:else}
-				<FolderOpen class="h-4 w-4 text-base-content/50" />
+				<FolderOpen class="h-4 w-4 text-base-content/60" />
 			{/if}
 			<span class="font-medium">{category.name}</span>
 		{:else}
-			<FolderOpen class="h-4 w-4 text-base-content/50" />
+			<FolderOpen class="h-4 w-4 text-base-content/60" />
 			<span class="font-medium text-base-content/70">
 				{m.livetv_channelCategorySection_uncategorized()}
 			</span>
 		{/if}
 
 		<!-- Channel Count -->
-		<span class="text-sm text-base-content/50">({channels.length})</span>
+		<span class="text-sm text-base-content/60">({channels.length})</span>
 
 		<!-- Drop hint when dragging -->
 		{#if isDropTarget}
@@ -239,7 +239,7 @@
 							onchange={(e) => onSelect(channel.id, e.currentTarget.checked)}
 						/>
 						<div
-							class="mt-1 flex h-10 w-4 cursor-grab items-center justify-center text-base-content/30"
+							class="mt-1 flex h-10 w-4 cursor-grab items-center justify-center text-base-content/60"
 						>
 							<GripVertical class="h-4 w-4" />
 						</div>
@@ -267,7 +267,7 @@
 											providerNumber: channel.channel.number,
 											position: channel.position
 										})}
-										<span class="text-base-content/40">•</span>
+										<span class="text-base-content/60">•</span>
 										{channel.accountName}
 									</div>
 								</div>
@@ -299,7 +299,7 @@
 											value={nowNext.now.progress * 100}
 											max="100"
 										></progress>
-										<span class="text-xs text-base-content/50">
+										<span class="text-xs text-base-content/60">
 											{m.livetv_channelCategorySection_remainingMinutes({
 												count: nowNext.now.remainingMinutes
 											})}
@@ -307,7 +307,7 @@
 									</div>
 								</button>
 							{:else}
-								<div class="mt-2 flex items-center gap-1 text-xs text-base-content/50">
+								<div class="mt-2 flex items-center gap-1 text-xs text-base-content/60">
 									<Info class="h-3 w-3" />
 									{m.livetv_channelCategorySection_noEpg()}
 								</div>
@@ -322,7 +322,7 @@
 		<div class="hidden overflow-x-auto sm:block">
 			<table class="table table-sm">
 				<thead>
-					<tr class="text-xs text-base-content/50">
+					<tr class="text-xs text-base-content/60">
 						<th class="w-10"></th>
 						<th class="w-10"></th>
 						<th class="w-16 text-center">{m.livetv_channelCategorySection_columnNumber()}</th>
@@ -363,7 +363,7 @@
 
 	<!-- Empty category message -->
 	{#if isExpanded && channels.length === 0 && category !== null}
-		<div class="px-4 py-6 text-center text-sm text-base-content/50">
+		<div class="px-4 py-6 text-center text-sm text-base-content/60">
 			{m.livetv_channelCategorySection_noChannels()}
 			{#if isDragging}
 				<span class="block text-primary">{m.livetv_channelCategorySection_dropToAdd()}</span>

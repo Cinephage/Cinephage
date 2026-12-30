@@ -125,6 +125,53 @@ describe('SABnzbdProxy.getHistory', () => {
 	});
 });
 
+describe('SABnzbdProxy single item lookup', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	/** A server that ignores nzo_ids, but honours limit. */
+	function stubUnfilteredServer(queue: string[], history: string[]) {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockImplementation(async (url: string) => {
+				const params = new URL(url).searchParams;
+				const limit = Number(params.get('limit'));
+				const slots = (ids: string[]) => ids.slice(0, limit).map((nzo_id) => ({ nzo_id }));
+				const body =
+					params.get('mode') === 'queue'
+						? { queue: { slots: slots(queue) } }
+						: { history: { slots: params.get('archive') ? [] : slots(history) } };
+				return { ok: true, text: async () => JSON.stringify(body) };
+			})
+		);
+	}
+
+	const proxy = () =>
+		new SABnzbdProxy({ host: '10.0.0.149', port: 8124, useSsl: false, apiKey: 'test-api-key' });
+
+	it('does not report the active download as one that already left the queue', async () => {
+		stubUnfilteredServer(['active'], ['finished']);
+
+		expect(await proxy().getQueueItem('finished')).toBeUndefined();
+		expect((await proxy().getHistoryItem('finished'))?.nzo_id).toBe('finished');
+	});
+
+	it('finds a job that waits behind others', async () => {
+		stubUnfilteredServer(['active', 'waiting'], ['newer', 'older']);
+
+		expect((await proxy().getQueueItem('waiting'))?.nzo_id).toBe('waiting');
+		expect((await proxy().getHistoryItem('older'))?.nzo_id).toBe('older');
+	});
+
+	it('returns nothing for an unknown job', async () => {
+		stubUnfilteredServer(['active'], ['finished']);
+
+		expect(await proxy().getQueueItem('gone')).toBeUndefined();
+		expect(await proxy().getHistoryItem('gone')).toBeUndefined();
+	});
+});
+
 describe('SABnzbd Proxy Timeout', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();

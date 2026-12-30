@@ -135,10 +135,10 @@
 	title={m.settings_ia_tabHandling()}
 	description={m.settings_ia_downloadHandlingDesc()}
 >
-	<div class="space-y-3">
-		<div class="rounded-lg bg-base-200/50 p-3">
+	<div>
+		<div class="settings-item">
 			<div class="mb-2 flex items-center gap-1.5">
-				<Clock class="h-3.5 w-3.5 text-base-content/50" />
+				<Clock class="h-3.5 w-3.5 text-base-content/60" />
 				<span class="text-xs font-semibold text-base-content/70">
 					{m.downloadClientModal_stalledDownloads()}
 				</span>
@@ -215,7 +215,7 @@
 					{m.downloadClientModal_stalledSaved()}
 				</p>
 			{/if}
-			<p class="mt-1 text-xs text-base-content/50">
+			<p class="mt-1 text-xs text-base-content/60">
 				{#if stalledTimeout === 0 && stalledProgressTimeout === 0}
 					{m.downloadClientModal_stalledDisabled()}
 				{:else}
@@ -244,9 +244,9 @@
 			</p>
 		</div>
 
-		<div class="rounded-lg bg-base-200/50 p-3">
+		<div class="settings-item">
 			<div class="mb-2 flex items-center gap-1.5">
-				<Skull class="h-3.5 w-3.5 text-base-content/50" />
+				<Skull class="h-3.5 w-3.5 text-base-content/60" />
 				<span class="text-xs font-semibold text-base-content/70">
 					{m.downloadClientModal_deadTorrents()}
 				</span>
@@ -255,7 +255,7 @@
 				</span>
 				<input
 					type="checkbox"
-					class="toggle ml-auto toggle-sm"
+					class="toggle ml-auto toggle-primary toggle-sm"
 					aria-label={m.downloadClientModal_deadTorrentsEnabled()}
 					bind:checked={deadTorrent.deadTorrentEnabled}
 				/>
@@ -346,7 +346,7 @@
 					{m.downloadClientModal_stalledSaved()}
 				</p>
 			{/if}
-			<p class="mt-1 text-xs text-base-content/50">
+			<p class="mt-1 text-xs text-base-content/60">
 				{#if deadTorrent.deadTorrentEnabled}
 					{m.downloadClientModal_deadDescription({
 						noProgress: minutesLabel(deadTorrent.deadTorrentNoProgressMinutes ?? 0),
@@ -360,9 +360,9 @@
 			</p>
 		</div>
 
-		<div class="rounded-lg bg-base-200/50 p-3">
+		<div class="settings-item">
 			<div class="mb-2 flex items-center gap-1.5">
-				<RefreshCw class="h-3.5 w-3.5 text-base-content/50" />
+				<RefreshCw class="h-3.5 w-3.5 text-base-content/60" />
 				<span class="text-xs font-semibold text-base-content/70">
 					{m.downloadClientModal_importRecovery()}
 				</span>
@@ -371,14 +371,14 @@
 				</span>
 				<input
 					type="checkbox"
-					class="toggle ml-auto toggle-sm"
+					class="toggle ml-auto toggle-primary toggle-sm"
 					aria-label={m.downloadClientModal_importRecoveryEnabled()}
 					checked={importRecovery}
 					disabled={savingImportRecovery}
 					onchange={toggleImportRecovery}
 				/>
 			</div>
-			<p class="mt-1 text-xs text-base-content/50">
+			<p class="mt-1 text-xs text-base-content/60">
 				{m.downloadClientModal_importRecoveryDescription()}
 			</p>
 		</div>

@@ -1,3 +1,4 @@
+import { titleWords } from '#lib/utils/title-words.js';
 import { basename } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -95,10 +96,7 @@ function determineRiskLevel(issues: string[]): 'low' | 'high' {
 }
 
 function normalizeTitle(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
+	return titleWords(value).join(' ');
 }
 
 function titlesMatch(a: string, b: string): boolean {

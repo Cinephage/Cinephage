@@ -1278,6 +1278,7 @@ export const nntpServerCreateSchema = z.object({
 	host: z.string().min(1, 'Host is required'),
 	port: z.number().int().min(1).max(65535).default(563),
 	useSsl: z.boolean().default(true),
+	allowInvalidCerts: z.boolean().default(false),
 	username: z.string().optional().nullable(),
 	password: z.string().optional().nullable(),
 	maxConnections: z.number().int().min(1).max(50).default(10),
@@ -1298,6 +1299,7 @@ export const nntpServerTestSchema = z.object({
 	host: z.string().min(1, 'Host is required'),
 	port: z.number().int().min(1).max(65535),
 	useSsl: z.boolean().default(true),
+	allowInvalidCerts: z.boolean().default(false),
 	username: z.string().optional().nullable(),
 	password: z.string().optional().nullable()
 });
@@ -2056,9 +2058,10 @@ export const playbackSettingsSchema = z.object({
 	maxEncodeAheadSec: z.number().int().min(0).max(3600).default(60),
 	/**
 	 * Video transcode encoder: 'auto' uses the first graphics card whose probe passes,
-	 * NVENC (NVIDIA) then VA-API (Intel, AMD), else libx264.
+	 * NVENC (NVIDIA) then VA-API (Intel, AMD), else libx264. Quick Sync (recent Intel
+	 * chips) has to be chosen: it uses the same unit as VA-API, for the same picture.
 	 */
-	transcodeAcceleration: z.enum(['auto', 'nvenc', 'vaapi', 'off']).default('auto'),
+	transcodeAcceleration: z.enum(['auto', 'nvenc', 'vaapi', 'qsv', 'off']).default('auto'),
 	/** CUDA device index passed to NVENC (`-gpu N`); pick the intended GPU when several are exposed. */
 	transcodeGpuIndex: z.number().int().min(0).max(7).default(0),
 	/** Render node used for VA-API; empty = the first one that works. */

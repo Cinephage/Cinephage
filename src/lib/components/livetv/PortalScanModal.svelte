@@ -324,7 +324,7 @@
 					</button>
 
 					{#if creatingPortal}
-						<div class="ml-4 space-y-3 border-l-2 border-primary/20 pl-4">
+						<div class="ml-4 space-y-3 border-l border-base-content/15 pl-4">
 							<div class="form-control">
 								<label class="label py-1" for="portalUrl">
 									<span class="label-text">{m.livetv_portalScanModal_portalUrlLabel()}</span>
@@ -414,19 +414,19 @@
 				</div>
 				<div class="flex flex-wrap gap-2">
 					<button
-						class="btn btn-sm {scanType === 'random' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-sm {scanType === 'random' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (scanType = 'random')}
 					>
 						{m.livetv_portalScanModal_randomScan()}
 					</button>
 					<button
-						class="btn btn-sm {scanType === 'sequential' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-sm {scanType === 'sequential' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (scanType = 'sequential')}
 					>
 						{m.livetv_portalScanModal_sequentialScan()}
 					</button>
 					<button
-						class="btn btn-sm {scanType === 'import' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-sm {scanType === 'import' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (scanType = 'import')}
 					>
 						{m.livetv_portalScanModal_importList()}

@@ -207,7 +207,7 @@
 									class="tooltip tooltip-left"
 									data-tip={CONDITION_TYPE_DESCRIPTIONS[condition.type]}
 								>
-									<Info class="h-3 w-3 text-base-content/50" />
+									<Info class="h-3 w-3 text-base-content/60" />
 								</span>
 							</label>
 							<select
@@ -373,7 +373,7 @@
 										oninput={(e) => handlePatternChange(index, e.currentTarget.value)}
 									/>
 									{#if regexErrors.has(index)}
-										<div class="absolute top-1/2 right-2 -translate-y-1/2">
+										<div class="absolute top-1/2 right-2 z-1 -translate-y-1/2">
 											<div
 												class="tooltip tooltip-left tooltip-error"
 												data-tip={regexErrors.get(index)}
@@ -423,7 +423,7 @@
 							/>
 							<span class="text-sm">{m.formats_requiredLabel()}</span>
 							<span class="tooltip" data-tip={m.formats_requiredTooltip()}>
-								<Info class="h-3 w-3 text-base-content/50" />
+								<Info class="h-3 w-3 text-base-content/60" />
 							</span>
 						</label>
 
@@ -437,7 +437,7 @@
 							/>
 							<span class="text-sm">{m.formats_negateLabel()}</span>
 							<span class="tooltip" data-tip={m.formats_negateTooltip()}>
-								<Info class="h-3 w-3 text-base-content/50" />
+								<Info class="h-3 w-3 text-base-content/60" />
 							</span>
 						</label>
 					</div>

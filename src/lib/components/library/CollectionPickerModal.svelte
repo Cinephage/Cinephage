@@ -199,13 +199,13 @@
 				{/if}
 
 				<!-- Search input -->
-				<div class="form-control relative">
+				<div class="group form-control relative">
 					<Search
-						class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+						class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 					{#if searching}
 						<RefreshCw
-							class="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/40"
+							class="pointer-events-none absolute top-1/2 right-3 z-1 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
 						/>
 					{/if}
 					<input
@@ -225,11 +225,11 @@
 				<!-- Results -->
 				<div class="min-h-0 flex-1 overflow-y-auto">
 					{#if results.length === 0 && query.trim() && !searching}
-						<p class="py-8 text-center text-sm text-base-content/50">
+						<p class="py-8 text-center text-sm text-base-content/60">
 							{m.library_collection_noneFound()}
 						</p>
 					{:else if results.length === 0 && !query.trim()}
-						<p class="py-8 text-center text-sm text-base-content/50">
+						<p class="py-8 text-center text-sm text-base-content/60">
 							{m.library_collection_typeToSearch()}
 						</p>
 					{:else}

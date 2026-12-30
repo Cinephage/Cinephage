@@ -246,6 +246,7 @@ export class NntpPool {
 			host: this.serverConfig.host,
 			port: this.serverConfig.port,
 			useSsl: this.serverConfig.useSsl,
+			allowInvalidCerts: this.serverConfig.allowInvalidCerts ?? false,
 			username: this.serverConfig.username,
 			password: this.serverConfig.password,
 			timeouts: {

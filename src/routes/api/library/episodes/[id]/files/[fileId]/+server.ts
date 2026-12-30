@@ -3,8 +3,14 @@ import { db } from '#lib/server/db/index.js';
 import { episodes, episodeFiles, series, rootFolders } from '#lib/server/db/schema.js';
 import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
 import { eq } from 'drizzle-orm';
-import { unlink, rmdir } from 'node:fs/promises';
+import { rmdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
+import {
+	deletePhysicalFile,
+	isMissingFileError,
+	isRootFolderAvailable
+} from '#lib/server/downloadClients/import/FileTransfer.js';
+import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -65,14 +71,39 @@ export const DELETE: RequestHandler = async ({ params }) => {
 			);
 		}
 
-		// Delete file from disk
+		// Delete (or recycle) file from disk
 		if (file.rootFolderPath && file.seriesPath && file.relativePath) {
+			if (!(await isRootFolderAvailable(file.rootFolderPath))) {
+				// Every file would count as gone, and its record would be lost.
+				return Response.json(
+					{ success: false, error: 'Root folder is empty or not available' },
+					{ status: 409 }
+				);
+			}
 			const fullPath = join(file.rootFolderPath, file.seriesPath, file.relativePath);
 			try {
-				await unlink(fullPath);
-				logger.debug({ fullPath }, '[API] Deleted episode file');
-			} catch {
-				logger.warn({ fullPath }, '[API] Could not delete episode file from disk');
+				const { recycleEnabled } = await getFileManagementSettings();
+				await deletePhysicalFile(fullPath, recycleEnabled, file.rootFolderPath);
+				logger.debug(
+					{ fullPath, recycleEnabled },
+					'[API] Removed episode file (recycled if enabled)'
+				);
+			} catch (diskError) {
+				if (!isMissingFileError(diskError)) {
+					// The file is still there, so its record stays as well.
+					logger.warn(
+						{
+							fullPath,
+							error: diskError instanceof Error ? diskError.message : String(diskError)
+						},
+						'[API] Could not delete episode file from disk'
+					);
+					return Response.json(
+						{ success: false, error: 'Failed to delete the file from disk' },
+						{ status: 500 }
+					);
+				}
+				logger.debug({ fullPath }, '[API] Episode file was already gone from disk');
 			}
 
 			// Try to remove empty parent directories up to series folder

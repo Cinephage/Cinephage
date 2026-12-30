@@ -25,7 +25,7 @@
 	{#each ops.choices as op (op)}
 		<button
 			type="button"
-			class="btn join-item btn-xs {value === op ? 'btn-primary' : 'border-base-300 btn-outline'}"
+			class="btn join-item btn-xs {value === op ? 'btn-selected' : 'border-base-300 btn-outline'}"
 			aria-pressed={value === op}
 			onclick={() => onpick(op)}
 		>

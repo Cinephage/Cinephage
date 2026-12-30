@@ -108,6 +108,13 @@ export const AUDIO_KEPT_PHRASE = 'audio was kept';
 export const AUDIO_KEPT_PHRASE_PLURAL = 'audio were kept';
 
 /**
+ * How every refusal of an album upgrade begins that held its better files back:
+ * "The better files of this release are other songs ...". The music importer
+ * builds its message with this, for the same reason.
+ */
+export const HELD_BACK_FILES_PHRASE = 'better files of this release';
+
+/**
  * Error message patterns that positively identify import-phase failures.
  *
  * These come from ImportService.ts and DownloadMonitorService.markImporting()
@@ -129,6 +136,7 @@ export const IMPORT_ERROR_PATTERNS: readonly string[] = [
 	'no linked series', // "No linked movie or series" (alternate wording)
 	AUDIO_KEPT_PHRASE, // "Release title claims German audio, but the file has only English audio; …"
 	AUDIO_KEPT_PHRASE_PLURAL,
+	HELD_BACK_FILES_PHRASE, // "The better files of this release could not be read"
 	'removed from client', // "Download removed from client unexpectedly"
 	'release fault' // "Release fault: no video file in the download"
 ];

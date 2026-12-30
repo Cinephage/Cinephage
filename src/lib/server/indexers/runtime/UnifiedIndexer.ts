@@ -41,6 +41,7 @@ import { ResponseParser, createResponseParser } from './ResponseParser';
 import { AuthManager, createAuthManager, type AuthContext } from '../auth/AuthManager';
 import { CookieStore, createCookieStore } from '../auth/CookieStore';
 import { isCloudflareProtected } from '../http/CloudflareDetection';
+import { headersForHost, isOwnHost } from '../http/own-hosts.js';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
 import { SearchCapabilityChecker } from './SearchCapabilityChecker';
 import { getPersistentStatusTracker } from '../status';
@@ -860,7 +861,9 @@ export class UnifiedIndexer implements IIndexer {
 			return;
 		}
 
-		if (!forceFreshLogin && this.isLoggedIn && Object.keys(this.cookies).length > 0) {
+		// No cookie is needed here: a login that only checks an API key leaves none,
+		// and repeating it before every search spends the site's request limit.
+		if (!forceFreshLogin && this.isLoggedIn) {
 			return;
 		}
 
@@ -1153,6 +1156,12 @@ export class UnifiedIndexer implements IIndexer {
 			return 'Authentication failed: invalid API key';
 		}
 
+		// Before the network check: a refused request is wrapped in "All URLs failed",
+		// although the server answered. Cloudflare blocks are also 403s.
+		if (!lower.includes('cloudflare') && /\bhttp 40[13]\b/.test(lower)) {
+			return 'Authentication failed';
+		}
+
 		if (
 			lower.includes('fetch failed') ||
 			lower.includes('all urls failed') ||
@@ -1184,63 +1193,6 @@ export class UnifiedIndexer implements IIndexer {
 	}
 
 	/**
-	 * Reconstruct a download URL that was redacted for security.
-	 * This restores the API key from indexer settings when the URL contains [REDACTED].
-	 * Handles both plain [REDACTED] and URL-encoded %5BREDACTED%5D.
-	 *
-	 * @param redactedUrl - The URL that may contain [REDACTED] placeholders
-	 * @returns The reconstructed URL with proper API key, or the original if not redacted
-	 */
-	reconstructDownloadUrl(redactedUrl: string): string {
-		// Check for both plain [REDACTED] and URL-encoded %5BREDACTED%5D
-		const hasRedacted =
-			redactedUrl && (redactedUrl.includes('[REDACTED]') || redactedUrl.includes('%5BREDACTED%5D'));
-
-		if (!hasRedacted) {
-			return redactedUrl;
-		}
-
-		const apikey = this.settings.apikey;
-		if (!apikey || typeof apikey !== 'string') {
-			this.log.warn('Cannot reconstruct URL: no API key in settings');
-			return redactedUrl;
-		}
-
-		// Prefer in-place token replacement to preserve exact endpoint pathing.
-		const replacedUrl = redactedUrl
-			.replace(/\[REDACTED\]/g, apikey)
-			.replace(/%5BREDACTED%5D/gi, encodeURIComponent(apikey));
-		if (replacedUrl !== redactedUrl) {
-			this.log.debug('Replaced [REDACTED] in URL with API key');
-			return replacedUrl;
-		}
-
-		// Fallback: reconstruct Newznab get URL from ID while preserving configured base path.
-		const idMatch = redactedUrl.match(/[?&]id=([^&]+)/);
-		if (idMatch) {
-			const baseUrl = new URL(this.requestBuilder.getBaseUrl());
-			const normalizedPath = baseUrl.pathname.replace(/\/+$/, '');
-			if (!normalizedPath.endsWith('/api')) {
-				baseUrl.pathname = normalizedPath ? `${normalizedPath}/api` : '/api';
-			}
-			baseUrl.searchParams.set('t', 'get');
-			baseUrl.searchParams.set('id', idMatch[1]);
-			baseUrl.searchParams.set('apikey', apikey);
-			const reconstructed = baseUrl.toString();
-			this.log.debug(
-				{
-					original: redactedUrl.substring(0, 50) + '...',
-					hasApiKey: true
-				},
-				'Reconstructed redacted download URL'
-			);
-			return reconstructed;
-		}
-
-		return redactedUrl;
-	}
-
-	/**
 	 * The operator typed `this.record.baseUrl` into this indexer's own settings,
 	 * so a download URL on that exact origin is trusted even when it resolves
 	 * privately (e.g. a Docker-network hostname like `nzbhydra2`) - the same
@@ -1252,7 +1204,7 @@ export class UnifiedIndexer implements IIndexer {
 	 * (`?link=...` on the `/<id>/download` shape) before it's trusted - a
 	 * same-origin API/search URL on Prowlarr itself should not be.
 	 */
-	private getTrustedDownloadOrigin(url: string): string | undefined {
+	getTrustedDownloadOrigin(url: string): string | undefined {
 		if (!this.record.baseUrl) return;
 
 		const configured = URL.parse(this.record.baseUrl);
@@ -1272,6 +1224,16 @@ export class UnifiedIndexer implements IIndexer {
 		if (isDownloadPath) return configured.origin;
 	}
 
+	/** Former sites are left out: someone else may own the domain by now. */
+	private getOwnUrls(): string[] {
+		return [
+			this.baseUrl,
+			this.requestBuilder.getBaseUrl(),
+			...(this.record.alternateUrls ?? []),
+			...this.definition.links
+		];
+	}
+
 	/**
 	 * Download a torrent/NZB file from the indexer
 	 */
@@ -1281,7 +1243,7 @@ export class UnifiedIndexer implements IIndexer {
 	): Promise<IndexerDownloadResult> {
 		const startTime = Date.now();
 
-		url = this.reconstructDownloadUrl(url);
+		const ownUrls = this.getOwnUrls();
 
 		this.log.debug({ url: url.substring(0, 100) }, 'Downloading content');
 
@@ -1328,6 +1290,8 @@ export class UnifiedIndexer implements IIndexer {
 			if (needsRes) {
 				const context = {
 					baseUrl: this.requestBuilder.getBaseUrl(),
+					ownUrls,
+					trustedPrivateOrigin: this.getTrustedDownloadOrigin(url),
 					cookies: this.cookies,
 					settings: this.settings,
 					encoding: this.definition.encoding,
@@ -1491,7 +1455,10 @@ export class UnifiedIndexer implements IIndexer {
 				response = await fetchWithTimeout(currentUrl, {
 					method: 'GET',
 					// A Prowlarr link may contain credentials in the original Referer.
-					headers: trustedOrigin && redirectCount > 0 ? { Accept: headers.Accept } : headers,
+					headers:
+						trustedOrigin && redirectCount > 0
+							? { Accept: headers.Accept }
+							: headersForHost(headers, currentUrl, ownUrls),
 					redirect: 'manual',
 					trustedPrivateOrigin: redirectCount === 0 ? trustedOrigin : undefined
 				});
@@ -1556,8 +1523,10 @@ export class UnifiedIndexer implements IIndexer {
 						method: 'GET',
 						timeout: 90,
 						binary: true,
-						referer: headers.Referer,
-						cookies: CookieStore.toPlaywrightCookies(this.cookies, new URL(currentUrl).hostname)
+						referer: headersForHost(headers, currentUrl, ownUrls).Referer,
+						cookies: isOwnHost(currentUrl, ownUrls)
+							? CookieStore.toPlaywrightCookies(this.cookies, new URL(currentUrl).hostname)
+							: []
 					});
 
 					if (browserResult.success && browserResult.data && browserResult.data.length > 0) {

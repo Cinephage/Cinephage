@@ -4,6 +4,10 @@ import { ADMIN_STATE, BASE_URL } from './tests/browser/support.js';
 /**
  * Browser tests: the built app, a throwaway database and no internet access
  * (see tests/browser/server.js). Run `npm run build` first.
+ *
+ * `npm run test:browser` uses Chromium. For another browser, install it once with
+ * `npx playwright install firefox webkit`, then run `npx playwright test --project=firefox`
+ * (or webkit). One browser per run: the tests change the database they share.
  */
 export default defineConfig({
 	testDir: './tests/browser',
@@ -24,7 +28,17 @@ export default defineConfig({
 	},
 	projects: [
 		{ name: 'first run', testMatch: '**/*.setup.ts' },
-		{ name: 'chromium', dependencies: ['first run'], use: { storageState: ADMIN_STATE } }
+		{ name: 'chromium', dependencies: ['first run'], use: { storageState: ADMIN_STATE } },
+		{
+			name: 'firefox',
+			dependencies: ['first run'],
+			use: { ...devices['Desktop Firefox'], storageState: ADMIN_STATE }
+		},
+		{
+			name: 'webkit',
+			dependencies: ['first run'],
+			use: { ...devices['Desktop Safari'], storageState: ADMIN_STATE }
+		}
 	],
 	webServer: {
 		command: 'node tests/browser/server.js',

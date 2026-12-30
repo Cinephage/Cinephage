@@ -444,9 +444,7 @@
 	<div class="space-y-6">
 		<!-- Monitoring -->
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.nav_monitoring()}
 			</h4>
 			<div class="space-y-3">
@@ -516,7 +514,7 @@
 								<button
 									type="button"
 									class="btn btn-xs {desiredQualities.includes(option.value)
-										? 'btn-primary'
+										? 'btn-selected'
 										: 'border border-base-300 btn-ghost'}"
 									onclick={() => toggleDesiredQuality(option.value)}
 								>
@@ -544,9 +542,7 @@
 
 		<!-- Scheduling -->
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.library_edit_scheduling()}
 			</h4>
 			<div class="grid grid-cols-3 items-end gap-3">
@@ -606,9 +602,7 @@
 
 		<!-- Files -->
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.common_files()}
 			</h4>
 			<div class="space-y-3">
@@ -657,7 +651,7 @@
 					</div>
 					{#if collectionSearchOpen}
 						<div class="space-y-1.5 rounded-lg border border-base-300 bg-base-200 p-2">
-							<div class="relative">
+							<div class="group relative">
 								<input
 									type="text"
 									placeholder={m.library_collection_searchPlaceholder()}
@@ -666,12 +660,12 @@
 									oninput={handleCollectionQueryInput}
 								/>
 								<Search
-									class="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-base-content/40"
+									class="pointer-events-none absolute top-1/2 left-2.5 z-1 h-3 w-3 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 								/>
 								{#if collectionQuery}
 									<button
 										type="button"
-										class="absolute top-1/2 right-1.5 -translate-y-1/2 text-xs text-base-content/40 hover:text-base-content"
+										class="absolute top-1/2 right-1.5 z-1 -translate-y-1/2 text-xs text-base-content/60 hover:text-base-content"
 										onclick={() => {
 											collectionQuery = '';
 											collectionResults = [];
@@ -716,7 +710,7 @@
 							<span
 								class="min-w-0 flex-1 truncate {collectionName
 									? ''
-									: 'text-base-content/40 italic'}"
+									: 'text-base-content/60 italic'}"
 							>
 								{collectionName ?? m.library_edit_noCollection()}
 							</span>
@@ -770,7 +764,7 @@
 									class="tooltip tooltip-right before:z-10 before:max-w-48 after:z-10 sm:before:max-w-xs"
 									data-tip={m.library_edit_folderNameHint()}
 								>
-									<Info class="h-3 w-3 text-base-content/40" />
+									<Info class="h-3 w-3 text-base-content/60" />
 								</span>
 							</span>
 						</label>
@@ -803,7 +797,7 @@
 							</div>
 						{/if}
 						{#if resolvedFolderPath}
-							<p class="mt-1 font-mono text-xs text-base-content/50">{resolvedFolderPath}</p>
+							<p class="mt-1 font-mono text-xs text-base-content/60">{resolvedFolderPath}</p>
 						{/if}
 						{#if folderPathChanged}
 							<p class="mt-1 text-xs text-warning">

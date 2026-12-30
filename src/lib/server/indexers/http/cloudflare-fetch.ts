@@ -16,10 +16,16 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'indexers' as const });
 import { decodeBuffer } from './EncodingUtils';
+import { fetchFollowingRedirects } from '#lib/server/http/ssrf-protection.js';
+import { headersForHost } from './own-hosts.js';
 
 export interface CloudflareFetchOptions {
 	method?: 'GET' | 'POST';
 	headers?: Record<string, string>;
+	/** The indexer's own sites: only they get its cookies and API key headers. */
+	ownUrls: readonly string[];
+	/** The address the operator typed in, which may be on the local network. */
+	trustedPrivateOrigin?: string;
 	body?: string;
 	timeout?: number;
 	/** If true, skip browser fallback and just return the CF-protected response */
@@ -90,11 +96,13 @@ function cookiesFromHeaders(headers: Record<string, string>, url: string): Cooki
  */
 export async function cloudflareFetch(
 	url: string,
-	options: CloudflareFetchOptions = {}
+	options: CloudflareFetchOptions
 ): Promise<CloudflareFetchResult> {
 	const {
 		method = 'GET',
 		headers = {},
+		ownUrls,
+		trustedPrivateOrigin,
 		body,
 		timeout = 30000,
 		skipBrowserFallback = false,
@@ -107,13 +115,17 @@ export async function cloudflareFetch(
 	const timeoutId = setTimeout(() => controller.abort(), timeout);
 
 	try {
-		const response = await fetch(url, {
-			method,
-			headers,
-			body,
-			signal: controller.signal,
-			redirect: 'follow'
-		});
+		const { response, url: finalUrl } = await fetchFollowingRedirects(
+			url,
+			{
+				method,
+				headersFor: (target) => headersForHost(headers, target, ownUrls),
+				body,
+				signal: controller.signal,
+				trustedPrivateOrigin
+			},
+			timeout
+		);
 
 		// Get raw buffer and decode with proper encoding
 		const arrayBuffer = await response.arrayBuffer();
@@ -128,7 +140,7 @@ export async function cloudflareFetch(
 					data: binary ? buffer : undefined,
 					status: response.status,
 					headers: response.headers,
-					url: response.url,
+					url: finalUrl,
 					usedBrowser: false
 				};
 			}
@@ -153,14 +165,15 @@ export async function cloudflareFetch(
 					'[cloudflareFetch] Cloudflare detected, using browser fallback'
 				);
 
+				const browserHeaders = headersForHost(headers, url, ownUrls);
 				const browserResult = await solver.fetch({
 					url,
 					method,
 					body,
-					cookies: cookiesFromHeaders(headers, url),
+					cookies: cookiesFromHeaders(browserHeaders, url),
 					timeout: Math.ceil(timeout / 1000),
 					binary,
-					referer: headers.Referer
+					referer: browserHeaders.Referer
 				});
 
 				if (browserResult.success) {
@@ -213,7 +226,7 @@ export async function cloudflareFetch(
 			data: binary ? buffer : undefined,
 			status: response.status,
 			headers: response.headers,
-			url: response.url,
+			url: finalUrl,
 			usedBrowser: false
 		};
 	} finally {

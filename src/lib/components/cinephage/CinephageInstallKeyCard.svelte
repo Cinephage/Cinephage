@@ -166,13 +166,13 @@
 		<dl class="mt-4 space-y-1.5 text-sm">
 			{#if installKey.registrationEmail}
 				<div class="flex flex-wrap gap-x-2">
-					<dt class="text-base-content/50">{m.settings_cinephage_installKey_email()}:</dt>
+					<dt class="text-base-content/60">{m.settings_cinephage_installKey_email()}:</dt>
 					<dd>{installKey.registrationEmail}</dd>
 				</div>
 			{/if}
 			{#if installKey.installId}
 				<div class="flex flex-wrap gap-x-2">
-					<dt class="text-base-content/50">{m.settings_cinephage_installKey_installId()}:</dt>
+					<dt class="text-base-content/60">{m.settings_cinephage_installKey_installId()}:</dt>
 					<dd class="font-mono text-xs leading-5">{installKey.installId}</dd>
 				</div>
 			{/if}
@@ -227,7 +227,7 @@
 					placeholder="admin@example.com"
 					bind:value={keyEmail}
 				/>
-				<span class="label-text-alt text-base-content/50">
+				<span class="label-text-alt text-base-content/60">
 					{m.settings_cinephage_installKey_emailHint()}
 				</span>
 			</label>
@@ -269,11 +269,11 @@
 	{/if}
 
 	<details class="mt-3">
-		<summary class="cursor-pointer text-xs font-medium text-base-content/50">
+		<summary class="cursor-pointer text-xs font-medium text-base-content/60">
 			{m.settings_cinephage_installKey_manual()}
 		</summary>
 		<div class="mt-2 space-y-2">
-			<p class="text-xs text-base-content/50">{m.settings_cinephage_installKey_manualHint()}</p>
+			<p class="text-xs text-base-content/60">{m.settings_cinephage_installKey_manualHint()}</p>
 			<div class="flex flex-wrap items-end gap-2">
 				<label class="form-control w-full max-w-xs">
 					<input

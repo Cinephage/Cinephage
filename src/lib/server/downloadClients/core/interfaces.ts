@@ -50,6 +50,8 @@ export interface AddDownloadOptions {
 	/** NZB file content for usenet downloads */
 	nzbFile?: Buffer;
 	downloadUrl?: string;
+	/** Origin of `downloadUrl` when it is a configured indexer: it may be on the local network. */
+	trustedDownloadOrigin?: string;
 	infoHash?: string;
 	category: string;
 	savePath?: string;
@@ -228,6 +230,9 @@ export interface IDownloadClient {
 
 	/** Set by torrent clients whose removeDownload() ignores deleteFiles. */
 	readonly keepsFilesOnRemoval?: boolean;
+
+	/** Set by clients without categories: none can be asked of them. */
+	readonly hasNoCategories?: boolean;
 
 	/**
 	 * Extend the file selection of an existing torrent without clearing files

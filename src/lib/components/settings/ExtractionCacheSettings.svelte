@@ -36,14 +36,14 @@
 	description={m.settings_streaming_extractionCacheDescription()}
 >
 	<div class="grid gap-3 sm:grid-cols-3">
-		<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+		<div class="rounded-lg bg-base-200 p-3">
 			<div class="flex items-center gap-1.5 text-xs text-base-content/60">
 				<Archive class="h-3.5 w-3.5" />
 				{m.settings_streaming_cachedFiles()}
 			</div>
 			<div class="mt-1 text-xl font-bold">{cacheStats.fileCount}</div>
 		</div>
-		<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+		<div class="rounded-lg bg-base-200 p-3">
 			<div class="flex items-center gap-1.5 text-xs text-base-content/60">
 				<HardDrive class="h-3.5 w-3.5" />
 				{m.settings_streaming_cacheSize()}
@@ -54,7 +54,7 @@
 					: `${cacheStats.totalSizeMB} MB`}
 			</div>
 		</div>
-		<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+		<div class="rounded-lg bg-base-200 p-3">
 			<div class="flex items-center gap-1.5 text-xs text-base-content/60">
 				<Clock class="h-3.5 w-3.5" />
 				{m.settings_streaming_expired()}

@@ -6,7 +6,8 @@ import { eq, or, and } from 'drizzle-orm';
 import { getImportService } from '#lib/server/downloadClients/import/index.js';
 import { rearmHeldDownload } from '#lib/server/downloadClients/import/newer-library-file.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { musicImportService } from '#lib/server/music/MusicImportService.js';
+import { isMusicMediaItem, musicImportService } from '#lib/server/music/MusicImportService.js';
+import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
 
 const logger = createChildLogger({ module: 'ReportsImportFailuresRetry', logDomain: 'imports' });
@@ -89,6 +90,23 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 	// If the queue item is still failed, reset it to completed so the import
 	// service can pick it up. We do NOT re-download or re-add to the client.
 	if (queueItem.status === 'failed') {
+		// An album takes no acquisition slot, so its other downloads are looked
+		// for here. A second one would add every track of the album once more.
+		if (
+			queueItem.mediaItemId &&
+			isMusicMediaItem(queueItem.mediaItemId) &&
+			musicGrabService.activeQueueForMediaItem(queueItem.mediaItemId)
+		) {
+			return Response.json(
+				{
+					success: false,
+					error:
+						'Another download of this album is still in the queue. Wait for it or remove it first.'
+				},
+				{ status: 409 }
+			);
+		}
+
 		const rearm = await rearmHeldDownload(queueItem);
 		if (!rearm.ok) {
 			return Response.json({ success: false, error: rearm.reason }, { status: 409 });

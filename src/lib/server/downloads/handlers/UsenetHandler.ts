@@ -7,6 +7,7 @@ import { checkNzbAvailability } from '../nzb/NzbAvailabilityChecker.js';
 import { blocklistService } from '#lib/server/monitoring/specifications/BlocklistSpecification.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { GrabRequest, ResolvedContext, HandlerResult } from '../grab-types.js';
+import { findTrustedDownloadOrigin } from '#lib/server/downloads/trustedDownloadOrigin.js';
 
 const logger = createChildLogger({ module: 'UsenetHandler' });
 const parser = new ReleaseParser();
@@ -147,6 +148,9 @@ export class UsenetHandler {
 			nzoId = await clientInstance.addDownload({
 				nzbFile: nzbContent,
 				downloadUrl: nzbContent ? undefined : release.downloadUrl,
+				trustedDownloadOrigin: nzbContent
+					? undefined
+					: await findTrustedDownloadOrigin(release.downloadUrl, release.indexerId),
 				title: release.title,
 				category,
 				paused,

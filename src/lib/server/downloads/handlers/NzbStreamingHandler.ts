@@ -21,7 +21,7 @@ import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { GrabRequest, ResolvedContext, HandlerResult } from '../grab-types.js';
-import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
+import { fetchFollowingRedirects } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ module: 'NzbStreamingHandler' });
 const parser = new ReleaseParser();
@@ -87,11 +87,10 @@ export class NzbStreamingHandler {
 
 		if (!nzbContent) {
 			try {
-				// The release URL is third-party data; validate and pin it.
-				const response = await fetchWithTimeout(release.downloadUrl, { method: 'GET' });
-				if (response.ok) {
-					nzbContent = Buffer.from(await response.arrayBuffer());
-				}
+				// The release URL is third-party data.
+				const { response } = await fetchFollowingRedirects(release.downloadUrl);
+				if (response.ok) nzbContent = Buffer.from(await response.arrayBuffer());
+				else await response.body?.cancel();
 			} catch {
 				// fallback fetch failed
 			}

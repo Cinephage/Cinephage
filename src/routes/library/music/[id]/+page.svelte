@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { isAlbumPartiallyMonitored } from '#lib/components/music/music-card.js';
 	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
@@ -297,16 +298,22 @@
 			albumAutoSearching = false;
 		}
 	}
+
+	const coverUrl = $derived(album.hasCover ? `/api/music/albums/${album.id}/cover` : null);
 </script>
 
 <svelte:head><title>{album.title} · {m.nav_music()} · Cinephage</title></svelte:head>
 
-<div class="flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8">
+<TitleScene covers={[coverUrl]} />
+
+<div
+	class="relative flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8"
+>
 	<!-- Header -->
 	<AlbumHero
 		album={{ ...album, monitored }}
 		downloadsFor={album.id}
-		coverUrl={album.hasCover ? `/api/music/albums/${album.id}/cover` : null}
+		{coverUrl}
 		artistHref={`/library/music/artist/${album.artistId}`}
 		backHref={musicBackHref ?? data.back.href}
 		{backLabel}
@@ -357,18 +364,18 @@
 					{/if}
 					<div class="group relative w-full max-w-xs">
 						<Search
-							class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+							class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 						/>
 						<input
 							type="text"
-							class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+							class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 							placeholder={m.music_filterTracks()}
 							bind:value={trackFilter}
 							aria-label={m.music_filterTracks()}
 						/>
 						{#if trackFilter}
 							<button
-								class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+								class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 								onclick={() => (trackFilter = '')}
 								aria-label={m.action_clear()}
 							>
@@ -380,7 +387,7 @@
 			{/if}
 
 			{#if album.tracks.length === 0}
-				<div class="rounded-lg bg-base-300/40 px-6 py-12 text-center text-sm text-base-content/55">
+				<div class="rounded-lg bg-base-300/40 px-6 py-12 text-center text-sm text-base-content/60">
 					{m.music_noTracks()}
 				</div>
 			{:else}
@@ -460,7 +467,7 @@
 						<FactRow label={m.common_genres()} variant="block">
 							<div class="flex flex-wrap gap-1">
 								{#each album.genres.slice(0, 8) as genre (genre)}
-									<span class="badge badge-xs badge-accent">{genre}</span>
+									<span class="badge badge-ghost badge-sm">{genre}</span>
 								{/each}
 								{#if album.genres.length > 8}
 									<span class="badge badge-ghost badge-xs" title={album.genres.slice(8).join(', ')}>

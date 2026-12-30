@@ -89,7 +89,7 @@
 		<!-- Summary stats -->
 		{#if loading}
 			<div class="flex items-center justify-center py-4">
-				<Loader2 class="h-6 w-6 animate-spin text-base-content/40" />
+				<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 			</div>
 		{:else if status}
 			<div class="mt-3 grid grid-cols-3 gap-4 text-center">
@@ -161,12 +161,12 @@
 					</div>
 				</div>
 			{:else}
-				<div class="mt-3 text-center text-sm text-base-content/50">
+				<div class="mt-3 text-center text-sm text-base-content/60">
 					{m.livetv_epgStatus_noAccounts()}
 				</div>
 			{/if}
 		{:else}
-			<div class="mt-3 text-center text-sm text-base-content/50">
+			<div class="mt-3 text-center text-sm text-base-content/60">
 				{m.livetv_epgStatus_unableToLoad()}
 			</div>
 		{/if}

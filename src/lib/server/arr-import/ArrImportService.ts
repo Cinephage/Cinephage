@@ -521,7 +521,8 @@ export class ArrImportService {
 				seasonFolder: show.seasonFolder,
 				monitorNewItems: show.monitorNewItems === 'none' ? 'none' : 'all'
 			}),
-			{ folder: path }
+			// Sonarr numbered the files and the episodes it monitors.
+			{ folder: path, fileEpisodes: sourceEpisodes }
 		);
 		if (result.outcome !== 'added') return false;
 		const { unknown, isUnmatched } = keepToSource(result.seriesId, sourceEpisodes, show);

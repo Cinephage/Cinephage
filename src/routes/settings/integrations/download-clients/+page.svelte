@@ -127,6 +127,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean;
+		allowInvalidCerts: boolean;
 		username: string | null;
 		password: string | null;
 		maxConnections: number;
@@ -613,14 +614,14 @@
 
 	{#if activeTab === 'clients'}
 		<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-			<div class="form-control relative w-full sm:w-56">
+			<div class="group form-control relative w-full sm:w-56">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+					class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 				<input
 					type="text"
 					placeholder={m.settings_integrations_downloadClients_searchPlaceholder()}
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					value={filters.search}
 					oninput={(e) => updateFilter('search', e.currentTarget.value)}
 				/>
@@ -630,7 +631,7 @@
 				<button
 					class={[
 						'btn join-item flex-1 btn-sm sm:flex-none',
-						{ 'btn-active': filters.protocol === 'all' }
+						{ 'btn-selected': filters.protocol === 'all' }
 					]}
 					onclick={() => updateFilter('protocol', 'all')}
 				>
@@ -639,7 +640,7 @@
 				<button
 					class={[
 						'btn join-item flex-1 btn-sm sm:flex-none',
-						{ 'btn-active': filters.protocol === 'torrent' }
+						{ 'btn-selected': filters.protocol === 'torrent' }
 					]}
 					onclick={() => updateFilter('protocol', 'torrent')}
 				>
@@ -648,7 +649,7 @@
 				<button
 					class={[
 						'btn join-item flex-1 btn-sm sm:flex-none',
-						{ 'btn-active': filters.protocol === 'usenet' }
+						{ 'btn-selected': filters.protocol === 'usenet' }
 					]}
 					onclick={() => updateFilter('protocol', 'usenet')}
 				>
@@ -657,7 +658,7 @@
 				<button
 					class={[
 						'btn join-item flex-1 btn-sm sm:flex-none',
-						{ 'btn-active': filters.protocol === 'debrid' }
+						{ 'btn-selected': filters.protocol === 'debrid' }
 					]}
 					onclick={() => updateFilter('protocol', 'debrid')}
 				>
@@ -669,7 +670,7 @@
 				<button
 					class={[
 						'btn join-item flex-1 btn-sm sm:flex-none',
-						{ 'btn-active': filters.status === 'all' }
+						{ 'btn-selected': filters.status === 'all' }
 					]}
 					onclick={() => updateFilter('status', 'all')}
 				>
@@ -678,7 +679,7 @@
 				<button
 					class={[
 						'btn join-item flex-1 btn-sm sm:flex-none',
-						{ 'btn-active': filters.status === 'enabled' }
+						{ 'btn-selected': filters.status === 'enabled' }
 					]}
 					onclick={() => updateFilter('status', 'enabled')}
 				>
@@ -687,7 +688,7 @@
 				<button
 					class={[
 						'btn join-item flex-1 btn-sm sm:flex-none',
-						{ 'btn-active': filters.status === 'disabled' }
+						{ 'btn-selected': filters.status === 'disabled' }
 					]}
 					onclick={() => updateFilter('status', 'disabled')}
 				>

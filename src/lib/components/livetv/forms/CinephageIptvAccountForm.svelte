@@ -158,8 +158,10 @@
 						</div>
 					{/if}
 
-					<div class="relative mb-2">
-						<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/50" />
+					<div class="group relative mb-2">
+						<Search
+							class="absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
+						/>
 						<input
 							type="text"
 							class="input-bordered input w-full pl-9 input-sm"
@@ -168,7 +170,7 @@
 						/>
 						{#if searchQuery}
 							<button
-								class="absolute top-1/2 right-2 -translate-y-1/2 text-base-content/50 hover:text-base-content"
+								class="absolute top-1/2 right-2 z-1 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 								onclick={() => (searchQuery = '')}
 								type="button"
 							>

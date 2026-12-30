@@ -13,6 +13,11 @@ export interface NntpTestResult {
 	greeting?: string;
 }
 
+export interface NntpTestOptions {
+	timeoutMs?: number;
+	allowInvalidCerts?: boolean;
+}
+
 /**
  * Test connection to an NNTP server.
  * Performs a basic TCP/TLS connection test with greeting verification and optional authentication.
@@ -23,8 +28,9 @@ export async function testNntpConnection(
 	useSsl: boolean,
 	username?: string | null,
 	password?: string | null,
-	timeoutMs: number = 10000
+	options: NntpTestOptions = {}
 ): Promise<NntpTestResult> {
+	const { timeoutMs = 10000, allowInvalidCerts = false } = options;
 	return new Promise((resolve) => {
 		const timeout = setTimeout(() => {
 			socket?.destroy();
@@ -94,7 +100,7 @@ export async function testNntpConnection(
 					{
 						host,
 						port,
-						rejectUnauthorized: false // Many NNTP servers use self-signed certs
+						rejectUnauthorized: !allowInvalidCerts
 					},
 					handleConnect
 				);

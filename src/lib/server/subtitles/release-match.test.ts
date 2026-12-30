@@ -61,3 +61,13 @@ describe('release-match', () => {
 		expect(compareReleases(video, {}).cutMismatch).toBe(false);
 	});
 });
+
+describe('release groups in another script', () => {
+	const compare = (video: string, subtitle: string) =>
+		compareReleases({ releaseGroup: video }, { releaseGroup: subtitle }).groupMatch;
+
+	it('tells them apart', () => {
+		expect(compare('Маяк', 'МАЯК')).toBe(true);
+		expect(compare('Маяк', 'Берег')).toBe(false);
+	});
+});

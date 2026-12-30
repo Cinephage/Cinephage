@@ -88,7 +88,7 @@
 
 <div class="form-control relative" bind:this={root}>
 	<span
-		class="label flex items-center justify-between gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
+		class="label flex items-center justify-between gap-2 text-sm font-bold text-base-content/70"
 	>
 		<span class="flex items-center gap-2">
 			{label}
@@ -108,9 +108,9 @@
 		aria-controls="{id}-options"
 		onclick={() => (open = !open)}
 	>
-		<span class="truncate {selected.length === 0 ? 'text-base-content/40' : ''}">{summary}</span>
+		<span class="truncate {selected.length === 0 ? 'text-base-content/60' : ''}">{summary}</span>
 		<ChevronDown
-			class="h-4 w-4 shrink-0 text-base-content/50 transition-transform duration-200 {open
+			class="h-4 w-4 shrink-0 text-base-content/60 transition-transform duration-200 {open
 				? 'rotate-180'
 				: ''}"
 		/>
@@ -124,17 +124,17 @@
 			{#if searchable}
 				<div class="group relative mb-1">
 					<Search
-						class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+						class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 					<input
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						placeholder={m.discover_filter_searchList()}
 						bind:value={query}
 					/>
 					{#if query}
 						<button
 							type="button"
-							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+							class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 							onclick={() => (query = '')}
 							aria-label={m.action_clear()}
 						>
@@ -146,7 +146,7 @@
 
 			{#each filtered as option, index (option.id)}
 				{#if option.group && filtered[index - 1]?.group !== option.group}
-					<p class="mt-2 mb-1 px-2 text-xs font-bold tracking-wide text-base-content/40 uppercase">
+					<p class="mt-2 mb-1 px-2 text-xs font-bold text-base-content/60">
 						{option.group}
 					</p>
 				{/if}
@@ -170,7 +170,7 @@
 					<span class="truncate" title={option.title ?? option.label}>{option.label}</span>
 				</label>
 			{:else}
-				<p class="px-2 py-1.5 text-sm text-base-content/50">{m.discover_filter_noMatches()}</p>
+				<p class="px-2 py-1.5 text-sm text-base-content/60">{m.discover_filter_noMatches()}</p>
 			{/each}
 
 			{#if onClear && selected.length > 0}

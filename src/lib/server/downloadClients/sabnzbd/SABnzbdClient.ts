@@ -6,6 +6,7 @@
 import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createChildLogger } from '#lib/logging/index.js';
+import { fetchFollowingRedirects } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
@@ -624,12 +625,14 @@ export class SABnzbdClient implements IDownloadClient {
 
 				let nzbResponse: Response;
 				try {
-					nzbResponse = await fetch(options.downloadUrl, {
-						headers: {
+					// Third-party data: checked, and so is every redirect.
+					({ response: nzbResponse } = await fetchFollowingRedirects(options.downloadUrl, {
+						headersFor: () => ({
 							'User-Agent': NZB_FETCH_USER_AGENT,
 							Accept: 'application/x-nzb, application/xml, */*'
-						}
-					});
+						}),
+						trustedPrivateOrigin: options.trustedDownloadOrigin
+					}));
 				} catch (fetchError) {
 					const message = fetchError instanceof Error ? fetchError.message : 'Unknown error';
 					logger.error(

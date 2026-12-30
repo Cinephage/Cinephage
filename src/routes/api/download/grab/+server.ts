@@ -1,6 +1,8 @@
 import type { RequestHandler } from './$types';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { grabService } from '#lib/server/downloads/GrabService.js';
+import { resolveGrabbedRelease } from '#lib/server/indexers/searchResultLinks.js';
+import { redactText } from '#lib/server/utils/urlSecurity.js';
 import { parseBody } from '#lib/server/api/validate.js';
 import { grabRequestSchema, type GrabRequest as GrabRequestBody } from '#lib/validation/schemas.js';
 import type { GrabResponse } from '#lib/types/queue.js';
@@ -36,6 +38,21 @@ export const POST: RequestHandler = async (event) => {
 		}
 		throw error;
 	}
+
+	// Search results reach the client with secrets redacted. Automatic grabs
+	// never do, so this belongs here and not in GrabService.
+	const resolved = resolveGrabbedRelease(data);
+	if (!resolved) {
+		return Response.json(
+			{
+				success: false,
+				error:
+					'This search result is no longer known. Search again and grab it from the new results.'
+			} satisfies GrabResponse,
+			{ status: 410 }
+		);
+	}
+	data = resolved;
 
 	if (data.categories && data.categories.length > 0) {
 		const searchType = data.mediaType === 'movie' ? 'movie' : 'tv';
@@ -139,7 +156,7 @@ export const POST: RequestHandler = async (event) => {
 			{ logDomain: 'downloads', error: message, title: data.title },
 			'Failed to grab release'
 		);
-		return Response.json({ success: false, error: message } satisfies GrabResponse, {
+		return Response.json({ success: false, error: redactText(message) } satisfies GrabResponse, {
 			status: 500
 		});
 	}
@@ -149,7 +166,7 @@ export const POST: RequestHandler = async (event) => {
 			return Response.json(
 				{
 					success: false,
-					error: result.error,
+					error: redactText(result.error),
 					decision: result.decision
 				} satisfies GrabResponse,
 				{ status: 500 }
@@ -159,7 +176,7 @@ export const POST: RequestHandler = async (event) => {
 		return Response.json(
 			{
 				success: false,
-				error: result.decision.reason || 'Release does not meet requirements',
+				error: redactText(result.decision.reason || 'Release does not meet requirements'),
 				rejectionType: result.decision.rejectionType,
 				decision: result.decision
 			} satisfies GrabResponse,

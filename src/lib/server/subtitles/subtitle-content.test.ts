@@ -271,6 +271,23 @@ describe('selectSubtitleZipEntry', () => {
 			'07 Exit Event.en.srt'
 		].map((name) => entry(name, 'x'));
 
+		it('refuses to guess between episodes named in another script', () => {
+			const pack = [entry('Белая Ночь.srt', 'x'), entry('Тихий Берег.srt', 'x')];
+			expect(() =>
+				selectSubtitleZipEntry(pack, { language: 'ru', season: 1, episodes: [2] })
+			).toThrow('does not identify an entry for S01E02');
+		});
+
+		it('takes the entry named like the video in another script', () => {
+			const pack = [entry('Белая Ночь.srt', 'x'), entry('Тихий Берег.srt', 'x')];
+			const result = selectSubtitleZipEntry(pack, {
+				language: 'ru',
+				videoFileName: 'Тихий Берег.mkv'
+			});
+			expect(result.entry.entryName).toBe('Тихий Берег.srt');
+			expect(result.ambiguous).toBe(false);
+		});
+
 		it('reads a leading episode number when entries carry no season marker', () => {
 			const result = selectSubtitleZipEntry(numberedPack, {
 				language: 'en',

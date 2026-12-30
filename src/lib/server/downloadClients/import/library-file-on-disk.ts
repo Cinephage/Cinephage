@@ -9,9 +9,26 @@
  */
 
 import { stat } from 'node:fs/promises';
+import { isMissingFileError } from './FileTransfer.js';
 
 export type LibraryFileProblem =
 	'missing' | 'not a regular file' | 'size differs' | 'no recorded size' | 'check failed';
+
+/**
+ * Whether the place of a library row is taken: there is a file at `path` that
+ * holds something, whatever its size. For a decision that keeps what the
+ * library has, where libraryFileProblem() asks whether a row still describes
+ * this very content. A check that fails cannot tell, and then the place counts
+ * as taken.
+ */
+export async function libraryFileIsThere(path: string): Promise<boolean> {
+	try {
+		const stats = await stat(path);
+		return stats.isFile() && stats.size > 0;
+	} catch (error) {
+		return !isMissingFileError(error);
+	}
+}
 
 /**
  * Why the file a library row describes cannot be confirmed, or `null` when
