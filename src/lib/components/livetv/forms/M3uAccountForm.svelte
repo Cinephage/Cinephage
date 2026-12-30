@@ -147,7 +147,7 @@
 							placeholder={m.livetv_form_m3u_m3uUrlPlaceholder()}
 						/>
 						{#if url.length > 0}
-							<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+							<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 								{#if isUrlValid()}
 									<CheckCircle2 class="h-4 w-4 text-success" />
 								{:else}
@@ -212,7 +212,7 @@
 							placeholder={m.livetv_form_m3u_epgUrlPlaceholder()}
 						/>
 						{#if epgUrl.length > 0}
-							<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+							<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 								{#if isEpgUrlValid()}
 									<CheckCircle2 class="h-4 w-4 text-success" />
 								{:else}
@@ -253,7 +253,7 @@
 							placeholder={m.livetv_form_m3u_epgUrlPlaceholder()}
 						/>
 						{#if epgUrl.length > 0}
-							<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+							<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 								{#if isEpgUrlValid()}
 									<CheckCircle2 class="h-4 w-4 text-success" />
 								{:else}

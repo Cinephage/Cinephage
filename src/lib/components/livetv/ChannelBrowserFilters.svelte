@@ -86,9 +86,9 @@
 		</select>
 	{/if}
 
-	<div class="relative min-w-48 flex-1">
+	<div class="group relative min-w-48 flex-1">
 		<Search
-			class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60"
+			class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 		/>
 		<input
 			type="text"

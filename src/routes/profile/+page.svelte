@@ -900,7 +900,7 @@
 							/>
 							<button
 								type="button"
-								class="btn absolute top-1/2 right-1 -translate-y-1/2 btn-ghost btn-xs"
+								class="btn absolute top-1/2 right-1 z-1 -translate-y-1/2 btn-ghost btn-xs"
 								aria-label={embyShowPassword ? m.common_hidePassword() : m.common_showPassword()}
 								aria-pressed={embyShowPassword}
 								onclick={() => (embyShowPassword = !embyShowPassword)}
@@ -1005,7 +1005,7 @@
 						/>
 						<button
 							type="button"
-							class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
+							class="btn absolute top-1/2 right-2 z-1 -translate-y-1/2 btn-ghost btn-sm"
 							aria-label={showPasswords ? m.common_hidePassword() : m.common_showPassword()}
 							aria-pressed={showPasswords}
 							onclick={() => (showPasswords = !showPasswords)}

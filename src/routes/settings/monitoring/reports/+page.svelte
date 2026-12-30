@@ -1069,7 +1069,7 @@
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
+						class="absolute top-1/2 right-3 z-1 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords(activeTab, 1);
@@ -1650,7 +1650,7 @@
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
+						class="absolute top-1/2 right-3 z-1 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords(activeTab, 1);
@@ -2255,7 +2255,7 @@
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
+						class="absolute top-1/2 right-3 z-1 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords('import-failures', 1);
@@ -2818,7 +2818,7 @@
 				/>
 				{#if searchQuery}
 					<button
-						class="absolute top-1/2 right-3 -translate-y-1/2 text-base-content/60 hover:text-base-content"
+						class="absolute top-1/2 right-3 z-1 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 						onclick={() => {
 							searchQuery = '';
 							loadRecords('renaming-failures', 1);
