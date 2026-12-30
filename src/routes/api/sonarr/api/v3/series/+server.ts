@@ -5,7 +5,10 @@ import { buildSeries } from '#lib/server/arr/series.js';
 import { addSeriesFromArr, updateSeriesFromArr } from '#lib/server/arr/libraryWrite.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/sonarr/api/v3/series?tvdbId=... */
+/**
+ * GET /api/sonarr/api/v3/series?tvdbId=...
+ * The series of the library, or only the one with this `tvdbId`.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

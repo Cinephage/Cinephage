@@ -18,6 +18,7 @@ import { RequestError } from '#lib/server/requests/types.js';
 
 const APPROVE_CONCURRENCY = 4;
 
+/** Apply one action to several requests. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

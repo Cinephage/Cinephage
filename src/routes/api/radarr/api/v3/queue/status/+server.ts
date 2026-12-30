@@ -5,6 +5,7 @@ import { buildQueueStatus } from '#lib/server/arr/queueStatus.js';
 
 /**
  * GET /api/radarr/api/v3/queue/status
+ * How many downloads are in the queue, and whether any has a problem.
  */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();

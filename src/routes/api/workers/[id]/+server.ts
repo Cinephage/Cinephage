@@ -8,6 +8,7 @@ import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { workerManager } from '#lib/server/workers/index.js';
 
+/** One worker with its latest log lines. */
 export const GET: RequestHandler = async ({ params, url }) => {
 	const { id } = params;
 	const logsLimit = parseInt(url.searchParams.get('logs') || '100', 10);
@@ -24,6 +25,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 	});
 };
 
+/** Cancel a running worker, or remove it from the list. */
 export const DELETE: RequestHandler = async ({ params, url }) => {
 	const { id } = params;
 	const force = url.searchParams.get('force') === 'true';

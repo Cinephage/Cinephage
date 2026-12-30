@@ -51,6 +51,7 @@ async function writeAll(values: {
 	await upsert('history_retention_scan_days', String(values.scanHistoryDays));
 }
 
+/** How long each kind of history is kept. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -59,6 +60,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json(retention);
 };
 
+/** Set how long each kind of history is kept. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

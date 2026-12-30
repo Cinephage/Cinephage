@@ -34,6 +34,7 @@ export interface ActivityItem {
 	seriesTitle: string | null;
 }
 
+/** What one run of a task did, title by title. */
 export const GET: RequestHandler = async ({ params }) => {
 	const { historyId } = params;
 

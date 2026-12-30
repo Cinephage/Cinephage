@@ -5,7 +5,10 @@ import { buildMovies } from '#lib/server/arr/movies.js';
 import { addMovieFromArr, updateMovieFromArr } from '#lib/server/arr/libraryWrite.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/radarr/api/v3/movie?tmdbId=... */
+/**
+ * GET /api/radarr/api/v3/movie?tmdbId=...
+ * The movies of the library, or only the one with this `tmdbId`.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

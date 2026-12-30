@@ -38,6 +38,7 @@ function parseFilters(url: URL): CapturedLogFilters {
 	return filters;
 }
 
+/** Log lines as they are written (server-sent events). */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

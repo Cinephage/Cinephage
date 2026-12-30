@@ -16,6 +16,7 @@ const updateSettingsSchema = z.object({
 	minLevel: z.enum(['debug', 'info', 'warn', 'error']).optional()
 });
 
+/** How long logs are kept, and from which level. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -39,6 +40,7 @@ export const GET: RequestHandler = async (event) => {
 	}
 };
 
+/** Set how long logs are kept, and from which level. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

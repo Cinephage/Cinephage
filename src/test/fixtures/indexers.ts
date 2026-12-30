@@ -10,6 +10,7 @@ export interface MockIndexer {
 	baseUrl: string;
 	enableAutomaticSearch: boolean;
 	enableInteractiveSearch: boolean;
+	enableReleaseFeed?: boolean;
 	priority: number;
 	capabilities: Record<string, unknown>;
 	additionalCategories: number[];
