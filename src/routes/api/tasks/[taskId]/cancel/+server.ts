@@ -14,6 +14,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'TaskCancelAPI' });
 
+/** Cancel a running task. */
 export const POST: RequestHandler = async ({ params }) => {
 	const { taskId } = params;
 

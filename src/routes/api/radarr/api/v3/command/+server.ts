@@ -3,7 +3,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { handleCommand, listCommands } from '#lib/server/arr/command.js';
 
-/** GET /api/radarr/api/v3/command */
+/**
+ * GET /api/radarr/api/v3/command
+ * The commands received lately, with their status.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

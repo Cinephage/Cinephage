@@ -6,6 +6,7 @@
 import type { RequestHandler } from './$types';
 import { presetService } from '#lib/server/smartlists/presets/PresetService.js';
 
+/** The ready-made external lists. */
 export const GET: RequestHandler = async () => {
 	try {
 		const presets = presetService.getAllPresets();

@@ -5,7 +5,10 @@ import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled
 import { deleteQueueItemFromArr } from '#lib/server/arr/queueWrite.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** DELETE /api/radarr/api/v3/queue/{id}?removeFromClient=&blocklist=&skipRedownload= */
+/**
+ * DELETE /api/radarr/api/v3/queue/{id}?removeFromClient=&blocklist=&skipRedownload=
+ * Remove a download from the queue, and from the client unless `removeFromClient=false`. With `blocklist=true` the release is not taken again.
+ */
 export const DELETE: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

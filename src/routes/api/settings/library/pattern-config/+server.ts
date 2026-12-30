@@ -27,6 +27,7 @@ const updateSchema = z.object({
 	structureConfig: z.record(z.string(), z.unknown()).nullable().optional()
 });
 
+/** The folder pattern settings, global or of one library with `libraryId`. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -42,6 +43,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json(global);
 };
 
+/** Change the folder pattern settings, global or of one library. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -29,6 +29,7 @@ const importSchema = z.object({
 	serverUserIds: z.array(z.string().min(1)).min(1).max(MAX_IMPORT_BATCH)
 });
 
+/** The media servers users can be imported from, and the accounts of one of them with `serverId`. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -58,6 +59,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, servers, users, plexSignInOnly });
 };
 
+/** Create users from media server accounts. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

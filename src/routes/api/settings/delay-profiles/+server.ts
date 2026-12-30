@@ -19,6 +19,7 @@ const createDelayProfileSchema = z.object({
 		.transform((v) => v ?? undefined)
 });
 
+/** The delay profiles. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -27,6 +28,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json(profiles);
 };
 
+/** Create a delay profile. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -13,6 +13,7 @@ const tmdbSettingsSchema = z.object({
 	apiKey: z.string().optional().default('')
 });
 
+/** Whether a TMDB key is set. The key itself is not returned. */
 export const GET: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);
@@ -28,6 +29,7 @@ export const GET: RequestHandler = async (event) => {
 	});
 };
 
+/** Set the TMDB key. */
 export const PUT: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);

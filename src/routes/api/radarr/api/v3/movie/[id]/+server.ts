@@ -6,7 +6,10 @@ import { buildMovieByArrId } from '#lib/server/arr/movies.js';
 import { updateMovieFromArr, deleteMovieFromArr } from '#lib/server/arr/libraryWrite.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/radarr/api/v3/movie/{id} */
+/**
+ * GET /api/radarr/api/v3/movie/{id}
+ * One movie of the library.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

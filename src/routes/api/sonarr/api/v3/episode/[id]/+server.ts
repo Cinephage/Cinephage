@@ -4,7 +4,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildEpisodesByArrIds } from '#lib/server/arr/episodes.js';
 
-/** GET /api/sonarr/api/v3/episode/{id} */
+/**
+ * GET /api/sonarr/api/v3/episode/{id}
+ * One episode.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

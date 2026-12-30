@@ -9,6 +9,7 @@ import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'SmartListsRefreshAllApi', logDomain: 'monitoring' });
 
+/** Refresh the smart lists now. */
 export const POST: RequestHandler = async () => {
 	try {
 		const result = await monitoringScheduler.runSmartListRefresh();

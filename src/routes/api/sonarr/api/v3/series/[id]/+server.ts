@@ -6,7 +6,10 @@ import { buildSeriesByArrId } from '#lib/server/arr/series.js';
 import { updateSeriesFromArr, deleteSeriesFromArr } from '#lib/server/arr/libraryWrite.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/sonarr/api/v3/series/{id} */
+/**
+ * GET /api/sonarr/api/v3/series/{id}
+ * One series of the library.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

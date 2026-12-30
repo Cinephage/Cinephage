@@ -16,12 +16,14 @@ const schema = z.object({
 	tvEpisodeLevel: z.boolean().optional()
 });
 
+/** The settings of the files written next to the media. */
 export const GET: RequestHandler = (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 	return Response.json(getSidecarSettings());
 };
 
+/** Change the settings of the files written next to the media. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

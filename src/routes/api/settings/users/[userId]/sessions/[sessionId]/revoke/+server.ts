@@ -17,6 +17,7 @@ import { session as sessionTable } from '#lib/server/db/schema.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { auth } from '#lib/server/auth/index.js';
 
+/** Sign a user out of one session. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

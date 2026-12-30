@@ -6,6 +6,7 @@ import { logHistoryQuerySchema } from '#lib/validation/schemas.js';
 
 const logger = createChildLogger({ module: 'LogHistoryApi', logDomain: 'system' });
 
+/** Search the saved logs. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -32,6 +33,7 @@ export const GET: RequestHandler = async (event) => {
 	}
 };
 
+/** Delete the saved logs. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

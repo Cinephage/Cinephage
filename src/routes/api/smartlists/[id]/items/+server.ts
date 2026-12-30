@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { smartListItemsActionSchema } from '#lib/validation/schemas.js';
 import { getBlockedTmdbIdSet } from '#lib/server/library/status.js';
 
+/** The titles of a smart list, one page at a time. */
 export const GET: RequestHandler = async ({ params, url }) => {
 	const service = getSmartListService();
 
@@ -60,6 +61,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 	});
 };
 
+/** Exclude titles from a smart list, include them again or add them to the library. */
 export const POST: RequestHandler = async ({ params, request }) => {
 	try {
 		const body = await request.json();

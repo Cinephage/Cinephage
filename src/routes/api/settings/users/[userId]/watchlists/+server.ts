@@ -12,6 +12,7 @@ import { user } from '#lib/server/db/schema.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { getWatchlistService } from '#lib/server/watchlists/WatchlistService.js';
 
+/** The watchlists a user has linked. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
