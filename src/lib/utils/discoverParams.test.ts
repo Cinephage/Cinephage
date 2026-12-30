@@ -44,6 +44,12 @@ describe('isDefaultView', () => {
 		expect(isDefaultView(search, paramsFrom('with_networks=56'))).toBe(false);
 	});
 
+	it('leaves the default view when a release status is selected', () => {
+		const search = new URLSearchParams('release_status=digital');
+		expect(isDefaultView(search, paramsFrom('release_status=digital'))).toBe(false);
+		expect(hasActiveDiscoverFilters(paramsFrom('release_status=digital'))).toBe(true);
+	});
+
 	it('keeps the default view for an explicit "no origin language" marker', () => {
 		const search = new URLSearchParams('with_original_language=none');
 		expect(isDefaultView(search, paramsFrom('with_original_language=none'))).toBe(true);
