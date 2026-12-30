@@ -443,6 +443,59 @@ describe('playbacks API', () => {
 		).toBe(404);
 	});
 
+	it('shows joinable playbacks to non-members and rejects joins when not joinable', async () => {
+		const { body } = await createPlayback();
+		const id = body.playback.id;
+
+		const listAsAdmin = async () => {
+			const res = await LIST(event('GET', 'http://localhost/api/playbacks', { auth: 'admin' }));
+			expect(res.status).toBe(200);
+			return (
+				(await res.json()) as {
+					playbacks: Array<{ id: string; joinable: boolean; name?: string }>;
+				}
+			).playbacks;
+		};
+
+		expect((await listAsAdmin()).map((playback) => playback.id)).not.toContain(id);
+
+		const joinClosed = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				auth: 'admin',
+				deviceKey: ADMIN_KEY,
+				params: { id },
+				body: { intent: 'join' }
+			})
+		);
+		expect(joinClosed.status).toBe(403);
+		expect(((await joinClosed.json()) as { code: string }).code).toBe('FORBIDDEN');
+
+		const opened = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'setJoinable', joinable: true, name: 'Movie Night' }
+			})
+		);
+		expect(opened.status).toBe(200);
+
+		const visible = await listAsAdmin();
+		expect(visible.find((playback) => playback.id === id)).toMatchObject({
+			joinable: true,
+			name: 'Movie Night'
+		});
+
+		const closed = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'setJoinable', joinable: false }
+			})
+		);
+		expect(closed.status).toBe(200);
+		expect((await listAsAdmin()).map((playback) => playback.id)).not.toContain(id);
+	});
+
 	it('validates rendererDeviceId on create for ownership and online presence', async () => {
 		insertDevice('d-tv');
 		const offline = await CREATE(

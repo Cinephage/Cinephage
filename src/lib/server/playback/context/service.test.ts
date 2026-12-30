@@ -627,6 +627,46 @@ describe('queue and item rules', () => {
 		).toBeNull();
 	});
 
+	it('ends with non-completed progress and reason empty when removing the current entry empties the queue', () => {
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(30_000);
+		const events: Array<[string, unknown]> = [];
+		hub.register({
+			userId: 'owner',
+			deviceId: 'dev-1',
+			send: (event, data) => events.push([event, data])
+		});
+		writer.mockClear();
+		const ended = service.intent(
+			created.id,
+			{ intent: 'removeQueue', entryIds: [created.queue[0]!.entryId] },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(ended).toBeNull();
+		expect(writer).toHaveBeenCalledWith(
+			'owner',
+			expect.objectContaining({
+				kind: 'movie',
+				fileId: 'file-1',
+				positionSec: 30,
+				durationSec: 100,
+				completed: false
+			})
+		);
+		expect(
+			events.some(
+				([event, data]) =>
+					event === 'playbackGone' && (data as { reason: string }).reason === 'empty'
+			)
+		).toBe(true);
+		expect(service.listPlaybacks('owner')).toHaveLength(0);
+	});
+
 	it('rejects a create when queue[index] does not match media', () => {
 		expect(() =>
 			service.createPlayback({
@@ -649,19 +689,37 @@ function snapshotQueueIds(snap: { queue: Array<{ entryId: string }> }): string[]
 describe('membership, handoff and visibility', () => {
 	it('joins joinable playbacks, passes ownership on leave and ends empty', () => {
 		const created = createSolo();
-		expect(() =>
+		expect(service.listPlaybacks('stranger')).toHaveLength(0);
+		let joinError: unknown;
+		try {
 			service.intent(
 				created.id,
 				{ intent: 'join' },
 				{ userId: 'm1', userName: 'M1', deviceId: 'd-m1' }
-			)
-		).toThrow(PlaybackContextError);
+			);
+		} catch (error) {
+			joinError = error;
+		}
+		expect(joinError).toBeInstanceOf(PlaybackContextError);
+		expect(joinError).toMatchObject({ status: 403, code: 'FORBIDDEN' });
 		service.intent(
 			created.id,
 			{ intent: 'setJoinable', joinable: true, name: 'Party' },
 			{ userId: 'owner', deviceId: 'dev-1' }
 		);
 		expect(service.listPlaybacks('stranger')).toHaveLength(1);
+		const ownerEvents: Array<[string, unknown]> = [];
+		const memberEvents: Array<[string, unknown]> = [];
+		hub.register({
+			userId: 'owner',
+			deviceId: 'dev-1',
+			send: (event, data) => ownerEvents.push([event, data])
+		});
+		hub.register({
+			userId: 'm1',
+			deviceId: 'd-m1',
+			send: (event, data) => memberEvents.push([event, data])
+		});
 		const joined = service.intent(
 			created.id,
 			{ intent: 'join' },
@@ -669,6 +727,25 @@ describe('membership, handoff and visibility', () => {
 		)!;
 		expect(joined.name).toBe('Party');
 		expect(joined.members).toHaveLength(2);
+		expect(
+			ownerEvents.some(
+				([event, data]) =>
+					event === 'playback' &&
+					(data as { members: Array<{ userId: string }> }).members.some(
+						(member) => member.userId === 'm1'
+					)
+			)
+		).toBe(true);
+		expect(
+			memberEvents.some(
+				([event, data]) =>
+					event === 'playback' &&
+					(data as { id: string }).id === created.id &&
+					(data as { members: Array<{ userId: string; role: string }> }).members.some(
+						(member) => member.userId === 'm1' && member.role === 'member'
+					)
+			)
+		).toBe(true);
 
 		const leftOwner = service.intent(
 			created.id,
@@ -687,6 +764,90 @@ describe('membership, handoff and visibility', () => {
 		);
 		expect(ended).toBeNull();
 		expect(service.listPlaybacks('m1')).toHaveLength(0);
+	});
+
+	it('lets a joined member attach their own renderer and leave without ending the owner playback', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
+		);
+		const attached = service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		)!;
+		expect(attached.crowd).toBe(true);
+		expect(attached.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-1', 'dev-m1']);
+		expect(attached.renderers.every((renderer) => !renderer.ready)).toBe(true);
+
+		const left = service.intent(
+			created.id,
+			{ intent: 'leave' },
+			{ userId: 'm1', deviceId: 'dev-m1' }
+		);
+		expect(left).not.toBeNull();
+		expect(left!.members.map((member) => member.userId)).toEqual(['owner']);
+		expect(left!.members[0]).toMatchObject({ userId: 'owner', role: 'owner' });
+		expect(left!.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-1']);
+		const ownerView = service.getPlayback('owner', created.id);
+		expect(ownerView.id).toBe(created.id);
+		expect(ownerView.ownerUserId).toBe('owner');
+	});
+
+	it('waits for both renderers after a second user joins and attaches their own device, then plays on both ready reports', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const joined = service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
+		)!;
+		expect(joined.members.map((member) => member.userId)).toEqual(['owner', 'm1']);
+
+		const attached = service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		)!;
+		expect(attached).toMatchObject({ state: 'waiting', waitingReason: 'load', crowd: true });
+		expect(attached.renderers).toMatchObject([
+			{ deviceId: 'dev-1', ready: false },
+			{ deviceId: 'dev-m1', ready: false }
+		]);
+
+		const firstReady = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(firstReady).toMatchObject({ state: 'waiting', waitingReason: 'load' });
+		expect(firstReady.renderers).toMatchObject([
+			{ deviceId: 'dev-1', ready: true },
+			{ deviceId: 'dev-m1', ready: false }
+		]);
+
+		const bothReady = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now, isPlaying: false },
+			{ userId: 'm1', deviceId: 'dev-m1' }
+		)!;
+		expect(bothReady.state).toBe('playing');
+		expect(bothReady.anchorAt).toBe(now + 1000);
+		expect(bothReady.renderers).toMatchObject([
+			{ deviceId: 'dev-1', ready: true },
+			{ deviceId: 'dev-m1', ready: true }
+		]);
 	});
 
 	it('adds and removes members with owner-only checks, user existence and watcher progress', () => {

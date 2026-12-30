@@ -590,7 +590,7 @@ export class PlaybackContextService {
 		if (nextQueue.length === 0) {
 			playback.queue = nextQueue;
 			playback.index = 0;
-			return this.endPlayback(playback, 'ended', { now });
+			return this.endPlayback(playback, 'empty', { now });
 		}
 		if (currentEntryId && nextQueue.some((entry) => entry.entryId === currentEntryId)) {
 			playback.queue = nextQueue;
