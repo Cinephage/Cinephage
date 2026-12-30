@@ -53,7 +53,7 @@ function readyBoth(playbackId: string, opts: { isPlaying?: boolean } = {}) {
 
 beforeEach(() => {
 	now = BASE;
-	hub = createHub();
+	hub = createHub({ now: () => now });
 	writer = vi.fn();
 	service = new PlaybackContextService({
 		now: () => now,
@@ -1006,6 +1006,160 @@ describe('sweeper and orphan end', () => {
 		advance(80_000);
 		service.sweep();
 		expect(service.listPlaybacks('owner')).toHaveLength(1);
+	});
+
+	it('keeps a solo playback alive past the orphan timeout while heartbeats keep coming', () => {
+		hub.register({ userId: 'owner', deviceId: 'dev-1', send: () => {} });
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		for (let i = 0; i < 5; i++) {
+			advance(30_000);
+			service.reportRenderer(
+				created.id,
+				{ status: 'heartbeat' },
+				{ userId: 'owner', deviceId: 'dev-1' }
+			);
+			service.sweep();
+		}
+		expect(service.listPlaybacks('owner')).toHaveLength(1);
+	});
+
+	it('keeps a reconnected renderer alive once heartbeats resume inside the orphan window', () => {
+		const first = hub.register({ userId: 'owner', deviceId: 'dev-1', send: () => {} });
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(10_000);
+		first.close();
+		hub.register({ userId: 'owner', deviceId: 'dev-1', send: () => {} });
+		advance(30_000);
+		service.reportRenderer(
+			created.id,
+			{ status: 'heartbeat' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(100_000);
+		service.sweep();
+		expect(service.listPlaybacks('owner')).toHaveLength(1);
+	});
+
+	it('ends a solo playback as empty when a reconnected renderer never sends heartbeats', () => {
+		const events: Array<[string, unknown]> = [];
+		const send = (event: string, data: unknown) => events.push([event, data]);
+		const first = hub.register({ userId: 'owner', deviceId: 'dev-1', send });
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(10_000);
+		first.close();
+		hub.register({ userId: 'owner', deviceId: 'dev-1', send });
+		advance(95_000);
+		service.sweep();
+		expect(service.listPlaybacks('owner')).toHaveLength(0);
+		expect(
+			events.some(
+				([event, data]) =>
+					event === 'playbackGone' && (data as { reason: string }).reason === 'empty'
+			)
+		).toBe(true);
+	});
+
+	it('treats a heartbeat as activity without bumping revision or changing state and ready', () => {
+		const events: Array<[string, unknown]> = [];
+		hub.register({
+			userId: 'owner',
+			deviceId: 'dev-1',
+			send: (event, data) => events.push([event, data])
+		});
+		const created = createSolo();
+		const playing = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(playing.state).toBe('playing');
+		advance(10_000);
+		events.length = 0;
+		const beat = service.reportRenderer(
+			created.id,
+			{ status: 'heartbeat' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(beat.revision).toBe(playing.revision);
+		expect(beat.state).toBe('playing');
+		expect(beat.anchorAt).toBe(playing.anchorAt);
+		expect(beat.updatedAt).toBe(playing.updatedAt);
+		expect(beat.renderers[0]!.ready).toBe(true);
+		expect(events).toHaveLength(0);
+
+		const meta = service.reportRenderer(
+			created.id,
+			{ status: 'heartbeat', pingMs: 750 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(meta.revision).toBe(playing.revision);
+		expect(meta.renderers[0]!.pingMs).toBe(750);
+		expect(events).toHaveLength(1);
+		expect(events[0]![0]).toBe('playback');
+
+		const paused = service.intent(
+			created.id,
+			{ intent: 'pause' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		advance(1000);
+		const pausedBeat = service.reportRenderer(
+			created.id,
+			{ status: 'heartbeat' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(pausedBeat.state).toBe('paused');
+		expect(pausedBeat.revision).toBe(paused.revision);
+	});
+
+	it('accepts a heartbeat while waiting without completing the wait', () => {
+		hub.register({ userId: 'owner', deviceId: 'dev-1', send: () => {} });
+		const created = createSolo();
+		advance(5000);
+		const beat = service.reportRenderer(
+			created.id,
+			{ status: 'heartbeat' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(beat.state).toBe('waiting');
+		expect(beat.waitingReason).toBe('load');
+		expect(beat.renderers[0]!.ready).toBe(false);
+		expect(beat.revision).toBe(created.revision);
+		advance(25_001);
+		service.sweep();
+		expect(service.getPlayback('owner', created.id).state).toBe('playing');
+	});
+
+	it('rejects a heartbeat from a device that is not a renderer', () => {
+		const created = createSolo();
+		let caught: unknown;
+		try {
+			service.reportRenderer(
+				created.id,
+				{ status: 'heartbeat' },
+				{ userId: 'owner', deviceId: 'other' }
+			);
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(PlaybackContextError);
+		expect((caught as PlaybackContextError).status).toBe(403);
+		expect((caught as PlaybackContextError).code).toBe('NOT_RENDERER');
 	});
 
 	it('emits playbackGone with the error on failure', () => {

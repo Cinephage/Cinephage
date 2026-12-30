@@ -17,6 +17,7 @@ import {
 	DEFAULT_PING_MS,
 	DEFAULT_WAIT_TIMEOUT_MS,
 	MAX_PING_MS,
+	ORPHAN_CONNECTION_EPSILON_MS,
 	ORPHAN_TIMEOUT_MS,
 	positionAt,
 	PROGRESS_TICK_MS,
@@ -422,6 +423,10 @@ export class PlaybackContextService {
 			}
 			case 'failed':
 				return this.handleFailed(playback, renderer, report, now);
+			case 'heartbeat':
+				playback.lastActivityAt = now;
+				if (metadataChanged) return this.emitPlayback(playback, now);
+				return this.snapshot(playback, now);
 			default:
 				throw invalid('Unknown renderer status');
 		}
@@ -477,13 +482,8 @@ export class PlaybackContextService {
 				this.writeProgress(playback, now);
 			}
 
-			if (now - playback.lastActivityAt > ORPHAN_TIMEOUT_MS) {
-				const anyOnline = playback.renderers.some((renderer) =>
-					this.hub.isOnline(renderer.deviceId)
-				);
-				if (!anyOnline) {
-					this.endPlayback(playback, 'empty', { now });
-				}
+			if (this.isOrphanStale(playback, now)) {
+				this.endPlayback(playback, 'empty', { now });
 			}
 		}
 	}
@@ -1162,9 +1162,18 @@ export class PlaybackContextService {
 		return playback;
 	}
 
+	private isRendererAttached(renderer: InternalRenderer, lastActivityAt: number): boolean {
+		if (!this.hub.isOnline(renderer.deviceId)) return false;
+		const startedAt = this.hub.connectionStartedAt(renderer.deviceId);
+		if (startedAt === null) return false;
+		return startedAt <= lastActivityAt + ORPHAN_CONNECTION_EPSILON_MS;
+	}
+
 	private isOrphanStale(playback: InternalPlayback, now: number): boolean {
 		if (now - playback.lastActivityAt <= ORPHAN_TIMEOUT_MS) return false;
-		return !playback.renderers.some((renderer) => this.hub.isOnline(renderer.deviceId));
+		return !playback.renderers.some((renderer) =>
+			this.isRendererAttached(renderer, playback.lastActivityAt)
+		);
 	}
 
 	private assertMediaInput(entry: QueueInput, field: string): void {

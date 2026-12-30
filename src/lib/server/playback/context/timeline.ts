@@ -6,6 +6,7 @@ export const MAX_PING_MS = 10_000;
 export const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
 export const PROGRESS_TICK_MS = 15_000;
 export const ORPHAN_TIMEOUT_MS = 90_000;
+export const ORPHAN_CONNECTION_EPSILON_MS = 1000;
 export const WAIT_TOLERANCE_SEC = 0.5;
 export const CATCH_UP_TOLERANCE_SEC = 60;
 export const WHEN_TOLERANCE_MS = 2000;

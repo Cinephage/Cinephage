@@ -6,7 +6,7 @@ export type PlaybackState = 'idle' | 'playing' | 'paused' | 'waiting';
 export type WaitingReason = 'load' | 'seek' | 'buffer';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type MediaKind = 'movie' | 'episode';
-export type RendererStatus = 'ready' | 'buffering' | 'ended' | 'failed';
+export type RendererStatus = 'ready' | 'buffering' | 'ended' | 'failed' | 'heartbeat';
 
 export interface PlaybackMedia {
 	kind: MediaKind;

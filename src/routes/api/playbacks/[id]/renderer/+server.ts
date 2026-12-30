@@ -11,7 +11,7 @@ import {
 } from '#lib/server/playback/context/index.js';
 
 const reportSchema = z.object({
-	status: z.enum(['ready', 'buffering', 'ended', 'failed']),
+	status: z.enum(['ready', 'buffering', 'ended', 'failed', 'heartbeat']),
 	positionSec: z.number().optional(),
 	when: z.number().optional(),
 	isPlaying: z.boolean().optional(),

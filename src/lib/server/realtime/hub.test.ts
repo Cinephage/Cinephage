@@ -30,6 +30,33 @@ describe('realtime hub', () => {
 		expect(hub.onlineDeviceIds()).toEqual([]);
 	});
 
+	it('reports the newest connection start time per device and null when offline', () => {
+		let clock = 1000;
+		const hub = createHub({ now: () => clock });
+		expect(hub.connectionStartedAt('d1')).toBeNull();
+
+		const a = hub.register({ userId: 'u1', deviceId: 'd1', send: () => {} });
+		expect(hub.connectionStartedAt('d1')).toBe(1000);
+		clock = 2000;
+		const b = hub.register({ userId: 'u1', deviceId: 'd1', send: () => {} });
+		expect(hub.connectionStartedAt('d1')).toBe(2000);
+		expect(hub.connectionsForUser('u1').find((item) => item.id === b.id)?.createdAt).toBe(2000);
+
+		hub.register({ userId: 'u1', deviceId: 'd2', send: () => {} });
+		expect(hub.connectionStartedAt('d2')).toBe(2000);
+
+		a.close();
+		expect(hub.connectionStartedAt('d1')).toBe(2000);
+		b.close();
+		expect(hub.connectionStartedAt('d1')).toBeNull();
+
+		clock = 3000;
+		hub.register({ userId: 'u1', deviceId: 'd1', send: () => {} });
+		expect(hub.connectionStartedAt('d1')).toBe(3000);
+		hub.reset();
+		expect(hub.connectionStartedAt('d1')).toBeNull();
+	});
+
 	it('scopes sends by user and supports per-connection payloads', () => {
 		const hub = createHub();
 		const u1: Array<[string, unknown]> = [];

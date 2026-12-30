@@ -337,6 +337,69 @@ describe('playbacks API', () => {
 		expect(deviceId).toMatch(/[0-9a-f-]{36}/);
 	});
 
+	it('accepts a renderer heartbeat without changing state or revision and rejects unknown statuses', async () => {
+		const { body } = await createPlayback();
+		const id = body.playback.id;
+		const deviceId = body.playback.renderers[0].deviceId as string;
+
+		const ready = await RENDERER(
+			event('POST', `http://localhost/api/playbacks/${id}/renderer`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { status: 'ready', positionSec: 5, when: now, isPlaying: false }
+			})
+		);
+		expect(ready.status).toBe(200);
+		const readyBody = (await ready.json()) as {
+			playback: {
+				revision: number;
+				state: string;
+				renderers: Array<{ deviceId: string; ready: boolean }>;
+			};
+		};
+		expect(readyBody.playback.state).toBe('playing');
+
+		now += 5000;
+		const beat = await RENDERER(
+			event('POST', `http://localhost/api/playbacks/${id}/renderer`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { status: 'heartbeat' }
+			})
+		);
+		expect(beat.status).toBe(200);
+		const beatBody = (await beat.json()) as {
+			playback: {
+				revision: number;
+				state: string;
+				renderers: Array<{ deviceId: string; ready: boolean }>;
+			};
+		};
+		expect(beatBody.playback.revision).toBe(readyBody.playback.revision);
+		expect(beatBody.playback.state).toBe('playing');
+		expect(beatBody.playback.renderers.find((r) => r.deviceId === deviceId)?.ready).toBe(true);
+
+		const unknown = await RENDERER(
+			event('POST', `http://localhost/api/playbacks/${id}/renderer`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { status: 'stalled' }
+			})
+		);
+		expect(unknown.status).toBe(400);
+
+		const notRenderer = await RENDERER(
+			event('POST', `http://localhost/api/playbacks/${id}/renderer`, {
+				auth: 'admin',
+				deviceKey: ADMIN_KEY,
+				params: { id },
+				body: { status: 'heartbeat' }
+			})
+		);
+		expect(notRenderer.status).toBe(403);
+		expect(((await notRenderer.json()) as { code: string }).code).toBe('NOT_RENDERER');
+	});
+
 	it('handles joinable parties, owner-only member controls and stop ending the playback', async () => {
 		const { body } = await createPlayback();
 		const id = body.playback.id;
