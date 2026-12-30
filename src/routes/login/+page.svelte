@@ -443,7 +443,7 @@
 				</div>
 			{/if}
 
-			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/40">
+			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/60">
 				<span>{ensureVersionPrefix(data.version)}</span>
 				<a
 					href={DISCORD_URL}
@@ -490,7 +490,7 @@
 
 {#snippet otherWays()}
 	{#if data.showPasswordForm && (data.plexSignIn || data.oidc || data.jellyfinSignIn || data.embySignIn)}
-		<div class="divider text-xs text-base-content/50">{m.login_or()}</div>
+		<div class="divider text-xs text-base-content/60">{m.login_or()}</div>
 	{/if}
 
 	{#if data.oidc}

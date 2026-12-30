@@ -28,7 +28,7 @@
 
 <div class="space-y-1">
 	{#if facet.hint}
-		<span class="px-1 text-xs font-medium text-base-content/50">{facet.hint}</span>
+		<span class="px-1 text-xs font-medium text-base-content/60">{facet.hint}</span>
 	{/if}
 	{#if facet.control === 'keywords'}
 		<KeywordsControl {facet} {onchange} />

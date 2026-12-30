@@ -132,7 +132,7 @@
 	<!-- Search Titles -->
 	<SettingsSection title={m.settings_filters_searchTitlesHeading()}>
 		<div class="form-control">
-			<label class="label" for="search-title-languages">
+			<label class="label mb-1 w-full" for="search-title-languages">
 				<span class="label-text">{m.settings_filters_searchTitleLanguages()}</span>
 			</label>
 			<input
@@ -148,7 +148,7 @@
 	</SettingsSection>
 
 	<!-- Quality Settings -->
-	<SettingsSection title={m.settings_filters_qualityStandards()}>
+	<SettingsSection startsSecondColumn title={m.settings_filters_qualityStandards()}>
 		<div class="grid gap-6 md:grid-cols-2">
 			<div class="form-control">
 				<label class="label" for="min_vote_average">
@@ -185,7 +185,7 @@
 		description={m.settings_filters_excludedGenresHint()}
 	>
 		{#if data.genres.length === 0}
-			<p class="text-sm text-base-content/50 italic">
+			<p class="text-sm text-base-content/60 italic">
 				{#if !data.tmdbConfigured}
 					{m.settings_filters_configureTmdbForGenres()}
 				{:else}

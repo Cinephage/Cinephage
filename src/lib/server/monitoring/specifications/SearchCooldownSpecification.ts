@@ -9,6 +9,7 @@
  */
 
 import { reject, accept } from './types.js';
+import { MAX_BACKOFF_HOURS } from './FailureCapSpecification.js';
 import type {
 	IMonitoringSpecification,
 	MovieContext,
@@ -30,9 +31,10 @@ const MIN_SEARCH_COOLDOWN_HOURS = 1;
 
 /**
  * Maximum search cooldown in hours
- * Prevent excessively long suppression windows.
+ * Prevent excessively long suppression windows, but leave room for the
+ * back-off after failed attempts.
  */
-const MAX_SEARCH_COOLDOWN_HOURS = 24;
+const MAX_SEARCH_COOLDOWN_HOURS = MAX_BACKOFF_HOURS;
 
 /**
  * Check if enough time has passed since the last search

@@ -848,7 +848,9 @@ export class UnifiedIndexer implements IIndexer {
 			return;
 		}
 
-		if (!forceFreshLogin && this.isLoggedIn && Object.keys(this.cookies).length > 0) {
+		// No cookie is needed here: a login that only checks an API key leaves none,
+		// and repeating it before every search spends the site's request limit.
+		if (!forceFreshLogin && this.isLoggedIn) {
 			return;
 		}
 
@@ -1139,6 +1141,12 @@ export class UnifiedIndexer implements IIndexer {
 			lower.includes('missing api key')
 		) {
 			return 'Authentication failed: invalid API key';
+		}
+
+		// Before the network check: a refused request is wrapped in "All URLs failed",
+		// although the server answered. Cloudflare blocks are also 403s.
+		if (!lower.includes('cloudflare') && /\bhttp 40[13]\b/.test(lower)) {
+			return 'Authentication failed';
 		}
 
 		if (

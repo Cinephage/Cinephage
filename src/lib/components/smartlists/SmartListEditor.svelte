@@ -588,7 +588,7 @@
 				<div class="join w-full sm:w-auto">
 					<button
 						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'movie'
-							? 'btn-active'
+							? 'btn-selected'
 							: ''}"
 						onclick={() => handleMediaTypeChange('movie')}
 					>
@@ -597,7 +597,7 @@
 					</button>
 					<button
 						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'tv'
-							? 'btn-active'
+							? 'btn-selected'
 							: ''}"
 						onclick={() => handleMediaTypeChange('tv')}
 					>
@@ -606,7 +606,7 @@
 					</button>
 					<button
 						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'music'
-							? 'btn-active'
+							? 'btn-selected'
 							: ''}"
 						onclick={() => handleMediaTypeChange('music')}
 					>

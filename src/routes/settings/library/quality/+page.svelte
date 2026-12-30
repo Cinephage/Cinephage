@@ -427,11 +427,6 @@
 		class="space-y-6"
 	>
 		{#if activeTab === 'profiles'}
-			<div class="-mt-2">
-				<p class="text-sm text-base-content/60">
-					{m.settings_quality_profilesDescription()}
-				</p>
-			</div>
 			{#each data.newScores as offer (offer.profileId)}
 				<NewScoresNotice {offer} />
 			{/each}
@@ -441,15 +436,12 @@
 				onEdit={openEditProfileModal}
 				onDelete={confirmProfileDelete}
 				onSetDefault={handleSetDefault}
-			/>
-			<div class="divider my-6"></div>
-			<div class="space-y-4">
-				<div>
-					<h2 class="text-lg font-semibold">{m.music_profilesTitle()}</h2>
-					<p class="mt-1 max-w-3xl text-sm text-base-content/60">
-						{m.music_profilesDescription()}
-					</p>
-				</div>
+			>
+				{#snippet intro()}
+					<p class="text-sm text-base-content/60">{m.settings_quality_profilesDescription()}</p>
+				{/snippet}
+			</ProfileList>
+			<div class="border-t border-base-content/10 pt-6">
 				<ProfileList
 					profiles={musicProfiles}
 					mediaKind="music"
@@ -457,7 +449,12 @@
 					onEdit={openEditProfileModal}
 					onDelete={confirmProfileDelete}
 					onSetDefault={handleSetDefault}
-				/>
+				>
+					{#snippet intro()}
+						<h2 class="text-lg font-semibold">{m.music_profilesTitle()}</h2>
+						<p class="mt-1 text-sm text-base-content/60">{m.music_profilesDescription()}</p>
+					{/snippet}
+				</ProfileList>
 			</div>
 		{:else if activeTab === 'formats'}
 			<div class="-mt-2">

@@ -161,7 +161,7 @@
 					</button>
 				{/if}
 				{#if loading}
-					<RefreshCw class="h-5 w-5 animate-spin text-base-content/50" />
+					<RefreshCw class="h-5 w-5 animate-spin text-base-content/60" />
 				{/if}
 			</div>
 		</div>
@@ -190,7 +190,7 @@
 				</div>
 			{:else if items.length === 0}
 				<div class="flex h-64 flex-col items-center justify-center">
-					<p class="text-center text-base-content/50">
+					<p class="text-center text-base-content/60">
 						{m.smartlists_preview_noMatch({ mediaType: mediaLabel })}<br />
 						{m.smartlists_preview_tryAdjusting()}
 					</p>

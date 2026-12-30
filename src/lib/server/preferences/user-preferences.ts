@@ -14,12 +14,14 @@ import { db } from '#lib/server/db/index.js';
 import { userPreferences } from '#lib/server/db/schema.js';
 import { calendarPreferencesSchema } from '#lib/validation/schemas.js';
 import { themes } from '#lib/themes.js';
+import { dashboardLayoutSchema } from '#lib/shared/dashboard-layout.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ module: 'UserPreferences', logDomain: 'system' });
 
 export const preferenceSchemas = {
 	calendar: calendarPreferencesSchema,
+	dashboard: dashboardLayoutSchema,
 	// null = no account preference (client falls back to localStorage/system);
 	// unlike calendar, an unset theme must not force a concrete value.
 	theme: z.enum(themes).nullable().default(null),

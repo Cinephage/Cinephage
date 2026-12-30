@@ -26,9 +26,9 @@
 			<div class="text-4xl font-bold tracking-tight">{formatBytes(storage.totalUsedBytes)}</div>
 			<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-base-content/60">
 				<span>{storage.movieCount} {m.smartlists_preview_movies()}</span>
-				<span class="text-base-content/30">&middot;</span>
+				<span class="text-base-content/60">&middot;</span>
 				<span>{m.storage_seriesCount({ count: storage.seriesCount })}</span>
-				<span class="text-base-content/30">&middot;</span>
+				<span class="text-base-content/60">&middot;</span>
 				<span>{m.storage_subtitlesCount({ count: storage.subtitleCount })}</span>
 			</div>
 		</div>

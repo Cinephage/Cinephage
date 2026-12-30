@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { page } from '$app/state';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -464,17 +465,24 @@
 			deletingFile = false;
 		}
 	}
+
+	const imageUrl = $derived(`/api/music/artists/${artist.id}/image`);
+	const fallbackImageUrl = $derived(coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null);
 </script>
 
 <svelte:head><title>{artist.name} · {m.nav_music()} · Cinephage</title></svelte:head>
 
-<div class="flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8">
+<TitleScene covers={[imageUrl, fallbackImageUrl]} />
+
+<div
+	class="relative flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8"
+>
 	<!-- Header -->
 	<ArtistHero
 		artist={{ ...artist, monitored }}
 		downloadsFor={artist.id}
-		imageUrl={`/api/music/artists/${artist.id}/image`}
-		fallbackImageUrl={coverAlbum ? `/api/music/albums/${coverAlbum.id}/cover` : null}
+		{imageUrl}
+		{fallbackImageUrl}
 		albumCount={data.counts.albums}
 		inLibraryCount={data.counts.inLibrary}
 		songCount={data.counts.songs}
@@ -531,18 +539,18 @@
 						{/if}
 						<div class="group relative w-full max-w-xs">
 							<Search
-								class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+								class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 							/>
 							<input
 								type="text"
-								class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+								class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 								placeholder={m.music_filterDiscography()}
 								bind:value={filter}
 								aria-label={m.music_filterDiscography()}
 							/>
 							{#if filter}
 								<button
-									class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+									class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 									onclick={() => (filter = '')}
 									aria-label={m.action_clear()}
 								>
@@ -567,7 +575,7 @@
 				{#each groups as [type, groupAlbums] (type)}
 					<section class="space-y-2">
 						<div class="flex items-center gap-2">
-							<h3 class="text-xs font-semibold tracking-wide text-base-content/45 uppercase">
+							<h3 class="text-xs font-semibold text-base-content/60">
 								{groupLabel(type)}
 							</h3>
 							<span class="badge badge-ghost badge-xs">{groupAlbums.length}</span>
@@ -610,7 +618,7 @@
 			{#if visibleSongs.length > 0}
 				<section class="space-y-2 pt-2">
 					<div class="flex items-center gap-2">
-						<h3 class="text-xs font-semibold tracking-wide text-base-content/45 uppercase">
+						<h3 class="text-xs font-semibold text-base-content/60">
 							{m.music_tabSongs()}
 						</h3>
 						<span class="badge badge-ghost badge-xs">{visibleSongs.length}</span>

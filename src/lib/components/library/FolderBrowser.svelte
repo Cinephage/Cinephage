@@ -103,14 +103,14 @@
 	<div class="flex-1 overflow-y-auto p-2">
 		{#if loading}
 			<div class="flex h-full items-center justify-center">
-				<Loader2 class="h-6 w-6 animate-spin text-base-content/50" />
+				<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 			</div>
 		{:else if error}
 			<div class="alert text-sm alert-error">
 				<span>{error}</span>
 			</div>
 		{:else if entries.length === 0}
-			<div class="flex h-full items-center justify-center text-base-content/50">
+			<div class="flex h-full items-center justify-center text-base-content/60">
 				<span>{m.library_folderBrowser_noSubdirectories()}</span>
 			</div>
 		{:else}

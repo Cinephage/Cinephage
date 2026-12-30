@@ -12,7 +12,7 @@
 import { eq, and } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { arrNotificationConfigs } from '#lib/server/db/schema.js';
-import { getOrAssignArrId, getEntityIdForArrId } from './ArrIdMappingService.js';
+import { getOrAssignArrId, getOrAssignArrIds, getEntityIdForArrId } from './ArrIdMappingService.js';
 import { toAirDateUtc } from './seriesShape.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -188,6 +188,8 @@ function importFlag(isUpgrade: boolean): 'onDownload' | 'onUpgrade' {
 /** An imported file, by Cinephage's own id. */
 export interface ImportedFile {
 	fileId: string;
+	/** Where the download client had put it. */
+	sourcePath?: string;
 	relativePath: string;
 	path: string;
 	quality: string;
@@ -205,35 +207,44 @@ async function toFileResource(
 	return { id: await getOrAssignArrId(type, fileId), ...file, qualityVersion: 1 };
 }
 
-/** Fires the "Download" (import complete) event for a movie. */
+/**
+ * Fires the "Download" (import complete) event for a movie. The download id and
+ * the source path tell a download client that listens which of its downloads
+ * the file came from.
+ */
 export async function notifyMovieDownload(
-	movie: { title: string; tmdbId: number; folderPath: string },
+	movie: { id: string; title: string; tmdbId: number; folderPath: string },
 	movieFile: ImportedFile,
-	isUpgrade = false
+	isUpgrade = false,
+	downloadId?: string | null
 ): Promise<void> {
 	const rows = await connectionsFor('radarr', importFlag(isUpgrade));
 	if (rows.length === 0) return;
 
+	const movieFileResource = await toFileResource('movieFile', movieFile);
 	const payload = {
 		eventType: 'Download',
 		instanceName: 'Cinephage',
 		isUpgrade,
+		...(downloadId ? { downloadId } : {}),
 		// The paths are absolute: a media server scans what they name.
 		movie: {
+			id: await getOrAssignArrId('movie', movie.id),
 			title: movie.title,
 			tmdbId: movie.tmdbId,
 			folderPath: movie.folderPath,
 			tags: [] as string[]
 		},
-		movieFile: await toFileResource('movieFile', movieFile)
+		movieFile: movieFileResource
 	};
 	await Promise.all(rows.map((row) => sendWebhook(row, payload)));
 }
 
 /** Fires the "Download" (import complete) event for one episode file. */
 export async function notifySeriesDownload(
-	series: { title: string; tvdbId: number | null; path: string },
+	series: { id: string; title: string; tvdbId: number | null; path: string },
 	episodes: Array<{
+		id: string;
 		episodeNumber: number;
 		seasonNumber: number;
 		title: string | null;
@@ -241,30 +252,39 @@ export async function notifySeriesDownload(
 		airDate: string | null;
 	}>,
 	episodeFile: ImportedFile,
-	isUpgrade = false
+	isUpgrade = false,
+	downloadId?: string | null
 ): Promise<void> {
 	if (!series.tvdbId) return; // Sonarr's schema requires a real tvdbId - nothing to send without one.
 	const rows = await connectionsFor('sonarr', importFlag(isUpgrade));
 	if (rows.length === 0) return;
 
+	const episodeFileResource = await toFileResource('episodeFile', episodeFile);
+	const episodeArrIds = await getOrAssignArrIds(
+		'episode',
+		episodes.map((ep) => ep.id)
+	);
 	const payload = {
 		eventType: 'Download',
 		instanceName: 'Cinephage',
 		isUpgrade,
+		...(downloadId ? { downloadId } : {}),
 		series: {
+			id: await getOrAssignArrId('series', series.id),
 			title: series.title,
 			tvdbId: series.tvdbId,
 			path: series.path,
 			tags: [] as string[]
 		},
 		episodes: episodes.map((ep) => ({
+			id: episodeArrIds.get(ep.id),
 			episodeNumber: ep.episodeNumber,
 			seasonNumber: ep.seasonNumber,
 			title: ep.title ?? '',
 			overview: ep.overview ?? '',
 			airDateUtc: toAirDateUtc(ep.airDate) ?? new Date().toISOString()
 		})),
-		episodeFile: await toFileResource('episodeFile', episodeFile)
+		episodeFile: episodeFileResource
 	};
 	await Promise.all(rows.map((row) => sendWebhook(row, payload)));
 }

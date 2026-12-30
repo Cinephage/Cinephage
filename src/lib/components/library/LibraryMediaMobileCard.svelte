@@ -212,7 +212,7 @@
 			>
 				{row.title}
 			</a>
-			<div class="truncate text-xs text-base-content/50">
+			<div class="truncate text-xs text-base-content/60">
 				{row.year ?? ''}
 				{#if row.subtitle}<span class="ml-1">{row.subtitle}</span>{/if}
 			</div>
