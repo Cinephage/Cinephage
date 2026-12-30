@@ -6972,6 +6972,7 @@
 	"downloadClients_unreachable_music": "La música se guardará en {path}, pero Cinephage no encuentra esta carpeta. Las descargas terminadas no se importarán.",
 	"downloadClients_unreachable_ignoredCategory": "La categoría «{category}» tiene su propia carpeta, {path}, pero qBittorrent no la usa mientras la gestión automática de torrents está desactivada.",
 	"downloadClients_unreachable_hint": "Revisa la asignación de rutas o cambia la carpeta en qBittorrent.",
+	"downloadClients_removesAtSeedLimit": "qBittorrent elimina los torrents al alcanzar su límite de siembra, a veces antes de que Cinephage los haya importado. En qBittorrent, en Opciones → BitTorrent, elige detener o pausar el torrent.",
 	"downloadClients_nntpElsewhere": "Los servidores NNTP se gestionan en la página Servidores NNTP.",
 	"settings_indexers_flaresolverrHint": "Si interviene FlareSolverr, haz clic en Probar para restablecer.",
 	"library_mediaInfo_mono": "Mono",

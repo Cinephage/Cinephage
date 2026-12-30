@@ -5,7 +5,7 @@
 	import { Plus, Search } from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { describeUnreachableFolders } from '#lib/downloadClients/unreachableFolders.js';
+	import { describeTestWarnings } from '#lib/downloadClients/testWarnings.js';
 	import { toFriendlyDownloadClientError } from '#lib/downloadClients/errorMessages.js';
 	import type { PageData } from './$types';
 	import type {
@@ -49,7 +49,7 @@
 	let deleteTarget = $state<UnifiedClientItem | null>(null);
 	let confirmBulkDeleteOpen = $state(false);
 	/** From the last test in the dialog: saving closes it before the warning can be read. */
-	let folderWarnings: string[] = [];
+	let testWarnings: string[] = [];
 	let testingId = $state<string | null>(null);
 	let bulkLoading = $state(false);
 	let defaultAcquisitionProtocol = $state<'torrent' | 'debrid'>('torrent');
@@ -304,7 +304,7 @@
 		return toFriendlyDownloadClientError(errorFromResponse(payload, fallback));
 	}
 
-	function warnAboutFolders(lines: string[]) {
+	function showTestWarnings(lines: string[]) {
 		toasts.warning(lines.join(' '), { duration: 15000 });
 	}
 
@@ -327,7 +327,7 @@
 				? editingClient.id
 				: undefined;
 
-		folderWarnings = [];
+		testWarnings = [];
 		try {
 			const result = await testNewDownloadClient({
 				id: fallbackId,
@@ -348,7 +348,7 @@
 				downloadPathLocal: dcFormData.downloadPathLocal,
 				downloadPathRemote: dcFormData.downloadPathRemote
 			} as DownloadClientTest);
-			folderWarnings = describeUnreachableFolders(result.details?.unreachableFolders);
+			testWarnings = describeTestWarnings(result.details);
 			return result;
 		} catch (e) {
 			return {
@@ -384,7 +384,7 @@
 
 			await refreshAll();
 			closeModal();
-			if (payload.enabled && folderWarnings.length > 0) warnAboutFolders(folderWarnings);
+			if (payload.enabled && testWarnings.length > 0) showTestWarnings(testWarnings);
 		} catch (error) {
 			if (error instanceof ApiError) {
 				saveError = toDownloadClientErrorMessage(error.response, m.errors_saveClient());
@@ -471,8 +471,8 @@
 				return;
 			}
 
-			const warnings = describeUnreachableFolders(result.details?.unreachableFolders);
-			if (warnings.length > 0) warnAboutFolders(warnings);
+			const warnings = describeTestWarnings(result.details);
+			if (warnings.length > 0) showTestWarnings(warnings);
 			else toasts.success(m.settings_integrations_connectionSuccessful());
 		} catch (error) {
 			toasts.error(

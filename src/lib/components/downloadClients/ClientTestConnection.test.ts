@@ -45,7 +45,15 @@ describe('ClientTestConnection', () => {
 		expect(text).not.toContain('TV shows');
 	});
 
-	it('shows no warning when every folder is found', () => {
-		expect(warning({ success: true, details: { version: '5.1.0' } })).toBeNull();
+	it.each([1, 3])('warns when qBittorrent removes torrents at their limit (%i)', (action) => {
+		const text = warning({ success: true, details: { maxRatioAction: action } });
+		expect(text).toContain('removes torrents');
+		expect(text).not.toContain('path mapping');
+	});
+
+	it.each([undefined, 0, 2])('shows no warning when there is nothing to change (%s)', (action) => {
+		expect(
+			warning({ success: true, details: { version: '5.1.0', maxRatioAction: action } })
+		).toBeNull();
 	});
 });
