@@ -92,6 +92,7 @@ export const PUT: RequestHandler = async (event) => {
 			// Search capability toggles
 			enableAutomaticSearch: validated.enableAutomaticSearch,
 			enableInteractiveSearch: validated.enableInteractiveSearch,
+			enableReleaseFeed: validated.enableReleaseFeed,
 
 			// Torrent seeding settings
 			minimumSeeders: validated.minimumSeeders,

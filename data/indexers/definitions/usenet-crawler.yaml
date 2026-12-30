@@ -20,6 +20,10 @@ protocol: usenet
 encoding: UTF-8
 requestdelay: 2
 
+# A search without a term answers with the newest releases (the release feed).
+features:
+  newestReleases: true
+
 links:
   - https://www.usenet-crawler.com/
 

@@ -319,7 +319,8 @@ export class IndexerManager {
 
 				// Search capability toggles
 				enableAutomaticSearch: config.enableAutomaticSearch,
-				enableInteractiveSearch: config.enableInteractiveSearch
+				enableInteractiveSearch: config.enableInteractiveSearch,
+				enableReleaseFeed: config.enableReleaseFeed ?? true
 			})
 			.returning({ id: indexersTable.id });
 
@@ -428,6 +429,8 @@ export class IndexerManager {
 			updateData.enableAutomaticSearch = updates.enableAutomaticSearch;
 		if (updates.enableInteractiveSearch !== undefined)
 			updateData.enableInteractiveSearch = updates.enableInteractiveSearch;
+		if (updates.enableReleaseFeed !== undefined)
+			updateData.enableReleaseFeed = updates.enableReleaseFeed;
 
 		// Update protocol settings if any protocol-specific fields are changed
 		if (
@@ -798,6 +801,7 @@ export class IndexerManager {
 			// Search capability toggles
 			enableAutomaticSearch: row.enableAutomaticSearch ?? true,
 			enableInteractiveSearch: row.enableInteractiveSearch ?? true,
+			enableReleaseFeed: row.enableReleaseFeed ?? true,
 
 			// Torrent seeding settings (from protocolSettings JSON)
 			minimumSeeders: protocolSettings?.minimumSeeders ?? 1,

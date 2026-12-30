@@ -28,6 +28,7 @@ export interface IndexerInfo {
 	protocol: 'torrent' | 'usenet' | 'streaming';
 	enableAutomaticSearch: boolean;
 	enableInteractiveSearch: boolean;
+	enableReleaseFeed?: boolean;
 	settings: Record<string, unknown>;
 	cachedCategories?: Array<{
 		id: string;
