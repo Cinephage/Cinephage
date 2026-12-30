@@ -17,6 +17,19 @@ describe('release metadata backfill heuristics', () => {
 		expect(analysis.issues).toContain('prefer_current_filename');
 	});
 
+	it.each([
+		['Тихий Берег', false],
+		['Белая Ночь', true]
+	])('compares a title in another script with "%s"', (actualTitle, mismatch) => {
+		const analysis = analyzeReleaseMetadata({
+			currentFileName: 'file.mkv',
+			actualTitle,
+			sceneName: 'Тихий.Берег.2002.1080p.BluRay.x265-GRP'
+		});
+
+		expect(analysis.issues.includes('scene_title_mismatch')).toBe(mismatch);
+	});
+
 	it('backfills edition from current filename when missing', () => {
 		const analysis = analyzeReleaseMetadata({
 			currentFileName: 'Ted (2012) edition-Unrated [Bluray-1080p][x265]-RARBG.mp4',

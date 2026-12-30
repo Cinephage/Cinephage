@@ -82,7 +82,7 @@
 				{#each sortOptions as option (option.value)}
 					<button
 						class="btn w-full justify-start btn-sm {currentSort === option.value
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'btn-ghost'}"
 						onclick={() => {
 							onSortChange(option.value);

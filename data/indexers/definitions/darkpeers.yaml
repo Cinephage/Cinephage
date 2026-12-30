@@ -1,0 +1,214 @@
+---
+# DarkPeers - Private Movies / TV / General tracker (UNIT3D direct JSON API)
+# Source port of Jackett's darkpeers.yml to the Cinephage Cardigann schema.
+# API docs: GET /api/torrents/filter with a Bearer token from My Settings > API Key.
+# The API allows 30 requests per minute (x-ratelimit-limit), so requestdelay: 3
+# keeps a search at 20 and leaves room for the login check.
+id: darkpeers
+name: DarkPeers
+description: A private torrent tracker for movies / TV / general content (UNIT3D direct API)
+type: private
+language: en-US
+encoding: UTF-8
+protocol: torrent
+requestdelay: 3
+
+links:
+  - https://darkpeers.org/
+
+caps:
+  modes:
+    search: [q]
+    movie-search: [q, imdbid, tmdbid]
+    tv-search: [q, season, ep, imdbid, tvdbid, tmdbid]
+    music-search: [q]
+    book-search: [q]
+  categorymappings:
+    - { id: 1, cat: Movies, desc: Movies }
+    - { id: 2, cat: TV, desc: TV }
+    - { id: 3, cat: Audio, desc: Music }
+    - { id: 4, cat: Console, desc: Games }
+    - { id: 5, cat: PC, desc: Software }
+    - { id: 6, cat: XXX, desc: XXX }
+    - { id: 7, cat: Other, desc: Assorted }
+    - { id: 8, cat: Books, desc: Books }
+    - { id: 9, cat: TV/Anime, desc: Anime }
+    # Parent expansion so TV searches include the anime category too.
+    - { id: 9, cat: TV }
+
+settings:
+  - name: apikey
+    type: password
+    label: API Key
+    required: true
+  - name: info_key
+    type: info
+    label: About your API key
+    default: 'Find or generate a new API token in DarkPeers > My Settings > API Key tab.'
+  - name: freeleech
+    type: checkbox
+    label: Search freeleech only
+    default: false
+  - name: single_file_release_use_filename
+    type: checkbox
+    label: Use filename as title for single file releases
+    default: true
+  - name: sort
+    type: select
+    label: Sort requested from site
+    default: created_at
+    options:
+      created_at: created
+      seeders: seeders
+      size: size
+      name: title
+  - name: type
+    type: select
+    label: Order requested from site
+    default: desc
+    options:
+      desc: desc
+      asc: asc
+  - name: info_activity
+    type: info
+    label: Account Inactivity
+    default: 'Accounts are deactivated after 90 days without login or seeding activity and pruned after 120 days.'
+
+login:
+  method: get
+  path: /api/torrents
+  headers:
+    Authorization:
+      - 'Bearer {{ .Config.apikey }}'
+  error:
+    - selector: 'a[href*="/login"], form[action$="/login"]'
+      message:
+        text: 'The API key was not accepted by DarkPeers.'
+    - selector: ':root:contains("Account is Banned")'
+
+search:
+  paths:
+    - path: api/torrents/filter
+      method: get
+      response:
+        type: json
+      inputs:
+        $raw: '{{ range .Categories }}&categories[]={{.}}{{end}}'
+        name: '{{ .Keywords }}'
+        seasonNumber: '{{ .Query.Season }}'
+        episodeNumber: '{{ .Query.Ep }}'
+        imdbId: '{{ .Query.IMDBIDShort }}'
+        tmdbId: '{{ .Query.TMDBID }}'
+        tvdbId: '{{ .Query.TVDBID }}'
+        # DarkPeers ignores this filter today: the title field below drops the rest.
+        free[]: '{{ if .Config.freeleech }}100{{ end }}'
+        sortField: '{{ .Config.sort }}'
+        sortDirection: '{{ .Config.type }}'
+        perPage: '100'
+
+  headers:
+    Authorization:
+      - 'Bearer {{ .Config.apikey }}'
+
+  keywordsfilters:
+    - name: re_replace
+      args: ['\.', ' ']
+
+  rows:
+    selector: data
+
+  fields:
+    guid:
+      selector: id
+    category:
+      selector: attributes.category_id
+      optional: true
+    title_optional:
+      selector: attributes.name
+      optional: true
+    title_filename:
+      selector: attributes.files[0].name
+      optional: true
+    files:
+      selector: attributes.num_file
+      optional: true
+    title_release:
+      text: '{{ if .Config.single_file_release_use_filename }}{{ if eq .Result.files "1" }}{{ if .Result.title_filename }}{{ .Result.title_filename }}{{ else }}{{ .Result.title_optional }}{{ end }}{{ else }}{{ .Result.title_optional }}{{ end }}{{ else }}{{ .Result.title_optional }}{{ end }}'
+    details:
+      selector: attributes.details_link
+    download:
+      selector: attributes.download_link
+    infohash:
+      selector: attributes.info_hash
+      optional: true
+    size:
+      selector: attributes.size
+    seeders:
+      selector: attributes.seeders
+      optional: true
+    leechers:
+      selector: attributes.leechers
+      optional: true
+    grabs:
+      selector: attributes.times_completed
+      optional: true
+    date:
+      selector: attributes.created_at
+      filters:
+        - name: re_replace
+          args:
+            - \.\d+Z$
+            - Z
+        - name: dateparse
+          args: YYYY-MM-DDTHH:mm:ssZ
+    imdbid:
+      selector: attributes.imdb_id
+      optional: true
+    tmdbid:
+      selector: attributes.tmdb_id
+      optional: true
+    tvdbid:
+      selector: attributes.tvdb_id
+      optional: true
+    _featured:
+      selector: attributes.featured
+      optional: true
+      case:
+        'True': '1'
+        'true': '1'
+        '*': ''
+    downloadvolumefactor_freeleech:
+      selector: attributes.freeleech
+      optional: true
+      case:
+        '0%': '1'
+        '0': '1'
+        '25%': '0.75'
+        '25': '0.75'
+        '50%': '0.5'
+        '50': '0.5'
+        '75%': '0.25'
+        '75': '0.25'
+        '100%': '0'
+        '100': '0'
+        '*': '1'
+    downloadvolumefactor:
+      text: '{{ if .Result._featured }}0{{ else }}{{ .Result.downloadvolumefactor_freeleech }}{{ end }}'
+    uploadvolumefactor_double_upload:
+      selector: attributes.double_upload
+      optional: true
+      case:
+        'True': '2'
+        'true': '2'
+        '*': '1'
+    uploadvolumefactor:
+      text: '{{ if .Result._featured }}2{{ else }}{{ .Result.uploadvolumefactor_double_upload }}{{ end }}'
+    title:
+      # A row without a title is dropped, which makes "freeleech only" work
+      # although the API returns every torrent.
+      text: '{{ if .Config.freeleech }}{{ if eq .Result.downloadvolumefactor "0" }}{{ .Result.title_release }}{{ end }}{{ else }}{{ .Result.title_release }}{{ end }}'
+    minimumratio:
+      text: '1.0'
+    minimumseedtime:
+      # 6 days (6 x 24 x 60 x 60), or ratio 1.0 according to the tracker rules.
+      text: '518400'

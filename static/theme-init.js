@@ -21,6 +21,8 @@
 			// Storage blocked - fall through to the system preference.
 		}
 	}
-	const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+	const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches
+		? 'cinephage'
+		: 'cinephage-light';
 	document.documentElement.setAttribute('data-theme', theme || systemTheme);
 })();

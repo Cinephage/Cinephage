@@ -11,7 +11,7 @@
 
 	const currentThemeLabel = $derived.by(() => {
 		const current = theme.current ?? 'system';
-		return current.charAt(0).toUpperCase() + current.slice(1);
+		return (current.charAt(0).toUpperCase() + current.slice(1)).replace('-', ' ');
 	});
 
 	// The account preference rides the same per-user preferences table as
@@ -82,7 +82,7 @@
 					]}
 					onclick={() => handleThemeChange(t)}
 				>
-					<span>{t}</span>
+					<span>{t.replace('-', ' ')}</span>
 					{#if theme.current === t}
 						<Check class="h-4 w-4 text-success" />
 					{/if}

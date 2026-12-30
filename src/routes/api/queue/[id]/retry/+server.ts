@@ -1,3 +1,5 @@
+import { normalizeReleaseKey } from '#lib/server/activity/dedup-utils.js';
+import { inSharedScripts } from '#lib/utils/shared-scripts.js';
 import { join } from 'node:path';
 import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -19,6 +21,7 @@ import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.j
 import { createChildLogger } from '#lib/logging/index.js';
 import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { matchesImportError } from '#lib/types/activity.js';
+import { albumSavePath } from '#lib/server/music/save-path.js';
 import {
 	isHeldDownload,
 	rearmHeldDownload
@@ -48,14 +51,6 @@ function isDebridConfigurationFailure(value: unknown): boolean {
 function isAmbiguousDebridSubmission(value: unknown): boolean {
 	const message = value instanceof Error ? value.message : String(value ?? '');
 	return message.toLowerCase().includes(AMBIGUOUS_SUBMISSION_MARKER);
-}
-
-function normalizeReleaseKey(value: string | null | undefined): string {
-	if (!value) return '';
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '')
-		.trim();
 }
 
 function isImportRetryCandidate(queueItem: typeof downloadQueue.$inferSelect): boolean {
@@ -157,8 +152,10 @@ function matchesQueueItemByTitleAndSize(
 	queueItem: typeof downloadQueue.$inferSelect,
 	download: DownloadInfo
 ): boolean {
-	const queueKey = normalizeReleaseKey(queueItem.title);
-	const downloadKey = normalizeReleaseKey(download.name);
+	// The client may name the files in one script and the tracker in two.
+	const [queueTitle, downloadName] = inSharedScripts(queueItem.title ?? '', download.name ?? '');
+	const queueKey = normalizeReleaseKey(queueTitle);
+	const downloadKey = normalizeReleaseKey(downloadName);
 	if (!queueKey || !downloadKey) return false;
 
 	const titleMatches =
@@ -605,8 +602,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			if (isAlbum) {
 				// The same category and torrent folder as the original grab
 				// (MusicGrabService): elsewhere the importer may not find the files.
-				const musicCategory = clientConfig?.categoryMap?.music;
-				if (!musicCategory) {
+				const musicCategory = clientConfig?.categoryMap?.music ?? '';
+				if (!musicCategory && !clientInstance.hasNoCategories) {
 					return Response.json(
 						{
 							success: false,
@@ -616,8 +613,9 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					);
 				}
 				category = musicCategory;
-				const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
-				if (queueItem.protocol === 'torrent' && remoteRoot) savePath = `${remoteRoot}/${category}`;
+				if (queueItem.protocol === 'torrent') {
+					savePath = albumSavePath(clientConfig?.downloadPathRemote, category);
+				}
 			}
 
 			// A retry re-adds the same release, so it must carry the same seeding

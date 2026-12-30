@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
 	rearm: vi.fn(),
 	debridRetry: vi.fn(),
 	findProviderItem: vi.fn(),
+	getContentPath: vi.fn(),
 	isSafeRecoveryCandidate: vi.fn()
 }));
 
@@ -44,7 +45,7 @@ vi.mock('#lib/server/downloadClients/import/index.js', () => ({
 }));
 
 vi.mock('#lib/server/downloadClients/monitoring/index.js', () => ({
-	getContentPath: vi.fn(),
+	getContentPath: mocks.getContentPath,
 	buildTorrentRecoveryPath: vi.fn(() => null),
 	isSafeRecoveryCandidate: mocks.isSafeRecoveryCandidate
 }));
@@ -62,6 +63,9 @@ vi.mock('#lib/server/acquisition/AcquisitionService.js', () => ({
 
 const { blocklistService } = await import('#lib/server/blocklist/BlocklistService.js');
 const { POST } = await import('./+server');
+const { RETRY_WHEN_MONITORED } =
+	await import('#lib/server/downloadClients/import/unmonitored-episodes.js');
+const { HELD_BACK } = await import('#lib/server/downloadClients/import/newer-library-file.js');
 
 const TITLE = 'Test.Movie.2020.German.1080p.WEB-DL.x264-GRP';
 const MISLABELLED =
@@ -215,6 +219,22 @@ describe('Queue retry API', () => {
 		expect(mocks.addDownload).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		['Тихий Берег', 'Тихий.берег', true],
+		['Тихий Берег / Quiet Shore (2010) BDRip', 'Quiet.Shore.2010.BDRip', true],
+		['Тихий Берег 2010', 'Белая Ночь 2010', false],
+		['Quiet Shore 2010 BDRip', 'Quiet.Shore.2010.BDRip', true]
+	])('looks for "%s" in the client: "%s" is it: %s', async (title, name, found) => {
+		mocks.getContentPath.mockReturnValueOnce('/downloads/found');
+		mocks.getDownloads.mockResolvedValue([
+			{ id: 'other-id', hash: 'other-id', name, size: 0, status: 'completed', progress: 1 }
+		]);
+
+		await retry('Import failed', { title, downloadId: 'lost', outputPath: null });
+
+		expect(mocks.requestImport.mock.calls.length > 0).toBe(found);
+	});
+
 	it('answers 404 with the reason for a queue item that does not exist', async () => {
 		const response = await callHandler(POST, 'POST', undefined, {
 			params: { id: randomUUID() },
@@ -250,6 +270,37 @@ describe('Queue retry API', () => {
 		expect(response.status).toBe(status);
 		expect(response.data).toEqual({ success: false, error });
 		expect(mocks.addDownload).not.toHaveBeenCalled();
+	});
+
+	// Only a row that was held back for a newer file gets its place back. A pack
+	// left for unmonitored episodes is imported as it is: it still leaves alone
+	// what the library got since the grab, and a download that holds one of its
+	// episodes is no reason to refuse it.
+	it.each([
+		[
+			'held back for a newer file in the library',
+			1,
+			`${HELD_BACK}, and the library got a newer file since it was grabbed. "Retry import"` +
+				' tries it again and can replace that file'
+		],
+		[
+			'left for unmonitored episodes',
+			0,
+			'Release did not contain any of the 1 requested episodes (2 file(s) mapped to episodes' +
+				' already in the library) - automatic searches will skip this release; 2 of 2 files not' +
+				' imported: their episodes are not monitored and already have a file: Test.Show.S01E01.mkv,' +
+				` Test.Show.S01E02.mkv. ${RETRY_WHEN_MONITORED}`
+		]
+	])('imports a download again that was %s on its last attempt', async (_, rearmed, message) => {
+		mocks.isSafeRecoveryCandidate.mockResolvedValue(true);
+
+		const response = await retry(message, { importAttempts: 10, importFailed: true });
+
+		expect(response.status).toBe(200);
+		expect(response.data).toMatchObject({ retryMode: 'import' });
+		expect(mocks.rearm).toHaveBeenCalledTimes(rearmed);
+		const [row] = await testDb.db.select().from(downloadQueue);
+		expect(row.importAttempts).toBe(0);
 	});
 
 	// The schema forbids both rows, so these two tests switch foreign keys off.

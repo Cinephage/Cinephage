@@ -124,10 +124,10 @@
 	<!-- Search -->
 	<div class="form-control mb-4">
 		<div class="relative">
-			<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/50" />
+			<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60" />
 			<input
 				type="text"
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				placeholder={m.livetv_epgSourcePicker_searchPlaceholder()}
 				bind:value={searchQuery}
 			/>
@@ -145,10 +145,10 @@
 	<div class="max-h-96 overflow-y-auto">
 		{#if loading}
 			<div class="flex justify-center py-8">
-				<Loader2 class="h-6 w-6 animate-spin text-base-content/50" />
+				<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 			</div>
 		{:else if channels.length === 0}
-			<div class="py-8 text-center text-base-content/50">
+			<div class="py-8 text-center text-base-content/60">
 				{#if debouncedSearch}
 					{m.livetv_epgSourcePicker_noResults({ query: debouncedSearch })}
 				{:else}
@@ -176,7 +176,7 @@
 						{/if}
 						<div class="min-w-0 flex-1 text-left">
 							<div class="truncate font-medium">{channel.name}</div>
-							<div class="flex items-center gap-2 text-xs text-base-content/50">
+							<div class="flex items-center gap-2 text-xs text-base-content/60">
 								<span>{channel.accountName}</span>
 								<span>-</span>
 								<span>

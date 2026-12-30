@@ -22,6 +22,7 @@
 import { basename, extname } from 'node:path';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import type { downloadQueue } from '#lib/server/db/schema.js';
+import { RETRY_WHEN_MONITORED } from './unmonitored-episodes.js';
 
 type QueueRow = typeof downloadQueue.$inferSelect;
 
@@ -71,18 +72,32 @@ export function arrivedSinceGrab(
 	return hasNewer && !acquisitionService.findActiveByQueueId(row.id);
 }
 
-/** Whether the importer left the row alone for a newer file in the library. */
-export function isHeldDownload(row: Pick<QueueRow, 'importFailed' | 'errorMessage'>): boolean {
+/** Held back for a newer file in the library, see holdBackImport(). */
+function lostItsPlace(row: Pick<QueueRow, 'importFailed' | 'errorMessage'>): boolean {
 	return Boolean(row.importFailed && row.errorMessage?.startsWith(HELD_BACK));
 }
 
 /**
- * For a retry by a person: a row that was held back gets an active record
- * again, so that the import replaces what it normally would. Any other row is
- * left as it is. Fails when another download holds the place.
+ * Whether the importer left the row alone without a fault of the release: for
+ * a newer file in the library, or because none of its episodes is monitored.
+ * Both messages offer a retry, and its attempts count anew.
+ */
+export function isHeldDownload(row: Pick<QueueRow, 'importFailed' | 'errorMessage'>): boolean {
+	return (
+		lostItsPlace(row) ||
+		Boolean(row.importFailed && row.errorMessage?.includes(RETRY_WHEN_MONITORED))
+	);
+}
+
+/**
+ * For a retry by a person: a row that was held back for a newer file gets an
+ * active record again, so that the import replaces what it normally would.
+ * Fails when another download holds the place. Any other row is left as it is,
+ * also one that was left for unmonitored episodes: its retry replaces nothing
+ * the library got since the grab.
  */
 export async function rearmHeldDownload(
 	row: Pick<QueueRow, 'id' | 'importFailed' | 'errorMessage'>
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-	return isHeldDownload(row) ? acquisitionService.rearmForQueueId(row.id) : { ok: true };
+	return lostItsPlace(row) ? acquisitionService.rearmForQueueId(row.id) : { ok: true };
 }

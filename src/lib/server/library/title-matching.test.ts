@@ -100,4 +100,31 @@ describe('calculateMatchConfidence', () => {
 		expect(boosted).toBe(1);
 		expect(penalized).toBeLessThan(0.5);
 	});
+
+	it.each([
+		['Russian', 'Тихий Берег', 'Дальний Свет'],
+		['Japanese', '静かな海', '遠い光'],
+		['Korean', '조용한 바다', '먼 빛'],
+		['Arabic', 'البحر الهادئ', 'ضوء بعيد'],
+		['symbols only', '???', '!!!']
+	])('does not take two different titles for the same one: %s', (_script, title, other) => {
+		// A result in another language still carries its original title.
+		expect(calculateMatchConfidence(title, 2002, other, 2002)).toBeLessThan(0.8);
+		expect(calculateMatchConfidence(title, 2002, 'Far Light', 2002, other)).toBeLessThan(0.8);
+	});
+
+	it.each([
+		['Тихий Берег', 'Тихий берег!'],
+		['Ёлка', 'Елка'],
+		['静かな海', '静かな 海'],
+		['조용한 바다', '조용한 바다'.normalize('NFD')]
+	])('knows the title %s written %s', (title, written) => {
+		expect(calculateMatchConfidence(written, undefined, title, undefined)).toBeGreaterThanOrEqual(
+			0.95
+		);
+	});
+
+	it('does not match on the number alone', () => {
+		expect(calculateMatchConfidence('Берег 2', undefined, 'Свет 2', undefined)).toBeLessThan(0.8);
+	});
 });

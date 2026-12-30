@@ -38,7 +38,7 @@
 		{#if !expected}
 			<div class="alert w-fit rounded-full px-4 py-2 alert-error">
 				<span class="h-2 w-2 rounded-full bg-error"></span>
-				<span class="text-sm font-medium tracking-[0.18em] uppercase">
+				<span class="text-sm font-medium">
 					{m.error_fallbackMessage()}
 				</span>
 			</div>
@@ -56,14 +56,14 @@
 
 		<div class="stats w-full stats-vertical shadow-sm sm:stats-horizontal">
 			<div class="stat">
-				<div class="stat-title text-xs tracking-[0.18em] uppercase">
+				<div class="stat-title text-xs">
 					{m.error_statusLabel()}
 				</div>
 				<div class="stat-value text-2xl">{status}</div>
 			</div>
 			{#if !expected}
 				<div class="stat">
-					<div class="stat-title text-xs tracking-[0.18em] uppercase">
+					<div class="stat-title text-xs">
 						{m.error_supportIdLabel()}
 					</div>
 					<div class="stat-value font-mono text-sm text-error">{errorId}</div>

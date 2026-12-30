@@ -80,6 +80,12 @@ export interface AddNzbOptions {
 }
 
 /**
+ * Window for looking up one job. A server that filters by id returns one row
+ * whatever the limit; one that does not must still return the row we want.
+ */
+const SINGLE_LOOKUP_LIMIT = 1000;
+
+/**
  * Proxy class for SABnzbd API communication.
  */
 export class SABnzbdProxy {
@@ -498,9 +504,11 @@ export class SABnzbdProxy {
 	 * Uses nzo_ids filter for efficient server-side lookup instead of fetching entire queue.
 	 */
 	async getQueueItem(id: string): Promise<SabnzbdQueue['slots'][0] | undefined> {
-		// Use nzo_ids filter - SABnzbd returns only the matching item
-		const queue = await this.getQueue(0, 1, id);
-		return queue.slots[0];
+		// SABnzbd returns only the matching item. Some compatible servers ignore
+		// nzo_ids here and return the whole queue, so look for the job in the answer:
+		// taking the first slot would report another download under this id.
+		const queue = await this.getQueue(0, SINGLE_LOOKUP_LIMIT, id);
+		return queue.slots.find((slot) => slot.nzo_id === id);
 	}
 
 	/**
@@ -508,9 +516,9 @@ export class SABnzbdProxy {
 	 * Uses nzo_ids filter for efficient server-side lookup instead of fetching entire history.
 	 */
 	async getHistoryItem(id: string): Promise<SabnzbdHistory['slots'][0] | undefined> {
-		// Use nzo_ids filter - SABnzbd returns only the matching item
-		const history = await this.getHistory(0, 1, undefined, id);
-		return history?.slots[0];
+		// Checked against the id for the same reason as in getQueueItem.
+		const history = await this.getHistory(0, SINGLE_LOOKUP_LIMIT, undefined, id);
+		return history?.slots.find((slot) => slot.nzo_id === id);
 	}
 
 	/**

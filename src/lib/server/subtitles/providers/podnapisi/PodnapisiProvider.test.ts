@@ -98,10 +98,12 @@ describe('titlesMatch', () => {
 		expect(titlesMatch('Candyman', 'CANDYMAN')).toBe(true);
 		expect(titlesMatch('Walking Dead', 'The Walking Dead')).toBe(true);
 		expect(titlesMatch('Amelie', 'Amélie')).toBe(true);
+		expect(titlesMatch('Тихий берег', 'Тихий Берег')).toBe(true);
 	});
 
 	it('does not take a related show for the one that was asked for', () => {
 		expect(titlesMatch('The Walking Dead', 'Tales Of The Walking Dead')).toBe(false);
 		expect(titlesMatch('The Walking Dead', 'Fear The Walking Dead')).toBe(false);
+		expect(titlesMatch('Тихий Берег 2', 'Белая Ночь 2')).toBe(false);
 	});
 });

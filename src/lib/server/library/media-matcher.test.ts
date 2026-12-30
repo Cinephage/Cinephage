@@ -44,6 +44,8 @@ const mocks = vi.hoisted(() => ({
 	getSeason: vi.fn(),
 	searchMovies: vi.fn(),
 	searchTv: vi.fn(),
+	getMovieAlternateTitles: vi.fn(),
+	getMovieTranslations: vi.fn(),
 	extractMediaInfo: vi.fn(),
 	getSettings: vi.fn(),
 	resolveOwningLibraryForRootFolder: vi.fn(),
@@ -100,7 +102,9 @@ vi.mock('#lib/server/tmdb.js', () => ({
 		getMovieExternalIds: mocks.getMovieExternalIds,
 		getSeason: mocks.getSeason,
 		searchMovies: mocks.searchMovies,
-		searchTv: mocks.searchTv
+		searchTv: mocks.searchTv,
+		getMovieAlternateTitles: mocks.getMovieAlternateTitles,
+		getMovieTranslations: mocks.getMovieTranslations
 	}
 }));
 
@@ -705,6 +709,34 @@ describe('title matching hardening (issue #513 leftovers)', () => {
 		expect(result.tmdbId).toBe(45642);
 	});
 
+	it('auto-matches a movie named with a title TMDB only lists as an alternative one', async () => {
+		await insertRootFolder('rf-shore', '/media/movies', 'movie');
+		await insertUnmatchedFile({
+			id: 'uf-shore',
+			path: '/media/movies/Тихий Берег (2002).mkv',
+			rootFolderId: 'rf-shore',
+			mediaType: 'movie'
+		});
+		const film = {
+			id: 502,
+			title: 'Quiet Shore',
+			original_title: 'Quiet Shore',
+			release_date: '2002-03-01'
+		};
+		mocks.searchMovies.mockResolvedValue({
+			results: [{ ...film, id: 501, title: 'Far Light', original_title: 'Far Light' }, film]
+		});
+		mocks.getMovieAlternateTitles.mockImplementation(async (id: number) => ({
+			titles: id === 502 ? [{ iso_3166_1: 'RU', title: 'Тихий берег', type: '' }] : []
+		}));
+		mocks.getMovieTranslations.mockResolvedValue({ translations: [] });
+		mocks.getMovie.mockResolvedValue(film);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-shore');
+
+		expect(result).toMatchObject({ matched: true, tmdbId: 502 });
+	});
+
 	it('auto-matches a movie whose parsed title carries a trailing article and queries TMDB with the canonical form', async () => {
 		await insertRootFolder('rf-lion', '/media/movies', 'movie');
 		await insertUnmatchedFile({
@@ -742,6 +774,47 @@ describe('title matching hardening (issue #513 leftovers)', () => {
 
 		const [createdMovie] = await testDb.db.select().from(movies).where(eq(movies.tmdbId, 8587));
 		expect(createdMovie.languageProfileId).toBeNull();
+	});
+});
+
+describe('titles in another script', () => {
+	const film = (id: number, title: string, original: string, date: string) => ({
+		id,
+		title,
+		original_title: original,
+		release_date: date
+	});
+	const wrong = film(501, 'Far Light', 'Дальний Свет', '2002-03-01');
+	const right = film(502, 'Quiet Shore', 'Тихий Берег', '2002-09-01');
+
+	beforeEach(async () => {
+		await insertRootFolder('rf-script', '/media/movies', 'movie');
+		await insertUnmatchedFile({
+			id: 'uf-script',
+			path: '/media/movies/Тихий Берег (2002).mkv',
+			rootFolderId: 'rf-script',
+			mediaType: 'movie'
+		});
+	});
+
+	it('does not add another film of the same year', async () => {
+		mocks.searchMovies.mockResolvedValue({ results: [wrong] });
+		mocks.getMovie.mockResolvedValue(wrong);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-script');
+
+		expect(result.matched).toBe(false);
+		expect(await testDb.db.select().from(movies)).toEqual([]);
+	});
+
+	it('takes the film of that title, wherever TMDB ranks it', async () => {
+		mocks.searchMovies.mockResolvedValue({ results: [wrong, right] });
+		mocks.getMovie.mockResolvedValue(right);
+
+		const result = await mediaMatcherService.processUnmatchedFile('uf-script');
+
+		expect(result.matched).toBe(true);
+		expect(result.tmdbId).toBe(502);
 	});
 });
 

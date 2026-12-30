@@ -162,6 +162,13 @@ export interface GrabDecisionContext {
 	requestMaxResolution?: DesiredQuality | null;
 	/** Identity facts about the target; drives the hard IdentityStage. */
 	targetInfo?: TargetIdentityInfo;
+	/** Episodes of a pack that keep the file they have, whatever the release brings. */
+	keptEpisodeIds?: ReadonlySet<string>;
+	/**
+	 * Library files of the episodes that come together in one file, a list for each.
+	 * Set when the import takes or leaves that file by what the library has.
+	 */
+	filesOfOneRelease?: ExistingFile[][];
 	computed: {
 		scoringResult?: ScoringResult;
 		candidateScore?: number;

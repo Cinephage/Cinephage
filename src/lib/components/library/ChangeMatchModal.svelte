@@ -128,7 +128,7 @@
 				{/if}
 			</div>
 			<div class="min-w-0 flex-1">
-				<p class="text-sm text-base-content/50">
+				<p class="text-sm text-base-content/60">
 					{currentTitle}{currentYear ? ` (${currentYear})` : ''}
 				</p>
 				<p class="font-semibold">
@@ -195,7 +195,7 @@
 				/>
 			</div>
 		{:else if searchQuery && !search.searching}
-			<div class="mt-4 py-8 text-center text-base-content/50">
+			<div class="mt-4 py-8 text-center text-base-content/60">
 				<p>{m.common_noResults()}</p>
 			</div>
 		{/if}

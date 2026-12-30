@@ -41,7 +41,7 @@ const IMAGES = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
  * sheet is the only track list a one-file rip has, and an archive or an unknown
  * format may be music that was not copied.
  */
-const BY_PRODUCTS = new Set([
+export const BY_PRODUCTS = new Set([
 	'.nfo',
 	'.txt',
 	'.log',
@@ -123,7 +123,7 @@ function keep(folder: string, reason: string): void {
  * parent may carry the name instead. A client set up without job folders reports
  * the folder that all of its downloads share, and nothing else tells the two apart.
  */
-function jobFolderOf(folder: string, title: string): string | null {
+export function jobFolderOf(folder: string, title: string): string | null {
 	const isNamedAfterJob = (candidate: string) => {
 		const name = path.basename(candidate);
 		const job = comparableName(title);
@@ -146,8 +146,13 @@ function comparableName(name: string): string {
 		.trim();
 }
 
+export interface FolderContents {
+	files: Array<{ file: string; isRegular: boolean }>;
+	directories: string[];
+}
+
 /** Everything under a folder, links not followed; directories deepest first. */
-async function listContents(folder: string) {
+export async function listContents(folder: string): Promise<FolderContents> {
 	const entries = (await fs.readdir(folder, { recursive: true, withFileTypes: true })).map(
 		(entry) => ({ file: path.join(entry.parentPath, entry.name), entry })
 	);
@@ -169,7 +174,26 @@ async function whyNotOwnFolder(queueId: string, folder: string): Promise<string 
 		return 'the path looks like a base directory';
 	}
 	if (!(await fs.lstat(folder)).isDirectory()) return 'the path is a link';
+	return whyShared(queueId, folder);
+}
 
+/**
+ * Why a path is, or may be, in use by the library or by other downloads. The
+ * folder of an album is compared with the music category only. The video importer
+ * compares with every category, and the folders below as well when it cannot tell
+ * whose folder it is. It also gives the title of its download, so that an earlier
+ * attempt at the same release is not taken for another download.
+ */
+export async function whyShared(
+	queueId: string,
+	folder: string,
+	{
+		everyCategory = false,
+		subfolders = [],
+		title
+	}: { everyCategory?: boolean; subfolders?: string[]; title?: string } = {}
+): Promise<string | null> {
+	const own = await canonicalizeRootFolderPath(folder);
 	const roots = db.select({ id: rootFolders.id, path: rootFolders.path }).from(rootFolders).all();
 	if (await findOverlappingRootFolder(folder, roots)) return 'it overlaps a library root folder';
 
@@ -179,21 +203,31 @@ async function whyNotOwnFolder(queueId: string, folder: string): Promise<string 
 		.select({
 			completed: downloadClients.downloadPathLocal,
 			temp: downloadClients.tempPathLocal,
-			categoryMap: downloadClients.categoryMap
+			categoryMap: downloadClients.categoryMap,
+			movieCategory: downloadClients.movieCategory,
+			tvCategory: downloadClients.tvCategory
 		})
 		.from(downloadClients)
 		.all();
 	const others = db
-		.select({ path: downloadQueue.outputPath })
+		.select({
+			path: downloadQueue.outputPath,
+			title: downloadQueue.title,
+			status: downloadQueue.status,
+			protocol: downloadQueue.protocol
+		})
 		.from(downloadQueue)
 		.where(
 			and(ne(downloadQueue.id, queueId), notInArray(downloadQueue.status, ['imported', 'removed']))
 		)
 		.all();
-	const name = path.basename(folder).toLowerCase();
-	if (clients.some(({ categoryMap }) => categoryMap?.music?.toLowerCase() === name)) {
-		return 'it is the folder of a download client category';
-	}
+	const categories = clients.flatMap(({ categoryMap, movieCategory, tvCategory }) =>
+		everyCategory ? [categoryMap?.music, movieCategory, tvCategory] : [categoryMap?.music]
+	);
+	const isCategory = (directory: string) =>
+		categories.some((it) => it?.toLowerCase() === path.basename(directory).toLowerCase());
+	if (isCategory(folder)) return 'it is the folder of a download client category';
+	if (subfolders.some(isCategory)) return 'it holds the folder of a download client category';
 	for (const { completed, temp } of clients) {
 		for (const base of [completed, temp]) {
 			if (base && isInside(await canonicalizeRootFolderPath(base), own)) {
@@ -202,6 +236,12 @@ async function whyNotOwnFolder(queueId: string, folder: string): Promise<string 
 		}
 	}
 	for (const other of others) {
+		// A failed attempt at the same release has the same path on record. It does
+		// not keep the folder: the release is imported by now. A torrent of the
+		// same title is another download, and its files may be seeding.
+		const isEarlierAttempt =
+			other.status === 'failed' && other.protocol === 'usenet' && other.title === title;
+		if (title !== undefined && isEarlierAttempt) continue;
 		if (other.path && isInside(await canonicalizeRootFolderPath(other.path), own)) {
 			return 'another download in the queue uses it';
 		}

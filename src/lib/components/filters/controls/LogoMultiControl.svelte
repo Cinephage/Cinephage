@@ -48,7 +48,7 @@
 
 <div class="form-control">
 	<span
-		class="label flex items-center justify-between gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
+		class="label flex items-center justify-between gap-2 text-sm font-bold text-base-content/70"
 	>
 		<span class="flex items-center gap-2">
 			<span>{facet.label}</span>

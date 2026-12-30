@@ -4,6 +4,7 @@ import { albums, artists, tracks } from '#lib/server/db/schema.js';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import {
 	getCategoriesForSearchType,
+	type MusicSearchCriteria,
 	type RejectedIndexer,
 	type SearchResult
 } from '#lib/server/indexers/types/index.js';
@@ -14,9 +15,11 @@ import {
 	normalizeTitleForMatch
 } from '#lib/server/library/title-matching.js';
 import { anotherArtistInFront, type WantedMusic } from './another-artist.js';
+import { compareSpellings, plainSpelling } from './name-spellings.js';
 import { gradeMusicRelease, type MusicQualityProfile } from './parse-release.js';
 import { musicProfileService } from './MusicProfileService.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
+import { inSharedScripts, isTelling } from '#lib/utils/shared-scripts.js';
 import { parseMusicStreamUrl } from './stream-url.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
@@ -61,6 +64,12 @@ export interface MusicReleaseCandidate {
 	reasons?: string[];
 	/** The act in the artist's place of the name, when it is clearly another one. */
 	anotherArtist?: string | null;
+	/**
+	 * The last folder and the name of the file behind a row of one Soulseek file.
+	 * The title of such a row names the song that was searched for, whatever the
+	 * file is.
+	 */
+	peerFile?: string;
 }
 
 /** Without a client there is nothing to search with, and no row to report. */
@@ -162,6 +171,53 @@ export function musicSearchQuery(...parts: string[]): string {
 	return cleaned || raw;
 }
 
+/**
+ * When the indexers are asked a second time, with the accented letters of the
+ * query written plain: when they found nothing at all, or when the release a
+ * person picked is not among what they returned. The built-in library indexer
+ * offers a stream of any album, which says nothing about the others.
+ */
+export type AskPlain = 'if-nothing-found' | { unlessListed: string };
+
+/**
+ * Ask the indexers. One that matches words letter by letter returns a release
+ * written without accents only when asked that way. A search by hand and the
+ * grab of a listed release say when that is worth it; without `askPlain` the
+ * name is asked as written only.
+ */
+async function searchIndexers(
+	manager: Awaited<ReturnType<typeof getIndexerManager>>,
+	criteria: MusicSearchCriteria & { query: string },
+	askPlain?: AskPlain
+): Promise<SearchResult> {
+	const options = { searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS } as const;
+	const result = await manager.search(criteria, options);
+	const plain = askPlain && plainSpelling(criteria.query);
+	if (!plain) return result;
+
+	const isFound = (release: { protocol: string }) => release.protocol !== 'streaming';
+	const askAgain =
+		askPlain === 'if-nothing-found'
+			? // A failed search is left as it is: it is not known what it would have
+				// found. An answer from the cache names no indexer and is never empty.
+				result.indexerResults.length > 0 &&
+				result.indexerResults.every((answer) => !answer.error && !answer.results.some(isFound))
+			: !result.releases.some((release) => release.guid === askPlain.unlessListed);
+	if (!askAgain) return result;
+
+	try {
+		const second = await manager.search({ ...criteria, query: plain }, options);
+		// Without a release from it, report the search for the name as it is.
+		return second.releases.some(isFound) ? second : result;
+	} catch (error) {
+		logger.warn(
+			{ query: plain, error: error instanceof Error ? error.message : String(error) },
+			'[MusicSearch] search without accents failed'
+		);
+		return result;
+	}
+}
+
 /** Below this a title is a different record, not a sloppy match. */
 const RELEVANCE_FLOOR = 0.55;
 
@@ -224,10 +280,19 @@ function cutToLimit<T extends MusicReleaseCandidate>(ranked: T[], limit: number)
  * containment, where they would match half the catalogue.
  */
 export function albumRelevance(releaseTitle: string, albumTitle: string): number {
-	const hay = normalizeTitleForMatch(releaseTitle);
-	const needle = normalizeTitleForMatch(albumTitle);
+	return Math.max(
+		...compareSpellings(albumTitle, releaseTitle).map(([album, release]) =>
+			relevanceAsWritten(release, album)
+		)
+	);
+}
+
+function relevanceAsWritten(releaseTitle: string, albumTitle: string): number {
+	const [name, release] = inSharedScripts(albumTitle, releaseTitle);
+	const hay = normalizeTitleForMatch(release);
+	const needle = normalizeTitleForMatch(name);
 	if (!hay || !needle) return 0;
-	if (needle.length >= 3 && hay.includes(needle)) return 1;
+	if (isTelling(needle) && hay.includes(needle)) return 1;
 	return calculateTitleSimilarity(hay, needle);
 }
 
@@ -245,13 +310,33 @@ export function trackRelevance(
 	trackTitle: string,
 	albumTitle: string
 ): number {
-	const hay = normalizeTitleForMatch(releaseTitle);
-	const song = normalizeTitleForMatch(trackTitle);
-	const album = normalizeTitleForMatch(albumTitle);
+	// The two names are spelled as one text so that both are spelled the same way.
+	// A title may hold any character, so they are cut apart by counting the NULs.
+	const trackParts = trackTitle.split('\0').length;
+	return Math.max(
+		...compareSpellings(`${trackTitle}\0${albumTitle}`, releaseTitle).map(([names, release]) => {
+			const parts = names.split('\0');
+			const track = parts.slice(0, trackParts).join('\0');
+			const album = parts.slice(trackParts).join('\0');
+			return trackRelevanceAsWritten(release, track, album);
+		})
+	);
+}
+
+function trackRelevanceAsWritten(
+	releaseTitle: string,
+	trackTitle: string,
+	albumTitle: string
+): number {
+	const [name, release] = inSharedScripts(trackTitle, releaseTitle);
+	const hay = normalizeTitleForMatch(release);
+	const song = normalizeTitleForMatch(name);
 	if (!hay || !song) return 0;
 	// A single names the song; an album rip names the album that contains it.
-	if (song.length >= 3 && hay.includes(song)) return 1;
-	if (album.length >= 3 && hay.includes(album)) return 0.9;
+	if (isTelling(song) && hay.includes(song)) return 1;
+	const [albumName, albumRelease] = inSharedScripts(albumTitle, releaseTitle);
+	const album = normalizeTitleForMatch(albumName);
+	if (isTelling(album) && normalizeTitleForMatch(albumRelease).includes(album)) return 0.9;
 	return calculateTitleSimilarity(hay, song);
 }
 
@@ -285,7 +370,12 @@ async function notBlocklistedFor(albumId: string) {
 export class MusicSearchService {
 	async searchForAlbum(
 		albumId: string,
-		options: { limit?: number; profile?: MusicQualityProfile; soulseek?: boolean } = {}
+		options: {
+			limit?: number;
+			profile?: MusicQualityProfile;
+			soulseek?: boolean;
+			askPlain?: AskPlain;
+		} = {}
 	): Promise<{
 		albumId: string;
 		title: string;
@@ -329,7 +419,8 @@ export class MusicSearchService {
 				})
 			: null;
 
-		const result = await manager.search(
+		const result = await searchIndexers(
+			manager,
 			{
 				searchType: 'music',
 				query: musicSearchQuery(row.artist, row.title),
@@ -338,7 +429,7 @@ export class MusicSearchService {
 				year: row.year ?? undefined,
 				categories: getCategoriesForSearchType('music')
 			},
-			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
+			options.askPlain
 		);
 
 		const candidates = toCandidates(
@@ -398,7 +489,13 @@ export class MusicSearchService {
 	 */
 	async searchForTrack(
 		trackId: string,
-		options: { limit?: number; profile?: MusicQualityProfile; soulseek?: boolean } = {}
+		options: {
+			limit?: number;
+			profile?: MusicQualityProfile;
+			soulseek?: boolean;
+			/** Take what Soulseek answered to the last search for this track. */
+			reuseSoulseek?: boolean;
+		} = {}
 	): Promise<{
 		trackId: string;
 		title: string;
@@ -431,17 +528,20 @@ export class MusicSearchService {
 		const soulseekStart = Date.now();
 		let soulseekError: string | undefined;
 		const soulseek = (await useSoulseek(options.soulseek))
-			? soulseekSearchService.searchForTrack(trackId, profile).catch((error) => {
-					soulseekError = error instanceof Error ? error.message : String(error);
-					logger.warn(
-						{ trackId, error: soulseekError },
-						'[MusicSearch] Soulseek track search failed'
-					);
-					return { candidates: [], requests: new Map() };
-				})
+			? soulseekSearchService
+					.searchForTrack(trackId, profile, { reuse: options.reuseSoulseek })
+					.catch((error) => {
+						soulseekError = error instanceof Error ? error.message : String(error);
+						logger.warn(
+							{ trackId, error: soulseekError },
+							'[MusicSearch] Soulseek track search failed'
+						);
+						return { candidates: [], requests: new Map() };
+					})
 			: null;
 
-		const result = await manager.search(
+		const result = await searchIndexers(
+			manager,
 			{
 				searchType: 'music',
 				query: musicSearchQuery(row.artist, row.title),
@@ -450,7 +550,7 @@ export class MusicSearchService {
 				year: row.year ?? undefined,
 				categories: getCategoriesForSearchType('music')
 			},
-			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
+			'if-nothing-found'
 		);
 
 		const candidates = toCandidates(
@@ -531,14 +631,15 @@ export class MusicSearchService {
 		}
 
 		const manager = await getIndexerManager();
-		const result = await manager.search(
+		const result = await searchIndexers(
+			manager,
 			{
 				searchType: 'music',
 				query: musicSearchQuery(artistRow.name),
 				artist: artistRow.name,
 				categories: getCategoriesForSearchType('music')
 			},
-			{ searchSource: 'interactive', timeout: INTERACTIVE_SEARCH_TIMEOUT_MS }
+			'if-nothing-found'
 		);
 
 		const filed: Array<MusicReleaseCandidate & { albumId: string; albumTitle: string }> = [];
@@ -588,14 +689,21 @@ export function bestAlbumMatch(
 	releaseTitle: string,
 	albums: Array<{ id: string; title: string }>
 ): { albumId: string; albumTitle: string; relevance: number } | null {
-	let best: { albumId: string; albumTitle: string; relevance: number } | null = null;
-	for (const album of albums) {
-		const relevance = albumRelevance(releaseTitle, album.title);
-		if (!best || relevance > best.relevance) {
-			best = { albumId: album.id, albumTitle: album.title, relevance };
+	// A release that names an album as written stays with it; other spellings
+	// only file what would otherwise be dropped.
+	for (const relevanceOf of [relevanceAsWritten, albumRelevance]) {
+		let best: { albumId: string; albumTitle: string; relevance: number } | null = null;
+		for (const album of albums) {
+			const relevance = relevanceOf(releaseTitle, album.title);
+			if (!best || relevance > best.relevance) {
+				best = { albumId: album.id, albumTitle: album.title, relevance };
+			}
+		}
+		if (best && best.relevance >= MIN_ALBUM_RELEVANCE) {
+			return { ...best, relevance: albumRelevance(releaseTitle, best.albumTitle) };
 		}
 	}
-	return best && best.relevance >= MIN_ALBUM_RELEVANCE ? best : null;
+	return null;
 }
 
 /** One mapping from an indexer hit to what the interactive rows render. */

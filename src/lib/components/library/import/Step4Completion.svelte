@@ -174,7 +174,7 @@
 									{/if}
 								{/each}
 								{#if hiddenLinkCount > 0}
-									<p class="px-1 pt-1 text-xs text-base-content/50">
+									<p class="px-1 pt-1 text-xs text-base-content/60">
 										{m.library_import_andNMore({ count: hiddenLinkCount })}
 									</p>
 								{/if}

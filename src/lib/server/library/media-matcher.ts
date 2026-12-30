@@ -42,6 +42,7 @@ import {
 import { matchSpecialEpisodeByTitle } from './episode-title-matcher.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
+import { findKnownTitles } from './known-titles.js';
 import { canonicalizeArticleTitle, calculateMatchConfidence } from './title-matching.js';
 import { deleteAllSeasonsAndEpisodes } from '#lib/server/metadata/EpisodeGroupService.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
@@ -368,6 +369,7 @@ export class MediaMatcherService {
 					results = await tmdb.searchTv(canonicalCandidate, undefined, true);
 					if (!results.results || results.results.length === 0) continue;
 
+					const known = await findKnownTitles(canonicalCandidate, year, results.results, 'tv');
 					const matches: SuggestedMatch[] = results.results.slice(0, 5).map((result) => {
 						const resultTitle = result.title || result.name || '';
 						const resultDate = result.first_air_date || result.release_date;
@@ -382,7 +384,7 @@ export class MediaMatcherService {
 								year,
 								resultTitle,
 								resultYear,
-								result.original_title ?? result.original_name
+								known.get(result.id) ?? result.original_title ?? result.original_name
 							)
 						};
 					});
@@ -413,6 +415,7 @@ export class MediaMatcherService {
 			}
 
 			// Calculate confidence for each result
+			const known = await findKnownTitles(canonicalTitle, year, results.results, mediaType);
 			const matches: SuggestedMatch[] = results.results.slice(0, 5).map((result) => {
 				const resultTitle = result.title || result.name || '';
 				const resultDate = result.release_date || result.first_air_date;
@@ -427,7 +430,7 @@ export class MediaMatcherService {
 						year,
 						resultTitle,
 						resultYear,
-						result.original_title ?? result.original_name
+						known.get(result.id) ?? result.original_title ?? result.original_name
 					)
 				};
 			});
