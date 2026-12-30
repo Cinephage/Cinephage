@@ -171,4 +171,33 @@ describe('Newznab ID search', () => {
 		expect(unknown.kept).toEqual([]);
 		expect(known.kept).toEqual(['Das.Beispiel.2020.German.1080p.WEB-DL-GRP']);
 	});
+
+	describe('counts every request, so a title search', () => {
+		const NO_IDS = capsXml('');
+		const movie: SearchCriteria = { searchType: 'movie', query: 'The Example', year: 2020 };
+		const episode: SearchCriteria = {
+			searchType: 'tv',
+			query: 'My Show',
+			season: 1,
+			episode: 5
+		};
+		const queries = (requests: URLSearchParams[]) => requests.map((params) => params.get('q'));
+
+		it.each([
+			['a movie', movie, 'The Example 2020', 'The.Example.2020.1080p.WEB-DL-GROUP'],
+			['an episode', episode, 'My Show S01E05', 'My.Show.S01E05.1080p.WEB-DL-GROUP']
+		])('for %s stops at the first answer', async (_case, criteria, query, title) => {
+			const { requests, kept } = await search(criteria, NO_IDS, () => item(title));
+			expect(queries(requests)).toEqual([query]);
+			expect(kept).toEqual([title]);
+		});
+
+		it.each([
+			['a movie', movie, ['The Example 2020', 'The Example']],
+			['an episode', episode, ['My Show S01E05', 'My Show']]
+		])('for %s goes on with less when nothing is found', async (_case, criteria, expected) => {
+			const { requests } = await search(criteria, NO_IDS);
+			expect(queries(requests)).toEqual(expected);
+		});
+	});
 });

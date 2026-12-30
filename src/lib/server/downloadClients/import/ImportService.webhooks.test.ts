@@ -222,11 +222,16 @@ describe('ImportService webhooks', () => {
 		expect(url).toBe('http://hooks.test/radarr');
 		const [file] = await testDb.db.select().from(movieFiles);
 		const folderPath = join(movieRoot, 'Example Movie (2020)');
-		expect(payload.movie.folderPath).toBe(folderPath);
+		expect(payload.downloadId).toBe('dl-1');
+		expect(payload.movie).toMatchObject({
+			id: await arrIds.getOrAssignArrId('movie', file.movieId),
+			folderPath
+		});
 		expect(payload.movieFile).toMatchObject({
 			id: await arrIds.getOrAssignArrId('movieFile', file.id),
 			relativePath: file.relativePath,
 			path: join(folderPath, file.relativePath),
+			sourcePath: join(downloadDir, 'Example.Movie.2020.1080p.WEB-DL-GROUP.mkv'),
 			size: SIZE
 		});
 		await expect(access(payload.movieFile.path)).resolves.toBeUndefined();
@@ -239,11 +244,19 @@ describe('ImportService webhooks', () => {
 		expect(url).toBe('http://hooks.test/sonarr');
 		const [file] = await testDb.db.select().from(episodeFiles);
 		const showPath = join(tvRoot, 'Example Show (2020)');
-		expect(payload.series.path).toBe(showPath);
+		expect(payload.downloadId).toBe('dl-1');
+		expect(payload.series).toMatchObject({
+			id: await arrIds.getOrAssignArrId('series', file.seriesId),
+			path: showPath
+		});
+		expect(payload.episodes).toMatchObject([
+			{ id: await arrIds.getOrAssignArrId('episode', file.episodeIds![0]) }
+		]);
 		expect(payload.episodeFile).toMatchObject({
 			id: await arrIds.getOrAssignArrId('episodeFile', file.id),
 			relativePath: file.relativePath,
 			path: join(showPath, file.relativePath),
+			sourcePath: join(downloadDir, 'Example.Show.S01E02.1080p.WEB-DL-GROUP.mkv'),
 			size: SIZE
 		});
 		await expect(access(payload.episodeFile.path)).resolves.toBeUndefined();

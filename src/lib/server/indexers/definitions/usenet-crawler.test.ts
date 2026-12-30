@@ -2,7 +2,7 @@
  * Usenet-Crawler definition tests.
  *
  * Usenet-Crawler's Newznab API ignores title queries on t=movie/t=tvsearch, so
- * this definition searches through t=search and pages two 100-result windows.
+ * this definition searches through t=search, with a second page after a full one.
  * These tests guard the Cinephage-specific parts of that definition: the
  * usenet protocol, the .Query.Season/.Query.Ep template variables (Prowlarr's
  * .Season/.Ep do not exist here), and the newznab attribute extraction.
@@ -38,10 +38,10 @@ async function createBuilder(): Promise<RequestBuilder> {
 	return builder;
 }
 
-function buildRequests(criteria: SearchCriteria) {
-	return createBuilder().then((builder) =>
-		builder.buildSearchRequests(criteria).map((request) => new URL(request.url).searchParams)
-	);
+async function buildRequest(criteria: SearchCriteria) {
+	const requests = (await createBuilder()).buildSearchRequests(criteria);
+	expect(requests).toHaveLength(1);
+	return { params: new URL(requests[0].url).searchParams, paging: requests[0].paging };
 }
 
 function newznabXml(): string {
@@ -70,7 +70,7 @@ describe('Usenet-Crawler definition', () => {
 		const definition = await loadDefinition();
 		expect(definition.protocol).toBe('usenet');
 		expect(definition.type).toBe('private');
-		expect(definition.search.paths).toHaveLength(2);
+		expect(definition.search.paths).toHaveLength(1);
 	});
 
 	it('declares text-only search modes so ID searches never build an empty query', async () => {
@@ -79,50 +79,47 @@ describe('Usenet-Crawler definition', () => {
 		expect(definition.caps.modes?.['search']).toEqual(['q']);
 	});
 
-	it('requests two 100-result offset pages for a movie title search', async () => {
-		const params = await buildRequests({
+	it('asks for a second page of a movie title search only after a full first one', async () => {
+		const { params, paging } = await buildRequest({
 			searchType: 'movie',
 			query: 'Inception',
 			year: 2010
 		});
 
-		expect(params).toHaveLength(2);
-		expect(params[0].get('t')).toBe('search');
-		expect(params[0].get('apikey')).toBe('secret-key');
-		expect(params[0].get('q')).toBe('Inception 2010');
-		expect(params[0].get('limit')).toBe('100');
-		expect(params[0].get('offset')).toBe('0');
-		expect(params[1].get('offset')).toBe('100');
+		expect(paging).toEqual({ limit: 100, maxPages: 2 });
+		expect(params.get('t')).toBe('search');
+		expect(params.get('apikey')).toBe('secret-key');
+		expect(params.get('q')).toBe('Inception 2010');
+		expect(params.get('limit')).toBe('100');
+		expect(params.has('offset')).toBe(false);
 		// Movie categories only: the TV roots must not leak into a movie search.
-		expect(params[0].get('cat')).toContain('2040');
-		expect(params[0].get('cat')).not.toContain('5040');
+		expect(params.get('cat')).toContain('2040');
+		expect(params.get('cat')).not.toContain('5040');
 		// Season/episode are TV-only; a movie search must not send empty ones.
-		expect(params[0].has('season')).toBe(false);
-		expect(params[0].has('ep')).toBe(false);
+		expect(params.has('season')).toBe(false);
+		expect(params.has('ep')).toBe(false);
 	});
 
 	it('sends season and episode through .Query.Season/.Query.Ep for TV searches', async () => {
-		const params = await buildRequests({
+		const { params } = await buildRequest({
 			searchType: 'tv',
 			query: 'Breaking Bad',
 			season: 1,
 			episode: 5
 		});
 
-		expect(params).toHaveLength(2);
-		expect(params[0].get('q')).toBe('Breaking Bad S01E05');
-		expect(params[0].get('season')).toBe('1');
-		expect(params[0].get('ep')).toBe('5');
-		expect(params[0].get('cat')).toContain('5040');
-		expect(params[0].get('cat')).not.toContain('2040');
+		expect(params.get('q')).toBe('Breaking Bad S01E05');
+		expect(params.get('season')).toBe('1');
+		expect(params.get('ep')).toBe('5');
+		expect(params.get('cat')).toContain('5040');
+		expect(params.get('cat')).not.toContain('2040');
 	});
 
 	it('omits cat= entirely for an open search', async () => {
-		const params = await buildRequests({ searchType: 'basic', query: 'Inception' });
+		const { params } = await buildRequest({ searchType: 'basic', query: 'Inception' });
 
-		expect(params).toHaveLength(2);
-		expect(params[0].get('q')).toBe('Inception');
-		expect(params[0].has('cat')).toBe(false);
+		expect(params.get('q')).toBe('Inception');
+		expect(params.has('cat')).toBe(false);
 	});
 
 	it('parses newznab items into releases', async () => {

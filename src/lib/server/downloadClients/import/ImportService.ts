@@ -28,7 +28,7 @@ import {
 	importOperations,
 	unmatchedFiles
 } from '#lib/server/db/schema.js';
-import { eq, and, or, ne, inArray, gte } from 'drizzle-orm';
+import { eq, and, or, ne, inArray, gte, exists, isNotNull } from 'drizzle-orm';
 import { downloadMonitor } from '../monitoring/DownloadMonitorService';
 import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { computeMovieReplacement, computeEpisodeReplacement } from './replacement.js';
@@ -760,6 +760,36 @@ export class ImportService extends EventEmitter {
 	 *   (qBittorrent goes downloading -> seeding -> paused, never 'completed')
 	 */
 	private async checkPendingImports(): Promise<void> {
+		// Older polls could overwrite Imported with the client's Completed status.
+		// Match the exact grab because a later attempt can reuse a download ID.
+		const reconciled = await db
+			.update(downloadQueue)
+			.set({ status: 'imported', errorMessage: null })
+			.where(
+				and(
+					eq(downloadQueue.protocol, 'usenet'),
+					eq(downloadQueue.status, 'completed'),
+					eq(downloadQueue.importFailed, false),
+					isNotNull(downloadQueue.importedAt),
+					exists(
+						db
+							.select({ id: downloadHistory.id })
+							.from(downloadHistory)
+							.where(
+								and(
+									eq(downloadHistory.status, 'imported'),
+									eq(downloadHistory.downloadClientId, downloadQueue.downloadClientId),
+									eq(downloadHistory.downloadId, downloadQueue.downloadId),
+									eq(downloadHistory.grabbedAt, downloadQueue.addedAt)
+								)
+							)
+					)
+				)
+			);
+		if (reconciled.changes > 0) {
+			logger.info({ count: reconciled.changes }, 'Restored imported Usenet queue entries');
+		}
+
 		// Find items that should have been imported:
 		// 1. Status is 'completed' (usenet)
 		// 2. Status is 'paused' or 'seeding' with progress >= 99% (torrents)
@@ -2438,9 +2468,15 @@ export class ImportService extends EventEmitter {
 		// a webhook - never let a slow/unreachable third-party endpoint delay
 		// the import response.
 		notifyMovieDownload(
-			{ title: movie.title, tmdbId: movie.tmdbId, folderPath: dirname(destPath) },
+			{
+				id: movie.id,
+				title: movie.title,
+				tmdbId: movie.tmdbId,
+				folderPath: dirname(destPath)
+			},
 			{
 				fileId,
+				sourcePath: mainFile.path,
 				relativePath,
 				path: destPath,
 				quality:
@@ -2448,7 +2484,8 @@ export class ImportService extends EventEmitter {
 					'Unknown',
 				size: transferResult.sizeBytes ?? 0
 			},
-			wasUpgrade
+			wasUpgrade,
+			queueItem.downloadId
 		).catch((err) => {
 			logger.warn(
 				{ movieId: movie.id, err: err instanceof Error ? err.message : String(err) },
@@ -4294,8 +4331,14 @@ export class ImportService extends EventEmitter {
 
 		// See the movie import path above for why this exists.
 		notifySeriesDownload(
-			{ title: seriesData.title, tvdbId: seriesData.tvdbId, path: seriesFolder },
+			{
+				id: seriesData.id,
+				title: seriesData.title,
+				tvdbId: seriesData.tvdbId,
+				path: seriesFolder
+			},
 			matchingEpisodes.map((ep) => ({
+				id: ep.id,
 				episodeNumber: ep.episodeNumber,
 				seasonNumber: ep.seasonNumber,
 				title: ep.title,
@@ -4304,6 +4347,7 @@ export class ImportService extends EventEmitter {
 			})),
 			{
 				fileId,
+				sourcePath: videoFile.path,
 				relativePath,
 				path: destPath,
 				quality:
@@ -4311,7 +4355,8 @@ export class ImportService extends EventEmitter {
 					'Unknown',
 				size: transferResult.sizeBytes ?? 0
 			},
-			filesToReplace.length > 0
+			filesToReplace.length > 0,
+			queueItem.downloadId
 		).catch((err) => {
 			logger.warn(
 				{ seriesId: seriesData.id, err: err instanceof Error ? err.message : String(err) },
