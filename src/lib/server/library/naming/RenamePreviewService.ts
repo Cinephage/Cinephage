@@ -28,6 +28,7 @@ import { namingSettingsService } from './NamingSettingsService';
 import { keepVersionSuffix } from './version-file-name.js';
 import { seasonYearFromEpisodes, yearOfDate } from './season-year.js';
 import { libraryOperationLock } from '../library-operation-lock.js';
+import { tmdb } from '#lib/server/tmdb.js';
 import { diskScanService } from '../disk-scan.js';
 import { moveFile, fileExists } from '#lib/server/downloadClients/import/FileTransfer.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -563,6 +564,20 @@ export class RenamePreviewService {
 	}
 
 	/**
+	 * False only when TMDB says the movie is in no collection: many are not, and
+	 * a refresh cannot fetch what does not exist. Without an answer the warning
+	 * stays, as a rename may move the movie out of a collection folder.
+	 */
+	private async mayBelongToCollection(tmdbId: number): Promise<boolean> {
+		try {
+			const details = await tmdb.getMovie(tmdbId);
+			return !details || !!details.belongs_to_collection;
+		} catch {
+			return true;
+		}
+	}
+
+	/**
 	 * Preview renames for a single movie
 	 */
 	async previewMovie(movieId: string): Promise<RenamePreviewResult> {
@@ -593,7 +608,7 @@ export class RenamePreviewService {
 		// will show the movie moving OUT of its collection folder.
 		const namingConfig = namingSettingsService.getConfigSync();
 		if (namingConfig.movieFolderFormat?.includes('{Collection}') && !movie.collectionName) {
-			result.missingCollectionData = true;
+			result.missingCollectionData = await this.mayBelongToCollection(movie.tmdbId);
 		}
 
 		const files = db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId)).all();

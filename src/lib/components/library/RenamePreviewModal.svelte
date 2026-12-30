@@ -371,7 +371,7 @@
 							<AlertTriangle class="h-4 w-4 shrink-0" />
 							<div class="min-w-0 flex-1 text-sm">
 								<p class="font-medium">{m.library_rename_noCollection()}</p>
-								<p class="text-warning-content/80">
+								<p class="text-base-content/70">
 									{m.library_rename_noCollectionDesc({ token: '{Collection}' })}
 								</p>
 							</div>

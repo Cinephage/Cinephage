@@ -2996,3 +2996,38 @@ describe('localized title rename parity', () => {
 		}
 	});
 });
+
+describe('missing collection warning', () => {
+	let configSpy: ReturnType<typeof vi.spyOn>;
+
+	beforeEach(() => {
+		resetAllMocks();
+		tmdbFetch.mockReset();
+		configSpy = vi.spyOn(namingSettingsService, 'getConfigSync').mockReturnValue({
+			...DEFAULT_NAMING_CONFIG,
+			movieFolderFormat: '{Collection}/{Title} ({Year})'
+		} as ReturnType<typeof namingSettingsService.getConfigSync>);
+	});
+
+	afterEach(() => configSpy.mockRestore());
+
+	it.each([
+		['is in a collection', () => Promise.resolve({ belongs_to_collection: { id: 1 } }), true],
+		['is in none', () => Promise.resolve({ belongs_to_collection: null }), false],
+		['cannot be looked up', () => Promise.reject(new Error('down')), true]
+	])('for a movie without stored data that %s', async (_case, answer, expected) => {
+		const movieId = randomUUID();
+		await testDb.db
+			.insert(schema.movies)
+			.values({ id: movieId, path: 'Dune (2021)', title: 'Dune', year: 2021, tmdbId: 438631 });
+		tmdbFetch.mockImplementation(answer);
+
+		try {
+			const preview = await new RenamePreviewService().previewMovie(movieId);
+
+			expect(preview.missingCollectionData).toBe(expected);
+		} finally {
+			await testDb.db.delete(schema.movies).where(eq(schema.movies.id, movieId));
+		}
+	});
+});
