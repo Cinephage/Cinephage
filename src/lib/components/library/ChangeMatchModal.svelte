@@ -140,7 +140,7 @@
 			</div>
 		</div>
 
-		<div class="mt-4 flex gap-2 rounded-lg bg-warning/10 p-4 text-sm text-warning-content">
+		<div class="mt-4 flex gap-2 rounded-lg bg-warning/10 p-4 text-sm text-base-content">
 			<AlertTriangle class="h-5 w-5 shrink-0 text-warning" />
 			<p>
 				{mediaType === 'movie'
