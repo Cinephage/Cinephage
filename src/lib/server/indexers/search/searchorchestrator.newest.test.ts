@@ -5,6 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockIndexer } from '../../../../test/fixtures/indexers.js';
+import { RequestFailedError } from '../http/IndexerHttp';
 import type { IIndexer, ReleaseResult, SearchCriteria } from '../types';
 import { SearchOrchestrator } from './SearchOrchestrator';
 
@@ -169,7 +170,7 @@ describe('SearchOrchestrator.fetchNewestReleases', () => {
 		const failing = buildIndexer('feed-failing');
 		failing.search.mockRejectedValue(new Error('HTTP 500'));
 		const exhausted = buildIndexer('feed-exhausted');
-		exhausted.search.mockRejectedValue(new Error('Request limit reached'));
+		exhausted.search.mockRejectedValue(new RequestFailedError('Request limit reached', 600_000));
 		const empty = buildIndexer('feed-empty');
 
 		const results = await new SearchOrchestrator().fetchNewestReleases([
@@ -186,7 +187,8 @@ describe('SearchOrchestrator.fetchNewestReleases', () => {
 		expect(mocks.status.recordFailure).toHaveBeenCalledWith('feed-failing', 'HTTP 500');
 		expect(mocks.status.recordQuotaExceeded).toHaveBeenCalledWith(
 			'feed-exhausted',
-			'Request limit reached'
+			'Request limit reached',
+			600_000
 		);
 	});
 
