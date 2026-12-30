@@ -240,6 +240,7 @@ import { migration_v239 } from './239-music-listening.js';
 import { migration_v240 } from './240-download-history-imported-files.js';
 import { migration_v241 } from './241-seasons-monitored-by-episode.js';
 import { migration_v242 } from './242-nntp-allow-invalid-certs.js';
+import { migration_v243 } from './243-indexer-daily-limits.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -480,5 +481,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v239,
 	migration_v240,
 	migration_v241,
-	migration_v242
+	migration_v242,
+	migration_v243
 ];

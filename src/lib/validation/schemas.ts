@@ -41,6 +41,9 @@ export const indexerCreateSchema = z.object({
 	 * = use the definition's `requestdelay` (if any) or the generic default.
 	 */
 	rateLimitPerMinute: z.number().int().min(1).max(600).optional().nullable(),
+	/** Most requests and grabs a day (UTC). Null/undefined = no limit. */
+	dailyRequestLimit: z.number().int().min(1).max(1_000_000).optional().nullable(),
+	dailyGrabLimit: z.number().int().min(1).max(1_000_000).optional().nullable(),
 	/** User-provided settings for YAML indexers (apiKey, cookie, passkey, etc.) */
 	settings: z
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))

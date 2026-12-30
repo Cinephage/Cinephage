@@ -77,6 +77,8 @@ function createIndexer(): InstanceType<typeof UnifiedIndexer> {
 		cachedCategories: null,
 		additionalCategories: null,
 		rateLimitPerMinute: null,
+		dailyRequestLimit: null,
+		dailyGrabLimit: null,
 		createdAt: null,
 		updatedAt: null
 	};

@@ -149,6 +149,10 @@ export interface Indexer {
 	priority: number;
 	/** User override for max requests/minute sent to this indexer. Null = use definition/default. */
 	rateLimitPerMinute?: number | null;
+	/** Most requests a day (UTC). Null = no limit. */
+	dailyRequestLimit?: number | null;
+	/** Most grabs a day (UTC). Null = no limit. */
+	dailyGrabLimit?: number | null;
 	protocol: IndexerProtocol;
 	settings?: Record<string, string> | null;
 	sensitiveSettings?: Record<string, boolean>;
@@ -189,6 +193,8 @@ export interface IndexerStatus {
 	/** Message from the most recent failure, e.g. the indexer's own quota-exceeded text */
 	lastFailureMessage?: string;
 	averageResponseTime?: number;
+	/** Set while a daily limit of this indexer is used up: when it starts over */
+	dailyLimitUntil?: string;
 }
 
 /**
@@ -215,6 +221,10 @@ export interface IndexerFormData {
 	priority: number;
 	/** User override for max requests/minute sent to this indexer. Null = use definition/default. */
 	rateLimitPerMinute?: number | null;
+	/** Most requests a day (UTC). Null = no limit. */
+	dailyRequestLimit?: number | null;
+	/** Most grabs a day (UTC). Null = no limit. */
+	dailyGrabLimit?: number | null;
 	/**
 	 * Protocol derived from definition - used client-side for UI hints.
 	 * Server ignores this and gets protocol from the YAML definition.

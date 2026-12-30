@@ -132,6 +132,7 @@
 			disabledUntil={indexer.status?.disabledUntil}
 			disabledReason={indexer.status?.disabledReason}
 			lastFailureMessage={indexer.status?.lastFailureMessage}
+			dailyLimitUntil={indexer.status?.dailyLimitUntil}
 			jackettManaged={isJackettIndexer()}
 		/>
 	</td>

@@ -29,7 +29,14 @@
 	interface RejectedIndexer {
 		indexerId: string;
 		indexerName: string;
-		reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter' | 'protocol';
+		reason:
+			| 'searchType'
+			| 'searchSource'
+			| 'disabled'
+			| 'backoff'
+			| 'dailyLimit'
+			| 'indexerFilter'
+			| 'protocol';
 		message: string;
 	}
 
