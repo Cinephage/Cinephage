@@ -35,7 +35,7 @@
 <div class="flex flex-wrap gap-x-6 gap-y-2">
 	{#each choices as { resolution, above } (resolution)}
 		<label
-			class="flex items-center gap-2.5 text-sm {above ? 'text-base-content/40' : 'cursor-pointer'}"
+			class="flex items-center gap-2.5 text-sm {above ? 'text-base-content/60' : 'cursor-pointer'}"
 		>
 			<input
 				type="checkbox"

@@ -196,9 +196,7 @@
 <div class="space-y-5">
 	{#if movieCount > 0}
 		<section class="space-y-4">
-			<h4
-				class="flex items-center gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
-			>
+			<h4 class="flex items-center gap-2 text-sm font-bold text-base-content/70">
 				{m.discover_bulkAdd_moviesHeading({ count: movieCount })}
 			</h4>
 
@@ -304,9 +302,7 @@
 
 	{#if tvCount > 0}
 		<section class="space-y-4">
-			<h4
-				class="flex items-center gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
-			>
+			<h4 class="flex items-center gap-2 text-sm font-bold text-base-content/70">
 				<Tv class="h-4 w-4" />
 				{m.discover_bulkAdd_tvHeading({ count: tvCount })}
 			</h4>
@@ -460,7 +456,7 @@
 		     so the heading spells out its scope whenever an album is also selected
 		     rather than reading as if it covers everything. -->
 		<section class="space-y-4 border-t border-base-300 pt-4">
-			<h4 class="text-sm font-bold tracking-wide text-base-content/70 uppercase">
+			<h4 class="text-sm font-bold text-base-content/70">
 				{musicCount > 0
 					? m.discover_bulkAdd_videoItemsHeading()
 					: m.discover_bulkAdd_allItemsHeading()}
@@ -534,9 +530,7 @@
 		<section
 			class="space-y-4 {movieCount > 0 || tvCount > 0 ? 'border-t border-base-300 pt-4' : ''}"
 		>
-			<h4
-				class="flex items-center gap-2 text-sm font-bold tracking-wide text-base-content/70 uppercase"
-			>
+			<h4 class="flex items-center gap-2 text-sm font-bold text-base-content/70">
 				<EighthNotes class="h-4 w-4" />
 				{m.discover_bulkAdd_albumsHeading({ count: musicCount })}
 			</h4>

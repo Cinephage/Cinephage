@@ -265,6 +265,25 @@ describe('TransmissionClient', () => {
 			expect(download?.canBeRemoved).toBe(false);
 		});
 
+		it.each([
+			[5, 1, 'seeding'],
+			[3, 0.5, 'queued']
+		])(
+			'reports a torrent queued with status %s at %s as %s',
+			async (status, percentDone, expected) => {
+				vi.stubGlobal('fetch', mockRpcTorrentGet({ ...baseTorrent, status, percentDone }));
+
+				const client = createClient();
+				const download = await client.getDownload('deadbeef');
+
+				expect(download).toMatchObject({
+					status: expected,
+					canMoveFiles: false,
+					canBeRemoved: false
+				});
+			}
+		);
+
 		it('returns false while seeding with limits not yet met', async () => {
 			vi.stubGlobal(
 				'fetch',

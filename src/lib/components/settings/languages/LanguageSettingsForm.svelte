@@ -278,6 +278,7 @@
 
 <!-- Subtitle handling -->
 <SettingsSection
+	startsSecondColumn
 	title={m.settings_languages_audioSubtitlesSection()}
 	description={m.settings_languages_audioSubtitlesHint()}
 >

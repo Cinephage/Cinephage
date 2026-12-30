@@ -333,7 +333,7 @@
 							<option value={180}>{m.settings_integrations_captcha_minutes3()}</option>
 						</select>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_integrations_captcha_solveTimeoutHelp()}
 							</span>
 						</div>
@@ -358,7 +358,7 @@
 							<option value={86400}>{m.settings_integrations_captcha_hours24()}</option>
 						</select>
 						<div class="label whitespace-normal">
-							<span class="label-text-alt wrap-break-word text-base-content/50">
+							<span class="label-text-alt wrap-break-word text-base-content/60">
 								{m.settings_integrations_captcha_cacheDurationHelp()}
 							</span>
 						</div>
@@ -384,7 +384,7 @@
 						disabled={!captchaSettings.enabled}
 					/>
 					<div class="label whitespace-normal">
-						<span class="label-text-alt wrap-break-word text-base-content/50">
+						<span class="label-text-alt wrap-break-word text-base-content/60">
 							{m.settings_integrations_captcha_proxyUrlHelp()}
 						</span>
 					</div>
@@ -448,6 +448,7 @@
 
 		<!-- Test Solver -->
 		<SettingsSection
+			startsSecondColumn
 			title={m.settings_integrations_captcha_testSolver()}
 			description={m.settings_integrations_captcha_testSolverDesc()}
 		>
@@ -489,7 +490,7 @@
 		<!-- Statistics -->
 		{#if health?.stats}
 			<SettingsSection title={m.settings_integrations_captcha_statistics()}>
-				<div class="stats w-full stats-vertical bg-base-100 shadow lg:stats-horizontal">
+				<div class="stats grid w-full grid-flow-row grid-cols-2 bg-base-200">
 					<div class="stat">
 						<div class="stat-figure text-primary">
 							<Activity class="h-6 w-6" />

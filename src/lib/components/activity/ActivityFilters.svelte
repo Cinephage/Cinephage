@@ -32,6 +32,8 @@
 		showHistoryControls?: boolean;
 		activeFiltersContent?: Snippet;
 		historyControlsContent?: Snippet;
+		/** Actions on the whole list, at the end of the toolbar */
+		actions?: Snippet;
 	}
 
 	let {
@@ -42,7 +44,8 @@
 		showActiveFilters = false,
 		showHistoryControls = false,
 		activeFiltersContent,
-		historyControlsContent
+		historyControlsContent,
+		actions
 	}: Props = $props();
 
 	let isExpanded = $state(false);
@@ -198,19 +201,19 @@
 	const resolutionOptions = ['4K', '2160p', '1080p', '720p', '480p', 'SD'];
 </script>
 
-<div class="rounded-lg border border-base-content/12 bg-base-100 p-4 shadow-sm">
+<div>
 	<div class="flex flex-wrap items-center gap-2">
 		<div class="form-control min-w-50 flex-1 sm:max-w-64">
 			<div class="group relative">
 				<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 					<Search
-						class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+						class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 				</div>
 				<input
 					type="text"
 					placeholder={m.activity_filters_searchPlaceholder()}
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					value={searchValue}
 					oninput={(e) => onSearchInput(e.currentTarget.value)}
 				/>
@@ -221,25 +224,25 @@
 
 		<div class="join">
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'all' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'all' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'all')}
 			>
 				{m.common_all()}
 			</button>
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'movie')}
 			>
 				{m.common_movies()}
 			</button>
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'tv')}
 			>
 				{m.common_tvShows()}
 			</button>
 			<button
-				class="btn join-item btn-sm {filters.mediaType === 'music' ? 'btn-primary' : 'btn-ghost'}"
+				class="btn join-item btn-sm {filters.mediaType === 'music' ? 'btn-selected' : 'btn-ghost'}"
 				onclick={() => updateFilter('mediaType', 'music')}
 			>
 				{m.nav_music()}
@@ -266,11 +269,11 @@
 		{/if}
 
 		<button
-			class="btn ml-auto gap-1.5 btn-ghost btn-sm"
+			class="btn gap-1.5 btn-ghost btn-sm sm:ml-auto"
 			onclick={() => (isExpanded = !isExpanded)}
 			aria-label={isExpanded ? m.common_collapseFilters() : m.common_expandFilters()}
 		>
-			<Filter class="h-4 w-4 text-base-content/50" />
+			<Filter class="h-4 w-4 text-base-content/60" />
 			{#if isExpanded}
 				<span>{m.activity_filters_lessFilters()}</span>
 				<ChevronUp class="h-4 w-4" />
@@ -279,10 +282,11 @@
 				<ChevronDown class="h-4 w-4" />
 			{/if}
 		</button>
+		{@render actions?.()}
 	</div>
 
 	{#if isExpanded}
-		<div class="mt-3 grid gap-4 border-t border-base-content/10 pt-4 md:grid-cols-2 lg:grid-cols-3">
+		<div class="mt-3 grid gap-4 rounded-xl bg-base-200 p-4 md:grid-cols-2 lg:grid-cols-3">
 			<!-- Status -->
 			<div class="space-y-2">
 				<label class="flex items-center gap-2 text-sm font-medium">
@@ -436,7 +440,7 @@
 						value={filters.startDate || ''}
 						onchange={(e) => updateFilter('startDate', e.currentTarget.value || undefined)}
 					/>
-					<span class="text-base-content/50">{m.activity_activeFilters_toSeparator()}</span>
+					<span class="text-base-content/60">{m.activity_activeFilters_toSeparator()}</span>
 					<input
 						type="date"
 						class="input-bordered input input-sm"
@@ -495,7 +499,7 @@
 	{/if}
 
 	{#if (showActiveFilters && activeFiltersContent) || (showHistoryControls && historyControlsContent)}
-		<div class="mt-3 space-y-3 border-t border-base-content/10 pt-3">
+		<div class="space-y-3 has-[>*]:mt-3">
 			{#if showActiveFilters && activeFiltersContent}
 				{@render activeFiltersContent()}
 			{/if}

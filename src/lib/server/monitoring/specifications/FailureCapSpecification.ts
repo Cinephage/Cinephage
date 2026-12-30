@@ -35,19 +35,26 @@ export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 5;
 export const MAX_BACKOFF_HOURS = 48;
 
 /**
+ * Longest cooldown a configured interval can cause on its own. The task only
+ * runs once per interval anyway; a cooldown just as long would make items that
+ * were searched late in one run miss the next one.
+ */
+export const MAX_BASE_COOLDOWN_HOURS = 24;
+
+/**
  * Effective search-cooldown hours for an item with `consecutiveFailureCount`
  * failures in a row: doubles the normal cooldown per failure, capped at
- * MAX_BACKOFF_HOURS. Zero failures returns `baseHours` unchanged, so an
- * item with no failure history keeps the configured interval exactly as
- * before this existed.
+ * MAX_BACKOFF_HOURS. Zero failures returns `baseHours`, itself capped at
+ * MAX_BASE_COOLDOWN_HOURS.
  *
  * Scoped to the missing-content search path only, matching
  * FailureCapSpecification's own scope - upgrade/cutoff/new-episode searches
  * keep their flat cooldown.
  */
 export function backoffCooldownHours(baseHours: number, consecutiveFailureCount: number): number {
-	if (consecutiveFailureCount <= 0) return baseHours;
-	return Math.min(baseHours * Math.pow(2, consecutiveFailureCount), MAX_BACKOFF_HOURS);
+	const base = Math.min(baseHours, MAX_BASE_COOLDOWN_HOURS);
+	if (consecutiveFailureCount <= 0) return base;
+	return Math.min(base * Math.pow(2, consecutiveFailureCount), MAX_BACKOFF_HOURS);
 }
 
 /**

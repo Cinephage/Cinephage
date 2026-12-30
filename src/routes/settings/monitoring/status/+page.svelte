@@ -98,7 +98,7 @@
 <SettingsPage title={m.settings_ia_statusLabel()} subtitle={m.status_dashboard_subtitle()}>
 	<StatusTabs active="overview" />
 	{#snippet actions()}
-		<div class="flex gap-2">
+		<div class="flex flex-wrap gap-2">
 			<button
 				type="button"
 				class="btn gap-2 btn-primary btn-sm"

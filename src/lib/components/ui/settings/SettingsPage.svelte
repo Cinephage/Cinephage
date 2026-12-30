@@ -37,7 +37,7 @@
 	const crumbs = $derived(adminCrumbs(page.url.pathname));
 </script>
 
-<div class="w-full p-3 sm:p-4">
+<div class="w-full">
 	{#if crumbs.length > 0}
 		<nav class="mb-2 flex flex-wrap items-center gap-1 text-sm text-base-content/60">
 			{#each crumbs as crumb, index (index)}
@@ -79,7 +79,7 @@
 		</div>
 	</div>
 
-	<div class="space-y-6">
+	<div class="settings-flow space-y-8">
 		{@render children()}
 	</div>
 </div>

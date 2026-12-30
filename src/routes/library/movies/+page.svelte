@@ -604,7 +604,7 @@
 			{#if data.uniqueCollections.length > 0}
 				<button
 					class="btn gap-1.5 btn-xs sm:btn-sm {viewPreferences.groupByCollection
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => viewPreferences.toggleGroupByCollection()}
 					aria-pressed={viewPreferences.groupByCollection}
@@ -744,7 +744,7 @@
 											</span>
 										</div>
 										<span
-											class="flex shrink-0 items-center gap-3 text-xs text-base-content/50"
+											class="flex shrink-0 items-center gap-3 text-xs text-base-content/60"
 											aria-label={m.library_movies_collectionCounts({
 												files: fileCount,
 												total: group.movies.length,
@@ -826,7 +826,7 @@
 						<!-- Progressive rendering sentinel -->
 						{#if renderer.hasMore}
 							<div bind:this={renderer.sentinel} class="flex justify-center py-8">
-								<span class="loading loading-md loading-dots text-base-content/30"></span>
+								<span class="loading loading-md loading-dots text-base-content/60"></span>
 							</div>
 						{/if}
 					{/if}

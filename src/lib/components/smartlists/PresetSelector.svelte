@@ -32,7 +32,7 @@
 		<div class="flex flex-wrap gap-2">
 			{#each filtered as preset (preset.id)}
 				<button
-					class="btn btn-sm {selectedPresetId === preset.id ? 'btn-primary' : 'btn-outline'}"
+					class="btn btn-sm {selectedPresetId === preset.id ? 'btn-selected' : 'btn-outline'}"
 					onclick={() => onApplyPreset(preset.id)}
 					title={preset.description}
 				>

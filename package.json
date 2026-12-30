@@ -19,7 +19,7 @@
 		"lint:fix": "prettier --write . && eslint . --fix",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
-		"test:browser": "playwright test",
+		"test:browser": "playwright test --project=chromium",
 		"test:coverage": "vitest run --coverage",
 		"test:live": "cross-env LIVE_TESTS=true vitest run src/lib/server/subtitles/providers.live.test.ts src/lib/server/tmdb.live.test.ts src/lib/server/streaming/utils/cloudflare-streaming.live.test.ts src/lib/server/subtitles/providers/supersubtitles/SuperSubtitlesProvider.live.test.ts",
 		"deps:audit": "npx --yes knip --dependencies --include dependencies,devDependencies --no-progress --reporter compact",
@@ -90,6 +90,8 @@
 	},
 	"dependencies": {
 		"@better-auth/api-key": "1.7.32",
+		"@fontsource-variable/sofia-sans": "^6.0.0",
+		"@fontsource-variable/sofia-sans-extra-condensed": "^6.0.0",
 		"@parcel/watcher": "^2.6.0",
 		"adm-zip": "^0.7.0",
 		"better-auth": "1.7.32",

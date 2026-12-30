@@ -267,7 +267,7 @@
 	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 		<div>
 			<h1 class="text-2xl font-bold">{m.livetv_epg_heading()}</h1>
-			<p class="mt-1 text-base-content/60">{m.livetv_epg_subtitle()}</p>
+			<p class="mt-1 text-sm text-base-content/70">{m.livetv_epg_subtitle()}</p>
 		</div>
 		<!-- Desktop only: mobile already has a bell inline in its own app-bar
 		     header (see root +layout.svelte). -->

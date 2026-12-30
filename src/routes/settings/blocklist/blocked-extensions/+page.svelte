@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BlocklistTabs from '#lib/components/blocklist/BlocklistTabs.svelte';
 	import { X, ShieldAlert } from '@lucide/svelte';
 	import { updateBlockedExtensions } from '#lib/api/settings.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -62,6 +63,7 @@
 </svelte:head>
 
 <SettingsPage title={m.blocklist_ext_title()} subtitle={m.blocklist_ext_subtitle()}>
+	<BlocklistTabs />
 	{#snippet actions()}
 		<button class="btn btn-primary btn-sm" onclick={handleSave} disabled={saving}>
 			{saving ? m.common_saving() : m.action_save()}
@@ -105,7 +107,7 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="text-sm text-base-content/40 italic">{m.blocklist_ext_none()}</p>
+				<p class="text-sm text-base-content/60 italic">{m.blocklist_ext_none()}</p>
 			{/if}
 
 			<div class="flex gap-2">

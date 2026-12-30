@@ -400,9 +400,7 @@
 	<div class="mb-4 flex flex-col gap-4 rounded-lg border border-base-300 p-3">
 		<div class="flex flex-wrap items-start gap-x-6 gap-y-4">
 			<div class="min-w-0 flex-1 basis-48">
-				<span
-					class="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-base-content/60 uppercase"
-				>
+				<span class="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-base-content/60">
 					{m.settings_subtitles_providers()}
 					{#if selectedProviderIds.length > 0}
 						<span class="badge badge-sm badge-primary">{selectedProviderIds.length}</span>
@@ -414,7 +412,7 @@
 							<button
 								type="button"
 								class="btn btn-xs {selectedProviderIds.includes(provider.id)
-									? 'btn-primary'
+									? 'btn-selected'
 									: 'border-base-300 btn-outline hover:btn-primary'}"
 								onclick={() => toggleProvider(provider.id)}
 							>
@@ -423,7 +421,7 @@
 						{/each}
 					</div>
 				{:else}
-					<p class="text-xs text-base-content/50">{m.settings_subtitles_noProviders()}</p>
+					<p class="text-xs text-base-content/60">{m.settings_subtitles_noProviders()}</p>
 				{/if}
 			</div>
 
@@ -454,9 +452,7 @@
 		</div>
 
 		<div class="min-w-0">
-			<span
-				class="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-base-content/60 uppercase"
-			>
+			<span class="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-base-content/60">
 				{m.common_languages()}
 				{#if selectedLanguages.length > 0}
 					<span class="badge badge-sm badge-primary">{selectedLanguages.length}</span>
@@ -474,14 +470,14 @@
 						<button
 							type="button"
 							class="btn btn-xs {selectedLanguages.includes(option.code)
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'border-base-300 btn-outline hover:btn-primary'}"
 							onclick={() => toggleLanguage(option.code)}
 						>
 							{option.name}
 						</button>
 					{:else}
-						<p class="text-xs text-base-content/50">
+						<p class="text-xs text-base-content/60">
 							{m.settings_subtitles_noLanguageMatch({ query: languageFilterQuery })}
 						</p>
 					{/each}
@@ -562,7 +558,7 @@
 			<div class="flex flex-col items-center justify-center py-12">
 				<Search size={48} class="text-base-content/30" />
 				<p class="mt-4 text-base-content/60">{m.settings_subtitles_noSubtitlesFound()}</p>
-				<p class="mt-2 text-sm text-base-content/40">
+				<p class="mt-2 text-sm text-base-content/60">
 					{m.settings_subtitles_tryAdjustingFilters()}
 				</p>
 			</div>
