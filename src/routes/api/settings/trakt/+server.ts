@@ -32,7 +32,10 @@ export const GET: RequestHandler = async (event) => {
 	});
 };
 
-/** PUT /api/settings/trakt */
+/**
+ * PUT /api/settings/trakt
+ * Set the Trakt client ID and secret.
+ */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

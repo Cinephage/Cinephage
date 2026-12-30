@@ -11,6 +11,7 @@ const settingsSchema = z.object({
 	animeEnrichmentEnabled: z.boolean().optional()
 });
 
+/** The metadata provider settings. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -19,6 +20,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, ...config });
 };
 
+/** Change the metadata provider settings. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

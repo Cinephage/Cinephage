@@ -51,6 +51,7 @@ export const POST: RequestHandler = async (event) => {
 };
 
 // GET /api/settings/system/api-keys - List user's API keys
+/** The API keys of the signed-in administrator. */
 export const GET: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);

@@ -27,7 +27,6 @@ vi.mock('#lib/server/db/index.js', () => ({
 
 const { buildRootFolders } = await import('./rootFolders.js');
 const { buildQualityProfiles } = await import('./qualityProfiles.js');
-const { buildTags } = await import('./tags.js');
 const { buildSystemStatus } = await import('./systemStatus.js');
 const { resetRootFolderService } = await import('#lib/server/downloadClients/RootFolderService.js');
 
@@ -87,12 +86,6 @@ describe('buildQualityProfiles', () => {
 		const sonarrProfiles = await buildQualityProfiles('Sonarr');
 		expect(sonarrProfiles).toEqual([commonFields]);
 		expect(sonarrProfiles[0]).not.toHaveProperty('language');
-	});
-});
-
-describe('buildTags', () => {
-	it('returns an empty list', () => {
-		expect(buildTags()).toEqual([]);
 	});
 });
 

@@ -7,6 +7,7 @@ import type { RequestHandler } from './$types';
 import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 import { tmdb } from '#lib/server/tmdb.js';
 
+/** Values for the filters of a smart list: genres, providers, keywords, people and so on, chosen with `helper`. */
 export const GET: RequestHandler = async ({ url }) => {
 	const type = url.searchParams.get('type') as SmartListMediaType | null;
 	const helper = url.searchParams.get('helper');

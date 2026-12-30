@@ -3,7 +3,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildWantedMissing } from '#lib/server/arr/wanted.js';
 
-/** GET /api/radarr/api/v3/wanted/missing */
+/**
+ * GET /api/radarr/api/v3/wanted/missing
+ * Monitored titles without a file, one page at a time.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

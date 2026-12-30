@@ -25,6 +25,7 @@ import {
 	downloadHistory,
 	downloadQueue,
 	importFailures,
+	indexers,
 	mediaItems,
 	movies,
 	rootFolders,
@@ -64,6 +65,11 @@ vi.mock('#lib/server/downloadClients/DownloadClientManager.js', () => ({
 		getClient: async (id: string) =>
 			testDb.db.select().from(downloadClients).where(eq(downloadClients.id, id)).get()
 	})
+}));
+
+vi.mock('#lib/server/downloads/trustedDownloadOrigin.js', () => ({
+	findTrustedDownloadOrigin: async (url: string | null, indexerId: string | null) =>
+		url === 'http://hydra:5076/get/1' && indexerId === 'hydra' ? 'http://hydra:5076' : undefined
 }));
 
 const { POST } = await import('./+server');
@@ -353,6 +359,27 @@ describe('import retry', () => {
 });
 
 describe('download retry', () => {
+	it('tells the client that the link belongs to a configured indexer', async () => {
+		testDb.db
+			.insert(indexers)
+			.values({ id: 'hydra', name: 'Hydra', definitionId: 'newznab', baseUrl: 'http://hydra:5076' })
+			.onConflictDoNothing()
+			.run();
+		insertFailedRow({
+			...ALBUM,
+			protocol: 'usenet',
+			progress: '0',
+			indexerId: 'hydra',
+			downloadUrl: 'http://hydra:5076/get/1'
+		});
+
+		expect((await retry()).status).toBe(200);
+
+		expect(addDownload).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ trustedDownloadOrigin: 'http://hydra:5076' })
+		);
+	});
+
 	/** A failure no import retry can fix, so the release has to be downloaded again. */
 	const errorMessage = 'ENOSPC: no space left on device';
 	const magnetUrl = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';

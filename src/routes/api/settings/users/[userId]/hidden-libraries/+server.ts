@@ -15,6 +15,7 @@ import { hiddenLibraryIds, setHiddenLibraries } from '#lib/server/library/visibi
 
 const bodySchema = z.object({ libraryIds: z.array(z.string().min(1).max(100)).max(1000) });
 
+/** Choose the libraries a user does not see. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

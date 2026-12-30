@@ -9,6 +9,7 @@ import {
 } from '#lib/server/settings/file-management.js';
 import { getRootFolderService } from '#lib/server/downloadClients/RootFolderService.js';
 
+/** The file management settings. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -17,6 +18,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, ...data });
 };
 
+/** Change the file management settings. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -6,12 +6,14 @@ import { isArrCompatEnabled, setArrCompatEnabled } from '#lib/server/arr/arrComp
 
 const schema = z.object({ enabled: z.boolean() });
 
+/** Whether the Radarr/Sonarr-compatible API is on. */
 export const GET: RequestHandler = (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 	return Response.json({ enabled: isArrCompatEnabled() });
 };
 
+/** Turn the Radarr/Sonarr-compatible API on or off. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

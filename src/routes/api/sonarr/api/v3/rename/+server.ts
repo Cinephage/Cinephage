@@ -3,7 +3,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildSeriesRename } from '#lib/server/arr/rename.js';
 
-/** GET /api/sonarr/api/v3/rename?seriesId=... */
+/**
+ * GET /api/sonarr/api/v3/rename?seriesId=...
+ * The files of a series whose name would change with the current naming settings.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;
