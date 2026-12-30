@@ -53,6 +53,7 @@ import type { NamingConfig } from '#lib/server/library/naming/NamingService.js';
 import {
 	createSymlinkImport,
 	moveFile,
+	trackCopy,
 	transferFile
 } from '#lib/server/downloadClients/import/FileTransfer.js';
 import { publishImport } from '#lib/server/notifications/core/app-events.js';
@@ -725,7 +726,7 @@ export class MusicImportService {
 		}
 
 		try {
-			await fs.copyFile(source, target, constants.COPYFILE_EXCL);
+			await trackCopy(target, () => fs.copyFile(source, target, constants.COPYFILE_EXCL));
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
 			return true;
