@@ -190,7 +190,7 @@
 								{#if item.monitored}
 									<Eye class="h-3.5 w-3.5 text-success" />
 								{:else}
-									<EyeOff class="h-3.5 w-3.5 text-base-content/40" />
+									<EyeOff class="h-3.5 w-3.5 text-base-content/60" />
 								{/if}
 								{#if item.hasFile}
 									<HardDrive class="h-3.5 w-3.5 text-success" />
@@ -262,11 +262,9 @@
 					<th class="w-14"></th>
 					<th>
 						<button
-							class="flex items-center gap-1 text-xs font-medium tracking-wide uppercase {getSortDirection(
-								'title'
-							) !== null
+							class="flex items-center gap-1 text-xs font-medium {getSortDirection('title') !== null
 								? 'text-primary'
-								: 'text-base-content/50 hover:text-base-content'}"
+								: 'text-base-content/60 hover:text-base-content'}"
 							onclick={() => handleHeaderSort('title')}
 						>
 							{m.mediaExplorer_headerTitle()}
@@ -284,11 +282,9 @@
 					<th>{m.mediaExplorer_headerQuality()}</th>
 					<th>
 						<button
-							class="flex items-center gap-1 text-xs font-medium tracking-wide uppercase {getSortDirection(
-								'size'
-							) !== null
+							class="flex items-center gap-1 text-xs font-medium {getSortDirection('size') !== null
 								? 'text-primary'
-								: 'text-base-content/50 hover:text-base-content'}"
+								: 'text-base-content/60 hover:text-base-content'}"
 							onclick={() => handleHeaderSort('size')}
 						>
 							{m.mediaExplorer_headerSize()}
@@ -303,11 +299,9 @@
 					</th>
 					<th>
 						<button
-							class="flex items-center gap-1 text-xs font-medium tracking-wide uppercase {getSortDirection(
-								'plays'
-							) !== null
+							class="flex items-center gap-1 text-xs font-medium {getSortDirection('plays') !== null
 								? 'text-primary'
-								: 'text-base-content/50 hover:text-base-content'}"
+								: 'text-base-content/60 hover:text-base-content'}"
 							onclick={() => handleHeaderSort('plays')}
 						>
 							{m.mediaExplorer_headerPlayback()}
@@ -323,11 +317,9 @@
 					<th>{m.mediaExplorer_headerStatus()}</th>
 					<th>
 						<button
-							class="flex items-center gap-1 text-xs font-medium tracking-wide uppercase {getSortDirection(
-								'added'
-							) !== null
+							class="flex items-center gap-1 text-xs font-medium {getSortDirection('added') !== null
 								? 'text-primary'
-								: 'text-base-content/50 hover:text-base-content'}"
+								: 'text-base-content/60 hover:text-base-content'}"
 							onclick={() => handleHeaderSort('added')}
 						>
 							{m.mediaExplorer_headerAdded()}
@@ -427,7 +419,7 @@
 									{/each}
 								</div>
 							{:else}
-								<span class="text-sm text-base-content/40">-</span>
+								<span class="text-sm text-base-content/60">-</span>
 							{/if}
 						</td>
 
@@ -444,11 +436,11 @@
 										{#if item.isPlayed}
 											<Check class="h-3.5 w-3.5 text-success" />
 										{:else}
-											<Play class="h-3 w-3 text-base-content/50" />
+											<Play class="h-3 w-3 text-base-content/60" />
 										{/if}
 										<span class="text-sm">{item.playCount}</span>
 									{:else}
-										<span class="text-sm text-base-content/40">-</span>
+										<span class="text-sm text-base-content/60">-</span>
 									{/if}
 								</div>
 								{#if item.playedPercentage !== null && item.playCount > 0}
@@ -460,13 +452,13 @@
 											value={Math.min(100, Math.round(item.playedPercentage))}
 											max="100"
 										></progress>
-										<span class="text-xs text-base-content/50">
+										<span class="text-xs text-base-content/60">
 											{Math.min(100, Math.round(item.playedPercentage))}%
 										</span>
 									</div>
 								{/if}
 								{#if lastPlayedRel}
-									<span class="text-xs text-base-content/50" title={lastPlayedRel.full}>
+									<span class="text-xs text-base-content/60" title={lastPlayedRel.full}>
 										{lastPlayedRel.display}
 									</span>
 								{/if}
@@ -522,7 +514,7 @@
 									{addedRel.display}
 								</span>
 							{:else}
-								<span class="text-sm text-base-content/40">-</span>
+								<span class="text-sm text-base-content/60">-</span>
 							{/if}
 						</td>
 					</tr>

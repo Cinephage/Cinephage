@@ -15,7 +15,7 @@
 		success: 'text-success',
 		error: 'text-error',
 		primary: 'text-primary',
-		default: 'text-base-content/55'
+		default: 'text-base-content/60'
 	};
 
 	function tone(action: DetailAction): string {
@@ -50,7 +50,7 @@
 							)}"
 						>
 							<Icon size={20} />
-							<span class="text-[10px] tracking-wide">{action.compactLabel ?? action.label}</span>
+							<span class="text-[10px]">{action.compactLabel ?? action.label}</span>
 						</button>
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 						<ul
@@ -84,7 +84,7 @@
 						{:else}
 							<Icon size={20} />
 						{/if}
-						<span class="text-[10px] tracking-wide">{action.compactLabel ?? action.label}</span>
+						<span class="text-[10px]">{action.compactLabel ?? action.label}</span>
 					</button>
 				{/if}
 			{/each}
@@ -95,10 +95,10 @@
 				<div class="dropdown dropdown-end dropdown-top flex flex-1" onkeydown={blurOnEscape}>
 					<button
 						tabindex="0"
-						class="flex flex-1 flex-col items-center gap-1 py-3 text-error/60 transition-colors active:text-error"
+						class="flex flex-1 flex-col items-center gap-1 py-3 text-base-content/70 transition-colors active:text-base-content"
 					>
 						<MoreHorizontal size={20} />
-						<span class="text-[10px] tracking-wide">{m.common_moreActions()}</span>
+						<span class="text-[10px]">{m.common_moreActions()}</span>
 					</button>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<ul

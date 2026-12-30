@@ -9,7 +9,7 @@ test('the buttons of a settings section fit on a phone', async ({ page, context 
 	await page.goto('/settings/users');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
 
-	const addUser = page.locator('main .card-body button.btn-primary').first();
+	const addUser = page.locator('main .settings-section button.btn-primary').first();
 	await expect(addUser).toBeVisible();
 	const box = await addUser.boundingBox();
 	expect(box!.x + box!.width).toBeLessThanOrEqual(390);

@@ -169,7 +169,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {importMediaFilter === 'all'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => (importMediaFilter = 'all')}
 						>
@@ -178,7 +178,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {importMediaFilter === 'movie'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							disabled={!hasSelectedImportMovies}
 							onclick={() => (importMediaFilter = 'movie')}
@@ -188,7 +188,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {importMediaFilter === 'tv'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							disabled={!hasSelectedImportTv}
 							onclick={() => (importMediaFilter = 'tv')}
@@ -198,7 +198,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {importMediaFilter === 'music'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							disabled={!hasSelectedImportMusic}
 							onclick={() => (importMediaFilter = 'music')}
@@ -276,7 +276,7 @@
 
 			{#if movieDestinationSections.length > 0 || tvDestinationSections.length > 0 || musicDestinationSections.length > 0 || alreadyMatchedCount > 0}
 				<div class="mt-3 space-y-3">
-					<h4 class="text-xs font-medium text-base-content/90 uppercase">
+					<h4 class="text-xs font-medium text-base-content/90">
 						{m.library_import_destinationRootFolder()}
 					</h4>
 
@@ -394,7 +394,7 @@
 										? ''
 										: '-rotate-90'}"
 								/>
-								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+								<span class="text-[11px] font-bold text-base-content/90">
 									{m.common_movies()}
 								</span>
 								<span class="text-[11px] font-normal text-base-content/60 normal-case">
@@ -424,7 +424,7 @@
 										? ''
 										: '-rotate-90'}"
 								/>
-								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+								<span class="text-[11px] font-bold text-base-content/90">
 									{m.common_tvShows()}
 								</span>
 								<span class="text-[11px] font-normal text-base-content/60 normal-case">
@@ -454,7 +454,7 @@
 										? ''
 										: '-rotate-90'}"
 								/>
-								<span class="text-[11px] font-bold tracking-widest text-base-content/90 uppercase">
+								<span class="text-[11px] font-bold text-base-content/90">
 									{m.nav_music()}
 								</span>
 								<span class="text-[11px] font-normal text-base-content/60 normal-case">

@@ -14,10 +14,7 @@
 </script>
 
 <div class="form-control">
-	<label
-		for={`facet-${facet.id}`}
-		class="label text-sm font-bold tracking-wide text-base-content/70 uppercase"
-	>
+	<label for={`facet-${facet.id}`} class="label text-sm font-bold text-base-content/70">
 		<span>{facet.label}</span>
 		<span class="badge font-bold badge-primary">{value}</span>
 	</label>
@@ -31,7 +28,7 @@
 		class="range w-full range-primary range-sm"
 		onchange={(event) => commit(parseFloat(event.currentTarget.value))}
 	/>
-	<div class="mt-2 flex w-full justify-between px-1 text-xs font-medium text-base-content/50">
+	<div class="mt-2 flex w-full justify-between px-1 text-xs font-medium text-base-content/60">
 		{#each marks as mark (mark)}
 			<span>{mark}</span>
 		{/each}

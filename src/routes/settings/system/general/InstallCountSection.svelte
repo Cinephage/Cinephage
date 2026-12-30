@@ -322,7 +322,11 @@
 	}
 </script>
 
-<SettingsSection title={m.installCount_title()} description={m.installCount_description()}>
+<SettingsSection
+	startsSecondColumn
+	title={m.installCount_title()}
+	description={m.installCount_description()}
+>
 	{#snippet actions()}
 		<input
 			type="checkbox"
@@ -333,7 +337,7 @@
 		/>
 	{/snippet}
 
-	<div class="space-y-4 rounded-lg bg-base-100 p-4">
+	<div class="space-y-4">
 		<div class="space-y-5">
 			<div class="space-y-1">
 				<p class="text-sm font-medium">{m.installCount_previewTitle()}</p>
@@ -343,7 +347,7 @@
 			{#each groups as group (group.title)}
 				<section class="space-y-1">
 					<div class="flex items-center justify-between gap-3">
-						<h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+						<h3 class="text-xs font-semibold text-base-content/60">
 							{group.title}
 						</h3>
 						{#if group.optionalKeys.length > 1}
@@ -397,13 +401,13 @@
 												{/each}
 											</span>
 										{:else}
-											<span class="text-base-content/50">{m.installCount_none()}</span>
+											<span class="text-base-content/60">{m.installCount_none()}</span>
 										{/if}
 									{:else}
 										<span
 											class="{row.value?.includes('\n') ? 'whitespace-pre-line' : ''} {row.omitted
 												? 'italic'
-												: ''} {row.muted ? 'text-base-content/50' : ''}"
+												: ''} {row.muted ? 'text-base-content/60' : ''}"
 										>
 											{row.value}
 										</span>

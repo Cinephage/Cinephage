@@ -1,16 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import {
-		Film,
-		Tv,
-		Music,
-		Settings,
-		Trash2,
-		Search,
-		SearchSlash,
-		Captions,
-		CaptionsOff
-	} from '@lucide/svelte';
+	import { Film, Tv, Music, Settings, Trash2 } from '@lucide/svelte';
 	import type { PageData } from '../../../routes/settings/library/libraries/$types';
 
 	type LibraryRootFolder = {
@@ -43,7 +33,6 @@
 		id: 'movie' | 'tv' | 'music';
 		title: string;
 		icon: typeof Film;
-		sectionClasses: string;
 		cardClasses: string;
 		libraries: LibraryEntity[];
 	};
@@ -66,19 +55,12 @@
 		return (rootFolders?.length ?? 0) > 0;
 	}
 
-	function getStatusBadgeClass(enabled: boolean): string {
-		return enabled
-			? 'border-success/30 bg-success/10 text-success'
-			: 'border-error/30 bg-error/10 text-error';
-	}
-
 	const sections = $derived(
 		[
 			{
 				id: 'movie',
 				title: m.settings_general_movieLibraries(),
 				icon: Film,
-				sectionClasses: 'bg-primary/15 text-primary',
 				cardClasses: 'bg-primary/20 text-primary',
 				libraries: libraries.filter((library) => library.mediaType === 'movie')
 			},
@@ -86,7 +68,6 @@
 				id: 'tv',
 				title: m.settings_general_tvLibraries(),
 				icon: Tv,
-				sectionClasses: 'bg-secondary/15 text-secondary',
 				cardClasses: 'bg-secondary/20 text-secondary',
 				libraries: libraries.filter((library) => library.mediaType === 'tv')
 			},
@@ -94,7 +75,6 @@
 				id: 'music',
 				title: m.settings_general_musicLibraries(),
 				icon: Music,
-				sectionClasses: 'bg-accent/15 text-accent',
 				cardClasses: 'bg-accent/20 text-accent',
 				libraries: libraries.filter((library) => library.mediaType === 'music')
 			}
@@ -102,139 +82,85 @@
 	);
 </script>
 
+{#snippet setting(label: string, enabled: boolean | null)}
+	<div class="flex justify-between gap-3">
+		<dt class="text-base-content/70">{label}</dt>
+		<dd class="font-medium">{enabled ? m.common_enabled() : m.common_disabled()}</dd>
+	</div>
+{/snippet}
+
 {#if libraries.length === 0}
 	<div class="rounded-lg border border-dashed border-base-300 p-6 text-sm text-base-content/60">
 		{m.settings_general_noLibrariesConfigured()}
 	</div>
 {:else}
-	<div class="space-y-6">
+	<ul class="divide-y divide-base-content/10">
 		{#each sections as section (section.id)}
-			<section class="space-y-3">
-				<div class="flex items-start gap-3">
-					<div class="mt-0.5 rounded-lg p-2 {section.sectionClasses}">
-						<section.icon class="h-4 w-4" />
-					</div>
-					<div class="min-w-0">
-						<h3 class="font-semibold">{section.title}</h3>
-					</div>
-				</div>
-
-				<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-					{#each section.libraries as library (library.id)}
-						{const usage = $derived(getStorageEntry(library.id))}
-						<div class="card bg-base-200 shadow-sm">
-							<div class="card-body p-4">
-								<div class="flex items-start justify-between gap-3">
-									<div class="flex min-w-0 items-center gap-3">
-										<div class="rounded-lg p-2 {section.cardClasses}">
-											<section.icon class="h-5 w-5" />
-										</div>
-										<div class="min-w-0">
-											<h4 class="flex flex-wrap items-center gap-2">
-												<span class="font-semibold">{library.name}</span>
-												{#if library.isSystem}
-													<span class="badge badge-outline badge-sm">
-														{m.settings_general_badgeSystem()}
-													</span>
-												{/if}
-												{#if library.mediaSubType === 'anime'}
-													<span class="badge badge-sm badge-accent">
-														{m.settings_general_badgeAnime()}
-													</span>
-												{/if}
-											</h4>
-											<p class="text-sm text-base-content/60">
-												{m.settings_general_rootFoldersLabel()}:
-												<span
-													class={hasAssignedRootFolders(library.rootFolders)
-														? ''
-														: 'badge badge-sm badge-warning'}
-												>
-													{formatRootFolderSummary(library.rootFolders)}
-												</span>
-											</p>
-											<p class="text-xs text-base-content/50">
-												{m.settings_general_itemsUsed({
-													count: usage?.itemCount ?? 0,
-													used: formatBytes(usage?.usedBytes ?? 0)
-												})}
-											</p>
-										</div>
-									</div>
-
-									<div class="flex gap-1">
-										<button
-											class="btn btn-square btn-ghost btn-sm"
-											onclick={() => onEdit(library)}
-											title={m.action_edit()}
-										>
-											<Settings class="h-4 w-4" />
-										</button>
-										{#if !library.isSystem}
-											<button
-												class="btn btn-square btn-ghost text-error btn-sm"
-												onclick={() => onDelete(library)}
-												title={m.action_delete()}
-											>
-												<Trash2 class="h-4 w-4" />
-											</button>
-										{/if}
-									</div>
-								</div>
-
-								<div
-									class="mt-3 grid {library.mediaType === 'music'
-										? 'grid-cols-1'
-										: 'grid-cols-2'} gap-2 border-t border-base-300 pt-3"
-								>
-									<div
-										class="flex flex-col items-center gap-1 rounded-lg"
-										title={m.settings_general_statusTooltip({
-											label: m.settings_general_searchOnAddLabel(),
-											status: library.defaultSearchOnAdd ? m.common_enabled() : m.common_disabled()
-										})}
-									>
-										<span
-											class={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${getStatusBadgeClass(
-												library.defaultSearchOnAdd
-											)}`}
-										>
-											{#if library.defaultSearchOnAdd}
-												<Search class="h-3.5 w-3.5" />
-											{:else}
-												<SearchSlash class="h-3.5 w-3.5" />
-											{/if}
-										</span>
-									</div>
-									{#if library.mediaType !== 'music'}
-										<div
-											class="flex flex-col items-center gap-1 rounded-lg"
-											title={m.settings_general_statusTooltip({
-												label: m.settings_general_wantSubtitles(),
-												status: library.defaultWantsSubtitles
-													? m.common_enabled()
-													: m.common_disabled()
-											})}
-										>
-											<span
-												class={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${getStatusBadgeClass(
-													library.defaultWantsSubtitles
-												)}`}
-											>
-												{#if library.defaultWantsSubtitles}
-													<Captions class="h-3.5 w-3.5" />
-												{:else}
-													<CaptionsOff class="h-3.5 w-3.5" />
-												{/if}
-											</span>
-										</div>
-									{/if}
-								</div>
-							</div>
+			{#each section.libraries as library (library.id)}
+				{const usage = $derived(getStorageEntry(library.id))}
+				<li
+					class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-3 first:pt-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_11rem_14rem_5rem]"
+				>
+					<div class="flex min-w-0 items-center gap-3">
+						<div class="rounded-lg p-2.5 {section.cardClasses}" title={section.title}>
+							<section.icon class="h-5 w-5" aria-label={section.title} />
 						</div>
-					{/each}
-				</div>
-			</section>
+						<h3 class="flex flex-wrap items-center gap-2">
+							<span class="font-semibold">{library.name}</span>
+							{#if library.isSystem}
+								<span class="badge badge-ghost badge-sm">{m.settings_general_badgeSystem()}</span>
+							{/if}
+							{#if library.mediaSubType === 'anime'}
+								<span class="badge badge-sm badge-accent">{m.settings_general_badgeAnime()}</span>
+							{/if}
+						</h3>
+					</div>
+
+					<p class="col-span-full text-sm text-base-content/70 xl:col-span-1">
+						{m.settings_general_rootFoldersLabel()}:
+						<span
+							class={hasAssignedRootFolders(library.rootFolders)
+								? ''
+								: 'badge badge-sm badge-warning'}
+						>
+							{formatRootFolderSummary(library.rootFolders)}
+						</span>
+					</p>
+
+					<p class="text-sm text-base-content/70 tabular-nums">
+						{m.settings_general_itemsUsed({
+							count: usage?.itemCount ?? 0,
+							used: formatBytes(usage?.usedBytes ?? 0)
+						})}
+					</p>
+
+					<dl class="col-start-1 max-w-56 space-y-1 text-sm xl:col-start-auto">
+						{@render setting(m.settings_general_searchOnAddLabel(), library.defaultSearchOnAdd)}
+						{#if library.mediaType !== 'music'}
+							{@render setting(m.settings_general_wantSubtitles(), library.defaultWantsSubtitles)}
+						{/if}
+					</dl>
+
+					<div class="col-start-2 row-start-1 flex justify-end gap-1 xl:col-start-5">
+						{#if !library.isSystem}
+							<button
+								class="btn btn-square btn-ghost text-error btn-sm"
+								onclick={() => onDelete(library)}
+								title={m.action_delete()}
+							>
+								<Trash2 class="h-4 w-4" />
+							</button>
+						{/if}
+						<button
+							class="btn btn-square btn-ghost btn-sm"
+							onclick={() => onEdit(library)}
+							title={m.action_edit()}
+						>
+							<Settings class="h-4 w-4" />
+						</button>
+					</div>
+				</li>
+			{/each}
 		{/each}
-	</div>
+	</ul>
 {/if}

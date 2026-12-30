@@ -10,6 +10,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
+	downloadClients,
+	downloadHistory,
+	downloadQueue,
 	episodeFiles,
 	importOperations,
 	movieFiles,
@@ -69,6 +72,72 @@ describe('ImportService start after an interrupted import', () => {
 	}
 
 	const journal = () => testDb.db.select().from(importOperations).all();
+
+	it('restores a Usenet import from the same grab without requeueing it', async () => {
+		const movieId = addMovie();
+		testDb.db
+			.insert(downloadClients)
+			.values({
+				id: 'sab',
+				name: 'SABnzbd',
+				implementation: 'sabnzbd',
+				host: 'localhost',
+				port: 8080
+			})
+			.run();
+		const addedAt = '2026-01-01T10:00:00.000Z';
+		const importedAt = '2026-01-01T10:10:00.000Z';
+		const importedPath = file('Film (2024)', 'Film.mkv');
+		const completed = {
+			downloadClientId: 'sab',
+			title: 'Film',
+			movieId,
+			protocol: 'usenet',
+			status: 'completed',
+			outputPath: join(rootDir, 'finished', 'Film.mkv'),
+			addedAt
+		};
+		testDb.db
+			.insert(downloadQueue)
+			.values([
+				{ ...completed, id: 'stale', downloadId: 'first', importedAt, importedPath },
+				{ ...completed, id: 'regrab', downloadId: 'second', importedAt, importedPath },
+				{ ...completed, id: 'pending', downloadId: 'third' }
+			])
+			.run();
+		const history = {
+			downloadClientId: 'sab',
+			title: 'Film',
+			movieId,
+			protocol: 'usenet',
+			status: 'imported',
+			importedPath,
+			importedAt
+		};
+		testDb.db
+			.insert(downloadHistory)
+			.values([
+				{ ...history, downloadId: 'first', grabbedAt: addedAt },
+				{ ...history, downloadId: 'second', grabbedAt: '2025-12-31T10:00:00.000Z' }
+			])
+			.run();
+		const service = ImportService.getInstance();
+		const queueImport = vi.spyOn(service, 'queueImport').mockImplementation(() => {});
+
+		service.start();
+
+		await vi.waitFor(() => expect(queueImport).toHaveBeenCalledTimes(2));
+		expect(queueImport).toHaveBeenCalledWith('pending');
+		expect(queueImport).toHaveBeenCalledWith('regrab');
+		expect(testDb.db.select().from(downloadQueue).all()).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: 'stale', status: 'imported', importedAt, importedPath }),
+				expect.objectContaining({ id: 'regrab', status: 'completed' }),
+				expect.objectContaining({ id: 'pending', status: 'completed' })
+			])
+		);
+		expect(testDb.db.select().from(downloadHistory).all()).toHaveLength(2);
+	});
 
 	it('removes the replaced movie file and its record, and closes the journal', () => {
 		const movieId = addMovie();

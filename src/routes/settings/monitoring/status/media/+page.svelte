@@ -91,17 +91,17 @@
 	{#snippet actions()}
 		<div class="group relative w-56">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"
 				placeholder={m.status_media_search()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={searchQuery}
 			/>
 			{#if searchQuery}
 				<button
-					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 					onclick={() => (searchQuery = '')}
 					aria-label={m.discover_clearSearch()}
 				>
@@ -153,7 +153,7 @@
 			{m.storage_albumCount({ count: data.albumCount })}
 		</span>
 		{#if hasActiveFilters}
-			<button class="btn gap-1 btn-ghost text-base-content/50 btn-xs" onclick={handleClearAll}>
+			<button class="btn gap-1 btn-ghost text-base-content/60 btn-xs" onclick={handleClearAll}>
 				<X class="h-3 w-3" />
 				{m.status_media_clearFilters()}
 			</button>
@@ -167,27 +167,31 @@
 			<!-- Type filter -->
 			<div class="join">
 				<button
-					class="btn join-item btn-sm {data.filters.type === 'all' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {data.filters.type === 'all' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'all')}
 				>
 					{m.common_all()}
 				</button>
 				<button
-					class="btn join-item btn-sm {data.filters.type === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {data.filters.type === 'movie'
+						? 'btn-selected'
+						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'movie')}
 				>
 					<Film class="h-3.5 w-3.5" />
 					{m.common_movies()}
 				</button>
 				<button
-					class="btn join-item btn-sm {data.filters.type === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {data.filters.type === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'tv')}
 				>
 					<Tv class="h-3.5 w-3.5" />
 					{m.blockedMedia_mediaTypeTV()}
 				</button>
 				<button
-					class="btn join-item btn-sm {data.filters.type === 'music' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {data.filters.type === 'music'
+						? 'btn-selected'
+						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('type', 'music')}
 				>
 					<EighthNotes class="h-3.5 w-3.5" />
@@ -199,7 +203,7 @@
 			<div class="join">
 				<button
 					class="btn join-item btn-sm {data.filters.monitored === 'all'
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('monitored', 'all')}
 				>
@@ -207,7 +211,7 @@
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.monitored === 'monitored'
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('monitored', 'monitored')}
 				>
@@ -215,7 +219,7 @@
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.monitored === 'unmonitored'
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('monitored', 'unmonitored')}
 				>
@@ -227,7 +231,7 @@
 			<div class="join">
 				<button
 					class="btn join-item btn-sm {data.filters.hasPlays === 'all'
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('hasPlays', 'all')}
 				>
@@ -235,7 +239,7 @@
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.hasPlays === 'played'
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('hasPlays', 'played')}
 				>
@@ -243,7 +247,7 @@
 				</button>
 				<button
 					class="btn join-item btn-sm {data.filters.hasPlays === 'neverPlayed'
-						? 'btn-primary'
+						? 'btn-selected'
 						: 'btn-ghost'}"
 					onclick={() => updateUrlParam('hasPlays', 'neverPlayed')}
 				>
@@ -266,7 +270,7 @@
 
 			<!-- Quality toggle button -->
 			<button
-				class="btn btn-sm {qualityExpanded ? 'btn-active' : 'btn-ghost'} gap-1"
+				class="btn btn-sm {qualityExpanded ? 'btn-selected' : 'btn-ghost'} gap-1"
 				onclick={() => (qualityExpanded = !qualityExpanded)}
 			>
 				<SlidersHorizontal class="h-4 w-4" />
@@ -404,7 +408,7 @@
 			<div bind:this={renderer.sentinel} class="h-1"></div>
 		{/if}
 
-		<div class="text-center text-xs text-base-content/50">
+		<div class="text-center text-xs text-base-content/60">
 			{m.status_media_showing({ count: renderer.visible.length, total: filteredItems.length })}
 		</div>
 	{/if}

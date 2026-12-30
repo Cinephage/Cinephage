@@ -152,6 +152,12 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	// The poll hands a finished download to the importer and does not wait for it.
+	// The row says "imported" before that import has ended, and the next case uses
+	// the same queue id.
+	await vi.waitFor(() => expect(musicImportService.isImporting('queue-1')).toBe(false), {
+		timeout: 10_000
+	});
 	await closeStream();
 	await rm(baseDir, { recursive: true, force: true });
 });
