@@ -8,16 +8,16 @@
 
 	let { threshold = 300 }: Props = $props();
 
-	let scrollY = $state(0);
+	let visible = $state(false);
 </script>
 
 <svelte:window
 	onscroll={() => {
-		scrollY = window.scrollY;
+		visible = window.scrollY > threshold;
 	}}
 />
 
-{#if scrollY > threshold}
+{#if visible}
 	<!-- Room for the last row to scroll clear of the button -->
 	<div class="h-10" aria-hidden="true"></div>
 	<!-- Below lg it moves up when a bottom bar (data-bottom-bar) is on screen -->

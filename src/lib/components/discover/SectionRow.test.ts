@@ -56,3 +56,29 @@ describe('SectionRow item keys', () => {
 		expect(screen.getByText('Second role')).toBeTruthy();
 	});
 });
+
+describe('SectionRow arrows', () => {
+	it('scrolls to the start of a card', async () => {
+		const step = 190;
+		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+		vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(3000);
+		vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (
+			this: HTMLElement
+		) {
+			return this.parentElement ? [...this.parentElement.children].indexOf(this) * step : 0;
+		});
+		const scrollTo = vi.fn();
+		HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+		const items = Array.from({ length: 15 }, (_, id) => ({
+			id,
+			credit_id: String(id),
+			character: `Role ${id}`
+		}));
+		render(SectionRow<Credit>, { intro: false, props: { title: 'Cast', items, cardSnippet } });
+
+		screen.getByRole('button', { name: /right/i }).click();
+
+		// Three quarters of the row are 750 px: 3.9 cards, so four.
+		expect(scrollTo).toHaveBeenCalledWith({ left: 4 * step, behavior: 'smooth' });
+	});
+});
