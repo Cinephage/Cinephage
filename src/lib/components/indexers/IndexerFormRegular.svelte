@@ -23,6 +23,7 @@
 		hasSensitiveSettings?: Record<string, boolean>;
 		enableAutomaticSearch: boolean;
 		enableInteractiveSearch: boolean;
+		enableReleaseFeed: boolean;
 		minimumSeeders: number;
 		seedRatio: string;
 		seedTime: number | '';
@@ -51,6 +52,7 @@
 		onSettingsChange: (settings: Record<string, string>) => void;
 		onAutomaticSearchChange: (value: boolean) => void;
 		onInteractiveSearchChange: (value: boolean) => void;
+		onReleaseFeedChange: (value: boolean) => void;
 		onMinimumSeedersChange: (value: number) => void;
 		onSeedRatioChange: (value: string) => void;
 		onSeedTimeChange: (value: number | '') => void;
@@ -76,6 +78,7 @@
 		hasSensitiveSettings = {},
 		enableAutomaticSearch,
 		enableInteractiveSearch,
+		enableReleaseFeed,
 		minimumSeeders,
 		seedRatio,
 		seedTime,
@@ -103,6 +106,7 @@
 		onSettingsChange,
 		onAutomaticSearchChange,
 		onInteractiveSearchChange,
+		onReleaseFeedChange,
 		onMinimumSeedersChange,
 		onSeedRatioChange,
 		onSeedTimeChange,
@@ -453,7 +457,11 @@
 		)}
 	</div>
 
-	<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+	<div
+		class="mt-3 grid grid-cols-1 gap-3 {definition?.newestReleases
+			? 'sm:grid-cols-2'
+			: 'sm:grid-cols-3'}"
+	>
 		<!-- Enabled -->
 		<div class="form-control">
 			<label class="label py-1" for="regular-enabled">
@@ -484,6 +492,14 @@
 			description={m.indexer_desc_interactiveSearch()}
 			onchange={() => onInteractiveSearchChange(!enableInteractiveSearch)}
 		/>
+		{#if definition?.newestReleases}
+			<ToggleSetting
+				checked={enableReleaseFeed}
+				label={m.indexer_label_releaseFeed()}
+				description={m.indexer_desc_releaseFeed()}
+				onchange={() => onReleaseFeedChange(!enableReleaseFeed)}
+			/>
+		{/if}
 	</div>
 
 	<!-- Authentication Section (collapsible, only when has settings) -->

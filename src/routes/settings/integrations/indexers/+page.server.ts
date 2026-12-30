@@ -77,6 +77,7 @@ export const load: PageServerLoad = async () => {
 			sensitiveSettings,
 			enableAutomaticSearch: config.enableAutomaticSearch,
 			enableInteractiveSearch: config.enableInteractiveSearch,
+			enableReleaseFeed: config.enableReleaseFeed,
 			minimumSeeders: config.minimumSeeders,
 			seedRatio: config.seedRatio,
 			seedTime: config.seedTime,

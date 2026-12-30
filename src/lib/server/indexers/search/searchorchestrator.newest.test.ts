@@ -209,6 +209,16 @@ describe('SearchOrchestrator.fetchNewestReleases', () => {
 		expect(all.map((i) => i.search.mock.calls.length)).toEqual([1, 0, 0, 0, 0, 0]);
 	});
 
+	it('leaves out an indexer whose release feed is switched off', async () => {
+		const off = buildIndexer('off', { enableReleaseFeed: false });
+		const on = buildIndexer('on', { enableReleaseFeed: true });
+
+		await new SearchOrchestrator().fetchNewestReleases([off.indexer, on.indexer]);
+
+		expect(off.search).not.toHaveBeenCalled();
+		expect(on.search).toHaveBeenCalledOnce();
+	});
+
 	it('asks only the named indexers', async () => {
 		const first = buildIndexer('feed-1');
 		const second = buildIndexer('feed-2');

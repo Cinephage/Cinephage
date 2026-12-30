@@ -68,6 +68,7 @@ export const POST: RequestHandler = async (event) => {
 		// Search capability toggles
 		enableAutomaticSearch: validated.enableAutomaticSearch,
 		enableInteractiveSearch: validated.enableInteractiveSearch,
+		enableReleaseFeed: validated.enableReleaseFeed,
 
 		// Torrent seeding settings (stored in protocolSettings)
 		minimumSeeders: validated.minimumSeeders,

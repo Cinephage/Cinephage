@@ -101,6 +101,7 @@ export class UnifiedIndexer implements IIndexer {
 	readonly baseUrl: string;
 	readonly enableAutomaticSearch: boolean;
 	readonly enableInteractiveSearch: boolean;
+	readonly enableReleaseFeed: boolean;
 
 	private readonly record: IndexerRecord;
 	private readonly settings: Record<string, string | boolean | number>;
@@ -184,6 +185,7 @@ export class UnifiedIndexer implements IIndexer {
 		// Search capability toggles
 		this.enableAutomaticSearch = record.enableAutomaticSearch ?? true;
 		this.enableInteractiveSearch = record.enableInteractiveSearch ?? true;
+		this.enableReleaseFeed = record.enableReleaseFeed ?? true;
 
 		// settings.protocol overrides the definition for indexers (like prowlarr) that
 		// serve mixed torrent/usenet content under a single definition.
