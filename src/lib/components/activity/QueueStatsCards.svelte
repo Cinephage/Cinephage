@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StatTile from '#lib/components/ui/StatTile.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type {
 		QueueCardStats,
@@ -23,94 +24,36 @@
 		onUnmatchedSelect
 	}: Props = $props();
 
-	const INACTIVE_TILE =
-		'border-base-content/12 bg-base-200 hover:border-base-content/25 hover:bg-base-200/80';
-	const ACTIVE_TILE = 'border-primary/60 bg-primary/8 ring-1 ring-primary/30';
-
-	function cardClass(status: QueueCardStatusFilter): string {
-		// Status filters don't apply on the unmatched tab (different data
-		// source) - only the Unmatched tile highlights there.
-		if (unmatchedActive) return INACTIVE_TILE;
-		return activeFilter === status ? ACTIVE_TILE : INACTIVE_TILE;
-	}
+	const tiles = $derived<
+		{ status: QueueCardStatusFilter; label: string; count: number; tone: string }[]
+	>([
+		{ status: 'all', label: m.activity_queueStats_total(), count: stats.totalCount, tone: '' },
+		{
+			status: 'downloading',
+			label: m.status_downloading(),
+			count: stats.downloadingCount,
+			tone: 'text-info'
+		},
+		{ status: 'seeding', label: m.status_seeding(), count: stats.seedingCount, tone: '' },
+		{ status: 'paused', label: m.status_paused(), count: stats.pausedCount, tone: 'text-warning' },
+		{ status: 'failed', label: m.status_failed(), count: stats.failedCount, tone: 'text-error' }
+	]);
 </script>
 
-<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-	<button
-		type="button"
-		class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all {cardClass(
-			'all'
-		)}"
-		onclick={() => onFilterSelect('all')}
-	>
-		<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-			{m.activity_queueStats_total()}
-		</p>
-		<p class="text-3xl font-bold">{stats.totalCount}</p>
-	</button>
-
-	<button
-		type="button"
-		class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all {cardClass(
-			'downloading'
-		)}"
-		onclick={() => onFilterSelect('downloading')}
-	>
-		<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-			{m.status_downloading()}
-		</p>
-		<p class="text-3xl font-bold text-info">{stats.downloadingCount}</p>
-	</button>
-
-	<button
-		type="button"
-		class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all {cardClass(
-			'seeding'
-		)}"
-		onclick={() => onFilterSelect('seeding')}
-	>
-		<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-			{m.status_seeding()}
-		</p>
-		<p class="text-3xl font-bold text-success">{stats.seedingCount}</p>
-	</button>
-
-	<button
-		type="button"
-		class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all {cardClass(
-			'paused'
-		)}"
-		onclick={() => onFilterSelect('paused')}
-	>
-		<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-			{m.status_paused()}
-		</p>
-		<p class="text-3xl font-bold text-warning">{stats.pausedCount}</p>
-	</button>
-
-	<button
-		type="button"
-		class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all {cardClass(
-			'failed'
-		)}"
-		onclick={() => onFilterSelect('failed')}
-	>
-		<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-			{m.status_failed()}
-		</p>
-		<p class="text-3xl font-bold text-error">{stats.failedCount}</p>
-	</button>
-
-	<button
-		type="button"
-		class="flex cursor-pointer flex-col gap-1 rounded-lg border px-4 py-3 text-left shadow-sm transition-all {unmatchedActive
-			? ACTIVE_TILE
-			: INACTIVE_TILE}"
+<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+	{#each tiles as { status, ...tile } (status)}
+		<!-- Status filters don't apply on the unmatched tab (different data
+		     source) - only the Unmatched tile highlights there. -->
+		<StatTile
+			{...tile}
+			active={!unmatchedActive && activeFilter === status}
+			onclick={() => onFilterSelect(status)}
+		/>
+	{/each}
+	<StatTile
+		label={m.activity_queueStats_unmatched()}
+		count={unmatchedCount ?? null}
+		active={unmatchedActive}
 		onclick={() => onUnmatchedSelect?.()}
-	>
-		<p class="text-[11px] font-medium tracking-wide text-base-content/50 uppercase">
-			{m.activity_queueStats_unmatched()}
-		</p>
-		<p class="text-3xl font-bold text-primary">{unmatchedCount ?? '–'}</p>
-	</button>
+	/>
 </div>

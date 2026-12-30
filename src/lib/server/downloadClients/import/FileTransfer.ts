@@ -41,6 +41,9 @@ import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
+/** Destinations that are being written right now, and so hold a partial file. */
+const copiesInProgress = new Set<string>();
+
 /**
  * Copy a file without preserving the source mode bits. Node's built-in
  * copyFile performs an implicit fchmod on the destination after the data copy,
@@ -49,7 +52,18 @@ const logger = createChildLogger({ logDomain: 'imports' as const });
  * permission handling is owned by applyFilePermissions where requested.
  */
 async function copyFileNoChmod(source: string, dest: string): Promise<void> {
-	await pipeline(createReadStream(source), createWriteStream(dest));
+	const destination = resolve(dest);
+	copiesInProgress.add(destination);
+	try {
+		await pipeline(createReadStream(source), createWriteStream(dest));
+	} finally {
+		copiesInProgress.delete(destination);
+	}
+}
+
+/** Whether `filePath` is the unfinished destination of a running copy. */
+export function isCopyInProgress(filePath: string): boolean {
+	return copiesInProgress.has(resolve(filePath));
 }
 
 /**
@@ -203,6 +217,14 @@ export async function transferFile(
 	preserveSymlinks = false
 ): Promise<TransferResult> {
 	try {
+		// The destination is removed first, and here it is the only copy.
+		if (await isSameFile(source, dest)) {
+			throw new Error(`Source and destination are the same file: ${dest}`);
+		}
+
+		// A source that is gone must not cost the file that is already there.
+		await stat(source);
+
 		// Ensure destination directory exists
 		await ensureDirectory(dirname(dest));
 
@@ -326,6 +348,57 @@ async function isOtherSpelling(first: string, second: string): Promise<boolean> 
 	}
 }
 
+/** The entry a path names, with the folders above it followed. */
+async function entryOf(path: string): Promise<string> {
+	return join(await realpath(dirname(path)), basename(path));
+}
+
+/**
+ * Whether two paths lead to one file that has a single name on its disk. No
+ * path shows this for a disk that is mounted twice, or for the short name that
+ * Windows gives a file. A file with several hard links does not count: there
+ * the destination can be another link, which may be replaced.
+ */
+async function isOnlyNameOfSource(source: string, dest: string): Promise<boolean> {
+	try {
+		const [a, b] = await Promise.all([
+			stat(source, { bigint: true }),
+			lstat(dest, { bigint: true })
+		]);
+		return (
+			b.isFile() &&
+			b.nlink === 1n &&
+			b.ino !== 0n &&
+			a.dev === b.dev &&
+			a.ino === b.ino &&
+			a.size === b.size &&
+			a.mtimeNs === b.mtimeNs
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Whether removing the destination removes the source: both name one entry,
+ * as written or through a linked folder, the source is a link to the
+ * destination, the two are spellings of one name on a case-insensitive disk,
+ * or both lead to a file that has no other name. A hard link of the source is
+ * another file.
+ */
+async function isSameFile(source: string, dest: string): Promise<boolean> {
+	if (await isOnlyNameOfSource(source, dest)) return true;
+	try {
+		const [from, to] = [await entryOf(source), await entryOf(dest)];
+		if (from === to || (await isOtherSpelling(from, to))) return true;
+		const target = await realpath(source);
+		return target === to || (await isOtherSpelling(target, to));
+	} catch {
+		// A folder that is not there, or a source that leads nowhere.
+		return false;
+	}
+}
+
 /**
  * Move a file (rename if same filesystem, copy+delete if different).
  *
@@ -407,6 +480,18 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
 			};
 		}
 
+		// The same for a file that has both paths through a second mount or a linked
+		// folder. It is where it should be.
+		if (await isOnlyNameOfSource(resolvedSource, resolvedDest)) {
+			return {
+				success: true,
+				sourcePath: source,
+				destPath: dest,
+				mode: 'move',
+				sizeBytes
+			};
+		}
+
 		// Remove pre-existing destination (safe - we already confirmed source !== dest).
 		if (await fileExists(dest)) {
 			await unlink(dest);
@@ -454,6 +539,15 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
  */
 export async function createSymlinkImport(source: string, dest: string): Promise<TransferResult> {
 	try {
+		// A link to itself leads nowhere, and the destination is the only copy.
+		if (await isSameFile(source, dest)) {
+			throw new Error(`Source and destination are the same file: ${dest}`);
+		}
+
+		// A broken link is linked to all the same. A path that is not there at all
+		// must not cost the file that is at the destination.
+		await lstat(source);
+
 		await ensureDirectory(dirname(dest));
 
 		// Use lstat (not stat) so we detect and remove dangling symlinks too;

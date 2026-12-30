@@ -69,9 +69,9 @@
 			</div>
 		{/each}
 		{#if allProviders.length > limit}
-			<span class="text-xs text-base-content/50">+{allProviders.length - limit}</span>
+			<span class="text-xs text-base-content/60">+{allProviders.length - limit}</span>
 		{/if}
 	</div>
 {:else}
-	<span class="text-base-content/40">{m.tmdb_watchProviders_notAvailable()}</span>
+	<span class="text-base-content/60">{m.tmdb_watchProviders_notAvailable()}</span>
 {/if}

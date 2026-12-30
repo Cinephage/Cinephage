@@ -194,7 +194,7 @@
 </script>
 
 {#if providers.length === 0}
-	<div class="flex flex-col items-center justify-center py-12 text-base-content/50">
+	<div class="flex flex-col items-center justify-center py-12 text-base-content/60">
 		<Captions class="mb-4 h-12 w-12" />
 		<p class="text-lg font-medium">{m.subtitleProviders_table_noProvidersTitle()}</p>
 		<p class="text-sm">{m.subtitleProviders_table_noProvidersDescription()}</p>
@@ -229,7 +229,7 @@
 								: m.subtitleProviders_table_priorityReordering()}
 						</div>
 						<button
-							class="btn gap-1 btn-xs {reorderMode ? 'btn-primary' : 'btn-ghost'}"
+							class="btn gap-1 btn-xs {reorderMode ? 'btn-selected' : 'btn-ghost'}"
 							onclick={toggleReorderMode}
 						>
 							<GripVertical class="h-3.5 w-3.5" />
@@ -266,7 +266,7 @@
 					<div class="flex min-w-0 items-start gap-2.5">
 						{#if reorderMode}
 							<div class="mt-0.5 flex h-5 w-5 items-center justify-center">
-								<GripVertical class="h-4 w-4 text-base-content/50" />
+								<GripVertical class="h-4 w-4 text-base-content/60" />
 							</div>
 						{:else}
 							<input
@@ -386,7 +386,7 @@
 		{#if onReorder}
 			<div class="flex items-center justify-end border-b border-base-300 px-4 py-2">
 				<button
-					class="btn btn-sm {reorderMode ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {reorderMode ? 'btn-selected' : 'btn-ghost'}"
 					onclick={toggleReorderMode}
 				>
 					<GripVertical class="h-4 w-4" />
@@ -409,7 +409,7 @@
 				<tr>
 					<th class="w-10">
 						{#if reorderMode}
-							<GripVertical class="mx-auto h-4 w-4 text-base-content/50" />
+							<GripVertical class="mx-auto h-4 w-4 text-base-content/60" />
 						{:else}
 							<input
 								type="checkbox"
@@ -490,7 +490,7 @@
 						<td class="w-10">
 							{#if reorderMode}
 								<div class="flex justify-center">
-									<GripVertical class="h-4 w-4 cursor-grab text-base-content/50" />
+									<GripVertical class="h-4 w-4 cursor-grab text-base-content/60" />
 								</div>
 							{:else}
 								<input

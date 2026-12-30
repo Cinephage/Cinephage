@@ -456,17 +456,6 @@
 		return sortActivitiesList(activities, field, direction);
 	});
 
-	// Derived inline stats (replaces inline template computations)
-	// The number of the Downloading tile, not of the rows on the loaded page. It
-	// ignores the status filter, so it is left out while only seeding or paused
-	// rows are listed.
-	const downloadingCount = $derived(
-		activityTab === 'active' && ['all', 'downloading'].includes(filters.status ?? 'all')
-			? queueStats.downloadingCount
-			: 0
-	);
-	const hasDownloading = $derived(downloadingCount > 0);
-
 	function getStatusLabel(status: NonNullable<FiltersType['status']>): string {
 		switch (status) {
 			case 'downloading':
@@ -1575,6 +1564,60 @@
 			showActiveFilters={true}
 			showHistoryControls={canManageHistory && activityTab === 'history'}
 		>
+			{#snippet actions()}
+				{#if activityTab === 'active'}
+					<button
+						class="btn gap-1.5 btn-ghost btn-sm"
+						onclick={handleRefreshQueue}
+						disabled={refreshQueueLoading}
+					>
+						{#if refreshQueueLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<RefreshCw class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_queue_refresh()}
+					</button>
+					<button
+						class="btn gap-1.5 btn-ghost btn-sm"
+						onclick={handleRelinkOrphans}
+						disabled={relinkOrphansLoading}
+					>
+						{#if relinkOrphansLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<Link2 class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_queue_relinkOrphans()}
+					</button>
+				{:else if canManageHistory}
+					<button
+						class="btn gap-1.5 btn-ghost btn-sm"
+						onclick={() => openHistoryConfirm('purge_older_than_retention')}
+						disabled={settingsLoading || purgeOlderLoading}
+					>
+						{#if purgeOlderLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<CalendarX class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_history_purgeOlder()}
+					</button>
+					<button
+						class="btn gap-1.5 btn-ghost text-error btn-sm"
+						onclick={() => openHistoryConfirm('purge_all')}
+						disabled={settingsLoading || purgeAllLoading}
+					>
+						{#if purgeAllLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<AlertTriangle class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_history_purgeAll()}
+					</button>
+				{/if}
+			{/snippet}
+
 			{#snippet activeFiltersContent()}
 				<ActiveFilters
 					{filters}
@@ -1583,14 +1626,9 @@
 					onClearAll={clearAllFilters}
 				/>
 				{#if activityTab === 'active'}
-					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-bold tracking-wide text-base-content/70">
-							{m.activity_queue_bulkActionsHeading()}
-						</span>
-						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-
-						{#if selectedActiveIds.size > 0}
-							<span class="text-xs text-base-content/60">
+					{#if selectedActiveIds.size > 0}
+						<div class="flex flex-wrap items-center gap-2 rounded-lg bg-primary/8 px-3 py-2">
+							<span class="mr-1 text-sm font-medium">
 								{m.common_selected({ count: selectedActiveIds.size })}
 							</span>
 							<button
@@ -1628,63 +1666,15 @@
 								<X class="h-3.5 w-3.5" />
 								{m.activity_queue_clearSelection()}
 							</button>
-						{:else}
-							<span class="text-xs text-base-content/60">
-								{m.activity_queue_bulkHint()}
-							</span>
-							<div class="ml-auto"></div>
-							<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-							<button
-								class="btn gap-1.5 btn-outline btn-sm"
-								onclick={handleRefreshQueue}
-								disabled={refreshQueueLoading}
-							>
-								{#if refreshQueueLoading}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									<RefreshCw class="h-3.5 w-3.5" />
-								{/if}
-								{m.activity_queue_refresh()}
-							</button>
-							<button
-								class="btn gap-1.5 btn-outline btn-sm"
-								onclick={handleRelinkOrphans}
-								disabled={relinkOrphansLoading}
-							>
-								{#if relinkOrphansLoading}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									<Link2 class="h-3.5 w-3.5" />
-								{/if}
-								{m.activity_queue_relinkOrphans()}
-							</button>
-						{/if}
-					</div>
+						</div>
+					{/if}
 				{/if}
 			{/snippet}
 
 			{#snippet historyControlsContent()}
-				<div class="flex flex-wrap items-center gap-2">
-					<span class="text-sm font-bold tracking-wide text-base-content/70">
-						{m.activity_history_management()}
-					</span>
-					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-					<button
-						class="btn gap-1.5 btn-outline btn-sm"
-						onclick={() => openHistoryConfirm('purge_older_than_retention')}
-						disabled={settingsLoading || purgeOlderLoading}
-					>
-						{#if purgeOlderLoading}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" />
-						{:else}
-							<CalendarX class="h-3.5 w-3.5" />
-						{/if}
-						{m.activity_history_purgeOlder()}
-					</button>
-					{#if selectedHistoryIds.size > 0}
-						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-						<span class="text-xs text-base-content/60">
+				{#if selectedHistoryIds.size > 0}
+					<div class="flex flex-wrap items-center gap-2 rounded-lg bg-primary/8 px-3 py-2">
+						<span class="mr-1 text-sm font-medium">
 							{m.common_selected({ count: selectedHistoryIds.size })}
 						</span>
 						<button
@@ -1727,34 +1717,12 @@
 							<X class="h-3.5 w-3.5" />
 							{m.activity_queue_clearSelection()}
 						</button>
-					{/if}
-					<div class="ml-auto"></div>
-					<button
-						class="btn gap-1.5 btn-outline btn-error btn-sm"
-						onclick={() => openHistoryConfirm('purge_all')}
-						disabled={settingsLoading || purgeAllLoading}
-					>
-						{#if purgeAllLoading}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" />
-						{:else}
-							<AlertTriangle class="h-3.5 w-3.5" />
-						{/if}
-						{m.activity_history_purgeAll()}
-					</button>
-				</div>
+					</div>
+				{/if}
 			{/snippet}
 		</ActivityFilters>
 
-		<!-- Activity Stats -->
-		<div class="flex items-center gap-4 text-sm text-base-content/70">
-			<span>{countLabel}</span>
-			{#if hasDownloading}
-				<span class="badge gap-1 badge-info">
-					<Loader2 class="h-3 w-3 animate-spin" />
-					{m.activity_downloadingCount({ count: downloadingCount })}
-				</span>
-			{/if}
-		</div>
+		<p class="text-sm text-base-content/70">{countLabel}</p>
 
 		<!-- Activity Table -->
 		{#if isLoading && filteredActivities.length === 0}

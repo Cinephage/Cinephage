@@ -3437,8 +3437,8 @@
 	     edge of the centered max-w-6xl column. -->
 	<div class="flex items-center justify-between gap-2">
 		<div class="flex flex-col gap-2">
-			<h1 class="text-3xl font-bold">{m.library_import_heading()}</h1>
-			<p class="text-base-content/70">{m.library_import_subtitle()}</p>
+			<h1 class="text-2xl font-bold">{m.library_import_heading()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.library_import_subtitle()}</p>
 		</div>
 		<!-- Desktop only: mobile already has a bell inline in its own app-bar
 		     header (see root +layout.svelte). -->
@@ -3668,7 +3668,7 @@
 						value={progressPct}
 						max={bulkProgress.total}
 					></progress>
-					<div class="mt-1 flex justify-between text-xs text-base-content/50">
+					<div class="mt-1 flex justify-between text-xs text-base-content/60">
 						<span>
 							{m.library_import_bulkCompleted({
 								count: bulkProgress.completed

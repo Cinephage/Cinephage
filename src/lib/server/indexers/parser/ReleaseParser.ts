@@ -335,10 +335,11 @@ export class ReleaseParser {
 		if (context.year) {
 			const yearStr = String(context.year);
 			// Match year with optional edition: "(2025)", "(2025-Director's Cut)",
-			// "(2025 Director's Cut)", or "2025"
+			// "(2025 Director's Cut)", "2025" or "-2025-"
 			const yearPatterns = [
 				new RegExp(`\\s*\\(${yearStr}(?:[- ][^)]*)?\\)\\s*`), // (2025), (2025-Edition), (2025 Edition)
-				new RegExp(`\\s+${yearStr}(?:\\s|$)`) // 2025 at word boundary
+				// 2025 between spaces, or between the hyphens of "Title-2025-S01-1080p"
+				new RegExp(`(?:\\s+|-)${yearStr}(?=[\\s-]|$)`)
 			];
 			for (const pattern of yearPatterns) {
 				const match = title.match(pattern);

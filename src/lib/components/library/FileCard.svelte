@@ -85,11 +85,11 @@
 	});
 </script>
 
-<div class="rounded-lg border border-base-300 bg-base-100 p-3 md:p-4">
+<div class="rounded-xl bg-base-200 p-4">
 	<!-- File name row -->
 	<div class="flex flex-wrap items-start justify-between gap-2 md:gap-4">
 		<div class="flex min-w-0 flex-1 items-start gap-3">
-			<File size={20} class="mt-0.5 shrink-0 text-base-content/50" />
+			<File size={20} class="mt-0.5 shrink-0 text-base-content/60" />
 			<div class="min-w-0 flex-1">
 				<div
 					class="font-mono text-sm break-all sm:truncate"
@@ -99,7 +99,7 @@
 				</div>
 				{#if !isStreamerProfile && file.relativePath !== getFileName(file.relativePath)}
 					<div
-						class="mt-1 text-xs break-all text-base-content/50 sm:truncate"
+						class="mt-1 text-xs break-all text-base-content/60 sm:truncate"
 						title={file.relativePath}
 					>
 						{file.relativePath}
@@ -212,10 +212,10 @@
 	<div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-base-300 pt-3">
 		<div class="flex min-w-0 flex-1 items-center gap-2">
 			{#if allSubtitles.length > 0}
-				<Captions size={14} aria-hidden="true" class="text-base-content/50" />
+				<Captions size={14} aria-hidden="true" class="text-base-content/60" />
 				<SubtitleDisplay subtitles={allSubtitles} size="sm" showSyncStatus={true} />
 			{:else}
-				<CaptionsOff size={14} aria-hidden="true" class="text-base-content/50" />
+				<CaptionsOff size={14} aria-hidden="true" class="text-base-content/60" />
 				<SubtitleDisplay subtitles={allSubtitles} size="sm" showSyncStatus={true} />
 			{/if}
 			{#if subtitleProgress}

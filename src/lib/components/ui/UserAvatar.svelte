@@ -35,7 +35,7 @@
 </script>
 
 <span
-	class="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 font-semibold text-primary {sizeClass} {className}"
+	class="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 font-semibold text-base-content {sizeClass} {className}"
 >
 	<span aria-hidden="true">{(name || '?').charAt(0).toUpperCase()}</span>
 	{#if src && !failed}

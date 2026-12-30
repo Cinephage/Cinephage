@@ -170,7 +170,7 @@
 					<Settings class="h-4 w-4 shrink-0 text-base-content/70" />
 					<span>{m.livetv_portalScanModal_stepConfig()}</span>
 					{#if !configOpen}
-						<span class="ml-2 text-xs font-normal text-base-content/50">
+						<span class="ml-2 text-xs font-normal text-base-content/60">
 							{configSummary}
 						</span>
 					{/if}
@@ -229,7 +229,7 @@
 										<div class="min-w-0">
 											<span class="text-sm font-medium">{setting.label}</span>
 											{#if setting.helpText}
-												<p class="truncate text-xs text-base-content/50" title={setting.helpText}>
+												<p class="truncate text-xs text-base-content/60" title={setting.helpText}>
 													{setting.helpText}
 												</p>
 											{/if}

@@ -96,7 +96,7 @@
 	title={m.settings_system_mailServer()}
 	description={m.settings_system_mailServerDescription()}
 >
-	<div class="rounded-lg bg-base-100 p-4">
+	<div>
 		<div
 			class="flex items-center gap-2 text-sm {!configured
 				? 'text-base-content/60'

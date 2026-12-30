@@ -638,7 +638,7 @@
 					<!-- Progressive rendering sentinel -->
 					{#if renderer.hasMore}
 						<div bind:this={renderer.sentinel} class="flex justify-center py-8">
-							<span class="loading loading-md loading-dots text-base-content/30"></span>
+							<span class="loading loading-md loading-dots text-base-content/60"></span>
 						</div>
 					{/if}
 				</div>

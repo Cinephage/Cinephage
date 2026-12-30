@@ -252,7 +252,7 @@ describe('ImportService usenet source cleanup after a movie import', () => {
 		const result = await runImportMovie(queueItem, true).run;
 
 		expect(result.success).toBe(true);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
@@ -376,7 +376,7 @@ describe('ImportService usenet source cleanup after a movie import', () => {
 		const result = await runImportMovie(queueItem, true).run;
 
 		expect(result.success).toBe(true);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		const [history] = await historyFor(queueItem);
 		expect(history.statusReason).toBeNull();
 	});

@@ -65,7 +65,7 @@ describe('ProfileModal indexer allowlist', () => {
 
 		await openIndexersTab();
 		expect(screen.getByRole('button', { name: /^all indexers$/i }).className).toContain(
-			'btn-primary'
+			'btn-selected'
 		);
 
 		await fireEvent.click(saveButton());
@@ -145,7 +145,7 @@ describe('ProfileModal indexer allowlist', () => {
 
 		await openIndexersTab();
 		expect(screen.getByRole('button', { name: /^only selected indexers$/i }).className).toContain(
-			'btn-primary'
+			'btn-selected'
 		);
 		expect((screen.getByRole('checkbox', { name: /beta news/i }) as HTMLInputElement).checked).toBe(
 			true

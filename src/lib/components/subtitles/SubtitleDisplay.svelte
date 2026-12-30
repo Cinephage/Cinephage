@@ -84,12 +84,12 @@
 			<span
 				class="shrink-0 {countVariant === 'badge'
 					? 'badge badge-outline badge-xs text-base-content/70'
-					: 'text-xs text-base-content/50'}"
+					: 'text-xs text-base-content/60'}"
 			>
 				+{hiddenCount}
 			</span>
 		{/if}
 	</div>
 {:else}
-	<span class="text-xs text-base-content/40">{m.settings_subtitles_noSubtitles()}</span>
+	<span class="text-xs text-base-content/60">{m.settings_subtitles_noSubtitles()}</span>
 {/if}
