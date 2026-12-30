@@ -752,6 +752,7 @@
 	"discover_filter_recordType": "Type d'album",
 	"discover_filter_noMatches": "Aucune correspondance",
 	"discover_filter_originalLanguage": "Langue originale",
+	"discover_filter_releaseStatus": "Statut de sortie",
 	"discover_filter_releaseYear": "Année de sortie",
 	"discover_filter_searchList": "Rechercher…",
 	"discover_filter_sortBy": "Trier par",

@@ -615,9 +615,13 @@
 		}
 	});
 
-	async function loadMoreResults() {
+	/** Pages in a row that added nothing before scrolling has to ask again. */
+	const MAX_EMPTY_PAGES = 10;
+
+	/** Loads the next page; true when it was fetched, even if it added no rows. */
+	async function loadMoreResults(): Promise<boolean> {
 		const pagination = view?.pagination;
-		if (isLoadingMore || !pagination || currentPage >= pagination.total_pages) return;
+		if (isLoadingMore || !pagination || currentPage >= pagination.total_pages) return false;
 
 		isLoadingMore = true;
 		try {
@@ -632,7 +636,7 @@
 				results: Array<{ id: number; media_type?: string | null }>;
 			};
 
-			if (!newData.results || newData.results.length === 0) return;
+			if (!newData.results) return false;
 
 			// Filter out duplicates based on ID and media_type
 			const getResultKey = (item: { id: number; media_type?: string | null }) =>
@@ -646,10 +650,12 @@
 				allResults = [...allResults, ...(uniqueNewResults as ResultsType)];
 			}
 			currentPage = nextPage;
+			return true;
 		} catch (e) {
 			toasts.error(m.discover_failedToLoadMore(), {
 				description: e instanceof Error ? e.message : m.discover_failedToLoadMore()
 			});
+			return false;
 		} finally {
 			isLoadingMore = false;
 		}
@@ -661,17 +667,17 @@
 		const observer = new IntersectionObserver(
 			async (entries) => {
 				if (entries[0].isIntersecting && !isLoadingMore) {
-					await loadMoreResults();
-					// After loading, check if still visible and load more if needed
-					await tick();
-					if (loadMoreTrigger) {
-						const rect = loadMoreTrigger.getBoundingClientRect();
-						if (
-							rect.top < window.innerHeight + 200 &&
-							currentPage < (view?.pagination?.total_pages ?? 0)
-						) {
-							loadMoreResults();
-						}
+					// A page can come back short or empty once server-side filters have
+					// run, and the observer stays quiet while the trigger is in view, so
+					// keep going until the screen is full or nothing more turns up.
+					let emptyPages = 0;
+					while (emptyPages < MAX_EMPTY_PAGES) {
+						const before = allResults.length;
+						if (!(await loadMoreResults())) break;
+						emptyPages = allResults.length > before ? 0 : emptyPages + 1;
+						await tick();
+						const rect = loadMoreTrigger?.getBoundingClientRect();
+						if (!rect || rect.top >= window.innerHeight + 200) break;
 					}
 				}
 			},
@@ -1094,11 +1100,12 @@
 						<h2 class="text-xl font-bold opacity-70">
 							{#if isFilteredTrending}
 								{m.discover_popularMatching()}
-							{:else}
+							{:else if !filters.release_status}
+								<!-- TMDB's total covers more than the selected status, so it is not shown then. -->
 								{m.discover_resultsCount({ count: view.pagination.total_results.toLocaleString() })}
 							{/if}
 						</h2>
-						{#if isFilteredTrending}
+						{#if isFilteredTrending && !filters.release_status}
 							<p class="text-sm text-base-content/60">
 								{m.discover_resultsCount({ count: view.pagination.total_results.toLocaleString() })}
 							</p>
@@ -1129,7 +1136,7 @@
 					{/each}
 				</div>
 
-				{#if allResults.length === 0}
+				{#if allResults.length === 0 && !isLoadingMore}
 					<div class="flex flex-col items-center justify-center py-20 text-center opacity-50">
 						<svg
 							xmlns="http://www.w3.org/2000/svg"

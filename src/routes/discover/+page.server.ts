@@ -19,6 +19,7 @@ import { EMPTY_FACET_OPTIONS, buildFacetGroups } from '#lib/server/filters/facet
 import { isKindId, type KindFilter } from '#lib/media-kinds/registry.js';
 import type { MusicRowItem } from '#lib/components/discover/music-row-item.js';
 import { TMDB } from '#lib/config/constants.js';
+import { matchesReleaseStatus, parseReleaseStatuses } from '#lib/filters/release-status.js';
 import { enrichWithReleaseDates } from '#lib/server/release-enrichment.js';
 import { db } from '#lib/server/db/index.js';
 import { languageSettings } from '#lib/server/db/schema.js';
@@ -60,6 +61,7 @@ async function loadDiscover(url: URL, hiddenLibraries: HiddenLibraries) {
 		maxDate,
 		minRating,
 		certification,
+		releaseStatus,
 		excludeInLibrary
 	} = params;
 	const { nowPlaying } = params;
@@ -239,7 +241,8 @@ async function loadDiscover(url: URL, hiddenLibraries: HiddenLibraries) {
 			minDate,
 			maxDate,
 			minRating,
-			certification
+			certification,
+			releaseStatus
 		});
 
 		if (
@@ -592,7 +595,8 @@ async function loadDiscover(url: URL, hiddenLibraries: HiddenLibraries) {
 				minDate,
 				maxDate,
 				minRating,
-				certification
+				certification,
+				releaseStatus
 			});
 
 			// Enrich results with library status and filter blocked media
@@ -603,11 +607,12 @@ async function loadDiscover(url: URL, hiddenLibraries: HiddenLibraries) {
 				hiddenLibraries
 			});
 			const enrichedResults = await enrichWithReleaseDates(filteredResults, systemRegion);
+			const releaseStatuses = parseReleaseStatuses(releaseStatus);
 
 			return {
 				viewType: 'grid',
 				tmdbConfigured: true,
-				results: enrichedResults,
+				results: enrichedResults.filter((row) => matchesReleaseStatus(row, releaseStatuses)),
 				pagination,
 				facetGroups,
 				filters: {
