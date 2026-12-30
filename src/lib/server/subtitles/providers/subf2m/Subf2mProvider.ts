@@ -44,6 +44,73 @@ export function parseReleaseEpisode(releaseName: string): {
 		episode: dashMatch ? parseInt(dashMatch[1], 10) : undefined
 	};
 }
+
+const ORDINALS = [
+	'first',
+	'second',
+	'third',
+	'fourth',
+	'fifth',
+	'sixth',
+	'seventh',
+	'eighth',
+	'ninth',
+	'tenth',
+	'eleventh',
+	'twelfth',
+	'thirteenth',
+	'fourteenth',
+	'fifteenth',
+	'sixteenth',
+	'seventeenth',
+	'eighteenth',
+	'nineteenth'
+];
+
+const TENS = ['twent', 'thirt', 'fort', 'fift', 'sixt', 'sevent', 'eight', 'ninet'];
+
+/** "second", "twentieth" or "twenty-fifth" as a number. */
+function parseOrdinal(word: string): number | undefined {
+	const [first, unit] = word.toLowerCase().split('-');
+	if (unit === undefined) {
+		const small = ORDINALS.indexOf(first) + 1;
+		if (small) return small;
+		const round = TENS.findIndex((stem) => first === `${stem}ieth`);
+		return round < 0 ? undefined : (round + 2) * 10;
+	}
+	const tens = TENS.findIndex((stem) => first === `${stem}y`);
+	const ones = ORDINALS.indexOf(unit) + 1;
+	return tens < 0 || ones < 1 || ones > 9 ? undefined : (tens + 2) * 10 + ones;
+}
+
+// The site sometimes leaves out the dash: "Show Nineteenth Season"
+const SEASON_SUFFIX_RE = /(?:\s+-)?\s+(?:season\s+(\d+)|([a-z]+(?:-[a-z]+)?)\s+season)\s*$/i;
+
+/** A title without its notes in brackets ("(US Version)", "(2021)"), case, accents and punctuation. */
+function comparableTitle(title: string): string {
+	return title
+		.replace(/\([^)]*\)/g, ' ')
+		.normalize('NFKD')
+		.replace(/\p{M}/gu, '')
+		.toLowerCase()
+		.replace(/&/g, ' and ')
+		.replace(/['’]/g, '')
+		.replace(/[^\p{L}\p{N}]+/gu, ' ')
+		.trim();
+}
+
+/**
+ * Subf2m has one page per season: "Show - Season 6 (2021)" or
+ * "Show - Second Season (2022)". The season is undefined when the link names none.
+ */
+export function parseTitleLink(text: string): { title: string; season?: number } {
+	const name = text.replace(/\s*\(\d{4}\)\s*$/, '').trim();
+	const match = name.match(SEASON_SUFFIX_RE);
+	const season = match?.[1] ? parseInt(match[1], 10) : match && parseOrdinal(match[2]);
+	// "The Final Season" and the like are part of the title
+	if (!match || !season) return { title: comparableTitle(name) };
+	return { title: comparableTitle(name.slice(0, match.index)), season };
+}
 import * as cheerio from 'cheerio';
 import {
 	TooManyRequests,
@@ -309,6 +376,14 @@ export class Subf2mProvider extends BaseSubtitleProvider {
 			const text = $(el).text().toLowerCase().trim();
 
 			if (!href) return;
+
+			// A page of another season or another show only holds subtitles that do not fit.
+			// One that names no season is a miniseries, or a film of the same name.
+			if (isTV) {
+				const link = parseTitleLink(text);
+				if ((link.season ?? 1) !== criteria.season) return;
+				if (link.title !== comparableTitle(searchTitle)) return;
+			}
 
 			// Score this match
 			let score = 0;
