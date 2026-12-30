@@ -596,8 +596,7 @@ async function loadDiscover(url: URL, hiddenLibraries: HiddenLibraries) {
 				maxDate,
 				minRating,
 				certification,
-				releaseStatus,
-				region: systemRegion
+				releaseStatus
 			});
 
 			// Enrich results with library status and filter blocked media

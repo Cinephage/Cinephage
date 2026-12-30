@@ -43,8 +43,6 @@ export interface DiscoverParams {
 	minRating: string | null;
 	certification: string | null;
 	releaseStatus?: string;
-	/** Whose release dates `releaseStatus` is about; the region the rows are enriched with. */
-	region?: string;
 	skipKeywordBlocklist?: boolean;
 }
 
@@ -172,7 +170,9 @@ export function buildDiscoverQuery(
 		for (const [key, value] of Object.entries(releaseStatusQuery(releaseStatuses))) {
 			queryParams.set(key, value);
 		}
-		if (params.region) queryParams.set('region', params.region);
+		// Empty: dates of every country. A card falls back to them where the user's own
+		// region has none, and the rows are checked against the card's status afterwards.
+		queryParams.set('region', '');
 	}
 
 	return `${endpoint}?${queryParams.toString()}`;

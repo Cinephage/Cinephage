@@ -219,6 +219,8 @@ export const tmdb = {
 					if (filters.region && !url.searchParams.has('region')) {
 						url.searchParams.set('region', filters.region);
 					}
+					// An empty region asks for no region at all, whatever the settings say.
+					if (url.searchParams.get('region') === '') url.searchParams.delete('region');
 					if (filters.region) {
 						if (
 							(path.includes('/discover/') || path.includes('/watch/providers/')) &&

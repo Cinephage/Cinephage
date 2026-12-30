@@ -96,7 +96,6 @@ export const tmdbCatalogSource: CatalogSource = {
 			minRating: string | null;
 			certification: string | null;
 			releaseStatus?: string;
-			region?: string;
 			skipKeywordBlocklist: boolean;
 		};
 
@@ -144,7 +143,6 @@ export const tmdbCatalogSource: CatalogSource = {
 			minRating: params.minRating,
 			certification: params.certification,
 			releaseStatus: params.releaseStatus,
-			region: params.region,
 			skipKeywordBlocklist: params.skipKeywordBlocklist ?? false
 		});
 

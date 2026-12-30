@@ -112,7 +112,6 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			minRating: params['vote_average.gte'],
 			certification: params.certification,
 			releaseStatus: params.release_status,
-			region,
 			skipKeywordBlocklist: params.skip_blocked === 'true'
 		});
 		if (!catalog) {
