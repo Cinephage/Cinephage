@@ -8,6 +8,9 @@
  * always. Never reshape, gate, or slow down core behavior to satisfy arr
  * compatibility, and arr-only failures are not release blockers.
  *
+ * One exception: the flows of Seerr that the documentation lists as supported.
+ * seerr.e2e.test.ts replays them, and breaking one is a bug.
+ *
  * The arr projects are good at what they are - we're just not interested in
  * being one of them.
  *
