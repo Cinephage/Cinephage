@@ -10,6 +10,7 @@ import type { RequestHandler } from './$types.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { getRequestService } from '#lib/server/requests/RequestService.js';
 
+/** The users who made requests. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

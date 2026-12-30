@@ -12,12 +12,14 @@ import { smartListCreateSchema } from '#lib/validation/schemas.js';
 import { eq } from 'drizzle-orm';
 import { parseBody } from '#lib/server/api/validate.js';
 
+/** All smart lists. */
 export const GET: RequestHandler = async () => {
 	const service = getSmartListService();
 	const lists = await service.getAllSmartLists();
 	return Response.json(lists);
 };
 
+/** Create a smart list. */
 export const POST: RequestHandler = async ({ request }) => {
 	const data = await parseBody(request, smartListCreateSchema);
 

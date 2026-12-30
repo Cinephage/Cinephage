@@ -11,6 +11,7 @@ import { db } from '#lib/server/db/index.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { sql } from 'drizzle-orm';
 
+/** An estimate of the space each kind of history takes. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

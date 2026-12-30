@@ -16,6 +16,7 @@ import {
 	requesterFromLocals
 } from '#lib/server/requests/http.js';
 
+/** Cancel a pending request, or remove one that is already decided. */
 export const DELETE: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
 	if (!requester) {

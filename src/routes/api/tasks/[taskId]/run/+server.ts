@@ -99,6 +99,7 @@ function buildResultSummary(result: Record<string, unknown>): Record<string, unk
 	return summary;
 }
 
+/** Run a task now. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -6,6 +6,7 @@
 import type { RequestHandler } from './$types';
 import { getSmartListService } from '#lib/server/smartlists/index.js';
 
+/** Refresh a smart list now. */
 export const POST: RequestHandler = async ({ params }) => {
 	const service = getSmartListService();
 

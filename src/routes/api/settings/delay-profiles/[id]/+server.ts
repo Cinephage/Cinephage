@@ -13,6 +13,7 @@ const updateDelayProfileSchema = z.object({
 	bypassIfAboveScore: z.number().int().nullable().optional()
 });
 
+/** Change a delay profile. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -39,6 +40,7 @@ export const PUT: RequestHandler = async (event) => {
 	}
 };
 
+/** Delete a delay profile. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

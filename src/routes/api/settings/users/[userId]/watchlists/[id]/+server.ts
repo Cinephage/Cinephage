@@ -33,6 +33,7 @@ const updateSchema = z
 	})
 	.refine((changes) => Object.keys(changes).length > 0, { message: 'Nothing to change' });
 
+/** Change a watchlist of a user. */
 export const PATCH: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

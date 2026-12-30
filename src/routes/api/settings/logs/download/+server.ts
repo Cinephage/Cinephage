@@ -39,6 +39,7 @@ function toFilters(query: {
 	return filters;
 }
 
+/** Download the logs, filtered. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

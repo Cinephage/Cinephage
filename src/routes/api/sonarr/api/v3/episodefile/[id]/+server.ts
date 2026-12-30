@@ -6,7 +6,10 @@ import { buildEpisodeFileByArrId } from '#lib/server/arr/episodes.js';
 import { deleteFilesFromArr } from '#lib/server/arr/fileWrite.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/sonarr/api/v3/episodefile/{id} */
+/**
+ * GET /api/sonarr/api/v3/episodefile/{id}
+ * One episode file.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

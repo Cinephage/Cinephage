@@ -7,6 +7,7 @@ import {
 } from '#lib/server/library/anime-root-enforcement-settings.js';
 import { libraryClassificationUpdateSchema } from '#lib/validation/schemas.js';
 
+/** Whether anime may only go to anime root folders. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
@@ -15,6 +16,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ enforceAnimeSubtype });
 };
 
+/** Set whether anime may only go to anime root folders. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

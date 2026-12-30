@@ -3,7 +3,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildWantedCutoff } from '#lib/server/arr/wanted.js';
 
-/** GET /api/sonarr/api/v3/wanted/cutoff */
+/**
+ * GET /api/sonarr/api/v3/wanted/cutoff
+ * Titles on disk in a quality below the cutoff of their profile, one page at a time.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

@@ -15,6 +15,7 @@ import { ValidationError, NotFoundError, AppError } from '#lib/errors/index.js';
 
 const BUILT_IN_IDS = new Set(ALL_FORMATS.map((f) => f.id));
 
+/** The custom formats, built-in ones included. */
 export const GET: RequestHandler = async ({ url }) => {
 	const type = url.searchParams.get('type');
 	const category = url.searchParams.get('category');
@@ -76,6 +77,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	});
 };
 
+/** Create a custom format. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -111,6 +113,7 @@ export const POST: RequestHandler = async (event) => {
 	return Response.json(newFormat[0], { status: 201 });
 };
 
+/** Change a custom format. The built-in ones cannot be changed. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -145,6 +148,7 @@ export const PUT: RequestHandler = async (event) => {
 	return Response.json(updated[0]);
 };
 
+/** Delete a custom format. The built-in ones cannot be deleted. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

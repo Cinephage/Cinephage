@@ -4,7 +4,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildMovieLookupByTmdbId } from '#lib/server/arr/movies.js';
 
-/** GET /api/radarr/api/v3/movie/lookup/tmdb?tmdbId=... */
+/**
+ * GET /api/radarr/api/v3/movie/lookup/tmdb?tmdbId=...
+ * One movie by its TMDB ID, in the library or not.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

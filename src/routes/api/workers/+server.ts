@@ -9,6 +9,7 @@ import type { RequestHandler } from './$types';
 import { workerManager } from '#lib/server/workers/index.js';
 import type { WorkerType } from '#lib/server/workers/index.js';
 
+/** The background workers, optionally of one `type` or only the `active` ones. */
 export const GET: RequestHandler = async ({ url }) => {
 	const typeParam = url.searchParams.get('type') as WorkerType | null;
 	const activeOnly = url.searchParams.get('active') === 'true';
@@ -28,6 +29,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	});
 };
 
+/** Clear the finished workers from the list. */
 export const DELETE: RequestHandler = async () => {
 	const cleared = workerManager.clearCompleted();
 

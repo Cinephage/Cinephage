@@ -16,6 +16,7 @@ import { ACTIVE_REQUEST_STATUSES } from '#lib/server/requests/types.js';
 import { getSeriesLibraryState } from '#lib/server/requests/requestable.js';
 import { hiddenLibrariesFor, isTmdbTitleHidden } from '#lib/server/library/visibility.js';
 
+/** What is already requested, monitored or available for one title. */
 export const GET: RequestHandler = async (event) => {
 	if (!event.locals.user) {
 		return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 });

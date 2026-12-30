@@ -11,6 +11,7 @@ const updateSchema = z.object({
 	searchTerms: z.array(z.string()).optional()
 });
 
+/** Change a resolution category. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -25,6 +26,7 @@ export const PUT: RequestHandler = async (event) => {
 	return Response.json(cat);
 };
 
+/** Delete a resolution category, except the fallback one. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

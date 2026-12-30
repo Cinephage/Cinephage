@@ -6,6 +6,7 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 const logger = createChildLogger({ module: 'ApiKeysRegenerateApi', logDomain: 'auth' });
 
 // POST /api/settings/system/api-keys/[id]/regenerate - Regenerate an API key
+/** Replace an API key. The old one stops working at once. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
