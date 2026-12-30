@@ -60,6 +60,7 @@ async function writeSetting(key: string, value: string): Promise<void> {
 		.onConflictDoUpdate({ target: librarySettings.key, set: { value } });
 }
 
+/** The library scan settings. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -79,6 +80,7 @@ export const GET: RequestHandler = async (event) => {
 	});
 };
 
+/** Change the library scan settings. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

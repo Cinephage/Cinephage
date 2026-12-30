@@ -4,6 +4,7 @@ import { parseBody } from '#lib/server/api/validate.js';
 import { getConfigurationBackupService } from '#lib/server/settings/ConfigurationBackupService.js';
 import { backupExportSchema, backupImportSchema } from '#lib/validation/schemas.js';
 
+/** Export the configuration, encrypted with a passphrase. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -20,6 +21,7 @@ export const POST: RequestHandler = async (event) => {
 	});
 };
 
+/** Restore chosen sections of an exported configuration. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

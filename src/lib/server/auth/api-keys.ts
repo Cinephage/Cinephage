@@ -30,7 +30,7 @@ type KeyCreationResult = {
 	key: string;
 };
 
-export type ManagedApiKeyType = 'main' | 'streaming' | 'calendar';
+export type ManagedApiKeyType = 'main' | 'streaming' | 'calendar' | 'arr';
 
 type ApiKeyPermissions = Record<string, string[]>;
 
@@ -270,6 +270,32 @@ export async function ensureDefaultApiKeysForUser(
 }
 
 /**
+ * Limited to the Radarr/Sonarr-compatible layer, for apps that would otherwise
+ * store a full-access key. hooks.server.ts decides what it reaches.
+ */
+const ARR_KEY_PERMISSIONS: ApiKeyPermissions = { arr: ['*'] };
+
+/** The caller's key for the Radarr/Sonarr layer, created on first request. */
+export async function ensureArrApiKey(
+	userId: string,
+	headers: Headers
+): Promise<RecoverableApiKey | null> {
+	const existing = (await getManagedApiKeysForRequest(headers)).arrApiKey;
+	if (existing) return existing;
+
+	const created = await createRecoverableApiKey({
+		userId,
+		name: 'Radarr/Sonarr API Key',
+		metadata: {
+			type: 'arr',
+			description: 'Access to the Radarr/Sonarr-compatible endpoints only'
+		},
+		permissions: ARR_KEY_PERMISSIONS
+	});
+	return formatRecoverableApiKey(created, created.key || null);
+}
+
+/**
  * Calendar feed credential and configuration.
  *
  * One key per account carries both the credential and what the feed publishes
@@ -472,6 +498,7 @@ export async function regenerateRecoverableApiKey(options: {
 export async function getManagedApiKeysForRequest(headers: Headers): Promise<{
 	mainApiKey: RecoverableApiKey | null;
 	streamingApiKey: RecoverableApiKey | null;
+	arrApiKey: RecoverableApiKey | null;
 }> {
 	const apiKeysResult = await auth.api.listApiKeys({
 		headers
@@ -479,15 +506,18 @@ export async function getManagedApiKeysForRequest(headers: Headers): Promise<{
 	const mainApiKey = apiKeysResult.apiKeys.find((key) => isManagedApiKeyType(key, 'main')) || null;
 	const streamingApiKey =
 		apiKeysResult.apiKeys.find((key) => isManagedApiKeyType(key, 'streaming')) || null;
+	const arrApiKey = apiKeysResult.apiKeys.find((key) => isManagedApiKeyType(key, 'arr')) || null;
 
-	const [mainKeyValue, streamingKeyValue] = await Promise.all([
+	const [mainKeyValue, streamingKeyValue, arrKeyValue] = await Promise.all([
 		mainApiKey ? getRecoverableApiKeyValue(mainApiKey.id) : Promise.resolve(null),
-		streamingApiKey ? getRecoverableApiKeyValue(streamingApiKey.id) : Promise.resolve(null)
+		streamingApiKey ? getRecoverableApiKeyValue(streamingApiKey.id) : Promise.resolve(null),
+		arrApiKey ? getRecoverableApiKeyValue(arrApiKey.id) : Promise.resolve(null)
 	]);
 
 	return {
 		mainApiKey: formatRecoverableApiKey(mainApiKey, mainKeyValue),
-		streamingApiKey: formatRecoverableApiKey(streamingApiKey, streamingKeyValue)
+		streamingApiKey: formatRecoverableApiKey(streamingApiKey, streamingKeyValue),
+		arrApiKey: formatRecoverableApiKey(arrApiKey, arrKeyValue)
 	};
 }
 

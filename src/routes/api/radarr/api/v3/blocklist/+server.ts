@@ -3,7 +3,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildBlocklist } from '#lib/server/arr/blocklist.js';
 
-/** GET /api/radarr/api/v3/blocklist */
+/**
+ * GET /api/radarr/api/v3/blocklist
+ * The blocklist, one page at a time.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

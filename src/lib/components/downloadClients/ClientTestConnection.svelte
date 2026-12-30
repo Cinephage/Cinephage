@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Loader2, TriangleAlert, XCircle } from '@lucide/svelte';
 	import { TestResult } from '#lib/components/ui/modal/index.js';
-	import { describeUnreachableFolders } from '#lib/downloadClients/unreachableFolders.js';
+	import { describeTestWarnings } from '#lib/downloadClients/testWarnings.js';
 	import type { ConnectionTestResult } from '#lib/types/downloadClient.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -31,9 +31,7 @@
 		onDelete
 	}: Props = $props();
 
-	const folderWarnings = $derived(
-		describeUnreachableFolders(testResult?.details?.unreachableFolders)
-	);
+	const warnings = $derived(describeTestWarnings(testResult?.details));
 	const successDetails = $derived(
 		testResult?.greeting
 			? m.nntp_greeting({ greeting: testResult.greeting })
@@ -65,11 +63,11 @@
 
 <TestResult result={testResult} {successDetails} />
 
-{#if folderWarnings.length > 0}
+{#if warnings.length > 0}
 	<div class="mt-3 alert alert-warning" role="alert">
 		<TriangleAlert class="h-5 w-5 shrink-0" />
 		<div class="min-w-0 space-y-1 text-sm wrap-anywhere">
-			{#each folderWarnings as line (line)}
+			{#each warnings as line (line)}
 				<p>{line}</p>
 			{/each}
 		</div>

@@ -4,7 +4,10 @@ import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled
 import { searchReleasesForSeries, grabRelease } from '#lib/server/arr/release.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/sonarr/api/v3/release?seriesId=...&episodeId=...&seasonNumber=... */
+/**
+ * GET /api/sonarr/api/v3/release?seriesId=...&episodeId=...&seasonNumber=...
+ * Search the indexers for releases of a series, a season or an episode.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

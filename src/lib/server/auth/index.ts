@@ -7,6 +7,7 @@ export {
 	type AuthSessionRecord
 } from './auth.js';
 export {
+	ensureArrApiKey,
 	ensureDefaultApiKeysForUser,
 	ensureStreamingApiKeyRateLimit,
 	getManagedApiKeysForRequest,

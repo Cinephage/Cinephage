@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { dbBackupService } from '#lib/server/db/DbBackupService.js';
 
+/** The database backup settings and the existing backups. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -15,6 +16,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, settings: dbSettings, scheduledBackups, preUpdateBackups });
 };
 
+/** Change the database backup settings. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

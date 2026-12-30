@@ -18,6 +18,7 @@ const logger = createChildLogger({
 	logDomain: 'monitoring'
 });
 
+/** Read an external list without saving it. */
 export const POST: RequestHandler = async ({ request, url }) => {
 	const isTest = url.pathname.endsWith('/test');
 

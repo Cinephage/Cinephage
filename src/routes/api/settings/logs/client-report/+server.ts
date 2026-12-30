@@ -30,6 +30,7 @@ function isSameOriginRequest(event: Parameters<RequestHandler>[0]): boolean {
 	return origin === event.url.origin;
 }
 
+/** Write an error of the web interface to the server log. */
 export const POST: RequestHandler = async (event) => {
 	if (!isSameOriginRequest(event)) {
 		return Response.json({ success: false, error: 'Forbidden' }, { status: 403 });

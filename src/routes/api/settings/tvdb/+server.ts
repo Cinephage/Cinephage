@@ -30,6 +30,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, hasApiKey: Boolean(row?.value) });
 };
 
+/** Set the TheTVDB key. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

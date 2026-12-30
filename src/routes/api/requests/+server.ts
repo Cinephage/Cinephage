@@ -52,6 +52,7 @@ const DERIVED_FILTERS: readonly string[] = [
 	'partially_available'
 ] satisfies RequestDerivedStatus[];
 
+/** The requests, filtered and sorted. */
 export const GET: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
 	if (!requester) {
@@ -146,6 +147,7 @@ export const GET: RequestHandler = async (event) => {
 	});
 };
 
+/** Ask for a movie or a series. */
 export const POST: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
 	if (!requester) {

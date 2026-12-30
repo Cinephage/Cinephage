@@ -9,12 +9,14 @@ import {
 
 const schema = z.object({ defaultAcquisitionProtocol: z.enum(['torrent', 'debrid']) });
 
+/** The protocol preferred for downloads by default. */
 export const GET: RequestHandler = (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 	return Response.json({ defaultAcquisitionProtocol: getDefaultAcquisitionProtocol() });
 };
 
+/** Set the protocol preferred for downloads by default. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

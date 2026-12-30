@@ -66,7 +66,10 @@ import {
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
 import { DEFAULT_CAPABILITIES } from '../newznab/NewznabCapabilitiesProvider';
-import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
+import {
+	fetchFromConfiguredOrigin,
+	resolveAndValidateUrl
+} from '#lib/server/http/ssrf-protection.js';
 
 /**
  * Configuration for creating a UnifiedIndexer instance
@@ -1507,6 +1510,7 @@ export class UnifiedIndexer implements IIndexer {
 
 			const maxRedirects = 5;
 			const trustedOrigin = this.getTrustedDownloadOrigin(url);
+			const isProwlarrLink = trustedOrigin !== undefined && this.definitionId === 'prowlarr';
 			let currentUrl = url;
 			let response: Response | null = null;
 
@@ -1515,14 +1519,13 @@ export class UnifiedIndexer implements IIndexer {
 				// pin the resolved address on every hop: the old plain fetch followed
 				// a redirect to any host (cloud metadata, an internal port) with no
 				// check at all.
-				response = await fetchWithTimeout(currentUrl, {
+				response = await fetchFromConfiguredOrigin(currentUrl, {
 					method: 'GET',
 					// A Prowlarr link may contain credentials in the original Referer.
 					headers:
-						trustedOrigin && redirectCount > 0
+						isProwlarrLink && redirectCount > 0
 							? { Accept: headers.Accept }
 							: headersForHost(headers, currentUrl, ownUrls),
-					redirect: 'manual',
 					trustedPrivateOrigin: redirectCount === 0 ? trustedOrigin : undefined
 				});
 
@@ -1571,12 +1574,12 @@ export class UnifiedIndexer implements IIndexer {
 				// must be solved by a real browser and the payload pulled through the
 				// browser context (issue #228).
 				const isCloudflare = isCloudflareProtected(response.status, response.headers, _errorText);
-				// A trusted-origin download stays on the checked fetch path: the
-				// browser-based solver below fetches with no SSRF validation at all,
-				// which would silently undo the private-origin check for this request.
+				// Only for a public address: the browser makes no such check itself, and
+				// an indexer on the local network has no challenge to solve.
 				if (
-					!trustedOrigin &&
-					(isCloudflare || response.status === 403 || response.status === 503)
+					!isProwlarrLink &&
+					(isCloudflare || response.status === 403 || response.status === 503) &&
+					(await resolveAndValidateUrl(currentUrl)).safe
 				) {
 					this.log.info({ url: currentUrl }, 'Download blocked, retrying through browser');
 					const { getCaptchaSolver } = await import('#lib/server/captcha/CaptchaSolver.js');

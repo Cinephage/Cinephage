@@ -121,11 +121,25 @@ function docComment(node: ts.Node, text: string): string[] {
 }
 
 function summarise(comment: string[]): { summary: string; description: string } {
-	const lines = [...comment];
-	while (lines.length && !lines[0].trim()) lines.shift();
-	if (lines.length && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//.test(lines[0].trim()))
-		lines.shift();
-	const cleaned = lines.map((l) => l.trim()).filter(Boolean);
+	const lines = comment.map((l) => l.trim());
+	while (lines.length && !lines[0]) lines.shift();
+	const title = lines[0]?.match(/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*(.*)$/);
+	if (title) {
+		// "GET /api/x - what it does" is a description, "GET /api/x?id=1" alone is not.
+		const [, text] = title[1].match(/^\s*[-\u2013\u2014:]\s+(.+)$/) ?? [];
+		if (!text) lines.shift();
+		else lines[0] = text;
+		if (text) {
+			// Take the whole sentence when it goes on over the next lines.
+			while (lines[1] && !lines[1].startsWith('@') && !/[.!?:]$/.test(lines[0]))
+				lines.splice(0, 2, `${lines[0]} ${lines[1]}`);
+			const end = lines[0].search(/[.!?](?=\s+[A-Z])/);
+			if (end !== -1)
+				lines.splice(0, 1, lines[0].slice(0, end + 1), lines[0].slice(end + 1).trim());
+			lines[0] = lines[0][0].toUpperCase() + lines[0].slice(1);
+		}
+	}
+	const cleaned = lines.filter(Boolean);
 	return { summary: cleaned[0] ?? '', description: cleaned.slice(1).join(' ') };
 }
 

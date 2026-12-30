@@ -9,6 +9,7 @@ import { getRequestService } from '#lib/server/requests/RequestService.js';
 import { declineRequestSchema, toRequestErrorResponse } from '#lib/server/requests/http.js';
 import { requesterFromLocals } from '#lib/server/requests/http.js';
 
+/** Decline a request, with a reason. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

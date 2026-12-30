@@ -11,6 +11,7 @@
  */
 
 import { promises as dns, type LookupAddress } from 'node:dns';
+import { hostname as machineName } from 'node:os';
 import { PROXY_FETCH_TIMEOUT_MS } from '#lib/server/streaming/constants.js';
 
 // Allowed URL schemes
@@ -481,10 +482,20 @@ export function isPrivateLanIpv4(address: string): boolean {
 
 export async function fetchWithTimeout(
 	url: string,
-	options: RequestInit & { trustedPrivateOrigin?: string; allowPrivateLan?: boolean },
+	options: RequestInit & {
+		trustedPrivateOrigin?: string;
+		/** The private addresses `trustedPrivateOrigin` may have: RFC1918 unless told otherwise. */
+		isTrustedAddress?: (address: string) => boolean;
+		allowPrivateLan?: boolean;
+	},
 	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
 ): Promise<Response> {
-	const { trustedPrivateOrigin, allowPrivateLan = false, ...request } = options;
+	const {
+		trustedPrivateOrigin,
+		isTrustedAddress = isPrivateLanIpv4,
+		allowPrivateLan = false,
+		...request
+	} = options;
 	const target = URL.parse(url);
 	if (!target) throw new UnsafeUrlError('Invalid URL format');
 
@@ -515,7 +526,7 @@ export async function fetchWithTimeout(
 	const redirect = trustedHost ? 'manual' : request.redirect;
 	const isAllowedAddress = (address: string): boolean =>
 		!isPrivateIp(address) ||
-		(trustedHost !== undefined && isPrivateLanIpv4(address)) ||
+		(trustedHost !== undefined && isTrustedAddress(address)) ||
 		(allowPrivateLan && isPrivateLanIpv4(address));
 
 	try {
@@ -615,8 +626,74 @@ export async function fetchWithTimeout(
 	}
 }
 
-/** This machine by its usual names. A name that merely resolves to it does not count. */
+/** This machine by its usual names. */
 const LOOPBACK_HOST = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+
+/** Cloud metadata services that sit inside the ranges isLocalNetwork() allows. */
+const ALIBABA_METADATA_IPV4 = '100.100.100.200';
+const AWS_METADATA_IPV6 = expandIpv6('fd00:ec2::254')!.join();
+
+/** True for an address of a home network or a VPN such as Tailscale: RFC1918, 100.64/10 and fc00::/7. */
+function isLocalNetwork(address: string): boolean {
+	if (address.includes(':')) {
+		const groups = expandIpv6(address);
+		if (!groups || groups.join() === AWS_METADATA_IPV6) return false;
+		return (groups[0]! & 0xfe00) === 0xfc00;
+	}
+	const ip = ipv4ToInt(address);
+	// 100.64/10, the range of Tailscale and other VPNs.
+	const isShared = ip !== null && ip >>> 22 === 0x191;
+	return isPrivateLanIpv4(address) || (isShared && address !== ALIBABA_METADATA_IPV4);
+}
+
+/** Endings that nobody can register, so only the local network answers for them. */
+const LOCAL_SUFFIX = /\.(home|home\.arpa|internal|lan|local|localdomain|localhost)$/;
+
+/**
+ * True when a name that resolves to this machine can be believed. Debian lists
+ * the names of the machine as 127.0.1.1 in /etc/hosts. The owner of a public
+ * domain could point it here as well, to reach another service through it.
+ */
+function mayNameThisMachine(hostname: string): boolean {
+	return (
+		!/[.:]/.test(hostname) ||
+		LOCAL_SUFFIX.test(hostname) ||
+		hostname === machineName().toLowerCase()
+	);
+}
+
+/**
+ * Fetch one address, without following a redirect. fetchWithTimeout() refuses
+ * this machine whoever asks, and most private ranges. An indexer that the
+ * operator set up there is the one exception, by the address they typed in.
+ */
+export async function fetchFromConfiguredOrigin(
+	url: string,
+	options: Omit<RequestInit, 'redirect'> & { trustedPrivateOrigin?: string },
+	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
+): Promise<Response> {
+	const { trustedPrivateOrigin, ...init } = options;
+	const target = URL.parse(url);
+	if (target && target.origin === trustedPrivateOrigin && LOOPBACK_HOST.test(target.hostname)) {
+		return fetch(url, {
+			...init,
+			redirect: 'manual',
+			signal: init.signal ?? AbortSignal.timeout(timeoutMs)
+		});
+	}
+	const thisMachine = target !== null && mayNameThisMachine(target.hostname);
+	return fetchWithTimeout(
+		url,
+		{
+			...options,
+			redirect: 'manual',
+			isTrustedAddress: (address) =>
+				isLocalNetwork(address) ||
+				(thisMachine && (address.startsWith('127.') || address === '::1'))
+		},
+		timeoutMs
+	);
+}
 
 export interface FollowRedirectsOptions extends Omit<RequestInit, 'redirect' | 'headers' | 'body'> {
 	/** The headers for one address: a redirect may lead to a host that must not see them all. */
@@ -651,20 +728,11 @@ export async function fetchFollowingRedirects(
 				if (name.toLowerCase() === 'content-type') delete headers[name];
 			}
 		}
-		const request = { ...init, method, body, headers, redirect: 'manual' as const };
-		// fetchWithTimeout() refuses this machine whoever asks. An indexer that the
-		// operator set up on it is the one exception, by the address they typed in.
-		const onThisMachine = trustedOrigin && LOOPBACK_HOST.test(new URL(currentUrl).hostname);
-		const response = onThisMachine
-			? await fetch(currentUrl, {
-					...request,
-					signal: init.signal ?? AbortSignal.timeout(timeoutMs)
-				})
-			: await fetchWithTimeout(
-					currentUrl,
-					{ ...request, trustedPrivateOrigin: trustedOrigin },
-					timeoutMs
-				);
+		const response = await fetchFromConfiguredOrigin(
+			currentUrl,
+			{ ...init, method, body, headers, trustedPrivateOrigin: trustedOrigin },
+			timeoutMs
+		);
 
 		const location = response.headers.get('location');
 		if (![301, 302, 303, 307, 308].includes(response.status) || !location) {

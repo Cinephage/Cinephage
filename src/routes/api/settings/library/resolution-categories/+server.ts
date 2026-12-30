@@ -20,6 +20,7 @@ const createSchema = z.object({
 	isFallback: z.boolean().optional()
 });
 
+/** The resolution categories. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -28,6 +29,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json(categories);
 };
 
+/** Create a resolution category. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

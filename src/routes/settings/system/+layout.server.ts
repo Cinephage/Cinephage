@@ -21,7 +21,9 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 	}
 
 	try {
-		const { mainApiKey, streamingApiKey } = await getManagedApiKeysForRequest(request.headers);
+		const { mainApiKey, streamingApiKey, arrApiKey } = await getManagedApiKeysForRequest(
+			request.headers
+		);
 
 		// Get external URL setting
 		const settingsService = getSystemSettingsService();
@@ -53,6 +55,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			installCount,
 			mainApiKey,
 			streamingApiKey,
+			arrApiKey,
 			externalUrl,
 			arrCompatEnabled: isArrCompatEnabled(),
 			tmdb: {
@@ -79,6 +82,7 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 			installCount: null,
 			mainApiKey: null,
 			streamingApiKey: null,
+			arrApiKey: null,
 			externalUrl: null,
 			arrCompatEnabled: false,
 			tmdb: { hasApiKey: false, configured: false },

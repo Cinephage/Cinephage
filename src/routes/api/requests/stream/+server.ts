@@ -16,6 +16,7 @@ import {
 import { getRequestSettingsService } from '#lib/server/requests/RequestSettingsService.js';
 import { requesterFromLocals } from '#lib/server/requests/http.js';
 
+/** Request changes as they happen (server-sent events). */
 export const GET: RequestHandler = async (event) => {
 	const requester = requesterFromLocals(event.locals);
 	if (!requester) {

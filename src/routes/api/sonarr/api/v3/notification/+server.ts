@@ -3,7 +3,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { listNotifications, createNotification } from '#lib/server/arr/notifications.js';
 
-/** GET /api/sonarr/api/v3/notification */
+/**
+ * GET /api/sonarr/api/v3/notification
+ * The webhooks registered through this API.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

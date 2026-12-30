@@ -4,7 +4,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildDownloadClientByArrId } from '#lib/server/arr/downloadClients.js';
 
-/** GET /api/sonarr/api/v3/downloadclient/{id} */
+/**
+ * GET /api/sonarr/api/v3/downloadclient/{id}
+ * One download client, without its password.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

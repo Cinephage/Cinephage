@@ -23,6 +23,7 @@ const DEFAULT_FILTERS: GlobalTmdbFilters = {
 	excluded_genre_ids: []
 };
 
+/** The global TMDB filters. */
 export const GET: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);
@@ -51,6 +52,7 @@ export const GET: RequestHandler = async (event) => {
 	}
 };
 
+/** Set the global TMDB filters. */
 export const PUT: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);

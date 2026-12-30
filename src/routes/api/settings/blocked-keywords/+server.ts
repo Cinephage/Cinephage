@@ -4,6 +4,7 @@ import { keywordBlocklistService } from '#lib/server/settings/KeywordBlocklistSe
 import { addBlockedKeywordSchema, removeBlockedKeywordSchema } from '#lib/validation/schemas.js';
 import { tmdbCache } from '#lib/server/tmdb-cache.js';
 
+/** The keywords that are blocked. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -12,6 +13,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json(keywords);
 };
 
+/** Block a keyword, or add the default ones with `seed: true`. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -41,6 +43,7 @@ export const POST: RequestHandler = async (event) => {
 	}
 };
 
+/** Unblock a keyword. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
