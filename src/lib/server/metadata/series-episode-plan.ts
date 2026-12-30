@@ -40,6 +40,13 @@ import {
 	type EpisodeOrdering,
 	type SeriesExternalIds
 } from '#lib/server/metadata/ordering/types.js';
+import {
+	findMoved,
+	isMisnumbered,
+	isNumberedLikeFiles,
+	type FileEpisode,
+	type ListedEpisode
+} from '#lib/server/metadata/file-numbering.js';
 import type { EpisodeGroup, Season } from '#lib/types/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -69,6 +76,10 @@ export type GroupFallbackReason =
 	| 'group-empty'
 	| 'group-numbering-conflict'
 	| 'no-suitable-group'
+	/** The auto-selected group lacks episodes TMDB's default listing has. */
+	| 'group-incomplete'
+	/** The auto-selected group does not have the episodes under the numbers of the files. */
+	| 'group-not-as-files'
 	/** The series cannot be found on the stored external source any more. */
 	| 'external-not-found';
 
@@ -82,6 +93,8 @@ export type EpisodePlanResolution =
 			plan: SeriesEpisodePlan;
 			/** TVmaze id found by lookup while resolving; callers persist it. */
 			tvmazeId?: number;
+			/** Files of the caller that get another episode than TMDB's own listing has for them. */
+			movedFiles?: FileEpisode[];
 	  }
 	| { kind: 'default-ordering'; fallbackReason?: GroupFallbackReason; tvmazeId?: number }
 	/** Stored ordering unusable for now under 'stored-only': caller must keep the current rows. */
@@ -103,6 +116,18 @@ export interface ResolveEpisodePlanOptions {
 	 * TMDB episode-group auto-selection applies.
 	 */
 	preferredOrdering?: DefaultEpisodeOrdering | null;
+	/**
+	 * Under 'auto', the episodes as the files of the caller are numbered, for
+	 * an import of another application's library, and how to read TMDB's own
+	 * listing (null when it cannot be read). A group is then only taken when
+	 * it has the episodes under those numbers and the listing has not.
+	 */
+	files?: { episodes: FileEpisode[]; loadListing: () => Promise<ListedEpisode[] | null> };
+	/**
+	 * Under 'auto', the number of regular (non-special) episodes in TMDB's
+	 * default listing. A group holding fewer of them is not auto-selected.
+	 */
+	defaultEpisodeCount?: number;
 	/** Ids external sources need to find the series. */
 	externalIds?: SeriesExternalIds;
 	/** TMDB language for the episode text of external-ordering plans. */
@@ -151,6 +176,21 @@ function groupToPlan(seriesId: string, group: EpisodeGroup): SeriesEpisodePlan {
 		)
 	);
 	return { seasons: seasonValues, episodes: episodeValues, tmdbNumbering };
+}
+
+/**
+ * How many regular (non-special) episodes of TMDB's default listing a group
+ * plan holds. Community groups go stale: one that stops at an older season
+ * hides every episode after it, and nothing brings them back until someone
+ * edits the group on TMDB.
+ */
+function countRegularEpisodes(plan: SeriesEpisodePlan): number | null {
+	if (!plan.tmdbNumbering) return null;
+	let count = 0;
+	for (const numbering of plan.tmdbNumbering.values()) {
+		if (numbering.seasonNumber > 0) count++;
+	}
+	return count;
 }
 
 export type ValidatedOrderingPlanResult =
@@ -280,6 +320,12 @@ export async function resolveEpisodeOrderingPlan(
 		);
 	}
 
+	const { files } = options;
+	const listing = (await files?.loadListing()) ?? [];
+	if (files && (listing.length === 0 || !isMisnumbered(files.episodes, listing))) {
+		return { kind: 'default-ordering', tvmazeId };
+	}
+
 	try {
 		const groupsResponse = await tmdb.getEpisodeGroups(options.tmdbId);
 		const autoSelected = autoSelectEpisodeGroup(groupsResponse.results);
@@ -289,7 +335,21 @@ export async function resolveEpisodeOrderingPlan(
 		const ordering: AlternateEpisodeOrdering = { source: 'tmdb_group', groupId: autoSelected.id };
 		const result = await fetchValidatedOrderingPlan(options.seriesId, ordering, context);
 		if (result.ok) {
-			return { kind: 'alternate-ordering', ordering, plan: result.plan, tvmazeId };
+			const held = countRegularEpisodes(result.plan);
+			const listed = options.defaultEpisodeCount;
+			if (held !== null && listed !== undefined && held < listed) {
+				logger.warn(
+					{ seriesId: options.seriesId, groupId: autoSelected.id, held, listed },
+					'[SeriesEpisodePlan] Auto-selected episode group lacks episodes of the default listing; using default TMDB ordering'
+				);
+				return { kind: 'default-ordering', fallbackReason: 'group-incomplete', tvmazeId };
+			}
+			if (files && !isNumberedLikeFiles(files.episodes, result.plan.episodes, listing)) {
+				return { kind: 'default-ordering', fallbackReason: 'group-not-as-files', tvmazeId };
+			}
+			const withFile = files?.episodes.filter(({ hasFile }) => hasFile !== false);
+			const movedFiles = withFile && findMoved(withFile, result.plan.episodes, listing);
+			return { kind: 'alternate-ordering', ordering, plan: result.plan, tvmazeId, movedFiles };
 		}
 		const reason: GroupFallbackReason =
 			result.reason === 'group-empty' || result.reason === 'group-numbering-conflict'

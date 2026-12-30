@@ -8,7 +8,8 @@ import {
 	destroyTestDb,
 	type TestDatabase
 } from '../../../test/db-helper';
-import { episodes, monitoringSettings, seasons, series } from '#lib/server/db/schema.js';
+import { eq } from 'drizzle-orm';
+import { episodes, libraries, monitoringSettings, seasons, series } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -32,12 +33,17 @@ vi.mock('#lib/server/services/AlternateTitleService.js', () => ({
 const tmdb = vi.hoisted(() => ({
 	isConfigured: async () => true,
 	getTVShow: vi.fn(),
-	getTvExternalIds: async () => ({ imdb_id: null, tvdb_id: null }),
+	getTvExternalIds: vi.fn(),
 	getSeason: vi.fn(),
 	getEpisodeGroups: vi.fn(),
 	getEpisodeGroup: vi.fn()
 }));
 vi.mock('#lib/server/tmdb.js', () => ({ tmdb }));
+const tvmaze = vi.hoisted(() => ({
+	lookupTvmazeShowId: vi.fn(async () => 555),
+	getTvmazeEpisodes: vi.fn()
+}));
+vi.mock('#lib/server/providers/tvmaze.js', () => tvmaze);
 
 const { ArrImportService } = await import('./ArrImportService.js');
 
@@ -61,6 +67,7 @@ describe('the monitored episodes of an imported show', () => {
 		await mkdir(join(root, 'Show'));
 		tmdb.getEpisodeGroups.mockReset().mockResolvedValue({ results: [] });
 		tmdb.getEpisodeGroup.mockReset();
+		tmdb.getTvExternalIds.mockReset().mockResolvedValue({ imdb_id: null, tvdb_id: null });
 	});
 
 	afterEach(async () => {
@@ -322,26 +329,29 @@ describe('the monitored episodes of an imported show', () => {
 	});
 
 	describe('in another episode order', () => {
-		/** Season 1 of TMDB as two seasons. */
+		/**
+		 * Season 1 of TMDB as two seasons: the library orders by TVmaze, which
+		 * has its two episodes as 1x1 and 2x1. An import gets no episode group,
+		 * so the order of the library is the only other order it can have.
+		 */
+		const orderOfLibrary = (order: 'tmdb' | 'tvmaze') =>
+			testDb.db
+				.update(libraries)
+				.set({ defaultEpisodeOrdering: order })
+				.where(eq(libraries.mediaType, 'tv'))
+				.run();
+
 		beforeEach(() => {
 			atTmdb({ 1: [AIRED, AIRED] });
-			const group = { id: 'parts', name: 'Parts', type: 4, episode_count: 2, group_count: 2 };
-			const part = (episode_number: number) => ({
-				name: `Part ${episode_number}`,
-				order: episode_number,
-				episodes: [
-					{
-						id: 100 + episode_number,
-						season_number: 1,
-						episode_number,
-						name: 'Episode',
-						air_date: AIRED,
-						order: 0
-					}
-				]
-			});
-			tmdb.getEpisodeGroups.mockResolvedValue({ results: [group] });
-			tmdb.getEpisodeGroup.mockResolvedValue({ ...group, groups: [part(1), part(2)] });
+			tmdb.getTvExternalIds.mockResolvedValue({ imdb_id: null, tvdb_id: 9000 });
+			tvmaze.getTvmazeEpisodes.mockReset().mockResolvedValue([
+				{ seasonNumber: 1, episodeNumber: 1, airDate: AIRED },
+				{ seasonNumber: 2, episodeNumber: 1, airDate: AIRED }
+			]);
+			orderOfLibrary('tvmaze');
+		});
+		afterEach(() => {
+			orderOfLibrary('tmdb');
 		});
 
 		it('are found by the numbers of that order', async () => {

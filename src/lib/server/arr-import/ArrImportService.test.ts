@@ -405,8 +405,8 @@ describe('ArrImportService', () => {
 			}
 		];
 		answers['episode?seriesId=5'] = [
-			{ seasonNumber: 1, episodeNumber: 1, monitored: false },
-			{ seasonNumber: 1, episodeNumber: 2, monitored: true }
+			{ seasonNumber: 1, episodeNumber: 1, airDate: '2020-01-01', monitored: false },
+			{ seasonNumber: 1, episodeNumber: 2, airDate: '2020-01-08', monitored: true }
 		];
 		tmdb.findByExternalId.mockResolvedValue({ tv_results: [{ id: 500 }] });
 
@@ -425,7 +425,8 @@ describe('ArrImportService', () => {
 				monitorNewItems: 'none',
 				monitoredEpisodes: [{ seasonNumber: 1, episodeNumber: 2 }]
 			}),
-			{ folder: 'S/Show' }
+			// An episode group has to have the episodes under the numbers of Sonarr.
+			{ folder: 'S/Show', fileEpisodes: answers['episode?seriesId=5'] }
 		);
 	});
 
