@@ -62,6 +62,10 @@ export interface IndexerConfig {
 	 * = use definition/default behavior.
 	 */
 	rateLimitPerMinute?: number | null;
+	/** Most requests a day (UTC). Null = no limit. */
+	dailyRequestLimit?: number | null;
+	/** Most grabs a day (UTC). Null = no limit. */
+	dailyGrabLimit?: number | null;
 	/** Protocol type */
 	protocol: IndexerProtocol;
 

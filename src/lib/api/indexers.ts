@@ -23,6 +23,8 @@ export interface IndexerInfo {
 	alternateUrls: string[];
 	priority: number;
 	rateLimitPerMinute: number | null;
+	dailyRequestLimit: number | null;
+	dailyGrabLimit: number | null;
 	protocol: 'torrent' | 'usenet' | 'streaming';
 	enableAutomaticSearch: boolean;
 	enableInteractiveSearch: boolean;

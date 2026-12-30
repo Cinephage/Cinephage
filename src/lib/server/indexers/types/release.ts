@@ -307,7 +307,14 @@ export interface RejectedIndexer {
 	/** Indexer name */
 	indexerName: string;
 	/** Reason for rejection */
-	reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter' | 'protocol';
+	reason:
+		| 'searchType'
+		| 'searchSource'
+		| 'disabled'
+		| 'backoff'
+		| 'dailyLimit'
+		| 'indexerFilter'
+		| 'protocol';
 	/** Human-readable rejection message */
 	message: string;
 }

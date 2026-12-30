@@ -309,6 +309,8 @@ export class IndexerManager {
 				alternateUrls: config.alternateUrls ?? null,
 				priority: config.priority,
 				rateLimitPerMinute: config.rateLimitPerMinute ?? null,
+				dailyRequestLimit: config.dailyRequestLimit ?? null,
+				dailyGrabLimit: config.dailyGrabLimit ?? null,
 				settings: encryptIndexerSettings(
 					id,
 					(config.settings as Record<string, unknown>) ?? {}
@@ -409,6 +411,9 @@ export class IndexerManager {
 		if (updates.priority !== undefined) updateData.priority = updates.priority;
 		if (updates.rateLimitPerMinute !== undefined)
 			updateData.rateLimitPerMinute = updates.rateLimitPerMinute;
+		if (updates.dailyRequestLimit !== undefined)
+			updateData.dailyRequestLimit = updates.dailyRequestLimit;
+		if (updates.dailyGrabLimit !== undefined) updateData.dailyGrabLimit = updates.dailyGrabLimit;
 		if (updates.settings !== undefined) {
 			updateData.settings = encryptIndexerSettings(
 				id,
@@ -779,6 +784,8 @@ export class IndexerManager {
 			alternateUrls: row.alternateUrls ?? [],
 			priority: row.priority ?? 25,
 			rateLimitPerMinute: row.rateLimitPerMinute ?? null,
+			dailyRequestLimit: row.dailyRequestLimit ?? null,
+			dailyGrabLimit: row.dailyGrabLimit ?? null,
 			protocol,
 			// Note: cinephage-stream's settings JSON is no longer used as a
 			// source of truth after migration 103 - its config lives in the

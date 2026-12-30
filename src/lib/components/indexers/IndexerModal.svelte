@@ -50,6 +50,8 @@
 	let enabled = $state(true);
 	let priority = $state(25);
 	let rateLimitPerMinute = $state<number | null>(null);
+	let dailyRequestLimit = $state<number | null>(null);
+	let dailyGrabLimit = $state<number | null>(null);
 	let settings = $state<Record<string, string>>({});
 	let hasSensitiveSettings = $state<Record<string, boolean>>({});
 
@@ -217,6 +219,8 @@
 			enabled = indexer?.enabled ?? true;
 			priority = indexer?.priority ?? 25;
 			rateLimitPerMinute = indexer?.rateLimitPerMinute ?? null;
+			dailyRequestLimit = indexer?.dailyRequestLimit ?? null;
+			dailyGrabLimit = indexer?.dailyGrabLimit ?? null;
 			settings = { ...(indexer?.settings ?? {}) };
 			hasSensitiveSettings = indexer?.sensitiveSettings ?? {};
 
@@ -280,6 +284,8 @@
 			enabled,
 			priority,
 			rateLimitPerMinute,
+			dailyRequestLimit,
+			dailyGrabLimit,
 			protocol: effectiveProtocol,
 			settings,
 			enableAutomaticSearch,
@@ -500,6 +506,8 @@
 				urlError={urlError()}
 				{priority}
 				{rateLimitPerMinute}
+				{dailyRequestLimit}
+				{dailyGrabLimit}
 				{enabled}
 				{settings}
 				{hasSensitiveSettings}
@@ -527,6 +535,8 @@
 				onUrlBlur={() => (urlTouched = true)}
 				onPriorityChange={(v) => (priority = v)}
 				onRateLimitPerMinuteChange={(v) => (rateLimitPerMinute = v)}
+				onDailyRequestLimitChange={(v) => (dailyRequestLimit = v)}
+				onDailyGrabLimitChange={(v) => (dailyGrabLimit = v)}
 				onEnabledChange={(v) => (enabled = v)}
 				onSettingsChange={(s) => (settings = s)}
 				onAutomaticSearchChange={(v) => (enableAutomaticSearch = v)}
