@@ -506,6 +506,48 @@ describe('CamoufoxSolver', () => {
 	});
 
 	describe('browserFetch abort handling', () => {
+		describe('of a file the site hands out once the browser is let in', () => {
+			const url = 'https://example.com/dl/1.torrent';
+			const fetchFile = (binary: boolean) =>
+				browserFetch({ url, method: 'GET', binary }, { headless: true, timeoutSeconds: 60 });
+			const get = vi.fn();
+
+			beforeEach(() => {
+				get.mockReset().mockResolvedValue({
+					ok: () => true,
+					status: () => 200,
+					body: async () => Buffer.from('the file')
+				});
+				Object.assign(mockManagedBrowser.context, { request: { get } });
+				vi.mocked(mockManagedBrowser.page.goto).mockImplementation(async (address) => {
+					if (address === url) throw new Error('page.goto: Download is starting');
+					return createMockResponse(200);
+				});
+			});
+
+			it('returns its bytes', async () => {
+				expect(await fetchFile(true)).toMatchObject({
+					success: true,
+					data: Buffer.from('the file')
+				});
+			});
+
+			it('fails when a page was asked for', async () => {
+				expect(await fetchFile(false)).toMatchObject({
+					success: false,
+					error: expect.stringContaining('Download is starting')
+				});
+				expect(get).not.toHaveBeenCalled();
+			});
+
+			it('fails when the site cannot be opened', async () => {
+				vi.mocked(mockManagedBrowser.page.goto).mockRejectedValue(new Error('NS_ERROR_NET_RESET'));
+
+				expect(await fetchFile(true)).toMatchObject({ success: false });
+				expect(get).not.toHaveBeenCalled();
+			});
+		});
+
 		it('should short-circuit and not launch a browser when already aborted', async () => {
 			const controller = new AbortController();
 			controller.abort();

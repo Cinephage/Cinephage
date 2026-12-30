@@ -92,7 +92,11 @@
 				: 'object-cover'} transition-opacity duration-200 {loaded ? 'opacity-100' : 'opacity-0'}"
 		/>
 		{#if !loaded}
-			<div class="absolute inset-0 animate-pulse bg-base-300"></div>
+			<!-- Off screen the content is skipped, which also stops its animation: a page
+			     of lazy posters otherwise animates every one of them on each frame. -->
+			<div class="absolute inset-0 [content-visibility:auto]">
+				<div class="h-full w-full animate-pulse bg-base-300"></div>
+			</div>
 		{/if}
 	{:else}
 		<!-- No image available, or it failed to load -->

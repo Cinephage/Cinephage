@@ -762,12 +762,21 @@ async function runBrowserFetchAttempt(
 		}
 
 		// Navigate to the actual target URL (reusing the warmed session).
-		let response = await page.goto(request.url, {
-			timeout: Math.min(remaining(), 30000),
-			waitUntil: 'domcontentloaded'
-		});
+		let gotFile = false;
+		let response = await page
+			.goto(request.url, {
+				timeout: Math.min(remaining(), 30000),
+				waitUntil: 'domcontentloaded'
+			})
+			.catch((error: Error) => {
+				// Playwright reports a file instead of a page as an error. The site
+				// has let the browser in, so there is no challenge left to wait for.
+				gotFile = Boolean(request.binary) && error.message.includes('Download is starting');
+				if (gotFile) return null;
+				throw error;
+			});
 
-		if (!response) {
+		if (!response && !gotFile) {
 			return {
 				success: false,
 				body: '',
@@ -784,7 +793,7 @@ async function runBrowserFetchAttempt(
 		// Wait for any challenge to complete (auto-solve or Turnstile hand-off).
 		logger.debug('[CamoufoxSolver] Waiting for any challenge to complete');
 		const mainWaitBudget = opts.waitCapMs ? Math.min(remaining(), opts.waitCapMs) : remaining();
-		let solved = await waitForChallengeComplete(page, mainWaitBudget);
+		let solved = gotFile || (await waitForChallengeComplete(page, mainWaitBudget));
 
 		// Fallback: if a non-deep-link somehow still shows a challenge, try a root
 		// warm-up + retry once (covers sites that challenge even the root path).
@@ -815,8 +824,8 @@ async function runBrowserFetchAttempt(
 		// the browser context's request client. It shares the solved session's
 		// cookies and user agent, which Cloudflare accepts where a plain Node
 		// fetch with mismatched fingerprints gets challenged (verified live on
-		// rutracker.org dl.php, issue #228). Navigation to binary endpoints is
-		// avoided entirely - Firefox would not expose their bytes via page.content().
+		// rutracker.org dl.php, issue #228). The bytes cannot come from the page:
+		// Firefox would not expose them via page.content().
 		if (request.binary) {
 			const finalCookies = await camoufoxManager.extractCookies(managed.context, [request.url]);
 			const requestHeaders: Record<string, string> = {};
@@ -906,7 +915,7 @@ async function runBrowserFetchAttempt(
 			);
 
 		const cookies = await camoufoxManager.extractCookies(managed.context, [finalUrl]);
-		const headers = response.headers();
+		const headers = response?.headers() ?? {};
 
 		// Return 200 status - the initial response status may have been 403/503
 		// but after solving the challenge we have successful content

@@ -84,6 +84,7 @@ export class YamlIndexerFactory implements IIndexerFactory {
 			dailyGrabLimit: config.dailyGrabLimit ?? null,
 			enableAutomaticSearch: config.enableAutomaticSearch,
 			enableInteractiveSearch: config.enableInteractiveSearch,
+			enableReleaseFeed: config.enableReleaseFeed ?? true,
 			settings: cleanSettings,
 			protocolSettings: null, // Will be set below if needed
 			cachedCategories: null,

@@ -14,7 +14,7 @@ import {
 	blocklist,
 	scoringProfiles
 } from '#lib/server/db/schema.js';
-import { and, desc, gte, inArray, eq, lte, lt, sql, count, or, min } from 'drizzle-orm';
+import { and, desc, gte, inArray, eq, lte, lt, sql, count, or, min, isNull } from 'drizzle-orm';
 import { upsertQueueTombstoneFromQueueItem } from '#lib/server/downloadClients/monitoring/QueueTombstoneService.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -472,6 +472,7 @@ export class ActivityService {
 					title: downloadHistory.title,
 					movieId: downloadHistory.movieId,
 					seriesId: downloadHistory.seriesId,
+					mediaItemId: downloadHistory.mediaItemId,
 					status: downloadHistory.status,
 					downloadId: downloadHistory.downloadId,
 					grabbedAt: downloadHistory.grabbedAt
@@ -495,38 +496,62 @@ export class ActivityService {
 			const seriesIdTargets = [
 				...new Set(initialRows.filter((r) => r.seriesId).map((r) => r.seriesId!))
 			];
+			const mediaItemIdTargets = [
+				...new Set(initialRows.filter((r) => r.mediaItemId).map((r) => r.mediaItemId!))
+			];
+			// Rows without a link, such as those of removed media, are grouped by their
+			// title alone
+			const isUnlinked = (r: {
+				movieId: string | null;
+				seriesId: string | null;
+				mediaItemId: string | null;
+			}) => !r.movieId && !r.seriesId && !r.mediaItemId;
 
-			if (movieIdTargets.length > 0 || seriesIdTargets.length > 0) {
-				const siblingConditions = [
-					...(movieIdTargets.length > 0 ? [inArray(downloadHistory.movieId, movieIdTargets)] : []),
-					...(seriesIdTargets.length > 0
-						? [inArray(downloadHistory.seriesId, seriesIdTargets)]
-						: [])
-				];
+			const siblingConditions = [
+				...(movieIdTargets.length > 0 ? [inArray(downloadHistory.movieId, movieIdTargets)] : []),
+				...(seriesIdTargets.length > 0 ? [inArray(downloadHistory.seriesId, seriesIdTargets)] : []),
+				...(mediaItemIdTargets.length > 0
+					? [inArray(downloadHistory.mediaItemId, mediaItemIdTargets)]
+					: []),
+				...(initialRows.some(isUnlinked)
+					? [
+							and(
+								isNull(downloadHistory.movieId),
+								isNull(downloadHistory.seriesId),
+								isNull(downloadHistory.mediaItemId)
+							)
+						]
+					: [])
+			];
+
+			if (siblingConditions.length > 0) {
 				const candidates = await db
 					.select({
 						id: downloadHistory.id,
 						title: downloadHistory.title,
 						movieId: downloadHistory.movieId,
 						seriesId: downloadHistory.seriesId,
+						mediaItemId: downloadHistory.mediaItemId,
 						status: downloadHistory.status,
 						downloadId: downloadHistory.downloadId
 					})
 					.from(downloadHistory)
-					.where(siblingConditions.length === 1 ? siblingConditions[0] : or(...siblingConditions))
+					.where(or(...siblingConditions))
 					.all();
 
 				for (const target of initialRows) {
 					const targetNormKey = normalizeReleaseKey(target.title);
 					for (const candidate of candidates) {
 						if (historyIds.has(candidate.id)) continue;
+						// The list groups by status too: a failed and an imported try of one
+						// release are two entries, and only the chosen one is to go.
+						if (candidate.status !== target.status) continue;
+						if (normalizeReleaseKey(candidate.title) !== targetNormKey) continue;
 						const sameGroup =
-							(target.movieId &&
-								candidate.movieId === target.movieId &&
-								normalizeReleaseKey(candidate.title) === targetNormKey) ||
-							(target.seriesId &&
-								candidate.seriesId === target.seriesId &&
-								normalizeReleaseKey(candidate.title) === targetNormKey);
+							(target.movieId && candidate.movieId === target.movieId) ||
+							(target.seriesId && candidate.seriesId === target.seriesId) ||
+							(target.mediaItemId && candidate.mediaItemId === target.mediaItemId) ||
+							(isUnlinked(target) && isUnlinked(candidate));
 						if (sameGroup) {
 							historyIds.add(candidate.id);
 							if (candidate.status === 'failed' && candidate.downloadId) {

@@ -43,6 +43,8 @@ export interface IIndexer {
 	readonly enableAutomaticSearch: boolean;
 	/** Whether interactive/manual search is enabled */
 	readonly enableInteractiveSearch: boolean;
+	/** Whether the release feed sync asks this indexer. Undefined = yes. */
+	readonly enableReleaseFeed?: boolean;
 
 	/**
 	 * User-configured category restriction ("restrict searches to only these
