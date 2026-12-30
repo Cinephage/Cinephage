@@ -54,7 +54,7 @@ const {
 	movies,
 	userHiddenLibraries
 } = await import('#lib/server/db/schema.js');
-const { ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
+const { ensureArrApiKey, ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
 	await import('#lib/server/auth/api-keys.js');
 const { getSystemSettingsService } = await import('#lib/server/settings/SystemSettingsService.js');
 const { channelLineupService } = await import('#lib/server/livetv/lineup/ChannelLineupService.js');
@@ -261,6 +261,66 @@ describe('hooks chain - API key authentication (arr-compatible)', () => {
 		const response = await harness.callHandle(event);
 		expect(response.status).toBe(401);
 		expect(event.locals.user).toBeNull();
+	});
+});
+
+describe('hooks chain - API key of the Radarr/Sonarr layer', () => {
+	let arrKey = '';
+	const send = async (path: string, isSubRequest = false, key = arrKey) => {
+		const { event } = harness.makeEvent('GET', path, { headers: { 'x-api-key': key } });
+		Object.assign(event, { isSubRequest });
+		const { status } = await harness.callHandle(event);
+		return { status, userId: event.locals.user?.id ?? null };
+	};
+
+	it('is created once', async () => {
+		const headers = new Headers({ cookie: harness.cookieHeader(sessionCookies) });
+		const created = await ensureArrApiKey(adminUserId, headers);
+		arrKey = created!.key;
+		expect(arrKey).toMatch(/^cinephage_/);
+		expect((await ensureArrApiKey(adminUserId, headers))?.key).toBe(arrKey);
+	});
+
+	it('acts for its owner on the layer, from the header or the query', async () => {
+		const allowed = { status: 200, userId: adminUserId };
+		expect(await send('/api/radarr/api/v3/movie')).toEqual(allowed);
+		expect(await send('/api/sonarr/api/v3/series')).toEqual(allowed);
+		const { event } = harness.makeEvent('GET', `/api/sonarr/api/v3/queue?apikey=${arrKey}`);
+		expect((await harness.callHandle(event)).status).toBe(200);
+	});
+
+	it.each([
+		'/api/activity',
+		'/api/settings/system/api-keys',
+		'/api/library/movies',
+		'/api/search',
+		'/api/settings/blocklist',
+		'/api/streaming/library/movie/some-file',
+		'/api/calendar/feed.ics',
+		'/api/auth/list-sessions'
+	])('is refused on %s', async (path) => {
+		expect(await send(path)).toEqual({ status: 401, userId: null });
+	});
+
+	it('lets the layer call the routes it needs, and no other', async () => {
+		expect((await send('/api/library/movies', true)).userId).toBe(adminUserId);
+		expect((await send('/api/settings/blocklist', true)).userId).toBe(adminUserId);
+		expect((await send('/api/settings/system/api-keys', true)).status).toBe(401);
+	});
+
+	it('does not open the layer to a streaming key', async () => {
+		expect((await send('/api/radarr/api/v3/movie', false, streamingKey)).status).toBe(401);
+		expect((await send('/api/library/movies', true, streamingKey)).status).toBe(401);
+	});
+
+	it('keeps its limits when it is made again', async () => {
+		const headers = new Headers({ cookie: harness.cookieHeader(sessionCookies) });
+		const old = arrKey;
+		const { id } = (await ensureArrApiKey(adminUserId, headers))!;
+		arrKey = (await regenerateRecoverableApiKey({ keyId: id, userId: adminUserId, headers }))!.key;
+		expect((await send('/api/radarr/api/v3/movie', false, old)).status).toBe(401);
+		expect((await send('/api/radarr/api/v3/movie')).status).toBe(200);
+		expect((await send('/api/activity')).status).toBe(401);
 	});
 });
 

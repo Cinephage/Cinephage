@@ -9,6 +9,7 @@ import { createRequestLogger, runWithLogContext } from '#lib/logging/index.js';
 import { isAppError } from '#lib/errors/index.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import { auth, isSetupComplete, repairCurrentUserAdminRole } from '#lib/server/auth/index.js';
+import { isArrCompatPath, isCalledByArrCompat } from '#lib/server/arr/key-scope.js';
 import { db } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
 import { checkApiRateLimit, applyRateLimitHeaders } from '#lib/server/rate-limit.js';
@@ -520,8 +521,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					// Query-param credentials anywhere else would leak into proxy access
 					// logs, browser history, and Referer headers, so they stay
 					// arr-compat-only; the header works on every route.
-					const isArrCompatRoute =
-						routePath.startsWith('/api/radarr/') || routePath.startsWith('/api/sonarr/');
+					const isArrCompatRoute = isArrCompatPath(routePath);
 					const apiKeyHeader =
 						event.request.headers.get('x-api-key') ||
 						(isArrCompatRoute
@@ -529,22 +529,22 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							: null);
 					if (apiKeyHeader) {
 						// Only full-access (main) keys may bridge to an owner session
-						// here. Streaming-scoped keys are playback-only credentials
+						// on every route. Streaming-scoped keys are playback-only credentials
 						// designed to live in .m3u/.strm URLs where proxies and media
 						// servers routinely log them - they must never authenticate the
 						// general API surface, not even for their owner.
-						const fullAccessKey = await auth.api
-							.verifyApiKey({
-								body: {
-									key: apiKeyHeader,
-									permissions: {
-										default: ['*']
-									}
-								}
-							})
-							.then((verify) => verify.valid)
-							.catch(() => false);
-						if (fullAccessKey) {
+						// The permissions of a key are read here and not asked for: Better Auth
+						// logs an error for each permission that a valid key lacks.
+						const held = await auth.api
+							.verifyApiKey({ body: { key: apiKeyHeader } })
+							.then((verify) => (verify.valid ? verify.key?.permissions : null))
+							.catch(() => null);
+						// The key of the Radarr/Sonarr layer opens that layer, and the
+						// routes the layer itself calls with the key it was given.
+						// A client cannot make its own request pass for such a call.
+						const inArrScope =
+							isArrCompatRoute || (event.isSubRequest && isCalledByArrCompat(routePath));
+						if (held?.default?.includes('*') || (inArrScope && held?.arr?.includes('*'))) {
 							try {
 								session = await auth.api.getSession({
 									headers: new Headers({ 'x-api-key': apiKeyHeader })

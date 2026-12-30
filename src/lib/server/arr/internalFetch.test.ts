@@ -22,6 +22,14 @@ describe('withForwardedApiKey', () => {
 		expect(new Headers(init.headers).get('x-api-key')).toBe('the-key');
 	});
 
+	it('refuses a path outside the scope of the layer, even reached through a listed one', async () => {
+		const event = eventWith({ 'x-api-key': 'the-key' });
+		const call = withForwardedApiKey(event as never);
+		await expect(call('/api/users')).rejects.toThrow('key-scope');
+		await expect(call('/api/queue/../settings/system/api-keys')).rejects.toThrow('key-scope');
+		expect(event.fetch).not.toHaveBeenCalled();
+	});
+
 	it('does so without a key as well', async () => {
 		const event = eventWith({});
 		await withForwardedApiKey(event as never)('/api/queue/1');
