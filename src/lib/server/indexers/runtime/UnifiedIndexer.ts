@@ -66,7 +66,7 @@ import {
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
 import { DEFAULT_CAPABILITIES } from '../newznab/NewznabCapabilitiesProvider';
-import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
+import { fetchFromConfiguredOrigin } from '#lib/server/http/ssrf-protection.js';
 
 /**
  * Configuration for creating a UnifiedIndexer instance
@@ -1513,14 +1513,13 @@ export class UnifiedIndexer implements IIndexer {
 				// pin the resolved address on every hop: the old plain fetch followed
 				// a redirect to any host (cloud metadata, an internal port) with no
 				// check at all.
-				response = await fetchWithTimeout(currentUrl, {
+				response = await fetchFromConfiguredOrigin(currentUrl, {
 					method: 'GET',
 					// A Prowlarr link may contain credentials in the original Referer.
 					headers:
 						trustedOrigin && redirectCount > 0
 							? { Accept: headers.Accept }
 							: headersForHost(headers, currentUrl, ownUrls),
-					redirect: 'manual',
 					trustedPrivateOrigin: redirectCount === 0 ? trustedOrigin : undefined
 				});
 
