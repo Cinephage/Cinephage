@@ -52,6 +52,7 @@ import {
 	isQueueItemSuppressed,
 	upsertQueueTombstoneFromQueueItem
 } from './QueueTombstoneService';
+import { closeSupersededFailures } from './superseded-failures';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
@@ -3428,6 +3429,22 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		if (item) {
 			this.emit('queue:imported', item);
 			this.emitSSE('queue:imported', item);
+			await this.closeSupersededFailures(item);
+		}
+	}
+
+	/** The failed attempts for what was just imported are done with. Never fails the import. */
+	private async closeSupersededFailures(imported: QueueItem): Promise<void> {
+		try {
+			for (const id of await closeSupersededFailures(imported)) {
+				this.emit('queue:removed', id);
+				this.emitSSE('queue:removed', { id });
+			}
+		} catch (error) {
+			logger.warn(
+				{ id: imported.id, err: error },
+				'Could not close the failed attempts of an import'
+			);
 		}
 	}
 

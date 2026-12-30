@@ -2,21 +2,15 @@ import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
-import {
-	albums,
-	downloadQueue,
-	downloadHistory,
-	movies,
-	series,
-	downloadClients
-} from '#lib/server/db/schema.js';
-import { and, desc, eq } from 'drizzle-orm';
+import { albums, downloadQueue, movies, series, downloadClients } from '#lib/server/db/schema.js';
+import { eq } from 'drizzle-orm';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
 import { upsertQueueTombstoneFromQueueItem } from '#lib/server/downloadClients/monitoring/QueueTombstoneService.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
+import { writeRemovedHistory } from '#lib/server/downloadClients/monitoring/removed-history.js';
 
 const logger = createChildLogger({ module: 'QueueItemApi', logDomain: 'downloads' });
 
@@ -34,75 +28,6 @@ function getQueueRemoveClientTimeoutMs(): number {
 	}
 
 	return Math.round(parsed);
-}
-
-async function writeRemovedHistory(queueItem: typeof downloadQueue.$inferSelect): Promise<void> {
-	if (queueItem.status === 'failed') {
-		const historyConditions = [
-			eq(downloadHistory.status, 'failed'),
-			eq(downloadHistory.title, queueItem.title)
-		];
-
-		if (queueItem.addedAt) {
-			historyConditions.push(eq(downloadHistory.grabbedAt, queueItem.addedAt));
-		}
-
-		if (queueItem.downloadId) {
-			historyConditions.push(eq(downloadHistory.downloadId, queueItem.downloadId));
-		}
-
-		if (queueItem.downloadClientId) {
-			historyConditions.push(eq(downloadHistory.downloadClientId, queueItem.downloadClientId));
-		}
-
-		const existingFailedHistory = await db
-			.select({ id: downloadHistory.id })
-			.from(downloadHistory)
-			.where(and(...historyConditions))
-			.orderBy(desc(downloadHistory.createdAt))
-			.limit(1)
-			.get();
-
-		if (existingFailedHistory) {
-			await db
-				.update(downloadHistory)
-				.set({
-					status: 'removed',
-					statusReason: null,
-					size: queueItem.size,
-					quality: queueItem.quality,
-					releaseGroup: queueItem.releaseGroup,
-					infoHash: queueItem.infoHash,
-					completedAt: queueItem.completedAt
-				})
-				.where(eq(downloadHistory.id, existingFailedHistory.id));
-			return;
-		}
-	}
-
-	await db.insert(downloadHistory).values({
-		downloadClientId: queueItem.downloadClientId,
-		downloadId: queueItem.downloadId,
-		title: queueItem.title,
-		status: 'removed',
-		movieId: queueItem.movieId,
-		seriesId: queueItem.seriesId,
-		seasonNumber: queueItem.seasonNumber,
-		episodeIds: queueItem.episodeIds,
-		indexerId: queueItem.indexerId,
-		indexerName: queueItem.indexerName,
-		protocol: queueItem.protocol,
-		size: queueItem.size,
-		quality: queueItem.quality,
-		releaseGroup: queueItem.releaseGroup,
-		isUpgrade: queueItem.isUpgrade,
-		grabReason: queueItem.grabReason,
-		infoHash: queueItem.infoHash,
-		grabbedAt: queueItem.addedAt,
-		completedAt: queueItem.completedAt,
-		importedAt: queueItem.importedAt,
-		createdAt: new Date().toISOString()
-	});
 }
 
 function isDownloadClientUnavailableError(err: unknown): boolean {
