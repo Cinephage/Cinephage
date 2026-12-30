@@ -6616,8 +6616,6 @@
 	"library_desiredQualities_ignored": "Sommige gekozen resoluties vallen buiten het huidige kwaliteitsprofiel en worden genegeerd tot het profiel ze toestaat.",
 	"library_desiredQualities_active": "Meerdere kwaliteiten actief: elke resolutie wordt apart gedownload en verbeterd.",
 	"library_header_collection": "Collectie",
-	"library_header_readLess": "Minder lezen",
-	"library_header_readMore": "Meer lezen",
 	"library_header_lastAired": "Laatst uitgezonden",
 	"library_header_perEpisode": "{minutes} min / afl.",
 	"library_edit_removeUnused": "{count} bestand(en) van ongebruikte resoluties verwijderen",

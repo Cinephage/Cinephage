@@ -6616,8 +6616,6 @@
 	"library_desiredQualities_ignored": "Alcune risoluzioni scelte sono fuori dall'intervallo del profilo qualità attuale e saranno ignorate finché il profilo non le consente.",
 	"library_desiredQualities_active": "Modalità multi-qualità attiva: ogni risoluzione viene scaricata e migliorata separatamente.",
 	"library_header_collection": "Collezione",
-	"library_header_readLess": "Mostra meno",
-	"library_header_readMore": "Mostra di più",
 	"library_header_lastAired": "Ultima messa in onda",
 	"library_header_perEpisode": "{minutes} min / ep.",
 	"library_edit_removeUnused": "Rimuovi {count} file di risoluzioni non usate",

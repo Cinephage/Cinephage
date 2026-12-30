@@ -6621,8 +6621,6 @@
 	"library_desiredQualities_ignored": "Algunas resoluciones elegidas están fuera del rango del perfil de calidad actual y se ignorarán hasta que el perfil las permita.",
 	"library_desiredQualities_active": "Modo de varias calidades activo: cada resolución se descarga y mejora por separado.",
 	"library_header_collection": "Colección",
-	"library_header_readLess": "Leer menos",
-	"library_header_readMore": "Leer más",
 	"library_header_lastAired": "Última emisión",
 	"library_header_perEpisode": "{minutes} min / ep.",
 	"library_edit_removeUnused": "Quitar {count} archivo(s) de resoluciones no usadas",
