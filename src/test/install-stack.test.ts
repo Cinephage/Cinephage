@@ -31,10 +31,12 @@ afterEach(() => rm(out, { recursive: true, force: true }));
 
 /** Deluge's legacy web.conf stores SHA-1(salt + password); the test checks compatibility. */
 function delugePasswordHash(salt: string, password: string): string {
-	// codeql[js/insufficient-password-hash] Deluge requires this legacy format for its own config.
-	return createHash('sha1')
-		.update(salt + password)
-		.digest('hex');
+	return (
+		createHash('sha1')
+			// codeql[js/insufficient-password-hash] Deluge requires this legacy format for its own config.
+			.update(salt + password)
+			.digest('hex')
+	);
 }
 
 const readCompose = async () => parse(await readFile(join(out, 'docker-compose.yaml'), 'utf8'));
