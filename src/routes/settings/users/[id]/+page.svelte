@@ -12,11 +12,7 @@
 		Ban,
 		KeyRound,
 		Trash2,
-		Monitor,
-		Smartphone,
-		Tablet,
 		Loader2,
-		LogOut,
 		RotateCcw,
 		Tv,
 		Unlink
@@ -106,26 +102,6 @@
 
 	const libraryKindLabel = (mediaType: string) =>
 		mediaType === 'movie' ? m.nav_movies() : mediaType === 'tv' ? m.nav_tvShows() : m.nav_music();
-
-	function describeDevice(userAgent: string | null): { icon: typeof Monitor; label: string } {
-		const ua = (userAgent ?? '').toLowerCase();
-		if (ua.includes('mobile') || ua.includes('android')) {
-			return { icon: Smartphone, label: m.users_sessionDevicePhone() };
-		}
-		if (ua.includes('ipad') || ua.includes('tablet')) {
-			return { icon: Tablet, label: m.users_sessionDeviceTablet() };
-		}
-		return { icon: Monitor, label: m.users_sessionDeviceDesktop() };
-	}
-
-	function describeBrowser(userAgent: string | null): string {
-		const ua = userAgent ?? '';
-		if (ua.includes('Firefox/')) return 'Firefox';
-		if (ua.includes('Edg/')) return 'Edge';
-		if (ua.includes('Chrome/')) return 'Chrome';
-		if (ua.includes('Safari/') && !ua.includes('Chrome')) return 'Safari';
-		return ua.slice(0, 40) || m.users_sessionUnknownClient();
-	}
 
 	async function runAction(
 		action: () => Promise<{ error?: { message?: string } | null }>
@@ -267,44 +243,6 @@
 			toasts.error(error instanceof Error ? error.message : m.users_actionFailed());
 		} finally {
 			removingTwoFactor = false;
-		}
-	}
-
-	// =====================
-	// Sessions
-	// =====================
-	let revokingSessionId = $state<string | null>(null);
-
-	async function handleRevokeSession(target: { id: string }) {
-		revokingSessionId = target.id;
-		try {
-			// Revocation resolves the session token server-side by id - the
-			// raw token is a live bearer credential and never ships to the
-			// browser.
-			const ok = await runAction(() =>
-				fetch(withBase(`/api/settings/users/${data.profile.id}/sessions/${target.id}/revoke`), {
-					method: 'POST'
-				}).then((response): { error?: { message?: string } | null } =>
-					response.ok ? {} : { error: { message: `HTTP ${response.status}` } }
-				)
-			);
-			if (ok) toasts.success(m.users_sessionRevoked());
-		} finally {
-			revokingSessionId = null;
-		}
-	}
-
-	let revokingAllSessions = $state(false);
-
-	async function handleRevokeAllSessions() {
-		revokingAllSessions = true;
-		try {
-			const ok = await runAction(() =>
-				authClient.admin.revokeUserSessions({ userId: data.profile.id })
-			);
-			if (ok) toasts.success(m.users_sessionsRevoked({ username: data.profile.username ?? '' }));
-		} finally {
-			revokingAllSessions = false;
 		}
 	}
 
@@ -502,7 +440,7 @@
 								<dd class="min-w-0 truncate">@{data.profile.username}</dd>
 							</div>
 						{/if}
-						{#if data.sessions.length === 0 && data.profile.lastActiveAt}
+						{#if data.profile.lastActiveAt}
 							<div class="flex items-center gap-2">
 								<dt class="w-28 shrink-0 text-base-content/60">{m.profile_lastActive()}</dt>
 								<dd>{formatDisplayDate(data.profile.lastActiveAt)}</dd>
@@ -576,72 +514,6 @@
 				<p class="text-xs text-base-content/60">{m.users_plexOnlyNote()}</p>
 			{/if}
 		</div>
-	</SettingsSection>
-
-	<!-- Sessions -->
-	<SettingsSection
-		title={m.users_sessionsTitle()}
-		description={m.users_sessionsDescription({ count: data.sessions.length })}
-	>
-		{#snippet actions()}
-			{#if data.sessions.length > 0}
-				<button
-					class="btn gap-1.5 btn-ghost btn-sm"
-					disabled={revokingAllSessions}
-					onclick={handleRevokeAllSessions}
-				>
-					{#if revokingAllSessions}
-						<Loader2 class="h-4 w-4 animate-spin" />
-					{:else}
-						<LogOut class="h-4 w-4" />
-					{/if}
-					{m.users_revokeSessionsAction()}
-				</button>
-			{/if}
-		{/snippet}
-
-		{#if data.sessions.length === 0}
-			<p class="text-sm text-base-content/60">{m.users_noSessions()}</p>
-		{:else}
-			<ul class="divide-y divide-base-content/10">
-				{#each data.sessions as userSession (userSession.id)}
-					{const device = $derived(describeDevice(userSession.userAgent ?? null))}
-					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<device.icon class="h-5 w-5 shrink-0 text-base-content/60" />
-						<div class="min-w-0 flex-1">
-							<div class="flex flex-wrap items-center gap-2">
-								<span class="text-sm font-medium">{device.label}</span>
-								<span class="text-sm text-base-content/60">
-									{describeBrowser(userSession.userAgent ?? null)}
-								</span>
-								{#if userSession.current}
-									<span class="badge badge-xs badge-primary">{m.users_sessionCurrent()}</span>
-								{/if}
-							</div>
-							<div class="mt-0.5 text-xs text-base-content/60">
-								{#if userSession.ipAddress}
-									{userSession.ipAddress} ·
-								{/if}
-								{userSession.createdAt ? formatDisplayDate(userSession.createdAt) : ''}
-							</div>
-						</div>
-						{#if !userSession.current}
-							<button
-								class="btn btn-ghost text-error btn-xs"
-								disabled={revokingSessionId === userSession.id}
-								onclick={() => handleRevokeSession(userSession)}
-							>
-								{#if revokingSessionId === userSession.id}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									{m.users_sessionRevoke()}
-								{/if}
-							</button>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
 	</SettingsSection>
 
 	<!-- Media server link -->

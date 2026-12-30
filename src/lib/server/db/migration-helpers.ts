@@ -47,7 +47,8 @@ export const BETTER_AUTH_TABLE_DEFINITIONS = [
 			"impersonatedBy" text,
 			"createdAt" date NOT NULL,
 			"updatedAt" date NOT NULL,
-			"lastActiveAt" date
+			"lastActiveAt" date,
+			"deviceId" text
 		)`
 	},
 	{
@@ -826,7 +827,8 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'indexer_status', column: 'requests_today' },
 		{ table: 'indexer_status', column: 'grabs_today' }
 	],
-	244: [{ table: 'indexers', column: 'enable_release_feed' }]
+	244: [{ table: 'indexers', column: 'enable_release_feed' }],
+	245: [{ table: 'session', column: 'deviceId' }]
 };
 
 /**

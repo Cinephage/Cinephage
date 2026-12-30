@@ -177,7 +177,6 @@
 							<th>{m.users_columnRole()}</th>
 							<th>{m.users_columnStatus()}</th>
 							<th class="hidden sm:table-cell">{m.users_columnCreated()}</th>
-							<th class="hidden md:table-cell">{m.users_columnSessions()}</th>
 							<th></th>
 						</tr>
 					</thead>
@@ -261,9 +260,6 @@
 									{#if userRow.createdAt}
 										{formatDisplayDate(userRow.createdAt)}
 									{/if}
-								</td>
-								<td class="hidden md:table-cell">
-									<span class="text-sm text-base-content/70">{userRow.sessionCount}</span>
 								</td>
 								<td>
 									<ChevronRight class="h-4 w-4 text-base-content/60" />

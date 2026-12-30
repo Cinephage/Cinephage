@@ -23,6 +23,8 @@ declare global {
 			user: import('#lib/server/auth/auth.js').AuthSessionUser | null;
 			/** Current session, typed by Better Auth inference (null if not logged in) */
 			session: import('#lib/server/auth/auth.js').AuthSessionRecord | null;
+			/** Device row resolved from x-cinephage-device for this request, if any */
+			device?: import('#lib/server/db/schema.js').DeviceRecord | null;
 			/** API key used for authentication (null if not using API key) */
 			apiKey: string | null;
 			/** API key permissions if authenticated via API key (null otherwise) */

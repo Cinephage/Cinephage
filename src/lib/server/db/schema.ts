@@ -91,10 +91,37 @@ export const session = sqliteTable(
 		updatedAt: text('updatedAt').notNull(),
 		// Updated on a throttle (see touchLastActive in session-helpers.ts), unlike
 		// updatedAt which better-auth only refreshes once per session.updateAge.
-		lastActiveAt: text('lastActiveAt')
+		lastActiveAt: text('lastActiveAt'),
+		// Device row (devices.id) this login belongs to; null until a request
+		// carries the client device key.
+		deviceId: text('deviceId')
 	},
 	(table) => [index('idx_session_user').on(table.userId)]
 );
+
+export const devices = sqliteTable(
+	'devices',
+	{
+		id: text('id').primaryKey(),
+		userId: text('userId')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		deviceKey: text('deviceKey').notNull(),
+		name: text('name').notNull(),
+		type: text('type').notNull().default('web'),
+		platform: text('platform'),
+		appVersion: text('appVersion'),
+		createdAt: text('createdAt').notNull(),
+		lastSeenAt: text('lastSeenAt').notNull()
+	},
+	(table) => [
+		uniqueIndex('idx_devices_user_device').on(table.userId, table.deviceKey),
+		index('idx_devices_user').on(table.userId)
+	]
+);
+
+export type DeviceRecord = typeof devices.$inferSelect;
+export type NewDeviceRecord = typeof devices.$inferInsert;
 
 export const account = sqliteTable(
 	'account',
