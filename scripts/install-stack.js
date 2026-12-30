@@ -421,7 +421,7 @@ const delugeFile = (values) =>
  * @param {{ username: string, password: string, ports: ProgramPorts, native?: boolean }} options
  * @returns {Record<string, string>}
  */
-export function clientSettings(client, { username, password, ports, native = false }) {
+export function clientSettings(client, { username, password, ports, native = false, delugeSalt }) {
 	const port = listenPort(client, { ports, native });
 	switch (client) {
 		case 'qbittorrent':
@@ -468,7 +468,7 @@ export function clientSettings(client, { username, password, ports, native = fal
 				)}\n`
 			};
 		case 'deluge': {
-			const salt = randomBytes(20).toString('hex');
+			const salt = delugeSalt ?? randomBytes(20).toString('hex');
 			return {
 				'web.conf': delugeFile({
 					port,

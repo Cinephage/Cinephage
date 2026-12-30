@@ -1,4 +1,4 @@
-import { createHash, pbkdf2Sync } from 'node:crypto';
+import { pbkdf2Sync } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,16 +28,6 @@ beforeEach(async () => {
 	out = await mkdtemp(join(tmpdir(), 'cinephage-install-'));
 });
 afterEach(() => rm(out, { recursive: true, force: true }));
-
-/** Deluge's legacy web.conf stores SHA-1(salt + password); the test checks compatibility. */
-function delugePasswordHash(salt: string, password: string): string {
-	return (
-		createHash('sha1')
-			// codeql[js/insufficient-password-hash] Deluge requires this legacy format for its own config.
-			.update(salt + password)
-			.digest('hex')
-	);
-}
 
 const readCompose = async () => parse(await readFile(join(out, 'docker-compose.yaml'), 'utf8'));
 const readEnv = async () =>
@@ -183,9 +173,12 @@ describe('settings of the download clients', () => {
 	});
 
 	it('stores the Deluge password as the hash it checks', () => {
-		const web = clientSettings('deluge', { ...login, ports })['web.conf'];
+		const delugeSalt = '00112233445566778899aabbccddeeff00112233';
+		const web = clientSettings('deluge', { ...login, ports, delugeSalt })['web.conf'];
 		const values = JSON.parse(web.slice(web.indexOf('}') + 1));
-		expect(values.pwd_sha1).toBe(delugePasswordHash(values.pwd_salt, login.password));
+		expect(values.pwd_salt).toBe(delugeSalt);
+		// SHA-1(delugeSalt + login.password), the legacy web.conf format Deluge verifies.
+		expect(values.pwd_sha1).toBe('f259840eb2f5dd1ba76318effdf50288aa2966db');
 	});
 
 	it('makes passwords that are long and never the same', () => {
