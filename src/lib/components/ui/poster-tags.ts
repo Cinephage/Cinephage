@@ -6,7 +6,8 @@
  *
  * - Position: 4 px from the corner on phones, 6 px from `sm` up.
  * - Size: 18 px tall, 10 px text; round status icons are 18 px too.
- * - Background: 90 % opaque (readable over any poster), blurred from `sm` up.
+ * - Background: 90 % opaque (readable over any poster). No backdrop blur: it hardly shows, and one
+ *   per tag halves the frame rate while a page of posters scrolls.
  */
 
 /** A corner slot; tags inside stack downwards with a 4 px gap. */
@@ -23,7 +24,7 @@ export const POSTER_CORNER_BELOW_CHECKBOX =
 
 /** A tag ("Movie", "Missing", "★ 7.3"); icons inside it are `size-2.5`, text goes in `POSTER_TAG_TEXT`. */
 export const POSTER_TAG =
-	'badge h-4.5 justify-start gap-0.5 overflow-hidden rounded-full border-none px-1.5 text-[10px] font-semibold whitespace-nowrap shadow-sm sm:backdrop-blur-sm';
+	'badge h-4.5 justify-start gap-0.5 overflow-hidden rounded-full border-none px-1.5 text-[10px] font-semibold whitespace-nowrap shadow-sm';
 
 /**
  * The text inside a tag. Fonts put their letters above the middle of the line box
@@ -37,7 +38,7 @@ export const POSTER_TAG_TEXT =
 
 /** A round icon-only tag (in library, monitored, requested); icons inside are `size-3`. */
 export const POSTER_ICON =
-	'flex size-4.5 shrink-0 items-center justify-center rounded-full shadow-sm sm:backdrop-blur-sm';
+	'flex size-4.5 shrink-0 items-center justify-center rounded-full shadow-sm';
 
 export type PosterTone =
 	| 'primary'
