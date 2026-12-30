@@ -418,7 +418,9 @@ const delugeFile = (values) =>
  * The first settings of a download client: { path inside its folder: content }.
  *
  * @param {ClientId} client
- * @param {{ username: string, password: string, ports: ProgramPorts, native?: boolean }} options
+ * `delugeSalt` fixes Deluge's generated salt so a test can assert the written hash.
+ *
+ * @param {{ username: string, password: string, ports: ProgramPorts, native?: boolean, delugeSalt?: string }} options
  * @returns {Record<string, string>}
  */
 export function clientSettings(client, { username, password, ports, native = false, delugeSalt }) {
