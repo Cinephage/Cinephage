@@ -19,6 +19,7 @@ vi.mock('../status', () => ({
 	})
 }));
 
+import { isQuotaExceededMessage } from '../status/types';
 import { UnifiedIndexer } from './UnifiedIndexer';
 
 const definitionPath = resolve('data/indexers/definitions/newznab.yaml');
@@ -60,6 +61,20 @@ describe('indexer connection test errors', () => {
 
 		await expect((await createIndexer()).test()).rejects.toThrow(/^Authentication failed$/);
 	});
+
+	// Newznab servers answer 429 without a text once the daily limit is used up.
+	it('reports HTTP 429 as a used up limit, so the search pauses the indexer', async () => {
+		fetchMock.mockImplementation(async () => new Response('', { status: 429 }));
+
+		const error = await (
+			await createIndexer()
+		)
+			.search({ searchType: 'movie', query: 'Dune' })
+			.catch((e: Error) => e);
+
+		expect(error).toBeInstanceOf(Error);
+		expect(isQuotaExceededMessage((error as Error).message)).toBe(true);
+	}, 30000);
 
 	it('still reports a server that does not answer as unreachable', async () => {
 		fetchMock.mockRejectedValue(new TypeError('fetch failed'));

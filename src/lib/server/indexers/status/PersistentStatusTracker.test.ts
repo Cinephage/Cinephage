@@ -6,7 +6,12 @@ import {
 	indexers as indexersTable,
 	indexerStatus as indexerStatusTable
 } from '#lib/server/db/schema.js';
-import { isQuotaExceededMessage, nextUtcMidnight, DEFAULT_STATUS_CONFIG } from './types.js';
+import {
+	isQuotaExceededMessage,
+	nextUtcMidnight,
+	quotaRetryTime,
+	DEFAULT_STATUS_CONFIG
+} from './types.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -93,6 +98,22 @@ describe('nextUtcMidnight', () => {
 		const from = new Date('2026-03-05T14:30:00.000Z');
 		const next = nextUtcMidnight(from);
 		expect(next.toISOString()).toBe('2026-03-06T00:00:00.000Z');
+	});
+});
+
+describe('quotaRetryTime', () => {
+	const now = new Date('2026-03-05T14:30:00.000Z');
+
+	it('waits for as long as the indexer asked, or until midnight UTC when it named no time', () => {
+		expect(quotaRetryTime(now, 10 * 60_000).toISOString()).toBe('2026-03-05T14:40:00.000Z');
+		expect(quotaRetryTime(now).toISOString()).toBe('2026-03-06T00:00:00.000Z');
+	});
+
+	it('keeps the wait between a minute and a day', () => {
+		expect(quotaRetryTime(now, 1000).toISOString()).toBe('2026-03-05T14:31:00.000Z');
+		expect(quotaRetryTime(now, 30 * 24 * 60 * 60_000).toISOString()).toBe(
+			'2026-03-06T14:30:00.000Z'
+		);
 	});
 });
 

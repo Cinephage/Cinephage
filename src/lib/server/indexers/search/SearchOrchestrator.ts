@@ -69,6 +69,7 @@ import {
 import { resolveAudioPreferenceForItem } from '#lib/server/languages/audio-preference-resolver.js';
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import { CloudflareProtectedError } from '../http/CloudflareDetection';
+import { getRetryAfterMs, RequestFailedError } from '../http/IndexerHttp';
 import {
 	releaseEnricher,
 	type EnrichmentOptions,
@@ -1236,7 +1237,7 @@ export class SearchOrchestrator {
 			// authoritative, not flaky - disable it until the quota is expected to
 			// reset rather than treating it like an ordinary transient failure.
 			if (isQuotaExceededMessage(message)) {
-				await this.statusTracker.recordQuotaExceeded(indexer.id, message);
+				await this.statusTracker.recordQuotaExceeded(indexer.id, message, getRetryAfterMs(error));
 				return {
 					indexerId: indexer.id,
 					indexerName: indexer.name,
@@ -1533,6 +1534,7 @@ export class SearchOrchestrator {
 		const seenGuids = new Set<string>();
 		let successfulVariants = 0;
 		const variantErrors: string[] = [];
+		let retryAfterMs: number | undefined;
 		const BATCH_SIZE = 3;
 		// Usenet indexers count every request against a daily limit, and the first
 		// variant is nearly always the one that finds something: it goes alone there.
@@ -1588,6 +1590,7 @@ export class SearchOrchestrator {
 					const message =
 						result.reason instanceof Error ? result.reason.message : String(result.reason);
 					variantErrors.push(message);
+					retryAfterMs = getRetryAfterMs(result.reason) ?? retryAfterMs;
 					logger.debug(
 						{
 							indexer: indexer.name,
@@ -1603,7 +1606,10 @@ export class SearchOrchestrator {
 
 		if (variantCriteria.length > 0 && successfulVariants === 0 && variantErrors.length > 0) {
 			const uniqueErrors = [...new Set(variantErrors.filter(Boolean))];
-			throw new Error(uniqueErrors.slice(0, 2).join('; ') || 'All text search attempts failed');
+			throw new RequestFailedError(
+				uniqueErrors.slice(0, 2).join('; ') || 'All text search attempts failed',
+				retryAfterMs
+			);
 		}
 
 		if (allReleases.length > 0) {
