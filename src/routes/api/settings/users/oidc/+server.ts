@@ -68,6 +68,7 @@ const updateSchema = oidcPolicyUpdateSchema.extend({
 	buttonLabel: z.string().trim().max(64).optional()
 });
 
+/** The single sign-on (OIDC) settings. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -75,6 +76,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, ...(await getOidcSettingsView()) });
 };
 
+/** Change the single sign-on (OIDC) settings. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -3,7 +3,8 @@ import type { IndexerRecord } from '#lib/server/db/schema.js';
 import { yamlDefinitionSchema } from '../schema/yamlDefinition';
 import { UnifiedIndexer } from './UnifiedIndexer';
 
-const { undiciFetch } = vi.hoisted(() => ({
+const { undiciFetch, browserFetch } = vi.hoisted(() => ({
+	browserFetch: vi.fn(),
 	undiciFetch: vi.fn<(url: string, options: RequestInit) => Promise<Response>>()
 }));
 
@@ -13,6 +14,9 @@ vi.mock('node:dns', () => ({
 vi.mock('undici', async (importOriginal) => ({
 	...(await importOriginal<typeof import('undici')>()),
 	fetch: undiciFetch
+}));
+vi.mock('#lib/server/captcha/CaptchaSolver.js', () => ({
+	getCaptchaSolver: () => ({ fetch: browserFetch })
 }));
 vi.mock('../status', () => ({
 	getPersistentStatusTracker: () => ({ initialize: vi.fn() })
@@ -73,5 +77,22 @@ describe('the API key header of a download', () => {
 		});
 		expect(sentHeaders(0)).toContain('SECRETKEY');
 		expect(sentHeaders(1)).not.toContain('SECRETKEY');
+	});
+});
+
+describe('the session cookies of a download that needs a browser', () => {
+	it.each([
+		{ url: 'https://dl.tracker.example/1', names: ['session'] },
+		{ url: 'https://other.example/dl/1', names: [] }
+	])('are $names for $url', async ({ url, names }) => {
+		undiciFetch.mockReset().mockImplementation(async () => new Response('', { status: 403 }));
+		browserFetch.mockReset().mockResolvedValue({ success: true, data: Buffer.from('fixture NZB') });
+		const indexer = createIndexer();
+		(indexer as unknown as { cookies: Record<string, string> }).cookies = { session: 'SECRET' };
+
+		expect(await indexer.downloadTorrent(url)).toMatchObject({ success: true });
+
+		const [{ cookies }] = browserFetch.mock.calls[0];
+		expect(cookies.map((cookie: { name: string }) => cookie.name)).toEqual(names);
 	});
 });

@@ -213,6 +213,7 @@
 			settings: formData.settings,
 			enableAutomaticSearch: formData.enableAutomaticSearch,
 			enableInteractiveSearch: formData.enableInteractiveSearch,
+			enableReleaseFeed: formData.enableReleaseFeed,
 			minimumSeeders: formData.minimumSeeders,
 			seedRatio: formData.seedRatio,
 			seedTime: formData.seedTime,

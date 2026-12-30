@@ -10,6 +10,7 @@ const externalUrlSchema = z.object({
 	url: z.string().url().nullable().or(z.literal(''))
 });
 
+/** Set the address used to reach Cinephage from outside. */
 export const PUT: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);
@@ -55,6 +56,7 @@ export const PUT: RequestHandler = async (event) => {
 	}
 };
 
+/** The address used to reach Cinephage from outside. */
 export const GET: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);

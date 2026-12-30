@@ -116,6 +116,7 @@ async function getFailedHistoryEntry(
 	return undefined;
 }
 
+/** Tasks starting and finishing, as it happens (server-sent events). */
 export const GET: RequestHandler = async () => {
 	return createSSEStream(async (send) => {
 		// --- Scheduled task event handlers ---

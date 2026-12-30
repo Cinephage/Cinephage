@@ -825,7 +825,8 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'indexer_status', column: 'usage_day' },
 		{ table: 'indexer_status', column: 'requests_today' },
 		{ table: 'indexer_status', column: 'grabs_today' }
-	]
+	],
+	244: [{ table: 'indexers', column: 'enable_release_feed' }]
 };
 
 /**

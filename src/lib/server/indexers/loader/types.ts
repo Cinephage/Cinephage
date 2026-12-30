@@ -157,6 +157,8 @@ export interface IndexerDefinition {
 	 * conversion so the UI and `createIndexer` read the same value.
 	 */
 	seedDefaults?: { ratio?: string; seedTimeMinutes?: number };
+	/** The release feed sync can ask it for its newest releases */
+	newestReleases?: boolean;
 
 	// === Metadata ===
 
@@ -244,6 +246,8 @@ export interface UIIndexerDefinition {
 	settings: UIDefinitionSetting[];
 	/** The tracker's declared seeding floor, when it declares one. */
 	seedDefaults?: { ratio?: string; seedTimeMinutes?: number };
+	/** The release feed sync can ask it for its newest releases */
+	newestReleases?: boolean;
 }
 
 /**
@@ -412,6 +416,7 @@ export function yamlToUnifiedDefinition(
 		encoding: def.encoding,
 		// The tracker's own seeding floor, exactly as `createIndexer` reads it.
 		seedDefaults: declaredSeedLimits(def),
+		newestReleases: def.features?.newestReleases === true,
 		loadedAt: new Date(),
 		filePath
 	};
@@ -514,6 +519,7 @@ export function toUIDefinition(def: IndexerDefinition): UIIndexerDefinition {
 		seedDefaults:
 			def.seedDefaults && (def.seedDefaults.ratio || def.seedDefaults.seedTimeMinutes)
 				? def.seedDefaults
-				: undefined
+				: undefined,
+		newestReleases: def.newestReleases
 	};
 }

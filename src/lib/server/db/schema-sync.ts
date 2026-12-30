@@ -321,8 +321,9 @@ import {
  *   self-signed news server (off by default).
  * Version 243: indexers.daily_request_limit / daily_grab_limit - the user's daily limits of an
  *   indexer - and what was used of them on indexer_status (usage_day, requests_today, grabs_today).
+ * Version 244: indexers.enable_release_feed - whether the release feed sync asks the indexer.
  */
-export const CURRENT_SCHEMA_VERSION = 243;
+export const CURRENT_SCHEMA_VERSION = 244;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.

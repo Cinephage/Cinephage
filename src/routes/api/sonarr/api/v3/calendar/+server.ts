@@ -3,7 +3,10 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled.js';
 import { buildSonarrCalendar } from '#lib/server/arr/calendar.js';
 
-/** GET /api/sonarr/api/v3/calendar */
+/**
+ * GET /api/sonarr/api/v3/calendar
+ * What comes out between `start` and `end`.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

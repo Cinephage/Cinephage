@@ -8,6 +8,7 @@ import { getRequestService } from '#lib/server/requests/RequestService.js';
 import { toRequestErrorResponse } from '#lib/server/requests/http.js';
 import { requesterFromLocals } from '#lib/server/requests/http.js';
 
+/** Try a request again. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -46,14 +46,14 @@ describe('indexer features declared by definitions', () => {
 		});
 	});
 
-	it('only the generic Newznab and Torznab definitions offer their newest releases', async () => {
+	it('only definitions with a Newznab API offer their newest releases', async () => {
 		const loader = new YamlDefinitionLoader(definitionsDir);
 		await loader.loadAll();
 		const declaring = loader
 			.getAll()
 			.filter((definition) => resolveFeatures(definition).newestReleases)
 			.map((definition) => definition.id);
-		expect(declaring.sort()).toEqual(['newznab', 'torznab']);
+		expect(declaring.sort()).toEqual(['newznab', 'torznab', 'usenet-crawler']);
 	});
 
 	it.each(['kinozal', 'kinozal-magnet'])('%s declares living season packs', async (id) => {

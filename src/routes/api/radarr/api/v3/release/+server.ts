@@ -4,7 +4,10 @@ import { requireArrCompatEnabled } from '#lib/server/arr/requireArrCompatEnabled
 import { searchReleasesForMovie, grabRelease } from '#lib/server/arr/release.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/radarr/api/v3/release?movieId=... */
+/**
+ * GET /api/radarr/api/v3/release?movieId=...
+ * Search the indexers for releases of a movie.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

@@ -16,6 +16,7 @@ import {
 	requestSettingsSchema
 } from '#lib/server/requests/RequestSettingsService.js';
 
+/** The request settings that apply to everybody. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -24,6 +25,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, settings });
 };
 
+/** Change the request settings that apply to everybody. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -72,6 +72,7 @@ function createIndexer(): InstanceType<typeof UnifiedIndexer> {
 		priority: 25,
 		enableAutomaticSearch: true,
 		enableInteractiveSearch: true,
+		enableReleaseFeed: true,
 		settings: { username: 'user', password: 'pass' },
 		protocolSettings: null,
 		cachedCategories: null,

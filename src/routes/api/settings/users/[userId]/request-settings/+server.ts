@@ -25,6 +25,7 @@ async function userExists(userId: string): Promise<boolean> {
 	return row !== undefined;
 }
 
+/** The request settings of one user. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -39,6 +40,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, settings });
 };
 
+/** Change the request settings of one user. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

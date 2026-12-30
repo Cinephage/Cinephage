@@ -32,12 +32,14 @@ function invalid(message: string) {
 	return Response.json({ success: false, error: message }, { status: 400 });
 }
 
+/** The mail server, without its password. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 	return Response.json({ success: true, mailServer: await getMailServerPublic() });
 };
 
+/** Set the mail server. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -56,6 +58,7 @@ export const PUT: RequestHandler = async (event) => {
 	}
 };
 
+/** Remove the mail server. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
