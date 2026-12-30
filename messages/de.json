@@ -6625,8 +6625,6 @@
 	"library_desiredQualities_ignored": "Einige gewählte Auflösungen liegen außerhalb des aktuellen Qualitätsprofils und werden ignoriert, bis das Profil sie erlaubt.",
 	"library_desiredQualities_active": "Mehrere Qualitäten aktiv: Jede Auflösung wird unabhängig heruntergeladen und verbessert.",
 	"library_header_collection": "Sammlung",
-	"library_header_readLess": "Weniger anzeigen",
-	"library_header_readMore": "Mehr anzeigen",
 	"library_header_lastAired": "Zuletzt ausgestrahlt",
 	"library_header_perEpisode": "{minutes} Min. / Ep.",
 	"library_edit_removeUnused": "{count} Datei(en) nicht genutzter Auflösungen entfernen",

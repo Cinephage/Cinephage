@@ -6625,8 +6625,6 @@
 	"library_desiredQualities_ignored": "Some selected resolutions are outside the current quality profile's range and will be ignored until the profile allows them.",
 	"library_desiredQualities_active": "Multi-quality mode active: each resolution is downloaded and upgraded independently.",
 	"library_header_collection": "Collection",
-	"library_header_readLess": "Read less",
-	"library_header_readMore": "Read more",
 	"library_header_lastAired": "Last aired",
 	"library_header_perEpisode": "{minutes}m / ep",
 	"library_edit_removeUnused": "Remove {count} file(s) for unused resolutions",

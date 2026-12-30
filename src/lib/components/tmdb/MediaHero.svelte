@@ -7,6 +7,7 @@
 	import { safeExternalUrl } from '#lib/shared/url-safety.js';
 	import { dragScroll } from '#lib/actions/drag-scroll.js';
 	import CrewList from './CrewList.svelte';
+	import ClampedText from '#lib/components/ui/ClampedText.svelte';
 	import WatchProviders from './WatchProviders.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import AddToLibraryModal from '#lib/components/library/AddToLibraryModal.svelte';
@@ -86,13 +87,6 @@
 	let showBlockConfirm = $state(false);
 	let activeVideo = $state<Video | null>(null);
 	let activeBackdrop = $state<string | null>(null);
-	let overviewExpanded = $state(false);
-
-	const overviewNeedsExpansion = $derived((item.overview?.length ?? 0) > 250);
-
-	$effect(() => {
-		if (item.id) overviewExpanded = false;
-	});
 
 	// Update state when item changes
 	$effect(() => {
@@ -389,31 +383,14 @@
 		</div>
 
 		{#if item.tagline}
-			<p class="max-w-2xl text-lg text-base-content/80 italic">
+			<p class="max-w-2xl border-l-2 border-primary pl-3 text-lg text-base-content/80 italic">
 				{item.tagline}
 			</p>
 		{/if}
 
 		<!-- Overview -->
 		{#if item.overview}
-			<div>
-				<p
-					class="max-w-2xl text-base leading-relaxed text-base-content/90 {!overviewExpanded &&
-					overviewNeedsExpansion
-						? 'line-clamp-4 sm:line-clamp-none'
-						: ''}"
-				>
-					{item.overview}
-				</p>
-				{#if overviewNeedsExpansion}
-					<button
-						class="mt-1 text-sm text-primary sm:hidden"
-						onclick={() => (overviewExpanded = !overviewExpanded)}
-					>
-						{overviewExpanded ? m.common_readLess() : m.common_readMore()}
-					</button>
-				{/if}
-			</div>
+			<ClampedText text={item.overview} />
 		{/if}
 
 		<!-- Crew -->

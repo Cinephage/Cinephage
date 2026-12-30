@@ -5,6 +5,7 @@
 	import { displayTitle } from '#lib/types/library.js';
 	import SceneTitle from '#lib/components/scene/SceneTitle.svelte';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
+	import ClampedText from '#lib/components/ui/ClampedText.svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import SubtitleRequirementBadge from './SubtitleRequirementBadge.svelte';
 	import type { SubtitleRequirementProgress } from '#lib/utils/subtitle-status-display.js';
@@ -154,7 +155,6 @@
 	const keepAction = createKeepAction('series', () => ({ id: series.id, kept: cleanupKept }));
 
 	let showBlockConfirm = $state(false);
-	let overviewExpanded = $state(false);
 
 	async function handleBlock() {
 		try {
@@ -411,27 +411,13 @@
 			</div>
 
 			{#if tmdbSeries?.tagline}
-				<p class="max-w-2xl text-lg text-base-content/80 italic">
+				<p class="max-w-2xl border-l-2 border-primary pl-3 text-lg text-base-content/80 italic">
 					{tmdbSeries.tagline}
 				</p>
 			{/if}
 
 			{#if overview}
-				<div>
-					<p
-						class="max-w-2xl text-base leading-relaxed text-base-content/90 {overviewExpanded
-							? ''
-							: 'line-clamp-3 sm:line-clamp-none'}"
-					>
-						{overview}
-					</p>
-					<button
-						class="mt-1 text-sm text-primary sm:hidden"
-						onclick={() => (overviewExpanded = !overviewExpanded)}
-					>
-						{overviewExpanded ? m.library_header_readLess() : m.library_header_readMore()}
-					</button>
-				</div>
+				<ClampedText text={overview} />
 			{/if}
 
 			{#if tmdbSeries?.credits?.crew?.length || tmdbSeries?.created_by?.length}

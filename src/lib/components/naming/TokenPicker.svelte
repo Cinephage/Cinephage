@@ -174,9 +174,9 @@
 
 <div class="space-y-4">
 	<!-- Search -->
-	<div class="form-control relative">
+	<div class="group form-control relative">
 		<Search
-			class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60"
+			class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 		/>
 		<input
 			type="text"
@@ -187,7 +187,7 @@
 		{#if searchQuery}
 			<button
 				type="button"
-				class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 hover:text-base-content"
+				class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 hover:text-base-content"
 				onclick={() => (searchQuery = '')}
 				aria-label={m.discover_clearSearch()}
 			>
