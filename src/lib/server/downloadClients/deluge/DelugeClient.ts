@@ -102,7 +102,8 @@ function mapDelugeState(state: string | undefined, progress: number): DelugeStat
 	if (normalized.includes('error')) return 'error';
 	if (normalized.includes('seeding')) return 'seeding';
 	if (normalized.includes('download')) return 'downloading';
-	if (normalized.includes('queue')) return 'queued';
+	// One state for both queues: a finished torrent waits for a free seeding slot.
+	if (normalized.includes('queue')) return progress >= 1 ? 'seeding' : 'queued';
 	if (normalized.includes('check')) return 'queued';
 	if (normalized.includes('pause')) return 'paused';
 	if (normalized.includes('allocat')) return 'queued';

@@ -37,13 +37,13 @@
 {#if qualityText || hdrText || sourceText}
 	<div class="flex items-center gap-1">
 		{#if qualityText}
-			<span class="badge badge-primary {sizeClasses[size]}">{qualityText}</span>
+			<span class="badge badge-ghost {sizeClasses[size]}">{qualityText}</span>
 		{/if}
 		{#if sourceText}
-			<span class="badge badge-secondary {sizeClasses[size]}">{sourceText}</span>
+			<span class="badge badge-ghost {sizeClasses[size]}">{sourceText}</span>
 		{/if}
 		{#if hdrText}
-			<span class="badge badge-accent {sizeClasses[size]}">{hdrText}</span>
+			<span class="badge badge-ghost {sizeClasses[size]}">{hdrText}</span>
 		{/if}
 	</div>
 {/if}

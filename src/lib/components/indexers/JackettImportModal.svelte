@@ -399,7 +399,7 @@
 				<label class="label" for="jackett-admin-password">
 					<span class="label-text">
 						{m.settings_indexers_manager_adminPassword()}
-						<span class="text-base-content/50">({m.settings_indexers_manager_optional()})</span>
+						<span class="text-base-content/60">({m.settings_indexers_manager_optional()})</span>
 					</span>
 				</label>
 				<input
@@ -414,7 +414,7 @@
 					{m.settings_indexers_manager_adminPasswordHint()}
 				</p>
 			</div>
-			<div class="divider my-2 text-xs text-base-content/50">
+			<div class="divider my-2 text-xs text-base-content/60">
 				{m.settings_indexers_manager_autoSync()}
 			</div>
 			<div class="flex items-center justify-between">
@@ -486,7 +486,7 @@
 			>
 				<div class="flex items-start justify-between gap-4">
 					<div class="min-w-0">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+						<p class="text-xs font-semibold text-base-content/60">
 							{m.settings_indexers_manager_connectedTo()}
 						</p>
 						<p class="mt-0.5 truncate text-sm font-medium">{connection?.url}</p>
@@ -558,7 +558,7 @@
 				<div class="alert py-2 text-sm alert-error">{syncError}</div>
 			{/if}
 
-			<div class="divider my-1 text-xs text-base-content/50">
+			<div class="divider my-1 text-xs text-base-content/60">
 				{m.settings_indexers_manager_autoSyncSettings()}
 			</div>
 
@@ -663,7 +663,7 @@
 					</button>
 					<button
 						type="button"
-						class="btn gap-1.5 btn-ghost text-error/70 btn-sm"
+						class="btn gap-1.5 btn-ghost text-error btn-sm"
 						onclick={() => (confirmingDelete = true)}
 					>
 						<Trash2 class="h-4 w-4" />
@@ -699,7 +699,7 @@
 	{:else if step === 'selectIndexers'}
 		{#if indexers.length === 0}
 			<div class="flex flex-col items-center justify-center gap-3 p-10">
-				<Loader2 class="h-6 w-6 animate-spin text-base-content/40" />
+				<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 				<p class="text-sm text-base-content/60">
 					{m.settings_indexers_manager_loading({ manager: 'Jackett' })}
 				</p>
@@ -747,7 +747,7 @@
 										</span>
 									{/if}
 								</div>
-								<div class="mt-0.5 text-xs text-base-content/50">
+								<div class="mt-0.5 text-xs text-base-content/60">
 									Torznab · {indexer.type}
 								</div>
 							</div>

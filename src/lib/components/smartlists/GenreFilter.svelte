@@ -38,7 +38,7 @@
 
 <div class="form-control">
 	<div class="label py-1">
-		<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+		<span class="label-text text-xs font-medium text-base-content/60">
 			{m.smartlists_filter_includeGenres()}
 		</span>
 		{#if withGenres.length}
@@ -69,7 +69,7 @@
 
 <div class="form-control">
 	<div class="label py-1">
-		<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+		<span class="label-text text-xs font-medium text-base-content/60">
 			{m.smartlists_filter_excludeGenres()}
 		</span>
 		{#if withoutGenres.length}
@@ -94,7 +94,7 @@
 {#if withGenres.length > 1}
 	<div class="form-control">
 		<div class="label py-1">
-			<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			<span class="label-text text-xs font-medium text-base-content/60">
 				{m.smartlists_filter_genreMatchMode()}
 			</span>
 		</div>

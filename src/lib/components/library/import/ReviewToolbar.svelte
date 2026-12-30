@@ -58,18 +58,18 @@
 		<div class="group relative lg:max-w-sm lg:flex-1">
 			<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 				<Search
-					class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+					class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 			</div>
 			<input
 				type="text"
 				placeholder={m.library_import_searchDetectedItems()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={query}
 			/>
 			{#if query}
 				<button
-					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 					onclick={() => (query = '')}
 					aria-label={m.library_import_clearDetectedSearch()}
 				>
@@ -83,7 +83,7 @@
 					<button
 						type="button"
 						class="btn join-item whitespace-nowrap btn-sm {statusFilter === 'pending'
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'btn-ghost'}"
 						disabled={pendingCount === 0}
 						onclick={() => (statusFilter = 'pending')}
@@ -93,7 +93,7 @@
 					<button
 						type="button"
 						class="btn join-item whitespace-nowrap btn-sm {statusFilter === 'ready'
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'btn-ghost'}"
 						disabled={readyCount === 0}
 						onclick={() => (statusFilter = 'ready')}
@@ -103,7 +103,7 @@
 					<button
 						type="button"
 						class="btn join-item whitespace-nowrap btn-sm {statusFilter === 'skipped'
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'btn-ghost'}"
 						disabled={skippedCount === 0}
 						onclick={() => (statusFilter = 'skipped')}
@@ -113,7 +113,7 @@
 					<button
 						type="button"
 						class="btn join-item whitespace-nowrap btn-sm {statusFilter === 'imported'
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'btn-ghost'}"
 						disabled={importedCount === 0}
 						onclick={() => (statusFilter = 'imported')}
@@ -123,7 +123,7 @@
 					<button
 						type="button"
 						class="btn join-item whitespace-nowrap btn-sm {statusFilter === 'all'
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'btn-ghost'}"
 						onclick={() => (statusFilter = 'all')}
 					>
@@ -137,7 +137,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {mediaFilter === 'all'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => (mediaFilter = 'all')}
 						>
@@ -146,7 +146,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {mediaFilter === 'movie'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => (mediaFilter = 'movie')}
 						>
@@ -155,7 +155,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {mediaFilter === 'tv'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => (mediaFilter = 'tv')}
 						>
@@ -164,7 +164,7 @@
 						<button
 							type="button"
 							class="btn join-item whitespace-nowrap btn-sm {mediaFilter === 'music'
-								? 'btn-primary'
+								? 'btn-selected'
 								: 'btn-ghost'}"
 							onclick={() => (mediaFilter = 'music')}
 						>

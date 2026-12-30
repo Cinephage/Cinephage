@@ -19,12 +19,12 @@ test('an admin hides a library from a viewer and shows it again', async ({
 	const moviePage = `/library/movie/${movie!.id}`;
 	expect((await viewer.goto(moviePage))?.status()).toBe(200);
 
+	// Before the page's script has started, a click does nothing.
+	const usersStarted = pageStarted(admin);
 	await admin.goto('/settings/users');
-	// A click before the page's script has started does nothing: click until it does.
-	await expect(async () => {
-		await admin.getByRole('row').filter({ hasText: VIEWER.username }).click({ timeout: 1000 });
-		await expect(admin).toHaveURL(/\/settings\/users\/.+/, { timeout: 1000 });
-	}).toPass();
+	await usersStarted;
+	await admin.getByRole('row').filter({ hasText: VIEWER.username }).click();
+	await expect(admin).toHaveURL(/\/settings\/users\/.+/);
 	await expect(admin.getByRole('heading', { name: 'Visible libraries' })).toBeVisible();
 	const toggle = admin.getByRole('checkbox', { name: /^Movies/ }).first();
 	await expect(toggle).toBeChecked();

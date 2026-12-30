@@ -21,9 +21,14 @@ import { createTestDb, clearTestDb, type TestDatabase } from '../../../../test/d
 import {
 	downloadClients,
 	downloadQueue,
+	episodeFiles,
+	episodes,
 	movieFiles,
 	movies,
-	rootFolders
+	rootFolders,
+	seasons,
+	series,
+	unmatchedFiles
 } from '#lib/server/db/schema.js';
 
 const testDb: TestDatabase = createTestDb();
@@ -193,5 +198,130 @@ describe('ImportService scanner race on the destination path (#680)', () => {
 		// rather than inserting a second row or orphaning the file it owns.
 		expect(rows[0].id).toBe(scannerId);
 		expect(rows[0].relativePath).toBe(indexedPath);
+	});
+
+	describe('unmatched entry of the partial copy (#1054)', () => {
+		const PARTIAL = 11 * 1024 * 1024;
+		const COMPLETE = 60 * 1024 * 1024;
+		const OTHER_PATH = '/elsewhere/Other (2020).mkv';
+
+		/** What a scan writes when it meets the destination before the copy is done. */
+		const listAsUnmatched = async (path: string) => {
+			await testDb.db.insert(unmatchedFiles).values({
+				path,
+				rootFolderId: ROOT_FOLDER_ID,
+				mediaType: 'movie',
+				size: PARTIAL,
+				reason: 'no_match'
+			});
+		};
+
+		async function downloaded(
+			fileName: string,
+			target: Partial<typeof downloadQueue.$inferInsert>
+		) {
+			const path = join(downloadDir, fileName);
+			await writeFile(path, Buffer.alloc(1, 3));
+			await truncate(path, COMPLETE);
+			const [queueItem] = await testDb.db
+				.insert(downloadQueue)
+				.values({
+					id: randomUUID(),
+					downloadClientId: DOWNLOAD_CLIENT_ID,
+					downloadId: 'dl-partial',
+					title: fileName.replace('.mkv', ''),
+					protocol: 'torrent',
+					status: 'downloading',
+					outputPath: downloadDir,
+					...target
+				} as typeof downloadQueue.$inferInsert)
+				.returning();
+			return { path, queueItem };
+		}
+
+		beforeEach(async () => {
+			await listAsUnmatched(OTHER_PATH);
+			scannerWrite = listAsUnmatched;
+		});
+
+		const unmatchedPaths = async () =>
+			(await testDb.db.select().from(unmatchedFiles)).map((row) => row.path);
+
+		it('is removed when the movie is imported', async () => {
+			const movieId = randomUUID();
+			await testDb.db.insert(movies).values({
+				id: movieId,
+				tmdbId: 78,
+				title: 'Copied Movie',
+				year: 2026,
+				path: 'Copied Movie (2026)',
+				rootFolderId: ROOT_FOLDER_ID,
+				hasFile: false
+			});
+			const { queueItem } = await downloaded('Copied.Movie.2026.1080p.WEB-DL-GROUP.mkv', {
+				movieId
+			});
+
+			const result = await (
+				service as unknown as {
+					importMovie: (...args: unknown[]) => Promise<{ success: boolean }>;
+				}
+			).importMovie(
+				queueItem,
+				new ImportWorker({ queueItemId: queueItem.id, mediaType: 'movie', title: 'Copied Movie' }),
+				{},
+				false
+			);
+
+			expect(result.success).toBe(true);
+			expect(
+				await testDb.db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId))
+			).toHaveLength(1);
+			expect(await unmatchedPaths()).toEqual([OTHER_PATH]);
+		});
+
+		it('is removed when the episode is imported', async () => {
+			const seriesId = randomUUID();
+			await testDb.db.insert(series).values({
+				id: seriesId,
+				tmdbId: 79,
+				title: 'Copied Show',
+				year: 2026,
+				path: 'Copied Show (2026)',
+				rootFolderId: ROOT_FOLDER_ID,
+				seasonFolder: true
+			});
+			await testDb.db.insert(seasons).values({ seriesId, seasonNumber: 1 });
+			await testDb.db
+				.insert(episodes)
+				.values({ seriesId, seasonNumber: 1, episodeNumber: 1, hasFile: false });
+			const { path, queueItem } = await downloaded('Copied.Show.S01E01.1080p.WEB-DL-GROUP.mkv', {
+				seriesId,
+				seasonNumber: 1
+			});
+			const [seriesRow] = await testDb.db.select().from(series).where(eq(series.id, seriesId));
+			const [rootFolder] = await testDb.db.select().from(rootFolders);
+
+			const result = await (
+				service as unknown as {
+					importEpisodeFile: (...args: unknown[]) => Promise<{ success: boolean }>;
+				}
+			).importEpisodeFile(
+				{ path, size: COMPLETE },
+				seriesRow,
+				rootFolder,
+				queueItem,
+				false,
+				new ImportWorker({ queueItemId: queueItem.id, mediaType: 'episode', title: 'Copied Show' }),
+				{},
+				true
+			);
+
+			expect(result.success).toBe(true);
+			expect(
+				await testDb.db.select().from(episodeFiles).where(eq(episodeFiles.seriesId, seriesId))
+			).toHaveLength(1);
+			expect(await unmatchedPaths()).toEqual([OTHER_PATH]);
+		});
 	});
 });

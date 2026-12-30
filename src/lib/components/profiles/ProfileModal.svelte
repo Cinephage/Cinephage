@@ -1254,7 +1254,7 @@
 						class="mt-4 flex w-full items-center gap-2 rounded-lg border border-base-300 bg-base-100 px-4 py-2.5 text-sm transition-colors hover:bg-base-200"
 						onclick={() => (activeTab = 'formats')}
 					>
-						<Layers class="h-4 w-4 text-base-content/50" />
+						<Layers class="h-4 w-4 text-base-content/60" />
 						<span class="flex-1 text-left text-base-content/70">
 							{m.profiles_formatConfiguration()}
 						</span>
@@ -1353,12 +1353,12 @@
 								<div class="group relative">
 									<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 										<Search
-											class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+											class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 										/>
 									</div>
 									<input
 										type="text"
-										class="input w-full rounded-full border-base-content/20 bg-base-200/60 py-2 pr-4 pl-10 text-sm transition-all duration-200 placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+										class="input w-full rounded-full border-base-content/20 bg-base-200/60 py-2 pr-4 pl-10 text-sm transition-all duration-200 placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 										placeholder={m.profiles_searchRequiredFormats()}
 										bind:value={requiredFormatSearch}
 									/>
@@ -1377,7 +1377,7 @@
 												}}
 											>
 												<span>{format.name}</span>
-												<span class="shrink-0 text-xs text-base-content/40">
+												<span class="shrink-0 text-xs text-base-content/60">
 													{FORMAT_CATEGORY_LABELS[
 														format.category as keyof typeof FORMAT_CATEGORY_LABELS
 													] ?? format.category}
@@ -1386,7 +1386,7 @@
 										{/each}
 									</div>
 								{:else if requiredFormatSearch && filteredAvailable.length === 0}
-									<p class="px-1 text-xs text-base-content/50">
+									<p class="px-1 text-xs text-base-content/60">
 										{m.profiles_noFormatsMatch({ query: requiredFormatSearch })}
 									</p>
 								{/if}
@@ -1413,7 +1413,7 @@
 				<div class="flex flex-wrap gap-2">
 					<button
 						type="button"
-						class="btn btn-sm {!restrictIndexers ? 'btn-primary' : 'btn-outline'}"
+						class="btn btn-sm {!restrictIndexers ? 'btn-selected' : 'btn-outline'}"
 						disabled={isFullyReadonly}
 						onclick={() => setIndexerMode(false)}
 					>
@@ -1421,7 +1421,7 @@
 					</button>
 					<button
 						type="button"
-						class="btn btn-sm {restrictIndexers ? 'btn-primary' : 'btn-outline'}"
+						class="btn btn-sm {restrictIndexers ? 'btn-selected' : 'btn-outline'}"
 						disabled={isFullyReadonly || indexers.length === 0}
 						onclick={() => setIndexerMode(true)}
 					>
@@ -1511,7 +1511,7 @@
 	</div>
 
 	<!-- Footer -->
-	<div class="modal-action mt-6 border-t border-base-300 pt-4">
+	<div class="modal-action mt-6 flex-wrap border-t border-base-300 pt-4">
 		{#if !isMusic && profile?.isBuiltIn && mode !== 'view' && onReset}
 			<button
 				class="btn btn-ghost text-error"

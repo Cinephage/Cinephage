@@ -863,7 +863,7 @@ describe('upgrade search for a file with a disproved audio claim', () => {
 						seasonId: 'season-1',
 						seasonNumber: 1,
 						episodeNumber: number,
-						monitored: false,
+						monitored: true,
 						hasFile: true
 					})
 					.run();

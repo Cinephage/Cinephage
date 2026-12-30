@@ -10,8 +10,11 @@ const logger = createChildLogger({ module: 'MusicAlbumGrabApi', logDomain: 'syst
  * POST /api/music/albums/[id]/grab
  *
  * Grabs one release for an album: the profile's best accepted candidate, or an
- * explicit `releaseGuid` from the search list. The queue row carries the album's
- * `media_item_id`, so the download is attributable without a movie/series row.
+ * explicit `releaseGuid` from the search list. One from the list of a track comes
+ * with that `trackId`: the search for the album does not return all of them. A
+ * track that is not on this album is not looked in. The queue row carries the
+ * album's `media_item_id`, so the download is attributable without a
+ * movie/series row.
  */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
@@ -20,10 +23,14 @@ export const POST: RequestHandler = async (event) => {
 	// An empty body is the common case ("grab the best").
 	const body = (await event.request.json().catch(() => ({}))) as {
 		releaseGuid?: unknown;
+		trackId?: unknown;
 		acquisitionProtocol?: unknown;
 	};
 	if (body.releaseGuid !== undefined && typeof body.releaseGuid !== 'string') {
 		return Response.json({ error: 'releaseGuid must be a string' }, { status: 400 });
+	}
+	if (body.trackId !== undefined && typeof body.trackId !== 'string') {
+		return Response.json({ error: 'trackId must be a string' }, { status: 400 });
 	}
 
 	const via = body.acquisitionProtocol;
@@ -34,6 +41,7 @@ export const POST: RequestHandler = async (event) => {
 	try {
 		const result = await musicGrabService.grabAlbum(event.params.id, {
 			releaseGuid: body.releaseGuid as string | undefined,
+			trackId: body.trackId as string | undefined,
 			acquisitionProtocol: via
 		});
 		return Response.json({ success: true, ...result }, { status: 201 });

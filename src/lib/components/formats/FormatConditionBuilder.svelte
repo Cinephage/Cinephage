@@ -207,7 +207,7 @@
 									class="tooltip tooltip-left"
 									data-tip={CONDITION_TYPE_DESCRIPTIONS[condition.type]}
 								>
-									<Info class="h-3 w-3 text-base-content/50" />
+									<Info class="h-3 w-3 text-base-content/60" />
 								</span>
 							</label>
 							<select
@@ -423,7 +423,7 @@
 							/>
 							<span class="text-sm">{m.formats_requiredLabel()}</span>
 							<span class="tooltip" data-tip={m.formats_requiredTooltip()}>
-								<Info class="h-3 w-3 text-base-content/50" />
+								<Info class="h-3 w-3 text-base-content/60" />
 							</span>
 						</label>
 
@@ -437,7 +437,7 @@
 							/>
 							<span class="text-sm">{m.formats_negateLabel()}</span>
 							<span class="tooltip" data-tip={m.formats_negateTooltip()}>
-								<Info class="h-3 w-3 text-base-content/50" />
+								<Info class="h-3 w-3 text-base-content/60" />
 							</span>
 						</label>
 					</div>

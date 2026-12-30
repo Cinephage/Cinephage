@@ -238,7 +238,7 @@
 				{/each}
 			</ul>
 		{:else if query.trim() && !searching}
-			<p class="mt-4 py-8 text-center text-base-content/50">{m.common_noResults()}</p>
+			<p class="mt-4 py-8 text-center text-base-content/60">{m.common_noResults()}</p>
 		{/if}
 	{/if}
 </ModalWrapper>

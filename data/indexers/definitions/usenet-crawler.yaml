@@ -9,9 +9,8 @@
 # Every search uses the generic t=search endpoint. Title queries against
 # t=movie / t=tvsearch returned no results for plain title searches, which is
 # why this definition does not use those endpoints even though the caps
-# advertise them. Two 100-result pages are requested because broad title
-# queries can match 700+ releases; add another offset/limit path if deeper
-# coverage is needed.
+# advertise them. Up to two 100-result pages are requested because broad title
+# queries can match 700+ releases; raise `pages` if deeper coverage is needed.
 id: usenet-crawler
 name: Usenet-Crawler
 description: 'A private usenet indexer (Newznab API). Title searches cover two 100-result pages, enough for broad queries that match 700+ releases.'
@@ -73,13 +72,21 @@ caps:
 
 search:
   paths:
-    # Page 1: items 1-100. cat= is omitted for open searches so the API never
-    # receives an empty category filter.
-    - path: api?t=search&apikey={{ .Config.apikey }}&q={{ .Keywords }}{{ if .Categories }}&cat={{ join .Categories "," }}{{ end }}&extended=1&o=xml&limit=100&offset=0{{ if .Query.Season }}&season={{ .Query.Season }}{{ end }}{{ if .Query.Ep }}&ep={{ .Query.Ep }}{{ end }}
+    # Empty inputs are left out, so an open search sends no category filter.
+    - path: api
       method: get
-    # Page 2: items 101-200
-    - path: api?t=search&apikey={{ .Config.apikey }}&q={{ .Keywords }}{{ if .Categories }}&cat={{ join .Categories "," }}{{ end }}&extended=1&o=xml&limit=100&offset=100{{ if .Query.Season }}&season={{ .Query.Season }}{{ end }}{{ if .Query.Ep }}&ep={{ .Query.Ep }}{{ end }}
-      method: get
+      # The next page is only requested after a full one, as every request counts.
+      pages: 2
+      inputs:
+        t: search
+        apikey: '{{ .Config.apikey }}'
+        q: '{{ .Keywords }}'
+        cat: '{{ join .Categories "," }}'
+        extended: '1'
+        o: xml
+        limit: '100'
+        season: '{{ .Query.Season }}'
+        ep: '{{ .Query.Ep }}'
 
   response:
     type: xml

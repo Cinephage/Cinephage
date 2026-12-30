@@ -442,7 +442,7 @@
 				{#if customLogoError}
 					<p class="mt-1 text-xs text-error">{customLogoError}</p>
 				{:else}
-					<p class="mt-1 text-xs text-base-content/50">
+					<p class="mt-1 text-xs text-base-content/60">
 						{m.livetv_channelEditModal_customLogoHint()}
 					</p>
 				{/if}
@@ -459,7 +459,7 @@
 					bind:value={epgId}
 					placeholder={m.livetv_channelEditModal_epgIdPlaceholder()}
 				/>
-				<p class="mt-1 text-xs text-base-content/50">{m.livetv_channelEditModal_matchHint()}</p>
+				<p class="mt-1 text-xs text-base-content/60">{m.livetv_channelEditModal_matchHint()}</p>
 			</div>
 
 			<div>
@@ -481,7 +481,7 @@
 						{/if}
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-sm font-medium">{channel.epgSourceChannel.name}</div>
-							<div class="text-xs text-base-content/50">{channel.epgSourceAccountName}</div>
+							<div class="text-xs text-base-content/60">{channel.epgSourceAccountName}</div>
 						</div>
 						<button
 							type="button"
@@ -519,7 +519,7 @@
 						{m.livetv_channelEditModal_selectEpgSource()}
 					</button>
 				{/if}
-				<p class="mt-1 text-xs text-base-content/50">
+				<p class="mt-1 text-xs text-base-content/60">
 					{m.livetv_channelEditModal_otherChannelHint()}
 				</p>
 			</div>

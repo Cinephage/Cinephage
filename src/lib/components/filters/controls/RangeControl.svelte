@@ -13,7 +13,7 @@
 </script>
 
 <div class="form-control">
-	<span class="label text-sm font-bold tracking-wide text-base-content/70 uppercase">
+	<span class="label text-sm font-bold text-base-content/70">
 		{facet.label}
 	</span>
 	<div class="flex items-center gap-2">
@@ -27,7 +27,7 @@
 			value={min}
 			onchange={(event) => commit(event.currentTarget.value, max)}
 		/>
-		<span class="font-bold text-base-content/50">-</span>
+		<span class="font-bold text-base-content/60">-</span>
 		<input
 			type="number"
 			min={facet.range?.min}
