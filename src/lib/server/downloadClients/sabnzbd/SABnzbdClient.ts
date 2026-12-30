@@ -804,7 +804,8 @@ export class SABnzbdClient implements IDownloadClient {
 
 			return Array.from(downloadMap.values());
 		} catch (error) {
-			logger.error({ err: error }, '[SABnzbd] Failed to get downloads');
+			// Debug: the caller reports it, and the poll only once for an offline client
+			logger.debug({ err: error }, '[SABnzbd] Failed to get downloads');
 			throw error;
 		}
 	}

@@ -86,7 +86,9 @@ export class NZBGetClient implements IDownloadClient {
 
 			return data.result;
 		} catch (error) {
-			logger.error(
+			// These two are what a poll asks for, and the poll reports an offline client itself
+			const level = method === 'listgroups' || method === 'history' ? 'debug' : 'error';
+			logger[level](
 				{
 					error: error instanceof Error ? error.message : 'Unknown error'
 				},
