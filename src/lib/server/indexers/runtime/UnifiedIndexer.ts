@@ -57,7 +57,12 @@ import {
 import { DEFAULT_RATE_LIMIT, type RateLimitConfig } from '../ratelimit/types';
 import { INDEXER_USER_AGENT } from '../http/userAgent.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { IndexerHttp, createIndexerHttp } from '../http/IndexerHttp';
+import {
+	IndexerHttp,
+	RequestFailedError,
+	createIndexerHttp,
+	getRetryAfterMs
+} from '../http/IndexerHttp';
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
 import { DEFAULT_CAPABILITIES } from '../newznab/NewznabCapabilitiesProvider';
@@ -535,6 +540,7 @@ export class UnifiedIndexer implements IIndexer {
 		const allResults: ReleaseResult[] = [];
 		let successfulRequests = 0;
 		const requestErrors: string[] = [];
+		let retryAfterMs: number | undefined;
 
 		for (const request of requests) {
 			if (criteria.signal?.aborted) {
@@ -569,6 +575,7 @@ export class UnifiedIndexer implements IIndexer {
 				}
 				this.log.warn({ url: request.url, error: message }, 'Search request failed');
 				requestErrors.push(this.normalizeTestRequestError(message));
+				retryAfterMs = getRetryAfterMs(error) ?? retryAfterMs;
 			}
 		}
 
@@ -576,7 +583,10 @@ export class UnifiedIndexer implements IIndexer {
 		// indexer health as failed instead of treating this as a successful empty result.
 		if (successfulRequests === 0 && requestErrors.length > 0) {
 			const uniqueErrors = [...new Set(requestErrors.filter(Boolean))];
-			throw new Error(uniqueErrors.slice(0, 2).join('; ') || 'All search requests failed');
+			throw new RequestFailedError(
+				uniqueErrors.slice(0, 2).join('; ') || 'All search requests failed',
+				retryAfterMs
+			);
 		}
 
 		const duration = Date.now() - startTime;
@@ -1171,6 +1181,12 @@ export class UnifiedIndexer implements IIndexer {
 		// although the server answered. Cloudflare blocks are also 403s.
 		if (!lower.includes('cloudflare') && /\bhttp 40[13]\b/.test(lower)) {
 			return 'Authentication failed';
+		}
+
+		// Also before it: the server answered, and this text is what makes the search
+		// pause the indexer until its limit resets instead of asking again in seconds.
+		if (/\bhttp 429\b/.test(lower)) {
+			return 'Too many requests (HTTP 429)';
 		}
 
 		if (
