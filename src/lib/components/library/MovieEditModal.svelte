@@ -651,7 +651,7 @@
 					</div>
 					{#if collectionSearchOpen}
 						<div class="space-y-1.5 rounded-lg border border-base-300 bg-base-200 p-2">
-							<div class="relative">
+							<div class="group relative">
 								<input
 									type="text"
 									placeholder={m.library_collection_searchPlaceholder()}
@@ -660,12 +660,12 @@
 									oninput={handleCollectionQueryInput}
 								/>
 								<Search
-									class="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-base-content/60"
+									class="pointer-events-none absolute top-1/2 left-2.5 z-1 h-3 w-3 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 								/>
 								{#if collectionQuery}
 									<button
 										type="button"
-										class="absolute top-1/2 right-1.5 -translate-y-1/2 text-xs text-base-content/60 hover:text-base-content"
+										class="absolute top-1/2 right-1.5 z-1 -translate-y-1/2 text-xs text-base-content/60 hover:text-base-content"
 										onclick={() => {
 											collectionQuery = '';
 											collectionResults = [];

@@ -1017,9 +1017,9 @@
 	</div>
 
 	<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-		<div class="relative w-full sm:max-w-sm">
+		<div class="group relative w-full sm:max-w-sm">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60"
+				class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"

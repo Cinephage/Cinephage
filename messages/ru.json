@@ -6621,8 +6621,6 @@
 	"library_desiredQualities_ignored": "Некоторые выбранные разрешения вне диапазона текущего профиля качества и не учитываются, пока профиль их не разрешит.",
 	"library_desiredQualities_active": "Режим нескольких качеств включён: каждое разрешение загружается и улучшается отдельно.",
 	"library_header_collection": "Коллекция",
-	"library_header_readLess": "Свернуть",
-	"library_header_readMore": "Читать далее",
 	"library_header_lastAired": "Последний показ",
 	"library_header_perEpisode": "{minutes} мин / эп.",
 	"library_edit_removeUnused": "Удалить файлы неиспользуемых разрешений ({count})",

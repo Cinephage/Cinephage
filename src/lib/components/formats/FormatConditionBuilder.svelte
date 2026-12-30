@@ -373,7 +373,7 @@
 										oninput={(e) => handlePatternChange(index, e.currentTarget.value)}
 									/>
 									{#if regexErrors.has(index)}
-										<div class="absolute top-1/2 right-2 -translate-y-1/2">
+										<div class="absolute top-1/2 right-2 z-1 -translate-y-1/2">
 											<div
 												class="tooltip tooltip-left tooltip-error"
 												data-tip={regexErrors.get(index)}

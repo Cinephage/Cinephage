@@ -939,9 +939,9 @@
 	/>
 
 	<!-- Main Content -->
-	<div class="flex flex-col gap-4 md:gap-6">
+	<div class="grid gap-4 md:gap-6 xl:grid-cols-3">
 		<!-- Files Section -->
-		<div class="min-w-0">
+		<div class="min-w-0 xl:col-span-2">
 			<div class="min-w-0">
 				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 					<h2 class="text-lg font-semibold">
@@ -1286,8 +1286,8 @@
 			{/if}
 		</div>
 
-		<!-- Details and subtitle languages, side by side under the files -->
-		<div class="grid min-w-0 gap-4 md:gap-6 lg:grid-cols-2">
+		<!-- Details and subtitle languages: beside the files on wide screens, else below -->
+		<div class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-1">
 			<MovieDetailsPanel
 				{movie}
 				{qualityProfileName}

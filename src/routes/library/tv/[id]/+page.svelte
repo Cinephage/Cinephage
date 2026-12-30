@@ -1916,9 +1916,9 @@
 	/>
 
 	<!-- Main Content -->
-	<div class="flex flex-col gap-4 md:gap-6">
+	<div class="grid gap-4 md:gap-6 xl:grid-cols-3">
 		<!-- Seasons -->
-		<div class="min-w-0 space-y-4">
+		<div class="min-w-0 space-y-4 xl:col-span-2">
 			<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-3">
 					<h2 class="text-lg font-semibold">{m.library_tvDetail_seasonsHeading()}</h2>
@@ -2004,8 +2004,8 @@
 			{/if}
 		</div>
 
-		<!-- Details and subtitle languages, side by side under the seasons -->
-		<div class="grid min-w-0 gap-4 md:gap-6 lg:grid-cols-2">
+		<!-- Details and subtitle languages: beside the seasons on wide screens, else below -->
+		<div class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-1">
 			<TVSeriesSidebar
 				series={seriesForDisplay}
 				{qualityProfileName}

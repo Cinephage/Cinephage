@@ -662,9 +662,9 @@
 		<div class="sticky top-0 z-10 border-b border-base-300 bg-base-200/95 backdrop-blur">
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-3">
 				<!-- Search -->
-				<div class="relative min-w-0 flex-1" style="min-width: 180px;">
+				<div class="group relative min-w-0 flex-1" style="min-width: 180px;">
 					<Search
-						class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-base-content/60"
+						class="pointer-events-none absolute top-1/2 left-3 z-1 h-3.5 w-3.5 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 					<input
 						type="text"

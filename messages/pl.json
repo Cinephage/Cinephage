@@ -6616,8 +6616,6 @@
 	"library_desiredQualities_ignored": "Niektóre wybrane rozdzielczości są poza zakresem bieżącego profilu jakości i będą ignorowane, dopóki profil na nie nie pozwoli.",
 	"library_desiredQualities_active": "Tryb wielu jakości włączony: każda rozdzielczość jest pobierana i ulepszana niezależnie.",
 	"library_header_collection": "Kolekcja",
-	"library_header_readLess": "Pokaż mniej",
-	"library_header_readMore": "Pokaż więcej",
 	"library_header_lastAired": "Ostatnia emisja",
 	"library_header_perEpisode": "{minutes} min / odc.",
 	"library_edit_removeUnused": "Usuń pliki nieużywanych rozdzielczości ({count})",

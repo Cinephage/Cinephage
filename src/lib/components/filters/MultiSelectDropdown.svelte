@@ -134,7 +134,7 @@
 					{#if query}
 						<button
 							type="button"
-							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
+							class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 							onclick={() => (query = '')}
 							aria-label={m.action_clear()}
 						>
