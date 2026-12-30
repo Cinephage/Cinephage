@@ -51,6 +51,24 @@ describe('parseTitleLink', () => {
 		});
 	});
 
+	// Links as the site writes them
+	it.each([
+		['Law & Order: Special Victims Unit (SVU) - Twenty-Fifth Season  (2024)', 25],
+		['Doctor Who (Classic) - Twenty-First Season  (1984)', 21],
+		["Grey's Anatomy Nineteenth Season  (2022)", 19],
+		['Show - Thirtieth Season  (2020)', 30]
+	])('reads the season of "%s"', (text, season) => {
+		expect(parseTitleLink(text).season).toBe(season);
+		expect(parseTitleLink(text).title).not.toContain('season');
+	});
+
+	it('keeps words before "Season" that are no number in the title', () => {
+		expect(parseTitleLink('Shingeki no Kyojin: The Final Season  (2020)')).toEqual({
+			title: 'shingeki no kyojin the final season',
+			season: undefined
+		});
+	});
+
 	it('leaves the season out when the link names none', () => {
 		expect(parseTitleLink('Dark Horse (Voksne Mennesker)  (2005)')).toEqual({
 			title: 'dark horse',

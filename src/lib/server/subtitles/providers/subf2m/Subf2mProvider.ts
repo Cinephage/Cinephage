@@ -64,11 +64,27 @@ const ORDINALS = [
 	'sixteenth',
 	'seventeenth',
 	'eighteenth',
-	'nineteenth',
-	'twentieth'
+	'nineteenth'
 ];
 
-const SEASON_SUFFIX_RE = /\s+-\s+(?:season\s+(\d+)|([a-z]+)\s+season)\s*$/i;
+const TENS = ['twent', 'thirt', 'fort', 'fift', 'sixt', 'sevent', 'eight', 'ninet'];
+
+/** "second", "twentieth" or "twenty-fifth" as a number. */
+function parseOrdinal(word: string): number | undefined {
+	const [first, unit] = word.toLowerCase().split('-');
+	if (unit === undefined) {
+		const small = ORDINALS.indexOf(first) + 1;
+		if (small) return small;
+		const round = TENS.findIndex((stem) => first === `${stem}ieth`);
+		return round < 0 ? undefined : (round + 2) * 10;
+	}
+	const tens = TENS.findIndex((stem) => first === `${stem}y`);
+	const ones = ORDINALS.indexOf(unit) + 1;
+	return tens < 0 || ones < 1 || ones > 9 ? undefined : (tens + 2) * 10 + ones;
+}
+
+// The site sometimes leaves out the dash: "Show Nineteenth Season"
+const SEASON_SUFFIX_RE = /(?:\s+-)?\s+(?:season\s+(\d+)|([a-z]+(?:-[a-z]+)?)\s+season)\s*$/i;
 
 /** A title without its notes in brackets ("(US Version)", "(2021)"), case, accents and punctuation. */
 function comparableTitle(title: string): string {
@@ -90,10 +106,9 @@ function comparableTitle(title: string): string {
 export function parseTitleLink(text: string): { title: string; season?: number } {
 	const name = text.replace(/\s*\(\d{4}\)\s*$/, '').trim();
 	const match = name.match(SEASON_SUFFIX_RE);
-	if (!match) return { title: comparableTitle(name) };
-	const season = match[1]
-		? parseInt(match[1], 10)
-		: ORDINALS.indexOf(match[2].toLowerCase()) + 1 || undefined;
+	const season = match?.[1] ? parseInt(match[1], 10) : match && parseOrdinal(match[2]);
+	// "The Final Season" and the like are part of the title
+	if (!match || !season) return { title: comparableTitle(name) };
 	return { title: comparableTitle(name.slice(0, match.index)), season };
 }
 import * as cheerio from 'cheerio';
