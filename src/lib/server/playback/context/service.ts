@@ -217,6 +217,7 @@ export class PlaybackContextService {
 
 		const targetDeviceId = params.targetDeviceId ?? params.deviceId;
 		const targetDeviceName = params.targetDeviceName ?? params.deviceName;
+		this.detachDeviceFromOtherPlaybacks(targetDeviceId, null, now);
 		const nowIso = new Date(now).toISOString();
 		const playback: InternalPlayback = {
 			id: randomUUID(),
@@ -613,6 +614,7 @@ export class PlaybackContextService {
 		if (playback.renderers.some((renderer) => renderer.deviceId === deviceId)) {
 			return this.snapshot(playback, now);
 		}
+		this.detachDeviceFromOtherPlaybacks(deviceId, playback.id, now);
 		const renderer: InternalRenderer = {
 			deviceId,
 			name: ctx.targetDeviceName ?? deviceId,
@@ -982,6 +984,27 @@ export class PlaybackContextService {
 			member.role = member.userId === next.userId ? 'owner' : 'member';
 		}
 		playback.ownerUserId = next.userId;
+	}
+
+	private detachDeviceFromOtherPlaybacks(
+		deviceId: string,
+		keepPlaybackId: string | null,
+		now: number
+	): void {
+		for (const playback of [...this.playbacks.values()]) {
+			if (playback.id === keepPlaybackId) continue;
+			if (!playback.renderers.some((renderer) => renderer.deviceId === deviceId)) continue;
+			this.removeRenderer(playback, deviceId);
+			if (playback.renderers.length === 0) {
+				this.endPlayback(playback, 'empty', { now });
+				continue;
+			}
+			let stateChanged = false;
+			if (playback.state === 'waiting') {
+				stateChanged = this.finishWaitAfterRemove(playback, now);
+			}
+			this.changeAndEmit(playback, now, stateChanged);
+		}
 	}
 
 	private removeRenderer(playback: InternalPlayback, deviceId: string): boolean {

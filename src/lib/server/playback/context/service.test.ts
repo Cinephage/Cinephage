@@ -1185,3 +1185,141 @@ describe('sweeper and orphan end', () => {
 		).toBe(true);
 	});
 });
+
+describe('one device one playback', () => {
+	it('detaches the target device from another playback on create and ends the empty one', () => {
+		const events: Array<[string, unknown]> = [];
+		hub.register({
+			userId: 'owner',
+			deviceId: 'dev-1',
+			send: (event, data) => events.push([event, data])
+		});
+		const first = createSolo();
+		service.reportRenderer(
+			first.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		events.length = 0;
+		const second = createSolo({
+			media: { kind: 'movie', fileId: 'file-2', title: 'Movie Two', durationSec: 200 }
+		});
+		expect(service.listPlaybacks('owner').map((playback) => playback.id)).toEqual([second.id]);
+		expect(
+			events.some(
+				([event, data]) =>
+					event === 'playbackGone' &&
+					(data as { id: string }).id === first.id &&
+					(data as { reason: string }).reason === 'empty'
+			)
+		).toBe(true);
+		expect(second).toMatchObject({ state: 'waiting', waitingReason: 'load' });
+		expect(second.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-1']);
+		for (const playback of service.listPlaybacks('owner')) {
+			expect(
+				playback.renderers.filter((renderer) => renderer.deviceId === 'dev-1').length
+			).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it('ends a solo playback when its renderer is attached to another playback', () => {
+		const first = createSolo();
+		service.reportRenderer(
+			first.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const second = createSolo({
+			deviceId: 'dev-2',
+			deviceName: 'Bedroom TV',
+			media: { kind: 'movie', fileId: 'file-2', title: 'Movie Two', durationSec: 200 }
+		});
+		const attached = service.intent(
+			second.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-1' },
+			{ userId: 'owner', deviceId: 'dev-2', targetDeviceName: 'Living TV' }
+		)!;
+		expect(service.listPlaybacks('owner').map((playback) => playback.id)).toEqual([second.id]);
+		expect(attached.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-2', 'dev-1']);
+	});
+
+	it('keeps a crowd alive when one of its renderers moves to another playback', () => {
+		const first = createSolo();
+		makeCrowd(first.id);
+		readyBoth(first.id);
+		const second = createSolo({
+			deviceId: 'dev-3',
+			deviceName: 'Tablet',
+			media: { kind: 'movie', fileId: 'file-2', title: 'Movie Two', durationSec: 200 }
+		});
+		const attached = service.intent(
+			second.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-1' },
+			{ userId: 'owner', deviceId: 'dev-3', targetDeviceName: 'Living TV' }
+		)!;
+		const remaining = service.listPlaybacks('owner');
+		expect(remaining.map((playback) => playback.id).sort()).toEqual([first.id, second.id].sort());
+		const kept = remaining.find((playback) => playback.id === first.id)!;
+		expect(kept.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-2']);
+		expect(kept.state).toBe('playing');
+		expect(attached.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-3', 'dev-1']);
+
+		const waiting = createSolo({
+			deviceId: 'dev-4',
+			deviceName: 'Kitchen TV',
+			media: { kind: 'movie', fileId: 'file-3', title: 'Movie Three', durationSec: 300 }
+		});
+		service.intent(
+			waiting.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-5' },
+			{ userId: 'owner', deviceId: 'dev-4', targetDeviceName: 'Hall TV' }
+		);
+		const other = createSolo({
+			deviceId: 'dev-6',
+			deviceName: 'Office TV',
+			media: { kind: 'movie', fileId: 'file-4', title: 'Movie Four', durationSec: 400 }
+		});
+		service.intent(
+			other.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-4' },
+			{ userId: 'owner', deviceId: 'dev-6', targetDeviceName: 'Kitchen TV' }
+		);
+		const keptWaiting = service.getPlayback('owner', waiting.id);
+		expect(keptWaiting.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-5']);
+		expect(keptWaiting.state).toBe('playing');
+	});
+
+	it('returns a no-op snapshot when the device is already a renderer of the playback', () => {
+		const created = createSolo();
+		const attached = service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-1' },
+			{ userId: 'owner', deviceId: 'dev-1', targetDeviceName: 'Living TV' }
+		)!;
+		expect(attached.id).toBe(created.id);
+		expect(attached.revision).toBe(created.revision);
+		expect(attached.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-1']);
+	});
+
+	it('leaves another playback alone when a create uses a different device', () => {
+		const first = createSolo();
+		service.reportRenderer(
+			first.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const before = service.getPlayback('owner', first.id);
+		const second = createSolo({
+			deviceId: 'dev-2',
+			deviceName: 'Bedroom TV',
+			media: { kind: 'movie', fileId: 'file-2', title: 'Movie Two', durationSec: 200 }
+		});
+		const playbacks = service.listPlaybacks('owner');
+		expect(playbacks.map((playback) => playback.id).sort()).toEqual([first.id, second.id].sort());
+		const kept = playbacks.find((playback) => playback.id === first.id)!;
+		expect(kept.state).toBe('playing');
+		expect(kept.revision).toBe(before.revision);
+		expect(kept.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-1']);
+		expect(second.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-2']);
+	});
+});
