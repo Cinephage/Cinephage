@@ -127,6 +127,20 @@ export function nextUtcMidnight(from: Date = new Date()): Date {
 	return next;
 }
 
+const MIN_QUOTA_PAUSE_MS = 60_000;
+const MAX_QUOTA_PAUSE_MS = 24 * 60 * 60_000;
+
+/**
+ * When to ask an indexer again that reported a used up limit: after the wait it
+ * asked for, or at the next UTC midnight when it named none. The wait is kept
+ * between a minute (the retries just before it did not help) and a day.
+ */
+export function quotaRetryTime(now: Date, retryAfterMs?: number): Date {
+	if (retryAfterMs === undefined) return nextUtcMidnight(now);
+	const pauseMs = Math.min(Math.max(retryAfterMs, MIN_QUOTA_PAUSE_MS), MAX_QUOTA_PAUSE_MS);
+	return new Date(now.getTime() + pauseMs);
+}
+
 /** Create a default status for a new indexer */
 export function createDefaultStatus(
 	indexerId: string,

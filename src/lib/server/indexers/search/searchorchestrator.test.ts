@@ -2653,7 +2653,8 @@ describe('SearchOrchestrator.searchIndexer - quota-exceeded detection', () => {
 
 		expect(recordQuotaExceeded).toHaveBeenCalledWith(
 			'test-indexer',
-			expect.stringContaining('Daily API request limit')
+			expect.stringContaining('Daily API request limit'),
+			undefined
 		);
 		expect(recordFailure).not.toHaveBeenCalled();
 		expect(result.error).toContain('Daily API request limit');

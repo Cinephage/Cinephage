@@ -210,6 +210,7 @@ export class IndexerHttp {
 		options: ResolvedHttpOptions
 	): Promise<HttpResponse> {
 		const errors: string[] = [];
+		let retryAfterMs: number | undefined;
 
 		// Try primary URL first
 		try {
@@ -221,6 +222,7 @@ export class IndexerHttp {
 
 			const message = error instanceof Error ? error.message : String(error);
 			errors.push(`${url}: ${message}`);
+			retryAfterMs = getRetryAfterMs(error);
 			this.log.debug({ url, error: message }, 'Primary URL failed');
 		}
 
@@ -242,11 +244,12 @@ export class IndexerHttp {
 
 				const message = error instanceof Error ? error.message : String(error);
 				errors.push(`${altUrl}: ${message}`);
+				retryAfterMs ??= getRetryAfterMs(error);
 				this.log.debug({ altUrl, error: message }, 'Alternate URL failed');
 			}
 		}
 
-		throw new Error(`All URLs failed: ${errors.join('; ')}`);
+		throw new RequestFailedError(`All URLs failed: ${errors.join('; ')}`, retryAfterMs);
 	}
 
 	/**
@@ -660,6 +663,24 @@ export class HttpError extends Error {
 		super(`HTTP ${status}: ${statusText}`);
 		this.name = 'HttpError';
 	}
+}
+
+/** A failed request, with the wait the server asked for in its 429, if it did. */
+export class RequestFailedError extends Error {
+	constructor(
+		message: string,
+		public readonly retryAfterMs?: number
+	) {
+		super(message);
+		this.name = 'RequestFailedError';
+	}
+}
+
+/** How long the server wants to be left alone after a 429, when it says so. */
+export function getRetryAfterMs(error: unknown): number | undefined {
+	if (error instanceof RequestFailedError) return error.retryAfterMs;
+	if (error instanceof HttpError && error.status === 429) return parseRetryAfter(error.headers);
+	return undefined;
 }
 
 /**
