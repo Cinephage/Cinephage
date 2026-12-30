@@ -53,6 +53,7 @@ export const indexerCreateSchema = z.object({
 	// Search capability toggles
 	enableAutomaticSearch: z.boolean().default(true),
 	enableInteractiveSearch: z.boolean().default(true),
+	enableReleaseFeed: z.boolean().default(true),
 
 	// Torrent seeding settings (stored in protocolSettings JSON)
 	minimumSeeders: z.number().int().min(0).default(1),

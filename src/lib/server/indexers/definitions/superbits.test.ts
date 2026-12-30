@@ -89,6 +89,7 @@ async function createIndexer(rows: ReturnType<typeof row>[] = []) {
 		priority: 25,
 		enableAutomaticSearch: true,
 		enableInteractiveSearch: true,
+		enableReleaseFeed: true,
 		settings: null,
 		protocolSettings: null,
 		cachedCategories: null,

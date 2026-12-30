@@ -74,6 +74,8 @@ export interface IndexerConfig {
 	enableAutomaticSearch: boolean;
 	/** Whether interactive/manual search is enabled */
 	enableInteractiveSearch: boolean;
+	/** Whether the release feed sync asks this indexer. Undefined = yes. */
+	enableReleaseFeed?: boolean;
 
 	// User-provided authentication settings
 	/** Raw settings from user (apiKey, cookie, etc.) */

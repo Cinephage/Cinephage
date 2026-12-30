@@ -58,6 +58,7 @@
 	// Form state - Search capabilities
 	let enableAutomaticSearch = $state(true);
 	let enableInteractiveSearch = $state(true);
+	let enableReleaseFeed = $state(true);
 
 	// Form state - Torrent seeding settings
 	let minimumSeeders = $state(1);
@@ -226,6 +227,7 @@
 
 			enableAutomaticSearch = indexer?.enableAutomaticSearch ?? true;
 			enableInteractiveSearch = indexer?.enableInteractiveSearch ?? true;
+			enableReleaseFeed = indexer?.enableReleaseFeed ?? true;
 
 			minimumSeeders = indexer?.minimumSeeders ?? 1;
 			seedRatio = indexer?.seedRatio ?? '';
@@ -290,6 +292,7 @@
 			settings,
 			enableAutomaticSearch,
 			enableInteractiveSearch,
+			enableReleaseFeed,
 			minimumSeeders,
 			seedRatio: seedRatio || null,
 			seedTime: seedTime === '' ? null : seedTime,
@@ -513,6 +516,7 @@
 				{hasSensitiveSettings}
 				{enableAutomaticSearch}
 				{enableInteractiveSearch}
+				{enableReleaseFeed}
 				{minimumSeeders}
 				{seedRatio}
 				{seedTime}
@@ -541,6 +545,7 @@
 				onSettingsChange={(s) => (settings = s)}
 				onAutomaticSearchChange={(v) => (enableAutomaticSearch = v)}
 				onInteractiveSearchChange={(v) => (enableInteractiveSearch = v)}
+				onReleaseFeedChange={(v) => (enableReleaseFeed = v)}
 				onMinimumSeedersChange={(v) => (minimumSeeders = v)}
 				onSeedRatioChange={(v) => (seedRatio = v)}
 				onSeedTimeChange={(v) => (seedTime = v)}

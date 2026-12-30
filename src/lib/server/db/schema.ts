@@ -310,6 +310,8 @@ export const indexers = sqliteTable(
 		enableInteractiveSearch: integer('enable_interactive_search', { mode: 'boolean' }).default(
 			true
 		),
+		// Whether the release feed sync asks this indexer for its newest releases.
+		enableReleaseFeed: integer('enable_release_feed', { mode: 'boolean' }).default(true),
 		// User-provided settings values (apiKey, cookie, custom fields, etc.)
 		settings: text('settings', { mode: 'json' }).$type<Record<string, string | boolean | number>>(),
 		// Protocol-specific settings (JSON - one of the protocol settings types)

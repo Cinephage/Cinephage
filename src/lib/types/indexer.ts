@@ -107,6 +107,8 @@ export interface IndexerDefinition {
 	 * it on create; the add form shows it so the field is not blank first.
 	 */
 	seedDefaults?: { ratio?: string; seedTimeMinutes?: number };
+	/** The release feed sync can ask it for its newest releases */
+	newestReleases?: boolean;
 }
 
 /**
@@ -160,6 +162,8 @@ export interface Indexer {
 	// Search capability toggles
 	enableAutomaticSearch: boolean;
 	enableInteractiveSearch: boolean;
+	/** Whether the release feed sync asks this indexer. Undefined = yes. */
+	enableReleaseFeed?: boolean;
 
 	// Torrent seeding settings (only applicable when protocol === 'torrent')
 	minimumSeeders?: number;
@@ -235,6 +239,8 @@ export interface IndexerFormData {
 	// Search capability toggles
 	enableAutomaticSearch: boolean;
 	enableInteractiveSearch: boolean;
+	/** Whether the release feed sync asks this indexer. Undefined = yes. */
+	enableReleaseFeed?: boolean;
 
 	// Torrent seeding settings
 	minimumSeeders: number;

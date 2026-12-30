@@ -846,7 +846,7 @@ export class SearchOrchestrator {
 
 	/**
 	 * Fetch one page of the newest releases of every suitable indexer: enabled for
-	 * automatic search, based on a definition that answers such a request, and not
+	 * automatic search and the release feed, based on a definition that answers such a request, and not
 	 * restricted to other categories than films and TV. Each indexer is asked like in
 	 * a search (rate limit, back-off, status), but never through a cache. A result
 	 * with an `error` is a failed page, and an indexer in back-off has none.
@@ -873,6 +873,7 @@ export class SearchOrchestrator {
 		const suitable = eligible.filter(
 			(indexer) =>
 				indexer.protocol !== 'streaming' &&
+				indexer.enableReleaseFeed !== false &&
 				features.get(indexer.id)?.newestReleases === true &&
 				(restrictionAllowsSearchType(indexer.additionalCategories, 'movie') ||
 					restrictionAllowsSearchType(indexer.additionalCategories, 'tv'))
