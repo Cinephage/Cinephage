@@ -411,7 +411,7 @@
 			</div>
 
 			{#if tmdbSeries?.tagline}
-				<p class="max-w-2xl text-lg text-base-content/80 italic">
+				<p class="max-w-2xl border-l-2 border-primary pl-3 text-lg text-base-content/80 italic">
 					{tmdbSeries.tagline}
 				</p>
 			{/if}
