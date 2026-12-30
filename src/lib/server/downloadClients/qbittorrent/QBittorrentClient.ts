@@ -973,6 +973,7 @@ export class QBittorrentClient implements IDownloadClient {
 			id: hash,
 			name: t.name,
 			hash,
+			clientHash: t.hash.toLowerCase() === hash ? undefined : t.hash.toLowerCase(),
 			progress: t.progress,
 			status: mapTorrentStatus(t.state),
 			size: t.size,

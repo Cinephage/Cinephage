@@ -1785,7 +1785,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 			try {
 				// Check if the download still exists and can be removed
-				let downloadHash = item.infoHash || item.downloadId;
+				const storedHash = item.infoHash || item.downloadId;
+				let downloadHash = storedHash;
 				const download = await clientInstance.getDownload(downloadHash);
 
 				if (!download) {
@@ -1821,15 +1822,19 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				// Another live row can share this hash: a season pack re-grabbed for
 				// episodes the first import did not deliver (#663). Removing the
 				// torrent because the older row met its seed goal would delete the
-				// files the newer row is still downloading.
+				// files the newer row is still downloading. That row can still have the
+				// other hash of a hybrid torrent, so every known one is looked for.
+				const hashes = [storedHash, download.hash, download.clientHash].filter(
+					(hash) => hash !== undefined
+				);
 				const liveRowsForHash = await db
 					.select({ id: downloadQueue.id })
 					.from(downloadQueue)
 					.where(
 						and(
 							or(
-								eq(downloadQueue.infoHash, downloadHash),
-								eq(downloadQueue.downloadId, downloadHash)
+								inArray(downloadQueue.infoHash, hashes),
+								inArray(downloadQueue.downloadId, hashes)
 							),
 							notInArray(downloadQueue.status, ['removed', 'failed', ...POST_IMPORT_STATUSES])
 						)

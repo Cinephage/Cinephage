@@ -173,6 +173,30 @@ describe('removeCompletedDownloads', () => {
 		expect(instance.removeDownload).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		['both rows have the v2 ID', 'v2', 'v2'],
+		['only the row that downloads has the v2 ID', 'v1', 'v2'],
+		['only the imported row has the v2 ID', 'v2', 'v1']
+	] as const)('keeps a hybrid torrent another row still downloads: %s', async (_case, a, b) => {
+		const hashes = {
+			v1: 'ed0d0ec4884f2cf3e39d46349ca686b91dc4d3ee',
+			v2: 'e847b9c4d488846abdd8a78ce819f3e3a0aca9ca'
+		};
+		await insertQueueRow({ downloadId: hashes[a], infoHash: hashes[a] });
+		await insertQueueRow({
+			downloadId: hashes[b],
+			infoHash: hashes[b],
+			status: 'downloading'
+		});
+		const instance = makeInstance(
+			makeDownload({ hash: hashes.v1, clientHash: hashes.v2, canBeRemoved: true })
+		);
+
+		await callRemoveCompleted(makeClient(), instance);
+
+		expect(instance.removeDownload).not.toHaveBeenCalled();
+	});
+
 	it('keeps a seeding-imported row whose torrent is still seeding', async () => {
 		const row = await insertQueueRow();
 		const instance = makeInstance(makeDownload({ status: 'seeding', canBeRemoved: false }));

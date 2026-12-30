@@ -463,12 +463,13 @@ describe('QBittorrentClient hybrid (v1 + v2) torrents', () => {
 	it('reports the v1 hash, which is the one releases are grabbed by', async () => {
 		stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
 		const [download] = await createClient().getDownloads();
-		expect(download).toMatchObject({ id: V1, hash: V1 });
+		expect(download).toMatchObject({ id: V1, hash: V1, clientHash: ID });
 	});
 
 	it('keeps the qBittorrent ID for v2-only torrents', async () => {
 		stubQBittorrent([{ hash: ID, infohash_v1: '' }]);
-		expect((await createClient().getDownloads())[0].hash).toBe(ID);
+		const [download] = await createClient().getDownloads();
+		expect(download).toMatchObject({ hash: ID, clientHash: undefined });
 	});
 
 	it.each([V1, ID])('finds the torrent by %s', async (hash) => {
