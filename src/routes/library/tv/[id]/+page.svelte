@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecommendationsRow from '#lib/components/library/RecommendationsRow.svelte';
 	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
@@ -1916,7 +1917,7 @@
 	/>
 
 	<!-- Main Content -->
-	<div class="grid gap-4 md:gap-6 xl:grid-cols-3">
+	<div class="grid gap-4 md:gap-6 xl:grid-cols-3 xl:grid-rows-[auto_1fr]">
 		<!-- Seasons -->
 		<div class="min-w-0 space-y-4 xl:col-span-2">
 			<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -2005,7 +2006,9 @@
 		</div>
 
 		<!-- Details and subtitle languages: beside the seasons on wide screens, else below -->
-		<div class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-1">
+		<div
+			class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:row-span-2 xl:grid-cols-1"
+		>
 			<TVSeriesSidebar
 				series={seriesForDisplay}
 				{qualityProfileName}
@@ -2024,6 +2027,11 @@
 				onSave={handleRequirementsSave}
 				onSearch={handleRequirementSearch}
 			/>
+		</div>
+
+		<!-- Under the left column on wide screens, else at the end of the page -->
+		<div class="min-w-0 xl:col-span-2">
+			<RecommendationsRow mediaType="tv" tmdbId={data.series.tmdbId} />
 		</div>
 	</div>
 </div>
