@@ -67,7 +67,13 @@ export const indexerFeaturesSchema = z.object({
 	 * normalise those paths and fetch the details page first, because the bare
 	 * download link is transient.
 	 */
-	forumDownloadLinks: z.boolean().optional()
+	forumDownloadLinks: z.boolean().optional(),
+	/**
+	 * A search without any term answers with the newest releases, newest first,
+	 * and `limit`/`offset` page through them (the Newznab API's `t=search`).
+	 * Undeclared, an empty search is never sent.
+	 */
+	newestReleases: z.boolean().optional()
 });
 
 export type IndexerFeatures = z.infer<typeof indexerFeaturesSchema>;

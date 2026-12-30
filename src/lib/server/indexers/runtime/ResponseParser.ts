@@ -24,6 +24,8 @@ import { extractInfoHash } from '#lib/server/downloadClients/utils/hashUtils.js'
 
 export interface ParseResult {
 	releases: ReleaseResult[];
+	/** Rows the answer held, also those no release could be read from. */
+	entries: number;
 	errors: string[];
 }
 
@@ -67,6 +69,7 @@ export class ResponseParser {
 	): ParseResult {
 		const errors: string[] = [];
 		const releases: ReleaseResult[] = [];
+		const answer = { entries: 0 };
 
 		// Determine response type
 		const responseType = this.getResponseType(searchPath, content);
@@ -82,15 +85,15 @@ export class ResponseParser {
 					throw new Error('Indexer returned an empty response body');
 				}
 				const parsed = this.selectorEngine.parseJson(content);
-				const results = this.parseJsonResponse(parsed, context);
+				const results = this.parseJsonResponse(parsed, context, answer);
 				releases.push(...results);
 			} else if (responseType === 'xml') {
 				const $ = this.selectorEngine.parseXml(content);
-				const results = this.parseHtmlResponse($, context, true);
+				const results = this.parseHtmlResponse($, context, answer, true);
 				releases.push(...results);
 			} else {
 				const $ = this.selectorEngine.parseHtml(content);
-				const results = this.parseHtmlResponse($, context);
+				const results = this.parseHtmlResponse($, context, answer);
 				releases.push(...results);
 			}
 		} catch (error) {
@@ -121,6 +124,7 @@ export class ResponseParser {
 
 		return {
 			releases,
+			entries: answer.entries,
 			errors
 		};
 	}
@@ -150,13 +154,18 @@ export class ResponseParser {
 	/**
 	 * Parse JSON response.
 	 */
-	private parseJsonResponse(json: JsonValue, context: ParseContext): ReleaseResult[] {
+	private parseJsonResponse(
+		json: JsonValue,
+		context: ParseContext,
+		answer: { entries: number }
+	): ReleaseResult[] {
 		const search = this.definition.search;
 		const releases: ReleaseResult[] = [];
 
 		if (!search.rows?.selector) {
 			// No row selector, treat entire response as array
 			if (Array.isArray(json)) {
+				answer.entries = json.length;
 				for (const item of json) {
 					const release = this.extractReleaseFromJson(item, null, context);
 					if (release) releases.push(release);
@@ -172,6 +181,7 @@ export class ResponseParser {
 		// Skip rows if 'after' is specified
 		const skipCount = search.rows.after ?? 0;
 		let filteredRows = rows.slice(skipCount);
+		answer.entries = filteredRows.length;
 
 		// Apply row-level filters if specified (e.g., rowandmatch)
 		const rowFilters = search.rows?.filters;
@@ -366,7 +376,12 @@ export class ResponseParser {
 	/**
 	 * Parse HTML/XML response.
 	 */
-	private parseHtmlResponse($: CheerioAPI, context: ParseContext, isXml = false): ReleaseResult[] {
+	private parseHtmlResponse(
+		$: CheerioAPI,
+		context: ParseContext,
+		answer: { entries: number },
+		isXml = false
+	): ReleaseResult[] {
 		const search = this.definition.search;
 		const releases: ReleaseResult[] = [];
 
@@ -384,6 +399,7 @@ export class ResponseParser {
 		// Skip rows if 'after' is specified
 		const skipCount = search.rows.after ?? 0;
 		let filteredRows = rows.slice(skipCount);
+		answer.entries = filteredRows.length;
 
 		// Apply row-level filters if specified (e.g., rowandmatch)
 		const rowFilters = search.rows?.filters;

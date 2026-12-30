@@ -117,7 +117,26 @@ export interface SearchOrchestratorOptions {
 	 * allowedIndexerIds). Empty/null means all indexers.
 	 */
 	allowedIndexerIds?: string[] | null;
+	/**
+	 * Releases that were already fetched, to run `searchEnhanced` on. No indexer is
+	 * asked and no cache is used; candidates from an indexer this search may not
+	 * use are left out, and everything after the fetch is the same as for a search.
+	 */
+	candidates?: ReleaseResult[];
 }
+
+/** Which page of the newest releases to fetch, and from which indexers. */
+export interface NewestReleasesOptions {
+	/** Only these indexers (default: every suitable one) */
+	indexerIds?: string[];
+	/** Number of releases to skip (default: 0) */
+	offset?: number;
+	/** Timeout per indexer in ms (default: as for a search) */
+	timeout?: number;
+}
+
+/** Releases to ask an indexer for per page, unless it allows fewer. */
+const NEWEST_RELEASES_PAGE_SIZE = 100;
 
 /** Enhanced search result with enriched releases */
 export interface FilterBreakdown {
@@ -177,19 +196,20 @@ class FoundReleases {
 type ResolvedSearchOptions = Required<
 	Omit<
 		SearchOrchestratorOptions,
-		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds'
+		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds' | 'candidates'
 	>
 > & {
 	enrichment?: EnrichmentOptions;
 	searchSource?: 'interactive' | 'automatic';
 	protocolFilter?: string[];
 	allowedIndexerIds?: string[] | null;
+	candidates?: ReleaseResult[];
 };
 
 const DEFAULT_OPTIONS: Required<
 	Omit<
 		SearchOrchestratorOptions,
-		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds'
+		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds' | 'candidates'
 	>
 > = {
 	respectEnabled: true,
@@ -489,6 +509,11 @@ export class SearchOrchestrator {
 	): Promise<EnhancedSearchResult> {
 		const startTime = Date.now();
 		const opts = { ...DEFAULT_OPTIONS, ...options };
+		if (opts.candidates) {
+			// Nothing is asked of the indexers, so their back-off does not matter.
+			opts.useCache = false;
+			opts.respectBackoff = false;
+		}
 		const indexerResults: IndexerSearchResult[] = [];
 		const criteriaWithSource = opts.searchSource
 			? { ...criteria, searchSource: opts.searchSource }
@@ -544,7 +569,10 @@ export class SearchOrchestrator {
 			}
 		}
 
-		if (!fromCache) {
+		if (opts.candidates) {
+			const eligibleIds = new Set(eligibleIndexers.map((indexer) => indexer.id));
+			allReleases = opts.candidates.filter((release) => eligibleIds.has(release.indexerId));
+		} else if (!fromCache) {
 			if (eligibleIndexers.length === 0) {
 				logger.warn(
 					{
@@ -814,6 +842,51 @@ export class SearchOrchestrator {
 		);
 
 		return result;
+	}
+
+	/**
+	 * Fetch one page of the newest releases of every suitable indexer: enabled for
+	 * automatic search, based on a definition that answers such a request, and not
+	 * restricted to other categories than films and TV. Each indexer is asked like in
+	 * a search (rate limit, back-off, status), but never through a cache. A result
+	 * with an `error` is a failed page, and an indexer in back-off has none.
+	 */
+	async fetchNewestReleases(
+		indexers: IIndexer[],
+		options: NewestReleasesOptions = {}
+	): Promise<IndexerSearchResult[]> {
+		const criteria: SearchCriteria = {
+			searchType: 'basic',
+			query: '',
+			newest: true,
+			searchSource: 'automatic',
+			indexerIds: options.indexerIds,
+			offset: options.offset
+		};
+		const timeout = options.timeout ?? DEFAULT_OPTIONS.timeout;
+
+		const { eligible } = this.filterIndexers(indexers, criteria, {
+			...DEFAULT_OPTIONS,
+			searchSource: 'automatic'
+		});
+		const features = await getFeaturesByIndexerId(eligible.map((indexer) => indexer.id));
+		const suitable = eligible.filter(
+			(indexer) =>
+				indexer.protocol !== 'streaming' &&
+				features.get(indexer.id)?.newestReleases === true &&
+				(restrictionAllowsSearchType(indexer.additionalCategories, 'movie') ||
+					restrictionAllowsSearchType(indexer.additionalCategories, 'tv'))
+		);
+
+		return Promise.all(
+			suitable.map(async (indexer) => {
+				const limit = Math.min(NEWEST_RELEASES_PAGE_SIZE, indexer.capabilities.limitMax);
+				let entries: number | undefined;
+				const onEntries = (count: number) => (entries = (entries ?? 0) + count);
+				const page = { ...criteria, limit, onEntries };
+				return { ...(await this.searchIndexer(indexer, page, timeout, false)), entries };
+			})
+		);
 	}
 
 	/**

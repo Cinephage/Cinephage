@@ -13,6 +13,9 @@ import type { SearchCriteria } from '../types';
 import {
 	categoryMatchesSearchType,
 	getCategoriesForSearchType,
+	isMovieCategory,
+	isNewestReleasesRequest,
+	isTvCategory,
 	isMovieSearch,
 	isMusicSearch,
 	isTvSearch
@@ -42,6 +45,14 @@ export interface RequestPaging {
 	limit: number;
 	maxPages: number;
 }
+
+/** The page of the newest releases a request asks for. */
+interface NewestReleasesPage {
+	limit: number;
+	offset: number;
+}
+
+const DEFAULT_NEWEST_RELEASES_LIMIT = 100;
 
 /**
  * The request for a later page of a pageable search (pageIndex 1 = second page).
@@ -316,6 +327,15 @@ export class RequestBuilder {
 		const requests: HttpRequest[] = [];
 		const seenUrls = new Set<string>();
 
+		let newestPage: NewestReleasesPage | undefined;
+		if (isNewestReleasesRequest(criteria)) {
+			if (this.definition.features?.newestReleases !== true) return [];
+			newestPage = {
+				limit: criteria.limit ?? DEFAULT_NEWEST_RELEASES_LIMIT,
+				offset: criteria.offset ?? 0
+			};
+		}
+
 		// Path selection always uses content-type defaults (t=movie for movies, t=tvsearch for TV).
 		// Stripping criteria.categories before calling withDefaultCategories ensures the right search
 		// mode path is chosen regardless of any per-indexer category restriction.
@@ -326,8 +346,10 @@ export class RequestBuilder {
 		//   criteria.categories === undefined → no restriction; mirror path-selection categories
 		//   criteria.categories === []        → explicit open search; omit cat= entirely
 		//   criteria.categories === [...]     → user restriction; use exactly those IDs
-		const requestedTrackerIds =
-			criteria.categories === undefined
+		// The newest releases are always limited to films and TV.
+		const requestedTrackerIds = newestPage
+			? this.categoryMapper.mapToTracker(this.getNewestReleasesCategories(criteria))
+			: criteria.categories === undefined
 				? pathTrackerCats
 				: criteria.categories.length === 0
 					? []
@@ -335,6 +357,8 @@ export class RequestBuilder {
 		const catTrackerIds = [
 			...new Set([...requestedTrackerIds, ...this.getServerCategoriesFor(criteria)])
 		];
+		// Without categories the server would answer with everything it has.
+		if (newestPage && catTrackerIds.length === 0) return [];
 
 		// Set query and category template variables
 		this.templateEngine.setQuery(pathCriteria, {
@@ -360,7 +384,7 @@ export class RequestBuilder {
 		const filteredPaths = this.filterPathsForSearchType(paths, pathCriteria, pathTrackerCats);
 
 		for (const path of filteredPaths) {
-			const request = this.buildRequestForPath(path, search, catTrackerIds);
+			const request = this.buildRequestForPath(path, search, catTrackerIds, newestPage);
 			if (request && !seenUrls.has(request.url)) {
 				seenUrls.add(request.url);
 				requests.push(request);
@@ -380,6 +404,12 @@ export class RequestBuilder {
 	 * Book searches are left alone: the definition maps no book categories.
 	 */
 	private getServerCategoriesFor(criteria: SearchCriteria): string[] {
+		// The newest releases are asked for films and TV together.
+		if (isNewestReleasesRequest(criteria)) {
+			return (['movie', 'tv'] as const).flatMap((type) =>
+				this.getServerCategoriesFor({ searchType: type, categories: criteria.categories })
+			);
+		}
 		const { searchType, categories } = criteria;
 		if (!isMovieSearch(criteria) && !isTvSearch(criteria) && !isMusicSearch(criteria)) return [];
 
@@ -390,6 +420,17 @@ export class RequestBuilder {
 		return this.serverCategories
 			.filter((id) => categoryMatchesSearchType(id, searchType))
 			.map(String);
+	}
+
+	/**
+	 * The film and TV categories to request the newest releases of: the standard
+	 * ones, or those a user's category restriction leaves.
+	 */
+	private getNewestReleasesCategories({ categories }: SearchCriteria): number[] {
+		if (!categories?.length) {
+			return [...getCategoriesForSearchType('movie'), ...getCategoriesForSearchType('tv')];
+		}
+		return categories.filter((id) => isMovieCategory(id) || isTvCategory(id));
 	}
 
 	/**
@@ -645,7 +686,8 @@ export class RequestBuilder {
 	private buildRequestForPath(
 		path: SearchPathBlock,
 		search: SearchBlock,
-		trackerCategories: string[]
+		trackerCategories: string[],
+		newestPage?: NewestReleasesPage
 	): HttpRequest | null {
 		// Update categories variable for this path
 		if (path.categories && path.categories.length > 0 && path.categories[0] !== '!') {
@@ -690,6 +732,10 @@ export class RequestBuilder {
 		// Without a 't' param the inputs aren't Newznab params (e.g. Prowlarr's JSON
 		// API, which carries IDs as query tokens), so there is nothing to filter.
 		const filteredInputs = inputs['t'] ? this.filterBySupportedParams(inputs, inputs['t']) : inputs;
+		if (newestPage) {
+			filteredInputs['limit'] = String(newestPage.limit);
+			filteredInputs['offset'] = String(newestPage.offset);
+		}
 
 		// Skip paths that have no meaningful search criteria after filtering
 		// (only standard params like t, apikey, limit, cat remain - no actual search params)
@@ -729,7 +775,7 @@ export class RequestBuilder {
 		// Check if the path template contains keywords placeholder (e.g., {{ .Keywords }})
 		// This allows indexers that embed search in the URL path
 		const pathHasKeywords = path.path?.includes('.Keywords') ?? false;
-		if (!hasInputSearchCriteria && !pathHasKeywords) {
+		if (!newestPage && !hasInputSearchCriteria && !pathHasKeywords) {
 			return null;
 		}
 

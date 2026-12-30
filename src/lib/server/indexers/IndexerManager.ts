@@ -45,6 +45,7 @@ import type {
 	IIndexer,
 	IndexerConfig,
 	SearchCriteria,
+	IndexerSearchResult,
 	SearchResult,
 	IndexerCapabilities
 } from './types';
@@ -56,7 +57,8 @@ import {
 	getSearchOrchestrator,
 	clearSearchCache,
 	type SearchOrchestratorOptions,
-	type EnhancedSearchResult
+	type EnhancedSearchResult,
+	type NewestReleasesOptions
 } from './search/SearchOrchestrator';
 import { getPersistentStatusTracker } from './status';
 import { getRateLimitRegistry } from './ratelimit';
@@ -661,6 +663,12 @@ export class IndexerManager {
 		const indexers = await this.getEnabledIndexers();
 		const orchestrator = getSearchOrchestrator();
 		return orchestrator.searchEnhanced(indexers, criteria, options);
+	}
+
+	/** Fetch one page of the newest releases of every enabled indexer that offers them. */
+	async fetchNewestReleases(options?: NewestReleasesOptions): Promise<IndexerSearchResult[]> {
+		const indexers = await this.getEnabledIndexers();
+		return getSearchOrchestrator().fetchNewestReleases(indexers, options);
 	}
 
 	/** Test an indexer's connectivity (YAML-only) */
