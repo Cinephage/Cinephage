@@ -60,6 +60,16 @@ function readyBoth(playbackId: string, opts: { isPlaying?: boolean } = {}) {
 	);
 }
 
+function listen(userId: string, deviceId: string): Array<[string, unknown]> {
+	const events: Array<[string, unknown]> = [];
+	hub.register({ userId, deviceId, send: (event, data) => events.push([event, data]) });
+	return events;
+}
+
+function eventsOf(events: Array<[string, unknown]>, name: string): unknown[] {
+	return events.filter(([event]) => event === name).map(([, data]) => data);
+}
+
 beforeEach(() => {
 	now = BASE;
 	hub = createHub({ now: () => now });
@@ -1063,6 +1073,284 @@ describe('membership, handoff and visibility', () => {
 		});
 		expect(service.listPlaybacks('owner').map((playback) => playback.id)).toEqual([created.id]);
 		expect(service.listPlaybacks('m4').map((playback) => playback.id)).toEqual([created.id]);
+	});
+
+	it('sends playback snapshots to invitees of an open party and never to strangers', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const inviteeEvents = listen('m3', 'dev-m3');
+		const strangerEvents = listen('stranger', 'dev-stranger');
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		const inviteSnapshots = eventsOf(inviteeEvents, 'playback') as Array<{
+			id: string;
+			joinable: boolean;
+			invites: Array<{ userId: string; name: string }>;
+		}>;
+		expect(inviteSnapshots).toHaveLength(1);
+		expect(inviteSnapshots[0]).toMatchObject({ id: created.id, joinable: true });
+		expect(inviteSnapshots[0]!.invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+		expect(strangerEvents).toEqual([]);
+
+		advance(5000);
+		const paused = service.intent(
+			created.id,
+			{ intent: 'pause' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		const afterPause = eventsOf(inviteeEvents, 'playback') as Array<{
+			id: string;
+			state: string;
+			revision: number;
+		}>;
+		expect(afterPause).toHaveLength(2);
+		expect(afterPause[1]).toMatchObject({
+			id: created.id,
+			state: paused.state,
+			revision: paused.revision
+		});
+		expect(eventsOf(strangerEvents, 'playback')).toEqual([]);
+	});
+
+	it('holds invitee snapshots while the party is closed and delivers them when it opens', () => {
+		const created = createSolo();
+		const inviteeEvents = listen('m3', 'dev-m3');
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		expect(inviteeEvents).toEqual([]);
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const snapshots = eventsOf(inviteeEvents, 'playback') as Array<{
+			id: string;
+			joinable: boolean;
+			invites: Array<{ userId: string; name: string }>;
+		}>;
+		expect(snapshots).toHaveLength(1);
+		expect(snapshots[0]).toMatchObject({ id: created.id, joinable: true });
+		expect(snapshots[0]!.invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+	});
+
+	it('sends playbackGone to an uninvited non-member and keeps members receiving', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		const inviteeEvents = listen('m3', 'dev-m3');
+		service.intent(
+			created.id,
+			{ intent: 'removeInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(eventsOf(inviteeEvents, 'playbackGone')).toEqual([{ id: created.id, reason: 'empty' }]);
+		const afterRemoval = inviteeEvents.length;
+		service.intent(created.id, { intent: 'pause' }, { userId: 'owner', deviceId: 'dev-1' });
+		expect(inviteeEvents).toHaveLength(afterRemoval);
+		expect(eventsOf(inviteeEvents, 'playback')).toEqual([]);
+
+		// A member's invite entry removal sends no gone and leaves membership intact.
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm4' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm4', name: 'M4' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm4', userName: 'M4', deviceId: 'dev-m4' }
+		);
+		const memberEvents = listen('m4', 'dev-m4');
+		service.intent(
+			created.id,
+			{ intent: 'removeInvite', userId: 'm4' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(eventsOf(memberEvents, 'playbackGone')).toEqual([]);
+		expect(eventsOf(memberEvents, 'playback')).toHaveLength(1);
+		expect(service.getPlayback('m4', created.id).members.map((member) => member.userId)).toEqual([
+			'owner',
+			'm4'
+		]);
+		service.intent(created.id, { intent: 'unpause' }, { userId: 'owner', deviceId: 'dev-1' });
+		expect(eventsOf(memberEvents, 'playback')).toHaveLength(2);
+	});
+
+	it('sends playbackGone to invited non-members when a party closes and snapshots when it reopens', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm4' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm4', name: 'M4' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm4', userName: 'M4', deviceId: 'dev-m4' }
+		);
+		const ownerEvents = listen('owner', 'dev-1');
+		const inviteeEvents = listen('m3', 'dev-m3');
+		const memberEvents = listen('m4', 'dev-m4');
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(eventsOf(inviteeEvents, 'playbackGone')).toEqual([{ id: created.id, reason: 'empty' }]);
+		expect(eventsOf(inviteeEvents, 'playback')).toEqual([]);
+		expect(eventsOf(memberEvents, 'playbackGone')).toEqual([]);
+		expect(eventsOf(memberEvents, 'playback')).toHaveLength(1);
+		expect(eventsOf(ownerEvents, 'playbackGone')).toEqual([]);
+		expect(eventsOf(ownerEvents, 'playback')).toHaveLength(1);
+
+		// Renaming a closed party sends no further gone events to invitees.
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: false, name: 'Renamed' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(eventsOf(inviteeEvents, 'playbackGone')).toHaveLength(1);
+		expect(eventsOf(inviteeEvents, 'playback')).toEqual([]);
+
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const reopened = eventsOf(inviteeEvents, 'playback') as Array<{
+			id: string;
+			joinable: boolean;
+		}>;
+		expect(reopened).toHaveLength(1);
+		expect(reopened[0]).toMatchObject({ id: created.id, joinable: true });
+		expect(eventsOf(inviteeEvents, 'playbackGone')).toHaveLength(1);
+	});
+
+	it('sends playbackGone to open invitees as well as members when a playback ends', () => {
+		const stopped = createSolo();
+		service.intent(
+			stopped.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			stopped.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		const stoppedOwner = listen('owner', 'dev-1');
+		const stoppedInvitee = listen('m3', 'dev-m3');
+		service.intent(stopped.id, { intent: 'stop' }, { userId: 'owner', deviceId: 'dev-1' });
+		expect(eventsOf(stoppedInvitee, 'playbackGone')).toEqual([
+			{ id: stopped.id, reason: 'stopped' }
+		]);
+		expect(eventsOf(stoppedOwner, 'playbackGone')).toEqual([{ id: stopped.id, reason: 'stopped' }]);
+
+		hub.reset();
+		const failed = createSolo();
+		service.intent(
+			failed.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			failed.id,
+			{ intent: 'addInvite', userId: 'm5' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm5', name: 'M5' } }
+		);
+		const failedOwner = listen('owner', 'dev-1');
+		const failedInvitee = listen('m5', 'dev-m5');
+		service.reportRenderer(
+			failed.id,
+			{ status: 'failed', error: 'decoder died' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(eventsOf(failedInvitee, 'playbackGone')).toEqual([
+			{ id: failed.id, reason: 'failed', error: 'decoder died' }
+		]);
+		expect(eventsOf(failedOwner, 'playbackGone')).toEqual([
+			{ id: failed.id, reason: 'failed', error: 'decoder died' }
+		]);
+
+		hub.reset();
+		const emptied = createSolo();
+		service.intent(
+			emptied.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			emptied.id,
+			{ intent: 'addInvite', userId: 'm6' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm6', name: 'M6' } }
+		);
+		const emptiedInvitee = listen('m6', 'dev-m6');
+		const emptiedOwner = listen('owner', 'dev-1');
+		service.intent(emptied.id, { intent: 'leave' }, { userId: 'owner', deviceId: 'dev-1' });
+		expect(eventsOf(emptiedInvitee, 'playbackGone')).toEqual([{ id: emptied.id, reason: 'empty' }]);
+		expect(eventsOf(emptiedOwner, 'playbackGone')).toEqual([{ id: emptied.id, reason: 'empty' }]);
+	});
+
+	it('keeps an invited user who joins as a member when their invite entry is removed later', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		const joined = service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm3', userName: 'M3', deviceId: 'dev-m3' }
+		)!;
+		expect(joined.members.map((member) => member.userId)).toEqual(['owner', 'm3']);
+		const memberEvents = listen('m3', 'dev-m3');
+		service.intent(
+			created.id,
+			{ intent: 'removeInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(eventsOf(memberEvents, 'playbackGone')).toEqual([]);
+		expect(eventsOf(memberEvents, 'playback')).toHaveLength(1);
+		service.intent(created.id, { intent: 'pause' }, { userId: 'owner', deviceId: 'dev-1' });
+		expect(eventsOf(memberEvents, 'playback')).toHaveLength(2);
+		expect(service.getPlayback('m3', created.id).members.map((member) => member.userId)).toEqual([
+			'owner',
+			'm3'
+		]);
 	});
 
 	it('lets the owner invite and uninvite with owner-only checks, user existence and no-ops', () => {

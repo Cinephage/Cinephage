@@ -780,7 +780,11 @@ export class PlaybackContextService {
 		if (index === -1) return this.snapshot(playback, now);
 		playback.invites.splice(index, 1);
 		this.bump(playback, now);
-		return this.emitPlayback(playback, now);
+		const snapshot = this.emitPlayback(playback, now);
+		if (!this.isMember(playback, userId) && playback.joinable) {
+			this.hub.sendToUser(userId, 'playbackGone', { id: playback.id, reason: 'empty' });
+		}
+		return snapshot;
 	}
 
 	private handleSetJoinable(
@@ -794,6 +798,7 @@ export class PlaybackContextService {
 			throw forbidden('Only the owner can change join settings');
 		}
 		if (typeof joinable !== 'boolean') throw invalid('Invalid joinable value');
+		const wasJoinable = playback.joinable;
 		let changed = false;
 		if (playback.joinable !== joinable) {
 			playback.joinable = joinable;
@@ -809,8 +814,14 @@ export class PlaybackContextService {
 			}
 		}
 		if (!changed) return this.snapshot(playback, now);
+		const closing = wasJoinable && !playback.joinable;
+		const closedInvitees = closing ? this.nonMemberInvitees(playback) : [];
 		this.bump(playback, now);
-		return this.emitPlayback(playback, now);
+		const snapshot = this.emitPlayback(playback, now);
+		for (const userId of closedInvitees) {
+			this.hub.sendToUser(userId, 'playbackGone', { id: playback.id, reason: 'empty' });
+		}
+		return snapshot;
 	}
 
 	// -------------------------------------------------------------------------
@@ -1079,6 +1090,8 @@ export class PlaybackContextService {
 		const now = options.now;
 		const positionSec = clampPosition(options.positionSec ?? this.pos(playback, now));
 		const completed = options.completed ?? (reason === 'ended' ? true : undefined);
+		const recipients = new Set<string>(options.notify ?? playback.members.map((m) => m.userId));
+		for (const userId of this.viewers(playback)) recipients.add(userId);
 		this.playbacks.delete(playback.id);
 		this.writeProgress(playback, now, {
 			positionSec,
@@ -1086,7 +1099,6 @@ export class PlaybackContextService {
 		});
 		const payload: Record<string, unknown> = { id: playback.id, reason };
 		if (options.error !== undefined) payload.error = options.error;
-		const recipients = new Set<string>(options.notify ?? playback.members.map((m) => m.userId));
 		for (const userId of recipients) {
 			this.hub.sendToUser(userId, 'playbackGone', payload);
 		}
@@ -1123,13 +1135,27 @@ export class PlaybackContextService {
 
 	private emitPlayback(playback: InternalPlayback, now: number): PlaybackSnapshot {
 		const snapshot = this.snapshot(playback, now);
-		const seen = new Set<string>();
-		for (const member of playback.members) {
-			if (seen.has(member.userId)) continue;
-			seen.add(member.userId);
-			this.hub.sendToUser(member.userId, 'playback', snapshot);
+		for (const userId of this.viewers(playback)) {
+			this.hub.sendToUser(userId, 'playback', snapshot);
 		}
 		return snapshot;
+	}
+
+	private viewers(playback: InternalPlayback): string[] {
+		const result = new Set<string>();
+		for (const member of playback.members) result.add(member.userId);
+		if (playback.joinable) {
+			for (const userId of this.nonMemberInvitees(playback)) result.add(userId);
+		}
+		return [...result];
+	}
+
+	private nonMemberInvitees(playback: InternalPlayback): string[] {
+		const result = new Set<string>();
+		for (const invite of playback.invites) {
+			if (!this.isMember(playback, invite.userId)) result.add(invite.userId);
+		}
+		return [...result];
 	}
 
 	private writeProgress(
