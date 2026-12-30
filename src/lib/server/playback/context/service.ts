@@ -731,10 +731,11 @@ export class PlaybackContextService {
 		const previousMembers = playback.members.map((member) => member.userId);
 		const wasOwner = playback.members[index]!.role === 'owner';
 		playback.members.splice(index, 1);
+		playback.invites = playback.invites.filter((invite) => invite.userId !== userId);
 		for (const renderer of [...playback.renderers]) {
 			if (renderer.userId === userId) this.removeRenderer(playback, renderer.deviceId);
 		}
-		if (playback.members.length === 0) {
+		if (playback.members.length === 0 || playback.renderers.length === 0) {
 			return this.endPlayback(playback, 'empty', { now, notify: previousMembers });
 		}
 		if (wasOwner) this.passOwnership(playback);
@@ -744,7 +745,9 @@ export class PlaybackContextService {
 		}
 		this.bump(playback, now);
 		if (stateChanged) this.writeProgress(playback, now);
-		return this.emitPlayback(playback, now);
+		const snapshot = this.emitPlayback(playback, now);
+		this.hub.sendToUser(userId, 'playbackGone', { id: playback.id, reason: 'empty' });
+		return snapshot;
 	}
 
 	private handleAddInvite(

@@ -947,10 +947,299 @@ describe('membership, handoff and visibility', () => {
 
 		service.intent(
 			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m2' },
+			{ userId: 'm2', deviceId: 'dev-m2', targetDeviceName: 'Tablet' }
+		);
+		service.intent(
+			created.id,
 			{ intent: 'removeMember', userId: 'owner' },
 			{ userId: 'owner', deviceId: 'dev-1' }
 		);
 		expect(service.getPlayback('m2', created.id).ownerUserId).toBe('m2');
+	});
+
+	it('removes a member and their invite, notifies the removed user and blocks rejoin until re-invited', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm2' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm2', name: 'M2' } }
+		);
+		const ownerEvents = listen('owner', 'dev-1');
+		const removedEvents = listen('m1', 'dev-m1');
+		const remainingEvents = listen('m2', 'dev-m2');
+		const snapshot = service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snapshot.members.map((member) => member.userId)).toEqual(['owner', 'm2']);
+		expect(snapshot.invites).toEqual([]);
+		expect(eventsOf(removedEvents, 'playbackGone')).toEqual([{ id: created.id, reason: 'empty' }]);
+		expect(eventsOf(removedEvents, 'playback')).toEqual([]);
+		expect(eventsOf(ownerEvents, 'playback')).toHaveLength(1);
+		expect(eventsOf(remainingEvents, 'playback')).toHaveLength(1);
+		expect(service.listPlaybacks('m1')).toHaveLength(0);
+		expect(catchError(() => service.getPlayback('m1', created.id))).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN'
+		});
+		expect(
+			catchError(() =>
+				service.intent(
+					created.id,
+					{ intent: 'join' },
+					{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
+				)
+			)
+		).toMatchObject({ status: 403, code: 'FORBIDDEN', message: 'Not invited to this playback' });
+		service.intent(created.id, { intent: 'pause' }, { userId: 'owner', deviceId: 'dev-1' });
+		expect(eventsOf(removedEvents, 'playback')).toEqual([]);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		const rejoined = service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
+		)!;
+		expect(rejoined.members.map((member) => member.userId)).toEqual(['owner', 'm2', 'm1']);
+	});
+
+	it('ends the playback as empty when removing a member drops the last renderer', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'detachRenderer', deviceId: 'dev-1' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const ownerEvents = listen('owner', 'dev-1');
+		const removedEvents = listen('m1', 'dev-m1');
+		const inviteeEvents = listen('m3', 'dev-m3');
+		const ended = service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(ended).toBeNull();
+		const gone = { id: created.id, reason: 'empty' };
+		expect(eventsOf(ownerEvents, 'playbackGone')).toEqual([gone]);
+		expect(eventsOf(removedEvents, 'playbackGone')).toEqual([gone]);
+		expect(eventsOf(inviteeEvents, 'playbackGone')).toEqual([gone]);
+		expect(eventsOf(removedEvents, 'playback')).toEqual([]);
+		expect(service.listPlaybacks('owner')).toHaveLength(0);
+		expect(catchError(() => service.getPlayback('owner', created.id))).toMatchObject({
+			status: 404,
+			code: 'NOT_FOUND'
+		});
+	});
+
+	it('removes a rendering member while both render, keeping the owner renderer and playing state', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		);
+		const when = now;
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const playing = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when, isPlaying: false },
+			{ userId: 'm1', deviceId: 'dev-m1' }
+		)!;
+		expect(playing.state).toBe('playing');
+		expect(playing.crowd).toBe(true);
+		advance(2000);
+		const snapshot = service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snapshot.state).toBe('playing');
+		expect(snapshot.crowd).toBe(false);
+		expect(snapshot.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-1']);
+		expect(snapshot.members.map((member) => member.userId)).toEqual(['owner']);
+		expect(snapshot.invites).toEqual([]);
+		expect(service.getPlayback('owner', created.id).state).toBe('playing');
+	});
+
+	it('finishes a wait caused by the removed member and clears crowd on the remaining renderer', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		);
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(service.getPlayback('owner', created.id)).toMatchObject({
+			state: 'waiting',
+			waitingReason: 'load',
+			crowd: true
+		});
+		const removedEvents = listen('m1', 'dev-m1');
+		const snapshot = service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snapshot).toMatchObject({ state: 'playing', waitingReason: null, crowd: false });
+		expect(snapshot.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-1']);
+		expect(eventsOf(removedEvents, 'playbackGone')).toEqual([{ id: created.id, reason: 'empty' }]);
+	});
+
+	it('rejects non-owner removeMember and treats removing a non-member as a no-op', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		expect(
+			catchError(() =>
+				service.intent(
+					created.id,
+					{ intent: 'removeMember', userId: 'owner' },
+					{ userId: 'm1', deviceId: 'dev-m1' }
+				)
+			)
+		).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN',
+			message: 'Only the owner can remove members'
+		});
+		const ownerEvents = listen('owner', 'dev-1');
+		const memberEvents = listen('m1', 'dev-m1');
+		const inviteeEvents = listen('m3', 'dev-m3');
+		const before = service.getPlayback('owner', created.id);
+		const noop = service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(noop.revision).toBe(before.revision);
+		expect(noop.members).toEqual(before.members);
+		expect(noop.invites).toEqual(before.invites);
+		expect(ownerEvents).toEqual([]);
+		expect(memberEvents).toEqual([]);
+		expect(inviteeEvents).toEqual([]);
+	});
+
+	it('passes ownership and notifies the removed owner when the playback continues', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm2' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm2', name: 'M2' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		);
+		const ownerEvents = listen('owner', 'dev-1');
+		const memberEvents = listen('m1', 'dev-m1');
+		const otherEvents = listen('m2', 'dev-m2');
+		const snapshot = service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'owner' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snapshot.ownerUserId).toBe('m1');
+		expect(snapshot.members).toEqual([
+			{ userId: 'm1', name: 'M1', role: 'owner' },
+			{ userId: 'm2', name: 'M2', role: 'member' }
+		]);
+		expect(snapshot.renderers.map((renderer) => renderer.deviceId)).toEqual(['dev-m1']);
+		expect(eventsOf(ownerEvents, 'playbackGone')).toEqual([{ id: created.id, reason: 'empty' }]);
+		expect(eventsOf(ownerEvents, 'playback')).toEqual([]);
+		expect(eventsOf(memberEvents, 'playback')).toHaveLength(1);
+		expect(eventsOf(otherEvents, 'playback')).toHaveLength(1);
+		expect(service.listPlaybacks('owner')).toHaveLength(0);
+		expect(catchError(() => service.getPlayback('owner', created.id))).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN'
+		});
 	});
 
 	it('keeps joinable parties invisible and unjoinable to non-invited users', () => {
