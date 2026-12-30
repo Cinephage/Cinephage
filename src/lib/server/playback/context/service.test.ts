@@ -1,0 +1,872 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHub, type RealtimeHub } from '#lib/server/realtime/hub.js';
+import {
+	PlaybackContextError,
+	PlaybackContextService,
+	clampPosition,
+	positionAt
+} from './index.js';
+
+const BASE = 1_760_000_000_000;
+
+let now = BASE;
+let hub: RealtimeHub;
+let writer: ReturnType<typeof vi.fn>;
+let service: PlaybackContextService;
+
+function advance(ms: number) {
+	now += ms;
+}
+
+function createSolo(overrides: Record<string, unknown> = {}) {
+	return service.createPlayback({
+		userId: 'owner',
+		userName: 'Owner',
+		deviceId: 'dev-1',
+		deviceName: 'Living TV',
+		media: { kind: 'movie', fileId: 'file-1', title: 'Movie One', durationSec: 100 },
+		...overrides
+	});
+}
+
+function makeCrowd(playbackId: string) {
+	service.intent(
+		playbackId,
+		{ intent: 'attachRenderer', deviceId: 'dev-2' },
+		{ userId: 'owner', deviceId: 'dev-1', targetDeviceName: 'Phone' }
+	);
+}
+
+function readyBoth(playbackId: string, opts: { isPlaying?: boolean } = {}) {
+	const when = now;
+	service.reportRenderer(
+		playbackId,
+		{ status: 'ready', positionSec: 0, when, isPlaying: opts.isPlaying ?? false },
+		{ userId: 'owner', deviceId: 'dev-1' }
+	);
+	return service.reportRenderer(
+		playbackId,
+		{ status: 'ready', positionSec: 0, when, isPlaying: opts.isPlaying ?? false },
+		{ userId: 'owner', deviceId: 'dev-2' }
+	);
+}
+
+beforeEach(() => {
+	now = BASE;
+	hub = createHub();
+	writer = vi.fn();
+	service = new PlaybackContextService({
+		now: () => now,
+		sweepIntervalMs: 0,
+		progressWriter: writer as never,
+		hub
+	});
+});
+
+afterEach(() => {
+	service.dispose();
+});
+
+describe('timeline helpers', () => {
+	it('extrapolates playing positions and clamps to the allowed range', () => {
+		expect(positionAt('playing', 10, BASE, BASE + 5000)).toBe(15);
+		expect(positionAt('playing', 10, BASE + 5000, BASE)).toBe(10);
+		expect(positionAt('paused', 10, BASE, BASE + 5000)).toBe(10);
+		expect(clampPosition(-5)).toBe(0);
+		expect(clampPosition(999_999_999)).toBe(604_800);
+	});
+});
+
+describe('solo fast path', () => {
+	it('starts waiting for load, plays on ready and freezes on pause', () => {
+		const created = createSolo({ startAtSec: 12, autoplay: true });
+		expect(created).toMatchObject({
+			state: 'waiting',
+			waitingReason: 'load',
+			positionSec: 12,
+			crowd: false,
+			repeat: 'off',
+			joinable: false
+		});
+		expect(created.members).toEqual([{ userId: 'owner', name: 'Owner', role: 'owner' }]);
+		expect(created.renderers).toMatchObject([
+			{
+				deviceId: 'dev-1',
+				name: 'Living TV',
+				ready: false,
+				buffering: false,
+				ignoreWait: false,
+				pingMs: 500
+			}
+		]);
+
+		const ready = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 12, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(ready).toMatchObject({
+			state: 'playing',
+			waitingReason: null,
+			positionSec: 12,
+			anchorAt: now
+		});
+
+		advance(5000);
+		const paused = service.intent(
+			created.id,
+			{ intent: 'pause' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(paused).toMatchObject({ state: 'paused', positionSec: 17, anchorAt: now });
+	});
+
+	it('seek while playing keeps playing from the new position; buffering waits for ready', () => {
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(1000);
+		const sought = service.intent(
+			created.id,
+			{ intent: 'seek', positionSec: 40 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(sought).toMatchObject({ state: 'playing', positionSec: 40, anchorAt: now });
+
+		advance(2000);
+		const buffering = service.reportRenderer(
+			created.id,
+			{ status: 'buffering', positionSec: 42 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(buffering).toMatchObject({ state: 'waiting', waitingReason: 'buffer', positionSec: 42 });
+		expect(buffering.renderers[0]).toMatchObject({ ready: false, buffering: true });
+
+		const resumed = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 42, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(resumed).toMatchObject({ state: 'playing', anchorAt: now, positionSec: 42 });
+	});
+
+	it('autoplay false lands paused on ready, while unpause while waiting sets resume', () => {
+		const pausedSolo = createSolo({ autoplay: false });
+		const pausedReady = service.reportRenderer(
+			pausedSolo.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(pausedReady).toMatchObject({ state: 'paused', anchorAt: now });
+
+		const created = createSolo({ autoplay: false });
+		const unpaused = service.intent(
+			created.id,
+			{ intent: 'unpause' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(unpaused.state).toBe('waiting');
+		const ready = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(ready).toMatchObject({ state: 'playing', anchorAt: now });
+	});
+
+	it('reports progress for the owner without a client POST', () => {
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(10_000);
+		service.intent(created.id, { intent: 'pause' }, { userId: 'owner', deviceId: 'dev-1' });
+		expect(writer).toHaveBeenCalledWith(
+			'owner',
+			expect.objectContaining({
+				kind: 'movie',
+				fileId: 'file-1',
+				positionSec: 10,
+				durationSec: 100,
+				completed: false
+			})
+		);
+	});
+
+	it('ends with completed progress on stop and natural end', () => {
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(96_000);
+		const stopped = service.intent(
+			created.id,
+			{ intent: 'stop' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(stopped).toBeNull();
+		expect(writer).toHaveBeenCalledWith(
+			'owner',
+			expect.objectContaining({ positionSec: 96, completed: true })
+		);
+
+		const second = createSolo();
+		service.reportRenderer(
+			second.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(30_000);
+		const ended = service.reportRenderer(
+			second.id,
+			{ status: 'ended' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(ended).toBeNull();
+	});
+});
+
+describe('crowd rules', () => {
+	it('waits for all renderers and schedules the start by the highest ping margin', () => {
+		const created = createSolo();
+		makeCrowd(created.id);
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now, pingMs: 1200 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(service.getPlayback('owner', created.id).state).toBe('waiting');
+		const ready = readyBoth(created.id);
+		expect(ready).toMatchObject({ state: 'playing', anchorAt: now + 2400 });
+		expect(ready!.crowd).toBe(true);
+	});
+
+	it('freezes on buffering, keeps other renderers ready, and resumes when the buffer clears', () => {
+		const created = createSolo();
+		makeCrowd(created.id);
+		readyBoth(created.id);
+		const start = service.getPlayback('owner', created.id);
+		expect(start.state).toBe('playing');
+		advance(5000);
+
+		const buffering = service.reportRenderer(
+			created.id,
+			{ status: 'buffering' },
+			{ userId: 'owner', deviceId: 'dev-2' }
+		)!;
+		expect(buffering).toMatchObject({
+			state: 'waiting',
+			waitingReason: 'buffer',
+			positionSec: 4
+		});
+		expect(buffering.renderers.find((r) => r.deviceId === 'dev-1')).toMatchObject({ ready: true });
+		expect(buffering.renderers.find((r) => r.deviceId === 'dev-2')).toMatchObject({
+			ready: false,
+			buffering: true
+		});
+
+		const resumed = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 4, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-2' }
+		)!;
+		expect(resumed).toMatchObject({ state: 'playing', anchorAt: now + 1000 });
+	});
+
+	it('seek from playing waits for every renderer with ready reset and resumes after all ready', () => {
+		const created = createSolo();
+		makeCrowd(created.id);
+		readyBoth(created.id);
+		advance(2000);
+		const sought = service.intent(
+			created.id,
+			{ intent: 'seek', positionSec: 25 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(sought).toMatchObject({ state: 'waiting', waitingReason: 'seek', positionSec: 25 });
+		expect(sought.renderers.every((r) => !r.ready && !r.buffering)).toBe(true);
+		expect(
+			service.reportRenderer(
+				created.id,
+				{ status: 'ready', positionSec: 25, when: now },
+				{ userId: 'owner', deviceId: 'dev-1' }
+			)!.state
+		).toBe('waiting');
+		const done = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 25, when: now },
+			{ userId: 'owner', deviceId: 'dev-2' }
+		)!;
+		expect(done).toMatchObject({ state: 'playing', anchorAt: now + 1000 });
+	});
+
+	it('rejects a ready report off by more than 0.5 s and accepts the 60 s catch-up tolerance while playing', () => {
+		const created = createSolo();
+		makeCrowd(created.id);
+		readyBoth(created.id);
+		service.intent(
+			created.id,
+			{ intent: 'seek', positionSec: 10 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+
+		const rejected = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 12, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(rejected.renderers.find((r) => r.deviceId === 'dev-1')).toMatchObject({ ready: false });
+
+		const accepted = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 12, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		// Still rejected at 2 s off; re-seek to demonstrate acceptance around 0.2 s.
+		expect(accepted!.renderers.find((r) => r.deviceId === 'dev-1')!.ready).toBe(false);
+		const close = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 10.2, when: now, isPlaying: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(close.renderers.find((r) => r.deviceId === 'dev-1')).toMatchObject({ ready: true });
+
+		const catchUp = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 65, when: now, isPlaying: true },
+			{ userId: 'owner', deviceId: 'dev-2' }
+		)!;
+		expect(catchUp.renderers.find((r) => r.deviceId === 'dev-2')).toMatchObject({ ready: true });
+		expect(catchUp.state).toBe('playing');
+	});
+
+	it('schedules a future start on crowd unpause and pauses while waiting with resume=false', () => {
+		const created = createSolo();
+		makeCrowd(created.id);
+		readyBoth(created.id);
+		service.intent(created.id, { intent: 'pause' }, { userId: 'owner', deviceId: 'dev-1' });
+		advance(2000);
+		const unpaused = service.intent(
+			created.id,
+			{ intent: 'unpause' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(unpaused).toMatchObject({ state: 'playing', anchorAt: now + 1000 });
+
+		service.intent(
+			created.id,
+			{ intent: 'seek', positionSec: 30 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const stillWaiting = service.intent(
+			created.id,
+			{ intent: 'pause' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(stillWaiting).toMatchObject({ state: 'waiting', waitingReason: 'seek' });
+		const readyDone = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 30, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(readyDone.state).toBe('waiting');
+		const finished = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 30, when: now },
+			{ userId: 'owner', deviceId: 'dev-2' }
+		)!;
+		expect(finished).toMatchObject({ state: 'paused', anchorAt: now });
+	});
+
+	it('attaches a renderer while playing by freezing and waiting, and detaching finishes the wait for solo', () => {
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(4000);
+		const attached = service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-2' },
+			{ userId: 'owner', deviceId: 'dev-1', targetDeviceName: 'Phone' }
+		)!;
+		expect(attached).toMatchObject({
+			state: 'waiting',
+			waitingReason: 'load',
+			positionSec: 4,
+			crowd: true
+		});
+		expect(attached.renderers[0]).toMatchObject({ deviceId: 'dev-1', ready: true });
+		expect(attached.renderers[1]).toMatchObject({ deviceId: 'dev-2', ready: false });
+
+		const detached = service.intent(
+			created.id,
+			{ intent: 'detachRenderer', deviceId: 'dev-2' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(detached).toMatchObject({ state: 'playing', anchorAt: now, crowd: false });
+		expect(detached.renderers).toHaveLength(1);
+	});
+
+	it('times out a waiting barrier to playing or paused at 30 s', () => {
+		const created = createSolo();
+		makeCrowd(created.id);
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(30_001);
+		service.sweep();
+		const after = service.getPlayback('owner', created.id);
+		expect(after).toMatchObject({
+			state: 'playing',
+			waitingReason: null,
+			anchorAt: BASE + 30_001 + 1000
+		});
+
+		service.intent(created.id, { intent: 'pause' }, { userId: 'owner', deviceId: 'dev-1' });
+		service.intent(
+			created.id,
+			{ intent: 'seek', positionSec: 5 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(30_001);
+		service.sweep();
+		const paused = service.getPlayback('owner', created.id);
+		expect(paused).toMatchObject({ state: 'paused', waitingReason: null, anchorAt: now });
+	});
+
+	it('removes an offline renderer in crowd and keeps the solo slot for reconnect', () => {
+		const created = createSolo();
+		hub.register({ userId: 'owner', deviceId: 'dev-1', send: () => {} });
+		service.deviceOffline('dev-1');
+		expect(service.getPlayback('owner', created.id).renderers).toHaveLength(1);
+
+		makeCrowd(created.id);
+		service.deviceOffline('dev-2');
+		const after = service.getPlayback('owner', created.id);
+		expect(after.renderers.map((r) => r.deviceId)).toEqual(['dev-1']);
+	});
+});
+
+describe('queue and item rules', () => {
+	function createQueue() {
+		return service.createPlayback({
+			userId: 'owner',
+			userName: 'Owner',
+			deviceId: 'dev-1',
+			deviceName: 'TV',
+			media: { kind: 'movie', fileId: 'a', title: 'A', durationSec: 100 },
+			queue: [
+				{ kind: 'movie', fileId: 'a', title: 'A', durationSec: 100 },
+				{ kind: 'movie', fileId: 'b', title: 'B', durationSec: 100 },
+				{ kind: 'movie', fileId: 'c', title: 'C', durationSec: 100 }
+			],
+			index: 0
+		});
+	}
+
+	it('advances next with repeat all/one and ends after the last item', () => {
+		const created = createQueue();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		let snap = service.intent(
+			created.id,
+			{ intent: 'next' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap).toMatchObject({
+			index: 1,
+			state: 'waiting',
+			waitingReason: 'load',
+			positionSec: 0
+		});
+		expect(snap.media).toMatchObject({ fileId: 'b', title: 'B' });
+		snap = service.intent(created.id, { intent: 'next' }, { userId: 'owner', deviceId: 'dev-1' })!;
+		expect(snap.index).toBe(2);
+		snap = service.intent(
+			created.id,
+			{ intent: 'setRepeat', mode: 'all' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap.repeat).toBe('all');
+		snap = service.intent(created.id, { intent: 'next' }, { userId: 'owner', deviceId: 'dev-1' })!;
+		expect(snap.index).toBe(0);
+		service.intent(
+			created.id,
+			{ intent: 'setRepeat', mode: 'one' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'setItem', entryId: snap.queue[2]!.entryId },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		snap = service.intent(created.id, { intent: 'next' }, { userId: 'owner', deviceId: 'dev-1' })!;
+		expect(snap.index).toBe(2);
+		expect(snap.positionSec).toBe(0);
+		service.intent(
+			created.id,
+			{ intent: 'setRepeat', mode: 'off' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(
+			service.intent(created.id, { intent: 'next' }, { userId: 'owner', deviceId: 'dev-1' })
+		).toBeNull();
+	});
+
+	it('previous restarts after 3 s, otherwise goes back and wraps with repeat all', () => {
+		const created = createQueue();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'setItem', entryId: created.queue[1]!.entryId },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'seek', positionSec: 10 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(4000);
+		let snap = service.intent(
+			created.id,
+			{ intent: 'previous' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap).toMatchObject({
+			index: 1,
+			positionSec: 0,
+			state: 'waiting',
+			waitingReason: 'load'
+		});
+		advance(1000);
+		snap = service.intent(
+			created.id,
+			{ intent: 'previous' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap.index).toBe(0);
+		snap = service.intent(
+			created.id,
+			{ intent: 'previous' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap.index).toBe(0);
+		service.intent(
+			created.id,
+			{ intent: 'setRepeat', mode: 'all' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		snap = service.intent(
+			created.id,
+			{ intent: 'previous' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap.index).toBe(2);
+	});
+
+	it('adds, removes and moves queue entries while following the current entry', () => {
+		const created = createQueue();
+		service.intent(
+			created.id,
+			{ intent: 'setItem', entryId: created.queue[1]!.entryId },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		let snap = service.intent(
+			created.id,
+			{ intent: 'queue', entries: [{ kind: 'movie', fileId: 'd', title: 'D' }], mode: 'next' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap.queue.map((e) => e.fileId)).toEqual(['a', 'b', 'd', 'c']);
+		expect(snap.index).toBe(1);
+		snap = service.intent(
+			created.id,
+			{ intent: 'moveQueue', entryId: snap.queue[0]!.entryId, index: 3 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap.queue.map((e) => e.fileId)).toEqual(['b', 'd', 'c', 'a']);
+		expect(snap.index).toBe(0);
+		const current = snap.queue[0]!;
+		snap = service.intent(
+			created.id,
+			{ intent: 'removeQueue', entryIds: [current.entryId] },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(snap.index).toBe(0);
+		expect(snap.media.fileId).toBe('d');
+		expect(snap.queue.map((e) => e.fileId)).toEqual(['d', 'c', 'a']);
+		const all = snapshotQueueIds(snap);
+		expect(
+			service.intent(
+				created.id,
+				{ intent: 'removeQueue', entryIds: all },
+				{ userId: 'owner', deviceId: 'dev-1' }
+			)
+		).toBeNull();
+	});
+
+	it('rejects a create when queue[index] does not match media', () => {
+		expect(() =>
+			service.createPlayback({
+				userId: 'owner',
+				userName: 'Owner',
+				deviceId: 'dev-1',
+				deviceName: 'TV',
+				media: { kind: 'movie', fileId: 'a', title: 'A' },
+				queue: [{ kind: 'movie', fileId: 'b', title: 'B' }],
+				index: 0
+			})
+		).toThrow(PlaybackContextError);
+	});
+});
+
+function snapshotQueueIds(snap: { queue: Array<{ entryId: string }> }): string[] {
+	return snap.queue.map((entry) => entry.entryId);
+}
+
+describe('membership, handoff and visibility', () => {
+	it('joins joinable playbacks, passes ownership on leave and ends empty', () => {
+		const created = createSolo();
+		expect(() =>
+			service.intent(
+				created.id,
+				{ intent: 'join' },
+				{ userId: 'm1', userName: 'M1', deviceId: 'd-m1' }
+			)
+		).toThrow(PlaybackContextError);
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(service.listPlaybacks('stranger')).toHaveLength(1);
+		const joined = service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm1', userName: 'M1', deviceId: 'd-m1' }
+		)!;
+		expect(joined.name).toBe('Party');
+		expect(joined.members).toHaveLength(2);
+
+		const leftOwner = service.intent(
+			created.id,
+			{ intent: 'leave' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(leftOwner).not.toBeNull();
+		expect(leftOwner!.ownerUserId).toBe('m1');
+		expect(leftOwner!.members[0]).toMatchObject({ userId: 'm1', role: 'owner' });
+		expect(leftOwner!.renderers).toHaveLength(0);
+
+		const ended = service.intent(
+			created.id,
+			{ intent: 'leave' },
+			{ userId: 'm1', deviceId: 'd-m1' }
+		);
+		expect(ended).toBeNull();
+		expect(service.listPlaybacks('m1')).toHaveLength(0);
+	});
+
+	it('adds and removes members with owner-only checks, user existence and watcher progress', () => {
+		const created = createSolo();
+		expect(() =>
+			service.intent(
+				created.id,
+				{ intent: 'addMember', userId: 'm2' },
+				{ userId: 'owner', deviceId: 'dev-1' }
+			)
+		).toThrow(/User not found/);
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'Member One' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm2' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm2', name: 'Member Two' } }
+		);
+		expect(() =>
+			service.intent(
+				created.id,
+				{ intent: 'addMember', userId: 'm3' },
+				{ userId: 'm1', deviceId: 'd-m1', member: { userId: 'm3', name: 'M3' } }
+			)
+		).toThrow(/owner/);
+
+		// Member one attaches their own device; member two only follows as controller.
+		service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		);
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'm1', deviceId: 'dev-m1' }
+		);
+		advance(5000);
+		writer.mockClear();
+		service.intent(created.id, { intent: 'pause' }, { userId: 'owner', deviceId: 'dev-1' });
+		const watchedUsers = new Set(writer.mock.calls.map((call) => call[0]));
+		expect(watchedUsers).toEqual(new Set(['owner', 'm1']));
+
+		const removed = service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(removed.members.map((m) => m.userId)).toEqual(['owner', 'm2']);
+		expect(removed.renderers.map((r) => r.deviceId)).toEqual(['dev-1']);
+
+		service.intent(
+			created.id,
+			{ intent: 'removeMember', userId: 'owner' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(service.getPlayback('m2', created.id).ownerUserId).toBe('m2');
+	});
+
+	it('requires the caller device to be a renderer for reports and enforces detach ownership', () => {
+		const created = createSolo();
+		expect(() =>
+			service.reportRenderer(
+				created.id,
+				{ status: 'ready' },
+				{ userId: 'owner', deviceId: 'other' }
+			)
+		).toThrow(PlaybackContextError);
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'attachRenderer', deviceId: 'dev-m1' },
+			{ userId: 'm1', deviceId: 'dev-m1', targetDeviceName: 'Phone' }
+		);
+		expect(() =>
+			service.intent(
+				created.id,
+				{ intent: 'detachRenderer', deviceId: 'dev-1' },
+				{ userId: 'm1', deviceId: 'dev-m1' }
+			)
+		).toThrow(/owner/);
+		const detached = service.intent(
+			created.id,
+			{ intent: 'detachRenderer' },
+			{ userId: 'm1', deviceId: 'dev-m1' }
+		)!;
+		expect(detached.renderers.map((r) => r.deviceId)).toEqual(['dev-1']);
+	});
+
+	it('ignores stale entry reports and clamps ping and stores a missing duration', () => {
+		const created = createSolo({
+			media: { kind: 'movie', fileId: 'file-1', title: 'Movie One' }
+		});
+		const stale = service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 50, entryId: 'old-entry' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(stale.state).toBe('waiting');
+		expect(stale.renderers[0]!.ready).toBe(false);
+		const pinged = service.reportRenderer(
+			created.id,
+			{ status: 'buffering', pingMs: 99_999, durationSec: 120 },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(pinged.renderers[0]!.pingMs).toBe(10_000);
+		expect(pinged.media.durationSec).toBe(120);
+	});
+});
+
+describe('sweeper and orphan end', () => {
+	it('ends an orphaned playback after 90 s without an online renderer and writes progress', () => {
+		const created = createSolo();
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(30_000);
+		service.sweep();
+		expect(service.listPlaybacks('owner')).toHaveLength(1);
+		advance(66_000);
+		writer.mockClear();
+		service.sweep();
+		expect(service.listPlaybacks('owner')).toHaveLength(0);
+		expect(writer).toHaveBeenCalledWith(
+			'owner',
+			expect.objectContaining({ kind: 'movie', fileId: 'file-1', completed: true })
+		);
+	});
+
+	it('keeps a playback alive while a renderer device is online and ticks progress every 15 s', () => {
+		const created = createSolo();
+		hub.register({ userId: 'owner', deviceId: 'dev-1', send: () => {} });
+		service.reportRenderer(
+			created.id,
+			{ status: 'ready', positionSec: 0, when: now },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		advance(16_000);
+		writer.mockClear();
+		service.sweep();
+		expect(writer).toHaveBeenCalledWith('owner', expect.objectContaining({ positionSec: 16 }));
+		advance(80_000);
+		service.sweep();
+		expect(service.listPlaybacks('owner')).toHaveLength(1);
+	});
+
+	it('emits playbackGone with the error on failure', () => {
+		const created = createSolo();
+		const events: Array<[string, unknown]> = [];
+		hub.register({
+			userId: 'owner',
+			deviceId: 'dev-1',
+			send: (event, data) => events.push([event, data])
+		});
+		service.reportRenderer(
+			created.id,
+			{ status: 'failed', error: 'decoder died' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(
+			events.some(
+				([event, data]) =>
+					event === 'playbackGone' &&
+					(data as { reason: string }).reason === 'failed' &&
+					(data as { error: string }).error === 'decoder died'
+			)
+		).toBe(true);
+	});
+});
