@@ -44,6 +44,58 @@ export function parseReleaseEpisode(releaseName: string): {
 		episode: dashMatch ? parseInt(dashMatch[1], 10) : undefined
 	};
 }
+
+const ORDINALS = [
+	'first',
+	'second',
+	'third',
+	'fourth',
+	'fifth',
+	'sixth',
+	'seventh',
+	'eighth',
+	'ninth',
+	'tenth',
+	'eleventh',
+	'twelfth',
+	'thirteenth',
+	'fourteenth',
+	'fifteenth',
+	'sixteenth',
+	'seventeenth',
+	'eighteenth',
+	'nineteenth',
+	'twentieth'
+];
+
+const SEASON_SUFFIX_RE = /\s+-\s+(?:season\s+(\d+)|([a-z]+)\s+season)\s*$/i;
+
+/** A title without its notes in brackets ("(US Version)", "(2021)"), case, accents and punctuation. */
+function comparableTitle(title: string): string {
+	return title
+		.replace(/\([^)]*\)/g, ' ')
+		.normalize('NFKD')
+		.replace(/\p{M}/gu, '')
+		.toLowerCase()
+		.replace(/&/g, ' and ')
+		.replace(/['’]/g, '')
+		.replace(/[^\p{L}\p{N}]+/gu, ' ')
+		.trim();
+}
+
+/**
+ * Subf2m has one page per season: "Show - Season 6 (2021)" or
+ * "Show - Second Season (2022)". The season is undefined when the link names none.
+ */
+export function parseTitleLink(text: string): { title: string; season?: number } {
+	const name = text.replace(/\s*\(\d{4}\)\s*$/, '').trim();
+	const match = name.match(SEASON_SUFFIX_RE);
+	if (!match) return { title: comparableTitle(name) };
+	const season = match[1]
+		? parseInt(match[1], 10)
+		: ORDINALS.indexOf(match[2].toLowerCase()) + 1 || undefined;
+	return { title: comparableTitle(name.slice(0, match.index)), season };
+}
 import * as cheerio from 'cheerio';
 import {
 	TooManyRequests,
@@ -309,6 +361,14 @@ export class Subf2mProvider extends BaseSubtitleProvider {
 			const text = $(el).text().toLowerCase().trim();
 
 			if (!href) return;
+
+			// A page of another season or another show only holds subtitles that do not fit.
+			// One that names no season is a miniseries, or a film of the same name.
+			if (isTV) {
+				const link = parseTitleLink(text);
+				if ((link.season ?? 1) !== criteria.season) return;
+				if (link.title !== comparableTitle(searchTitle)) return;
+			}
 
 			// Score this match
 			let score = 0;
