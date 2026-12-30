@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import * as m from '#lib/paraglide/messages.js';
 import {
+	RELEASE_STATUSES,
 	matchesReleaseStatus,
 	parseReleaseStatuses,
 	releaseStatusQuery
 } from './release-status.js';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
+
+describe('the labels of the statuses', () => {
+	// They are looked up by name, so nothing else notices a text that is gone.
+	it.each(RELEASE_STATUSES)('has a text for $id', ({ labelKey }) => {
+		expect(m).toHaveProperty(labelKey);
+	});
+});
 
 describe('parseReleaseStatuses', () => {
 	it('reads either separator and ignores unknown values', () => {
