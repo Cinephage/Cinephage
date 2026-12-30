@@ -504,9 +504,7 @@
 	<div class="space-y-6">
 		<!-- Monitoring -->
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.nav_monitoring()}
 			</h4>
 			<div class="space-y-3">
@@ -639,9 +637,7 @@
 		<!-- Scheduling -->
 		{#if delayProfiles.length > 0}
 			<section>
-				<h4
-					class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-				>
+				<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 					{m.library_edit_scheduling()}
 				</h4>
 				<div class="form-control w-full">
@@ -666,9 +662,7 @@
 
 		<!-- Files -->
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.common_files()}
 			</h4>
 			<div class="space-y-3">
@@ -748,7 +742,7 @@
 									class="tooltip tooltip-right before:z-10 before:max-w-48 after:z-10 sm:before:max-w-xs"
 									data-tip={m.library_edit_folderNameHint()}
 								>
-									<Info class="h-3 w-3 text-base-content/40" />
+									<Info class="h-3 w-3 text-base-content/60" />
 								</span>
 							</span>
 						</label>
@@ -781,7 +775,7 @@
 							</div>
 						{/if}
 						{#if resolvedFolderPath}
-							<p class="mt-1 font-mono text-xs text-base-content/50">{resolvedFolderPath}</p>
+							<p class="mt-1 font-mono text-xs text-base-content/60">{resolvedFolderPath}</p>
 						{/if}
 						{#if folderPathChanged}
 							<p class="mt-1 text-xs text-warning">

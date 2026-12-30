@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
 	MovieCutoffUnmetSpecification,
 	EpisodeCutoffUnmetSpecification,
@@ -15,6 +15,24 @@ import {
 	createEpisode
 } from '../../../../test/fixtures/media.js';
 import { createScoringProfile } from '../../../../test/fixtures/releases.js';
+
+// A 1080p WEB-DL scores 500, a 2160p remux 900.
+const FORMAT_SCORES = {
+	'resolution-2160p': 500,
+	'resolution-1080p': 300,
+	'source-remux': 400,
+	'source-webdl': 200,
+	'banned-cam': -999999
+};
+
+const getProfile = vi.hoisted(() => vi.fn());
+vi.mock('#lib/server/quality/index.js', () => ({ qualityFilter: { getProfile } }));
+
+beforeEach(() => {
+	getProfile.mockReset().mockImplementation(async (id: string) => ({
+		...createScoringProfile({ id, formatScores: FORMAT_SCORES })
+	}));
+});
 
 // Typed adapter consts (arrow functions, not FunctionDeclarations - not subject to the create* ban)
 const testMovieFile = (
@@ -114,98 +132,46 @@ describe('MovieCutoffUnmetSpecification', () => {
 		});
 	});
 
-	describe('No Hard Cutoff Behavior', () => {
-		it('should accept when existing file is below cutoff score (upgrades allowed)', async () => {
+	describe('Cutoff', () => {
+		const WEBDL_1080P = 'Test.Movie.2024.1080p.WEB-DL-GROUP';
+
+		it.each([
+			['below the cutoff', WEBDL_1080P, 501, true],
+			['at the cutoff', WEBDL_1080P, 500, false],
+			['above the cutoff', 'Test.Movie.2024.2160p.BluRay.REMUX-GROUP', 501, false],
+			['banned by the profile', 'Test.Movie.2024.1080p.CAM-GROUP', 500, true],
+			['in a profile without a cutoff', WEBDL_1080P, -1, true],
+			['in a profile with cutoff 0', WEBDL_1080P, 0, true]
+		])('file %s', async (_case, sceneName, upgradeUntilScore, searched) => {
 			const context = createMovieContext({
-				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.1080p.WEB-DL.DDP5.1-GROUP'
-				}),
-				profile: testProfile()
+				existingFile: testMovieFile({ sceneName, quality: null }),
+				profile: testProfile({ upgradeUntilScore })
 			});
 
-			const result = await spec.isSatisfied(context);
-
-			expect(result.accepted).toBe(true);
+			expect(await spec.isSatisfied(context)).toEqual(
+				searched
+					? { accepted: true }
+					: { accepted: false, reason: RejectionReason.ALREADY_AT_CUTOFF }
+			);
 		});
 
-		it('should accept when existing file is AT cutoff score (no hard cutoff)', async () => {
+		it('scores the stored quality where the name does not tell', async () => {
 			const context = createMovieContext({
 				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.2160p.UHD.BluRay.x265-GROUP'
+					sceneName: 'Test Movie',
+					quality: { resolution: '1080p', source: 'webdl' }
 				}),
-				profile: testProfile()
+				profile: testProfile({ upgradeUntilScore: 500 })
 			});
 
-			const result = await spec.isSatisfied(context);
-
-			expect(result.accepted).toBe(true);
+			expect((await spec.isSatisfied(context)).reason).toBe(RejectionReason.ALREADY_AT_CUTOFF);
 		});
 
-		it('should accept when existing file is ABOVE cutoff score (no hard cutoff)', async () => {
-			const context = createMovieContext({
-				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.2160p.UHD.BluRay.REMUX.TrueHD.Atmos-GROUP'
-				}),
-				profile: testProfile()
-			});
+		it('keeps searching when the profile cannot be loaded', async () => {
+			getProfile.mockResolvedValue(null);
+			const context = createMovieContext({ profile: testProfile({ upgradeUntilScore: 1 }) });
 
-			const result = await spec.isSatisfied(context);
-
-			expect(result.accepted).toBe(true);
-		});
-
-		it('should accept when no cutoff defined (upgradeUntilScore = -1)', async () => {
-			const context = createMovieContext({
-				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.2160p.UHD.BluRay.REMUX.TrueHD.Atmos-GROUP'
-				}),
-				profile: testProfile({ upgradeUntilScore: -1 })
-			});
-
-			const result = await spec.isSatisfied(context);
-
-			expect(result.accepted).toBe(true);
-		});
-
-		it('should accept when upgradeUntilScore is 0', async () => {
-			const context = createMovieContext({
-				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.1080p.WEB-DL-GROUP'
-				}),
-				profile: testProfile({ upgradeUntilScore: 0 })
-			});
-
-			const result = await spec.isSatisfied(context);
-
-			expect(result.accepted).toBe(true);
-		});
-	});
-
-	describe('Different Quality Levels - All Accept When Upgrades Allowed', () => {
-		it('720p WebDL should be eligible for upgrades', async () => {
-			const context = createMovieContext({
-				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.720p.WEB-DL-GROUP'
-				}),
-				profile: testProfile({ upgradeUntilScore: 5000 })
-			});
-
-			const result = await spec.isSatisfied(context);
-
-			expect(result.accepted).toBe(true);
-		});
-
-		it('1080p BluRay should be eligible for upgrades (no hard cutoff)', async () => {
-			const context = createMovieContext({
-				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.1080p.BluRay.x264-GROUP'
-				}),
-				profile: testProfile({ upgradeUntilScore: 5000 })
-			});
-
-			const result = await spec.isSatisfied(context);
-
-			expect(result.accepted).toBe(true);
+			expect((await spec.isSatisfied(context)).accepted).toBe(true);
 		});
 	});
 
@@ -214,19 +180,6 @@ describe('MovieCutoffUnmetSpecification', () => {
 			const context = createMovieContext({
 				existingFile: testMovieFile({
 					sceneName: 'Test.Movie.2024.1080p.WEB-DL-GROUP'
-				}),
-				profile: testProfile()
-			});
-
-			const result = await isMovieCutoffUnmet(context);
-
-			expect(result).toBe(true);
-		});
-
-		it('isMovieCutoffUnmet should return true even for high quality files (no hard cutoff)', async () => {
-			const context = createMovieContext({
-				existingFile: testMovieFile({
-					sceneName: 'Test.Movie.2024.2160p.UHD.BluRay.REMUX-GROUP'
 				}),
 				profile: testProfile()
 			});
@@ -271,17 +224,19 @@ describe('EpisodeCutoffUnmetSpecification', () => {
 		expect(result.accepted).toBe(true);
 	});
 
-	it('should accept even for high quality files (no hard cutoff)', async () => {
+	it('should reject a file at the cutoff', async () => {
 		const context = createEpisodeContext({
 			existingFile: testEpisodeFile({
-				sceneName: 'Test.Show.S01E01.2160p.UHD.BluRay.REMUX-GROUP'
+				sceneName: 'Test.Show.S01E01.1080p.WEB-DL-GROUP',
+				quality: null
 			}),
-			profile: testProfile()
+			profile: testProfile({ upgradeUntilScore: 500 })
 		});
 
 		const result = await spec.isSatisfied(context);
 
-		expect(result.accepted).toBe(true);
+		expect(result.accepted).toBe(false);
+		expect(result.reason).toBe(RejectionReason.ALREADY_AT_CUTOFF);
 	});
 
 	it('should reject when upgrades not allowed', async () => {
@@ -313,25 +268,13 @@ describe('EpisodeCutoffUnmetSpecification', () => {
 	});
 });
 
-describe('Profile upgradesAllowed is the key factor', () => {
+describe('Profile upgradesAllowed', () => {
 	let movieSpec: MovieCutoffUnmetSpecification;
 	let episodeSpec: EpisodeCutoffUnmetSpecification;
 
 	beforeEach(() => {
 		movieSpec = new MovieCutoffUnmetSpecification();
 		episodeSpec = new EpisodeCutoffUnmetSpecification();
-	});
-
-	it('should always accept when upgradesAllowed is true regardless of quality', async () => {
-		const context = createMovieContext({
-			existingFile: testMovieFile({
-				sceneName: 'Test.Movie.2024.2160p.REMUX.TrueHD.Atmos-GROUP'
-			}),
-			profile: testProfile({ upgradesAllowed: true, upgradeUntilScore: 1 })
-		});
-
-		const result = await movieSpec.isSatisfied(context);
-		expect(result.accepted).toBe(true);
 	});
 
 	it('should always reject when upgradesAllowed is false regardless of quality', async () => {

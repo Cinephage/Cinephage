@@ -96,6 +96,9 @@ export interface IIndexer {
 	 * @returns Download result with file data or magnet redirect
 	 */
 	downloadTorrent?(url: string, options?: DownloadTorrentOptions): Promise<IndexerDownloadResult>;
+
+	/** The origin of a link on the address the operator typed in, which may be private. */
+	getTrustedDownloadOrigin?(url: string): string | undefined;
 }
 
 // =============================================================================

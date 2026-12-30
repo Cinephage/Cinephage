@@ -15,6 +15,7 @@ import {
 	EpisodeFailureCapSpecification,
 	DEFAULT_MAX_CONSECUTIVE_FAILURES,
 	backoffCooldownHours,
+	MAX_BASE_COOLDOWN_HOURS,
 	MAX_BACKOFF_HOURS
 } from './FailureCapSpecification.js';
 import type { MovieContext, EpisodeContext } from './types.js';
@@ -104,6 +105,11 @@ describe('EpisodeFailureCapSpecification', () => {
 describe('backoffCooldownHours', () => {
 	it('returns the base cooldown unchanged with zero failures', () => {
 		expect(backoffCooldownHours(12, 0)).toBe(12);
+	});
+
+	it('caps the base cooldown, so a long interval does not skip its own next run', () => {
+		expect(backoffCooldownHours(168, 0)).toBe(MAX_BASE_COOLDOWN_HOURS);
+		expect(backoffCooldownHours(168, 1)).toBe(MAX_BACKOFF_HOURS);
 	});
 
 	it('doubles the cooldown per consecutive failure', () => {

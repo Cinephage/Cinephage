@@ -1,4 +1,5 @@
 import type { RequestHandler } from './$types.js';
+import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	rejectedReleases,
@@ -128,7 +129,8 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
 						.offset(offset),
 					cq
 				]);
-				records = rows;
+				// The override route re-reads the row, so the client never needs the key.
+				records = rows.map(redactReleaseLinks);
 				total = cnt.count;
 				break;
 			}

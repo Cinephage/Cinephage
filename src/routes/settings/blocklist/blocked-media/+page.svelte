@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BlocklistTabs from '#lib/components/blocklist/BlocklistTabs.svelte';
 	import { Search, EyeOff, Film as FilmIcon, Trash2 } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { toasts } from '#lib/stores/toast.svelte.js';
@@ -124,15 +125,16 @@
 </svelte:head>
 
 <SettingsPage title={m.blockedMedia_pageTitle()} subtitle={m.blockedMedia_pageSubtitle()}>
+	<BlocklistTabs />
 	<div class="mb-4 flex flex-wrap items-center gap-2">
-		<div class="form-control relative w-full sm:w-56">
+		<div class="group form-control relative w-full sm:w-56">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+				class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"
 				placeholder={m.blockedMedia_searchPlaceholder()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={filters.search}
 			/>
 		</div>
@@ -217,7 +219,7 @@
 											<div>
 												<div class="font-medium">{entry.title}</div>
 												{#if entry.reason}
-													<div class="text-xs text-base-content/50">{entry.reason}</div>
+													<div class="text-xs text-base-content/60">{entry.reason}</div>
 												{/if}
 											</div>
 										</div>
@@ -248,7 +250,7 @@
 					</table>
 				</div>
 			{:else}
-				<div class="py-12 text-center text-base-content/50">
+				<div class="py-12 text-center text-base-content/60">
 					<EyeOff class="mx-auto mb-4 h-12 w-12 opacity-40" />
 					<p class="text-lg font-medium">{m.blockedMedia_emptyTitle()}</p>
 					<p class="mt-1 text-sm">{m.blockedMedia_emptyDescription()}</p>

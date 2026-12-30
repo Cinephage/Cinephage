@@ -68,7 +68,7 @@
 		<option value="inherit">{m.requestsSettings_userAutoApproveInherit()}</option>
 		<option value="own">{m.requestsSettings_userOwnList()}</option>
 	</select>
-	<p class="mt-1.5 text-xs text-base-content/45">{hint}</p>
+	<p class="mt-1.5 text-xs text-base-content/60">{hint}</p>
 {/snippet}
 
 {#if global}
@@ -138,7 +138,7 @@
 				<option value={resolution}>{DESIRED_QUALITY_LABELS[resolution]}</option>
 			{/each}
 		</select>
-		<p class="mt-1.5 text-xs text-base-content/45">{m.requestsSettings_maxResolutionHint()}</p>
+		<p class="mt-1.5 text-xs text-base-content/60">{m.requestsSettings_maxResolutionHint()}</p>
 		<CeilingWarning {profiles} {ceiling} />
 	</div>
 {/if}

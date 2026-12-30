@@ -32,7 +32,10 @@ const definition = yamlDefinitionSchema.parse({
 	search: {}
 });
 
-function createIndexer(configuredUrl = origin): UnifiedIndexer {
+function createIndexer(
+	configuredUrl = origin,
+	settings: Record<string, string> = {}
+): UnifiedIndexer {
 	const record: IndexerRecord = {
 		id: crypto.randomUUID(),
 		name: 'NZBHydra2',
@@ -54,7 +57,7 @@ function createIndexer(configuredUrl = origin): UnifiedIndexer {
 		createdAt: null,
 		updatedAt: null
 	};
-	return new UnifiedIndexer({ record, definition, settings: {} });
+	return new UnifiedIndexer({ record, definition, settings });
 }
 
 describe('Self-hosted (non-Prowlarr) indexer private-origin download policy', () => {
@@ -73,6 +76,16 @@ describe('Self-hosted (non-Prowlarr) indexer private-origin download policy', ()
 			downloadUrl,
 			expect.objectContaining({ method: 'GET', redirect: 'manual' })
 		);
+	});
+
+	it('never writes the indexer key into a link it is given', async () => {
+		undiciFetch.mockResolvedValue(new Response('fixture NZB'));
+		const indexer = createIndexer(origin, { apikey: 'SECRET' });
+
+		await indexer.downloadTorrent(`${origin}/getnzb/fixture.nzb?x=[REDACTED]`);
+
+		expect(undiciFetch).toHaveBeenCalled();
+		expect(String(undiciFetch.mock.calls[0][0])).not.toContain('SECRET');
 	});
 
 	it('does not trust a different origin even when it also resolves privately', async () => {

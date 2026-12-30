@@ -1,3 +1,5 @@
+import { normalizeReleaseKey } from '#lib/server/activity/dedup-utils.js';
+import { inSharedScripts } from '#lib/utils/shared-scripts.js';
 import { join } from 'node:path';
 import { error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -17,8 +19,9 @@ import {
 } from '#lib/server/downloadClients/monitoring/index.js';
 import type { DownloadInfo } from '#lib/server/downloadClients/core/interfaces.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { redactUrl } from '#lib/server/utils/urlSecurity.js';
+import { redactReleaseLinks } from '#lib/server/utils/urlSecurity.js';
 import { matchesImportError } from '#lib/types/activity.js';
+import { albumSavePath } from '#lib/server/music/save-path.js';
 import {
 	isHeldDownload,
 	rearmHeldDownload
@@ -27,6 +30,7 @@ import { DebridHandler } from '#lib/server/downloads/handlers/DebridHandler.js';
 import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { requireAdminLocals } from '#lib/server/auth/authorization.js';
+import { findTrustedDownloadOrigin } from '#lib/server/downloads/trustedDownloadOrigin.js';
 
 const logger = createChildLogger({ module: 'QueueRetryApi', logDomain: 'downloads' });
 
@@ -48,14 +52,6 @@ function isDebridConfigurationFailure(value: unknown): boolean {
 function isAmbiguousDebridSubmission(value: unknown): boolean {
 	const message = value instanceof Error ? value.message : String(value ?? '');
 	return message.toLowerCase().includes(AMBIGUOUS_SUBMISSION_MARKER);
-}
-
-function normalizeReleaseKey(value: string | null | undefined): string {
-	if (!value) return '';
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '')
-		.trim();
 }
 
 function isImportRetryCandidate(queueItem: typeof downloadQueue.$inferSelect): boolean {
@@ -157,8 +153,10 @@ function matchesQueueItemByTitleAndSize(
 	queueItem: typeof downloadQueue.$inferSelect,
 	download: DownloadInfo
 ): boolean {
-	const queueKey = normalizeReleaseKey(queueItem.title);
-	const downloadKey = normalizeReleaseKey(download.name);
+	// The client may name the files in one script and the tracker in two.
+	const [queueTitle, downloadName] = inSharedScripts(queueItem.title ?? '', download.name ?? '');
+	const queueKey = normalizeReleaseKey(queueTitle);
+	const downloadKey = normalizeReleaseKey(downloadName);
 	if (!queueKey || !downloadKey) return false;
 
 	const titleMatches =
@@ -217,10 +215,7 @@ async function findBlocklistReason(
 
 function toSafeQueueItem(item: typeof downloadQueue.$inferSelect | undefined) {
 	if (!item) return null;
-	return {
-		...item,
-		downloadUrl: item.downloadUrl ? redactUrl(item.downloadUrl) : null
-	};
+	return redactReleaseLinks(item);
 }
 
 /**
@@ -248,6 +243,23 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		// Only allow retrying failed downloads
 		if (queueItem.status !== 'failed') {
 			throw error(400, `Cannot retry download with status: ${queueItem.status}`);
+		}
+
+		// An album takes no acquisition slot, so its other downloads are looked
+		// for here. A second one would add every track of the album once more.
+		const isAlbum = await isAlbumDownload(queueItem);
+		if (isAlbum) {
+			const { musicGrabService } = await import('#lib/server/music/MusicGrabService.js');
+			if (musicGrabService.activeQueueForMediaItem(queueItem.mediaItemId!)) {
+				return Response.json(
+					{
+						success: false,
+						error:
+							'Another download of this album is still in the queue. Wait for it or remove it first.'
+					},
+					{ status: 409 }
+				);
+			}
 		}
 
 		if (queueItem.protocol === 'debrid') {
@@ -346,8 +358,6 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		if (!clientInstance) {
 			throw error(500, 'Failed to get download client instance');
 		}
-
-		const isAlbum = await isAlbumDownload(queueItem);
 
 		// For import-phase failures, prefer import retry before any re-download attempt.
 		// 1) Reuse existing queue paths if available.
@@ -590,8 +600,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			if (isAlbum) {
 				// The same category and torrent folder as the original grab
 				// (MusicGrabService): elsewhere the importer may not find the files.
-				const musicCategory = clientConfig?.categoryMap?.music;
-				if (!musicCategory) {
+				const musicCategory = clientConfig?.categoryMap?.music ?? '';
+				if (!musicCategory && !clientInstance.hasNoCategories) {
 					return Response.json(
 						{
 							success: false,
@@ -601,8 +611,9 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					);
 				}
 				category = musicCategory;
-				const remoteRoot = clientConfig.downloadPathRemote?.replace(/\/+$/, '');
-				if (queueItem.protocol === 'torrent' && remoteRoot) savePath = `${remoteRoot}/${category}`;
+				if (queueItem.protocol === 'torrent') {
+					savePath = albumSavePath(clientConfig?.downloadPathRemote, category);
+				}
 			}
 
 			// A retry re-adds the same release, so it must carry the same seeding
@@ -617,6 +628,10 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			newInfoHash = await clientInstance.addDownload({
 				magnetUri: queueItem.magnetUrl || undefined,
 				downloadUrl: queueItem.magnetUrl ? undefined : queueItem.downloadUrl || undefined,
+				trustedDownloadOrigin:
+					queueItem.protocol === 'usenet'
+						? await findTrustedDownloadOrigin(queueItem.downloadUrl, queueItem.indexerId)
+						: undefined,
 				category,
 				savePath,
 				title: queueItem.title,

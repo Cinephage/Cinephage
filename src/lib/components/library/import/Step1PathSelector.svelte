@@ -207,18 +207,18 @@
 				<div class="group relative">
 					<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 						<Search
-							class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+							class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 						/>
 					</div>
 					<input
 						type="text"
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						placeholder={m.library_import_filter()}
 						bind:value={browserFilter}
 					/>
 					{#if browserFilter}
 						<button
-							class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+							class="absolute top-1/2 right-2 z-1 -translate-y-1/2 rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 							onclick={() => (browserFilter = '')}
 							type="button"
 						>
@@ -256,7 +256,7 @@
 							onchange={toggleSelectAll}
 							title={m.activity_searches_selectAll()}
 						/>
-						<span class="text-xs text-base-content/50 select-none">
+						<span class="text-xs text-base-content/60 select-none">
 							{m.activity_searches_selectAll()}
 						</span>
 					</div>
@@ -298,7 +298,7 @@
 									<Check class="h-4 w-4 shrink-0 text-success" />
 								{/if}
 								{#if entry.isDirectory}
-									<ChevronRight class="h-4 w-4 shrink-0 text-base-content/40" />
+									<ChevronRight class="h-4 w-4 shrink-0 text-base-content/60" />
 								{/if}
 							</button>
 						</div>

@@ -113,6 +113,25 @@ describe('Reports [type] API', () => {
 			expect((data as any).data.records[0].id).toBe(id1);
 		});
 
+		it('redacts indexer keys in the stored links', async () => {
+			const link = 'https://indexer.example/getnzb/abc?r=SECRET';
+			testDb.db
+				.insert(rejectedReleases)
+				.values({
+					id: randomUUID(),
+					releaseTitle: 'Movie A',
+					status: 'rejected',
+					rejectedAt: new Date().toISOString(),
+					downloadUrl: link,
+					indexerGuid: link
+				})
+				.run();
+
+			const { data } = await callHandler(GET, 'GET', undefined, opts('rejected-releases'));
+			expect((data as any).data.records).toHaveLength(1);
+			expect(JSON.stringify(data)).not.toContain('SECRET');
+		});
+
 		it('returns resolved records when status filter is set', async () => {
 			const now = new Date().toISOString();
 			testDb.db

@@ -64,30 +64,30 @@
 <div class="form-control">
 	{#if showLabel}
 		<div class="label py-1">
-			<span class="label-text text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			<span class="label-text text-xs font-medium text-base-content/60">
 				{m.smartlists_filter_keywords()}
 			</span>
 		</div>
 	{/if}
 	<div class="group relative">
 		<Search
-			class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+			class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 		/>
 		<input
 			type="text"
 			bind:value={query}
 			oninput={handleInput}
 			placeholder={m.smartlists_filter_keywordsPlaceholder()}
-			class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+			class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 		/>
 		{#if searching}
 			<Loader2
-				class="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/40"
+				class="pointer-events-none absolute top-1/2 right-3 z-1 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
 			/>
 		{:else if query}
 			<button
 				type="button"
-				class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+				class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 				onclick={clearQuery}
 				aria-label={m.action_clear()}
 			>

@@ -941,7 +941,7 @@
 			/>
 			<span class="min-w-0">
 				<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
-				<span class="mt-0.5 block text-xs text-base-content/55">
+				<span class="mt-0.5 block text-xs text-base-content/60">
 					{m.stream_while_download_hint()}
 				</span>
 			</span>

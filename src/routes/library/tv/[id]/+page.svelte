@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import { setContext } from 'svelte';
@@ -1060,14 +1061,18 @@
 		autoSearchingEpisodes.add(episode.id);
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'episode',
-					episodeId: episode.id
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'episode',
+						episodeId: episode.id
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1102,14 +1107,18 @@
 		autoSearchingSeasons.add(season.id);
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'season',
-					seasonNumber: season.seasonNumber
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'season',
+						seasonNumber: season.seasonNumber
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1146,11 +1155,15 @@
 		missingSearchResult = null;
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ type: 'missing' })
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ type: 'missing' })
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1203,14 +1216,18 @@
 		}
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'bulk',
-					episodeIds
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'bulk',
+						episodeIds
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const results = searchProgress.results.results as
@@ -1856,8 +1873,10 @@
 	/>
 </svelte:head>
 
+<TitleScene backdropPath={series.backdropPath} posterPath={series.posterPath} />
+
 <div
-	class="flex w-full flex-col gap-4 px-4 pb-20 sm:pb-0 md:gap-6 md:overflow-x-hidden md:px-6 lg:px-8"
+	class="relative flex w-full flex-col gap-4 px-4 pb-20 sm:pb-0 md:gap-6 md:overflow-x-hidden md:px-6 lg:px-8"
 >
 	<!-- Header -->
 	<LibrarySeriesHeader
@@ -1896,22 +1915,10 @@
 		readOnly={!isAdminUser}
 	/>
 
-	<!-- Subtitle requirements (series-level fallback for all episodes) -->
-	<SubtitleRequirementsSection
-		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
-		source={data.effectiveSubtitleRequirements?.source ?? null}
-		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
-		audioShortfall={data.series.languageShortfall ?? false}
-		editable={isAdminUser}
-		saving={savingRequirements || searchingRequirements}
-		onSave={handleRequirementsSave}
-		onSearch={handleRequirementSearch}
-	/>
-
 	<!-- Main Content -->
-	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
-		<!-- Seasons (takes 2 columns) -->
-		<div class="min-w-0 space-y-4 md:col-span-2 lg:col-span-2">
+	<div class="grid gap-4 md:gap-6 xl:grid-cols-3">
+		<!-- Seasons -->
+		<div class="min-w-0 space-y-4 xl:col-span-2">
 			<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-3">
 					<h2 class="text-lg font-semibold">{m.library_tvDetail_seasonsHeading()}</h2>
@@ -1997,13 +2004,27 @@
 			{/if}
 		</div>
 
-		<!-- Sidebar -->
-		<TVSeriesSidebar
-			series={seriesForDisplay}
-			{qualityProfileName}
-			configuredProviders={data.configuredMetadataProviders}
-			onResolveProviderRef={openProviderLinkModal}
-		/>
+		<!-- Details and subtitle languages: beside the seasons on wide screens, else below -->
+		<div class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-1">
+			<TVSeriesSidebar
+				series={seriesForDisplay}
+				{qualityProfileName}
+				configuredProviders={data.configuredMetadataProviders}
+				onResolveProviderRef={openProviderLinkModal}
+			/>
+
+			<!-- Subtitle requirements (series-level fallback for all episodes) -->
+			<SubtitleRequirementsSection
+				requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
+				source={data.effectiveSubtitleRequirements?.source ?? null}
+				profileName={data.effectiveLanguageProfile?.profile.name ?? null}
+				audioShortfall={data.series.languageShortfall ?? false}
+				editable={isAdminUser}
+				saving={savingRequirements || searchingRequirements}
+				onSave={handleRequirementsSave}
+				onSearch={handleRequirementSearch}
+			/>
+		</div>
 	</div>
 </div>
 

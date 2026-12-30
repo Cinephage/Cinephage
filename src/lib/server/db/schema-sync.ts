@@ -314,8 +314,13 @@ import {
  * Version 239: music listening - track_files loudness columns (integrated_lufs,
  *   true_peak_dbfs, loudness_range_lu, analyzed_at), music_lyrics, music_play_state,
  *   music_playlists, music_playlist_items.
+ * Version 240: download_history.imported_files - source and library path of every imported file.
+ * Version 241: seasons.monitored_by_episode - the season is only on for single episodes a
+ *   Radarr/Sonarr API client asked for.
+ * Version 242: nntp_servers.allow_invalid_certs - skip TLS certificate verification for a
+ *   self-signed news server (off by default).
  */
-export const CURRENT_SCHEMA_VERSION = 239;
+export const CURRENT_SCHEMA_VERSION = 242;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1386,6 +1391,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"host" text NOT NULL,
 		"port" integer NOT NULL DEFAULT 563,
 		"use_ssl" integer DEFAULT true,
+		"allow_invalid_certs" integer NOT NULL DEFAULT false,
 		"username" text,
 		"password" text,
 		"max_connections" integer DEFAULT 10,

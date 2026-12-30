@@ -13,6 +13,7 @@ export interface UsenetServerInfo {
 	host: string;
 	port: number;
 	useSsl: boolean;
+	allowInvalidCerts: boolean;
 	username: string | null;
 	hasPassword: boolean;
 	maxConnections: number;

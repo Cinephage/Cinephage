@@ -318,6 +318,16 @@ export class AcquisitionService {
 			.flatMap((intent) => (intent.decision?.takenForLanguages as string[] | undefined) ?? []);
 	}
 
+	/** Whether the grab skipped the upgrade check, to replace what is there in any case. */
+	wasForced(queueId: string): boolean {
+		return db
+			.select({ decision: acquisitionIntents.decision })
+			.from(acquisitionIntents)
+			.where(eq(acquisitionIntents.queueId, queueId))
+			.all()
+			.some((intent) => intent.decision?.forced === true);
+	}
+
 	findActiveByQueueId(queueId: string) {
 		return db
 			.select()

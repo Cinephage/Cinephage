@@ -34,7 +34,7 @@
 				{#if season.overview}
 					<p class="mt-2 line-clamp-3 text-sm text-base-content/80">{season.overview}</p>
 				{:else}
-					<p class="mt-2 text-sm text-base-content/50 italic">{m.tmdb_seasonList_noOverview()}</p>
+					<p class="mt-2 text-sm text-base-content/60 italic">{m.tmdb_seasonList_noOverview()}</p>
 				{/if}
 			</div>
 		</div>

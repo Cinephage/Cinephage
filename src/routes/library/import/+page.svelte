@@ -18,6 +18,8 @@
 	} from '#lib/components/library/import/index.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { detectedEpisodeEnd } from '#lib/utils/episode-range.js';
+	import { areDifferentTitles } from '#lib/utils/title-mismatch.js';
+	import { titleWords } from '#lib/utils/title-words.js';
 	import {
 		getRootFolders,
 		getLibraryClassificationSettings,
@@ -276,13 +278,8 @@
 			return false;
 		}
 
-		const normalizedParsedTitle = normalizeTitleForComparison(group.parsedTitle || '');
-		const normalizedContextTitle = normalizeTitleForComparison(context.title);
-		if (!normalizedParsedTitle || !normalizedContextTitle) {
-			return false;
-		}
-
-		if (normalizedParsedTitle !== normalizedContextTitle) {
+		if (!group.parsedTitle) return false;
+		if (areDifferentTitles(group.parsedTitle, context.title)) {
 			return true;
 		}
 
@@ -1481,18 +1478,7 @@
 	}
 
 	function normalizeGroupingKey(value: string): string {
-		return value
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, ' ')
-			.trim()
-			.replace(/\s+/g, '-');
-	}
-
-	function normalizeTitleForComparison(value: string): string {
-		return value
-			.toLowerCase()
-			.replace(/^(?:the|an?)\s+/, '') // Remove leading articles before stripping spaces
-			.replace(/[^a-z0-9]/g, '');
+		return titleWords(value).join('-');
 	}
 
 	function buildTvSeasonSections(items: DetectionGroup[]): TvSeasonSection[] {
@@ -3451,8 +3437,8 @@
 	     edge of the centered max-w-6xl column. -->
 	<div class="flex items-center justify-between gap-2">
 		<div class="flex flex-col gap-2">
-			<h1 class="text-3xl font-bold">{m.library_import_heading()}</h1>
-			<p class="text-base-content/70">{m.library_import_subtitle()}</p>
+			<h1 class="text-2xl font-bold">{m.library_import_heading()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.library_import_subtitle()}</p>
 		</div>
 		<!-- Desktop only: mobile already has a bell inline in its own app-bar
 		     header (see root +layout.svelte). -->
@@ -3682,7 +3668,7 @@
 						value={progressPct}
 						max={bulkProgress.total}
 					></progress>
-					<div class="mt-1 flex justify-between text-xs text-base-content/50">
+					<div class="mt-1 flex justify-between text-xs text-base-content/60">
 						<span>
 							{m.library_import_bulkCompleted({
 								count: bulkProgress.completed

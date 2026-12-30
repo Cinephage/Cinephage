@@ -470,7 +470,7 @@
 									{/if}
 								</div>
 							{:else}
-								<span class="text-base-content/50">{m.common_na()}</span>
+								<span class="text-base-content/60">{m.common_na()}</span>
 							{/if}
 							{#if getPluginBadge(server)}
 								{const badge = $derived(getPluginBadge(server))}

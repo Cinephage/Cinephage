@@ -295,13 +295,37 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.success).toBe(true);
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles).toHaveLength(0);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
 		const [history] = await historyFor(queueItem);
 		expect(history.status).toBe('imported');
 		expect(history.statusReason).toBeNull();
+	});
+
+	it('records where every imported file came from and went to', async () => {
+		const { seriesId, episodeRows } = await seedSeries([1, 2]);
+		const sources = [await addEpisode(1, 60), await addEpisode(2, 70)];
+		// No episode for this one: it is not imported, so it is not listed.
+		await addEpisode(3, 80);
+		const queueItem = await seedPackQueueItem(seriesId);
+
+		await runImportSeries(queueItem, true).run;
+
+		const files = await testDb.db.select().from(episodeFiles);
+		const [history] = await historyFor(queueItem);
+		expect(history.importedFiles).toHaveLength(2);
+		for (const [i, sourcePath] of sources.entries()) {
+			const episodeId = episodeRows[i].id;
+			const file = files.find((row) => row.episodeIds?.includes(episodeId))!;
+			expect(history.importedFiles).toContainEqual({
+				sourcePath,
+				destPath: join(tvRootDir, 'Example Show (2024)', file.relativePath),
+				fileId: file.id,
+				episodeIds: [episodeId]
+			});
+		}
 	});
 
 	it('cleans the source when only files without a library episode failed', async () => {
@@ -320,7 +344,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.failedFiles.map((file) => file.sourcePath).sort()).toEqual(leftBehind);
 
 		// These are not transfer failures: as before, the folder goes.
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
@@ -357,7 +381,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.success).toBe(true);
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles.map((file) => file.sourcePath)).toEqual([extra]);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 
@@ -407,7 +431,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 
 		expect(result.importedFiles).toHaveLength(1);
 		expect(result.failedFiles).toHaveLength(1);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		const history = await historyFor(queueItem);
 		expect(history).toHaveLength(1);
@@ -444,7 +468,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 			'move',
 			'skip-duplicate'
 		]);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 	});
@@ -483,7 +507,7 @@ describe('ImportService usenet source cleanup after a partial season pack import
 		expect(result.success).toBe(true);
 		expect(result.importedFiles).toHaveLength(2);
 		expect(result.failedFiles).toHaveLength(2);
-		expect(cleanupUsenetSource).toHaveBeenCalledExactlyOnceWith(downloadDir);
+		expect(cleanupUsenetSource.mock.calls.map(([path]) => path)).toEqual([downloadDir]);
 		await cleanupUsenetSource.mock.results[0]!.value;
 		expect(await exists(downloadDir)).toBe(false);
 		const [history] = await historyFor(queueItem);

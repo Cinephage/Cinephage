@@ -13,13 +13,17 @@ import { TemplateEngine } from '../engine/TemplateEngine';
 import { FilterEngine } from '../engine/FilterEngine';
 import { SelectorEngine } from '../engine/SelectorEngine';
 import { CookieStore } from '../auth/CookieStore';
-import { cloudflareFetch } from '../http/cloudflare-fetch';
+import { cloudflareFetch, type CloudflareFetchOptions } from '../http/cloudflare-fetch';
 import { isCloudflareProtected } from '../http/CloudflareDetection';
 import { createChildLogger } from '#lib/logging/index.js';
 import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 
 export interface DownloadContext {
 	baseUrl: string;
+	/** The indexer's own sites: only they get its cookies and API key headers. */
+	ownUrls: string[];
+	/** The address the operator typed in, which may be on the local network. */
+	trustedPrivateOrigin?: string;
 	cookies: Record<string, string>;
 	settings: Record<string, unknown>;
 	encoding?: string;
@@ -165,6 +169,19 @@ export class DownloadHandler {
 		}
 	}
 
+	/** Every address here comes from a feed, a page or whoever asks for the grab. */
+	private fetchChecked(
+		context: DownloadContext,
+		url: string,
+		options: Omit<CloudflareFetchOptions, 'ownUrls' | 'trustedPrivateOrigin'>
+	) {
+		return cloudflareFetch(url, {
+			...options,
+			ownUrls: context.ownUrls,
+			trustedPrivateOrigin: context.trustedPrivateOrigin
+		});
+	}
+
 	/**
 	 * Set template variables from download URL.
 	 */
@@ -234,7 +251,7 @@ export class DownloadHandler {
 
 		// If pathselector is defined, fetch the page and extract the path
 		if (before.pathselector) {
-			const response = await cloudflareFetch(downloadUrl, {
+			const response = await this.fetchChecked(context, downloadUrl, {
 				method: 'GET',
 				headers,
 				timeout: 30000,
@@ -267,7 +284,7 @@ export class DownloadHandler {
 			requestHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
 		}
 
-		const response = await cloudflareFetch(beforeUrl, {
+		const response = await this.fetchChecked(context, beforeUrl, {
 			method: method as 'GET' | 'POST',
 			headers: requestHeaders,
 			body: method === 'POST' ? body?.toString() : undefined,
@@ -305,7 +322,7 @@ export class DownloadHandler {
 		if (infohash.usebeforeresponse && beforeResponse) {
 			content = beforeResponse.content;
 		} else {
-			const cfResponse = await cloudflareFetch(downloadUrl, {
+			const cfResponse = await this.fetchChecked(context, downloadUrl, {
 				method: 'GET',
 				headers,
 				timeout: 30000,
@@ -373,7 +390,7 @@ export class DownloadHandler {
 				return cached;
 			}
 			try {
-				const response = await cloudflareFetch(url, {
+				const response = await this.fetchChecked(context, url, {
 					method: 'GET',
 					headers,
 					timeout: 30000,
@@ -419,7 +436,7 @@ export class DownloadHandler {
 						}
 
 						if (this.definition.testlinktorrent !== false) {
-							const testResult = await this.testTorrentLink(resolvedUrl, headers);
+							const testResult = await this.testTorrentLink(resolvedUrl, headers, context);
 							if (!testResult.valid) {
 								continue;
 							}
@@ -473,7 +490,7 @@ export class DownloadHandler {
 					}
 
 					if (this.definition.testlinktorrent !== false) {
-						const testResult = await this.testTorrentLink(resolvedUrl, headers);
+						const testResult = await this.testTorrentLink(resolvedUrl, headers, context);
 						if (!testResult.valid) {
 							continue;
 						}
@@ -529,7 +546,7 @@ export class DownloadHandler {
 					}
 
 					if (this.definition.testlinktorrent !== false) {
-						const testResult = await this.testTorrentLink(resolvedUrl, headers);
+						const testResult = await this.testTorrentLink(resolvedUrl, headers, context);
 						if (!testResult.valid) {
 							continue;
 						}
@@ -569,7 +586,8 @@ export class DownloadHandler {
 	 */
 	private async testTorrentLink(
 		url: string,
-		headers: Record<string, string>
+		headers: Record<string, string>,
+		context: DownloadContext
 	): Promise<{ valid: boolean; data?: Buffer }> {
 		// Validation has to travel the same route as the transfer it validates.
 		// A plain fetch of RuTracker's dl.php is challenged on TLS fingerprint
@@ -579,7 +597,7 @@ export class DownloadHandler {
 		// file list (#663). Use the Cloudflare-aware binary fetch and say out
 		// loud when a link really does hand back a page instead of a torrent.
 		try {
-			const result = await cloudflareFetch(url, {
+			const result = await this.fetchChecked(context, url, {
 				headers,
 				timeout: 30000,
 				binary: true
@@ -735,7 +753,7 @@ export class DownloadHandler {
 				'Fetching page for download variable extraction'
 			);
 
-			const cfResponse = await cloudflareFetch(fetchUrl, {
+			const cfResponse = await this.fetchChecked(context, fetchUrl, {
 				method: 'GET',
 				headers,
 				timeout: 30000,

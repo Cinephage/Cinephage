@@ -115,11 +115,13 @@
 	<!-- Header with search and filters -->
 	<div class="flex flex-wrap items-center gap-3">
 		<!-- Search -->
-		<div class="relative flex-1">
-			<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/50" />
+		<div class="group relative flex-1">
+			<Search
+				class="absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
+			/>
 			<input
 				type="text"
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				placeholder={m.formats_searchPlaceholder()}
 				bind:value={searchQuery}
 			/>
@@ -223,7 +225,7 @@
 									>
 										<!-- Built-in indicator -->
 										{#if format.isBuiltIn}
-											<Lock class="h-3 w-3 text-base-content/40" />
+											<Lock class="h-3 w-3 text-base-content/60" />
 										{:else}
 											<div class="w-3"></div>
 										{/if}
@@ -286,7 +288,7 @@
 
 		{#if filteredFormats().length === 0}
 			<div class="rounded-lg bg-base-200 p-8 text-center">
-				<Filter class="mx-auto mb-2 h-8 w-8 text-base-content/40" />
+				<Filter class="mx-auto mb-2 h-8 w-8 text-base-content/60" />
 				<p class="text-base-content/60">{m.formats_noMatches()}</p>
 			</div>
 		{/if}

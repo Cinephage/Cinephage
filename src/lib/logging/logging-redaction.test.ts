@@ -74,3 +74,40 @@ describe('log redaction', () => {
 		expect(redactString(harmless)).toBe(harmless);
 	});
 });
+
+describe('log redaction of getnzb links', () => {
+	it('redacts the key inside a log line', () => {
+		expect(redactString('GET https://indexer.example/getnzb/abc.nzb&i=1&r=SECRET failed')).toBe(
+			'GET https://indexer.example/getnzb/abc.nzb&i=1&r=[REDACTED] failed'
+		);
+	});
+});
+
+describe('log redaction of other r= link forms', () => {
+	it.each([
+		'https://indexer.example/nzb/abc?r=SECRET',
+		'https://indexer.example/api?t=get&id=abc&r=SECRET'
+	])('redacts %s', (url) => {
+		expect(redactString(`Fetching NZB from URL ${url}`)).not.toContain('SECRET');
+	});
+});
+
+describe('log redaction of parameter names containing a secret name', () => {
+	it.each(['authkey', 'user_token', 'torrent_pass'])('redacts %s=', (name) => {
+		expect(redactString(`GET https://tracker.example/dl?id=1&${name}=SECRET`)).not.toContain(
+			'SECRET'
+		);
+	});
+});
+
+describe('log redaction of a very long parameter name', () => {
+	it('stays fast', () => {
+		const input = `https://tracker.example/dl?${'key'.repeat(30_000)}`;
+		const start = performance.now();
+
+		redactString(input);
+
+		// Unbounded name matching takes several seconds here.
+		expect(performance.now() - start).toBeLessThan(2000);
+	});
+});

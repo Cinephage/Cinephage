@@ -282,7 +282,7 @@
 
 	<!-- Category List -->
 	{#if localCategories.length === 0}
-		<div class="py-8 text-center text-base-content/50">
+		<div class="py-8 text-center text-base-content/60">
 			<p>{m.livetv_channelCategoryManagerModal_noCategories()}</p>
 			<p class="text-sm">{m.livetv_channelCategoryManagerModal_createCategoriesHint()}</p>
 		</div>
@@ -305,7 +305,7 @@
 					<!-- Drag Handle -->
 					{#if editingId !== cat.id}
 						<div class="cursor-grab">
-							<GripVertical class="h-4 w-4 text-base-content/30" />
+							<GripVertical class="h-4 w-4 text-base-content/60" />
 						</div>
 					{:else}
 						<div class="w-4"></div>
@@ -364,7 +364,7 @@
 
 						<span class="flex-1 font-medium">{cat.name}</span>
 
-						<span class="text-sm text-base-content/50">
+						<span class="text-sm text-base-content/60">
 							{m.livetv_channelCategoryManagerModal_channelCount({
 								count: getChannelCount(cat.id)
 							})}
@@ -397,7 +397,7 @@
 
 	<!-- Reordering indicator -->
 	{#if reordering}
-		<div class="mt-2 flex items-center justify-center gap-2 text-sm text-base-content/50">
+		<div class="mt-2 flex items-center justify-center gap-2 text-sm text-base-content/60">
 			<Loader2 class="h-4 w-4 animate-spin" />
 			{m.livetv_channelCategoryManagerModal_savingOrder()}
 		</div>

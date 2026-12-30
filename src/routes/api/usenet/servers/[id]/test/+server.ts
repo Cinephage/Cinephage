@@ -39,7 +39,8 @@ export const POST: RequestHandler = async (event) => {
 		server.port,
 		server.useSsl ?? true,
 		server.username,
-		server.password
+		server.password,
+		{ allowInvalidCerts: server.allowInvalidCerts ?? false }
 	);
 
 	// Update test result in database

@@ -102,6 +102,27 @@ describe('ManualImportService naming', () => {
 		expect(candidates.some((candidate) => /night\s+agent/i.test(candidate))).toBe(true);
 	});
 
+	it('searches for a title in another script', () => {
+		const service = manualImportService as unknown as {
+			buildTitleCandidatesForMatching: (input: {
+				parsedTitle: string;
+				groupPath: string;
+				selectedFilePath: string;
+				sourceRootPath: string;
+			}) => string[];
+		};
+		const selectedFilePath = '/downloads/Тихий Берег (2002)/a1b2.mkv';
+
+		expect(
+			service.buildTitleCandidatesForMatching({
+				parsedTitle: 'Тихий Берег',
+				groupPath: '/downloads/Тихий Берег (2002)',
+				selectedFilePath,
+				sourceRootPath: '/downloads'
+			})
+		).toEqual(['Тихий Берег']);
+	});
+
 	it('applies consensus match across grouped TV items', () => {
 		const service = manualImportService as unknown as {
 			applySeriesConsensusMatches: (groups: ManualImportDetectionGroup[]) => void;

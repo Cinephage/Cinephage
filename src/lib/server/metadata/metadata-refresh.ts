@@ -207,12 +207,18 @@ export async function refreshSeriesMetadata(seriesId: string): Promise<void> {
 			tmdbId: series.tmdbId,
 			metadataLanguageMode: series.metadataLanguageMode,
 			metadataLanguageValue: series.metadataLanguageValue,
-			originalLanguage: series.originalLanguage
+			originalLanguage: series.originalLanguage,
+			episodeOrdering: series.episodeOrdering
 		})
 		.from(series)
 		.where(eq(series.id, seriesId));
 
 	if (!s) return;
+
+	// Season and episode numbers of the rows are TMDB's own only while the
+	// series is stored in TMDB's order. In an episode group or an external
+	// order the same number can be another season or episode at TMDB.
+	const numbersAreTmdbs = s.episodeOrdering === 'tmdb';
 
 	let probedOriginalLanguage: string | null = null;
 	const lang = await resolveLanguage(
@@ -269,7 +275,7 @@ export async function refreshSeriesMetadata(seriesId: string): Promise<void> {
 		// forever even though this response already carries the whole list.
 		const seasonList = d.seasons as
 			Array<{ season_number?: number; air_date?: string | null }> | undefined;
-		if (Array.isArray(seasonList)) {
+		if (Array.isArray(seasonList) && numbersAreTmdbs) {
 			for (const seasonInfo of seasonList) {
 				if (typeof seasonInfo.season_number !== 'number') continue;
 				await db
@@ -294,33 +300,103 @@ export async function refreshSeriesMetadata(seriesId: string): Promise<void> {
 			logger.info({ seriesId, fields: Object.keys(updateData) }, 'Refreshed series metadata');
 		}
 
-		await refreshEpisodeMetadata(seriesId, s.tmdbId, lang, seriesOriginalLanguage);
+		const tmdbSeasonNumbers = (Array.isArray(seasonList) ? seasonList : [])
+			.map((seasonInfo) => seasonInfo.season_number)
+			.filter((seasonNumber): seasonNumber is number => typeof seasonNumber === 'number');
+		await refreshEpisodeMetadata(
+			seriesId,
+			s.tmdbId,
+			lang,
+			seriesOriginalLanguage,
+			numbersAreTmdbs ? null : await fetchTmdbNumbering(s.tmdbId, tmdbSeasonNumbers)
+		);
 	} catch (err) {
 		logger.error({ seriesId, err }, 'Failed to refresh series metadata');
 	}
 }
 
+/** Where TMDB lists an episode: its own season and episode number, by TMDB episode id. */
+type TmdbNumbering = Map<number, { seasonNumber: number; episodeNumber: number }>;
+
+/**
+ * Read TMDB's own numbering of a series from its season listings, one
+ * request per season. A season that cannot be read is left out, and its
+ * episodes are then not refreshed.
+ */
+async function fetchTmdbNumbering(tmdbId: number, seasonNumbers: number[]): Promise<TmdbNumbering> {
+	const numbering: TmdbNumbering = new Map();
+	for (const seasonNumber of seasonNumbers) {
+		try {
+			const season = (await tmdb.fetch(`/tv/${tmdbId}/season/${seasonNumber}`)) as {
+				episodes?: Array<{ id?: number; episode_number?: number }>;
+			};
+			for (const listed of season.episodes ?? []) {
+				if (typeof listed.id === 'number' && typeof listed.episode_number === 'number') {
+					numbering.set(listed.id, { seasonNumber, episodeNumber: listed.episode_number });
+				}
+			}
+		} catch (err) {
+			logger.warn(
+				{ tmdbId, seasonNumber, err },
+				'Could not read a TMDB season listing; its episodes are not refreshed'
+			);
+		}
+
+		await new Promise((resolve) => setTimeout(resolve, 250));
+	}
+	return numbering;
+}
+
+/**
+ * Refresh title, overview, air date and runtime of every episode row.
+ *
+ * TMDB serves an episode under its own season and episode number. Those are
+ * the numbers of the row only while the series is stored in TMDB's order;
+ * for any other order `tmdbNumbering` says where each row's episode is, and
+ * a row whose episode it does not know is left as it is. Season listings and
+ * episodes are cached apart, so after TMDB has renumbered a season an answer
+ * can be about another episode than the listing says: such an answer is not used.
+ */
 async function refreshEpisodeMetadata(
 	seriesId: string,
 	tmdbId: number,
 	language: string | null,
-	originalLanguage: string | null
+	originalLanguage: string | null,
+	tmdbNumbering: TmdbNumbering | null
 ): Promise<void> {
 	const epList = await db
 		.select({
 			id: episodes.id,
+			tmdbId: episodes.tmdbId,
 			seasonNumber: episodes.seasonNumber,
 			episodeNumber: episodes.episodeNumber
 		})
 		.from(episodes)
 		.where(eq(episodes.seriesId, seriesId));
 
-	for (const ep of epList) {
+	let skipped = 0;
+	for (const row of epList) {
+		const ep = tmdbNumbering
+			? row.tmdbId === null
+				? undefined
+				: tmdbNumbering.get(row.tmdbId)
+			: { seasonNumber: row.seasonNumber, episodeNumber: row.episodeNumber };
+		if (!ep) {
+			skipped++;
+			continue;
+		}
+		const isAnotherEpisode = (answer: Record<string, unknown>) =>
+			tmdbNumbering !== null && answer.id !== row.tmdbId;
+
 		try {
 			const epDetails = await tmdb.fetch(
 				buildEpisodePath(tmdbId, ep.seasonNumber, ep.episodeNumber, language)
 			);
 			const ed = epDetails as Record<string, unknown>;
+			if (isAnotherEpisode(ed)) {
+				skipped++;
+				continue;
+			}
 			const epUpdate: Record<string, unknown> = {};
 
 			let name = typeof ed.name === 'string' ? ed.name : undefined;
@@ -352,7 +428,11 @@ async function refreshEpisodeMetadata(
 						buildEpisodePath(tmdbId, ep.seasonNumber, ep.episodeNumber, fallbackLanguage)
 					)) as Record<string, unknown>;
 					const originalName = typeof original.name === 'string' ? original.name : undefined;
-					if (originalName && !isGeneratedEpisodeTitle(originalName)) {
+					if (
+						originalName &&
+						!isGeneratedEpisodeTitle(originalName) &&
+						!isAnotherEpisode(original)
+					) {
 						name = originalName;
 						if (!overview && typeof original.overview === 'string') {
 							overview = original.overview.trim();
@@ -370,14 +450,14 @@ async function refreshEpisodeMetadata(
 			if (typeof ed.runtime === 'number') epUpdate.runtime = ed.runtime;
 
 			if (Object.keys(epUpdate).length > 0) {
-				await db.update(episodes).set(epUpdate).where(eq(episodes.id, ep.id));
+				await db.update(episodes).set(epUpdate).where(eq(episodes.id, row.id));
 			}
 		} catch {
 			// skip individual episode failures
+		} finally {
+			await new Promise((resolve) => setTimeout(resolve, 250));
 		}
-
-		await new Promise((resolve) => setTimeout(resolve, 250));
 	}
 
-	logger.info({ seriesId, episodeCount: epList.length }, 'Refreshed episode metadata');
+	logger.info({ seriesId, episodeCount: epList.length, skipped }, 'Refreshed episode metadata');
 }

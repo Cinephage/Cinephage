@@ -8,6 +8,7 @@ import { extractExternalIds } from '#lib/server/indexers/parser/ReleaseParser.js
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
 import { getMediaParseStem } from '#lib/server/library/media-utils.js';
 import type { MediaType } from '#lib/server/library/LibraryAddService.js';
+import { findKnownTitles } from './known-titles.js';
 import { canonicalizeArticleTitle, calculateMatchConfidence } from './title-matching.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -76,6 +77,12 @@ export async function findSuggestedMatches(
 						? await tmdb.searchMovies(canonicalCandidate, year, true)
 						: await tmdb.searchTv(canonicalCandidate, year, true);
 
+				const known = await findKnownTitles(
+					canonicalCandidate,
+					year,
+					results.results ?? [],
+					mediaType === 'movie' ? 'movie' : 'tv'
+				);
 				cachedMatches =
 					results.results?.slice(0, 10).map((result) => {
 						const resultTitle = result.title || result.name || '';
@@ -91,7 +98,7 @@ export async function findSuggestedMatches(
 								year,
 								resultTitle,
 								resultYear,
-								result.original_title ?? result.original_name
+								known.get(result.id) ?? result.original_title ?? result.original_name
 							),
 							mediaType,
 							isAnime: classifyTmdbResultAnime(result, mediaType)

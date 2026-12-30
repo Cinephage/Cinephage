@@ -18,7 +18,7 @@
 	<div class="flex items-center gap-3">
 		<div class="min-w-0 flex-1">
 			<p class="text-sm font-medium">{module.name}</p>
-			<p class="truncate text-xs text-base-content/50">{module.description}</p>
+			<p class="truncate text-xs text-base-content/60">{module.description}</p>
 		</div>
 		<input
 			type="checkbox"
@@ -31,7 +31,7 @@
 	</div>
 
 	{#if module.enabled && disabled}
-		<p class="mt-1 text-xs text-base-content/50">
+		<p class="mt-1 text-xs text-base-content/60">
 			{m.settings_cinephage_moduleDisabledBySubsystem()}
 		</p>
 	{/if}
@@ -39,7 +39,7 @@
 	{#if module.moduleId === 'library-streaming'}
 		<details class="group mt-1">
 			<summary
-				class="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium text-base-content/50 select-none"
+				class="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium text-base-content/60 select-none"
 			>
 				<ChevronDown class="h-3 w-3 transition-transform group-open:rotate-180" />
 				{m.settings_cinephage_moduleSettings()}
@@ -73,7 +73,7 @@
 								externalHost: (e.target as HTMLInputElement).value
 							})}
 					/>
-					<span class="label-text-alt text-xs text-base-content/50">
+					<span class="label-text-alt text-xs text-base-content/60">
 						{m.settings_cinephage_externalHostHint()}
 					</span>
 				</label>

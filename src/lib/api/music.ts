@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from './client.js';
+import { apiGet, apiPatch, apiPost } from './client.js';
 import type {
 	MusicAddKind,
 	MusicAddProvider,
@@ -110,4 +110,9 @@ export interface GetMusicAlbumResponse {
  *  the full AlbumDetail the album page renders. */
 export async function getMusicAlbum(albumId: string) {
 	return apiGet<GetMusicAlbumResponse>(`/api/music/albums/${albumId}`);
+}
+
+/** Whether automatic album downloads leave out songs the library already has. */
+export async function updateMusicSettings(update: { skipSongsAlreadyInLibrary: boolean }) {
+	return apiPatch('/api/music/settings', update);
 }

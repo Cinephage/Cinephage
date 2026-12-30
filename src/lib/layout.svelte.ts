@@ -1,3 +1,5 @@
+import type { FilmColor } from '#lib/components/scene/film-color.js';
+
 export type ScanProgressPayload = {
 	phase: string;
 	rootFolderId?: string;
@@ -12,6 +14,8 @@ export type ScanProgressPayload = {
 };
 
 export const layoutState = $state({
+	/** Colour of the poster on a title page; the root layout tints the page with it. */
+	filmColor: null as FilmColor | null,
 	isSidebarExpanded: true,
 	mobileSseStatus: null as 'connected' | 'connecting' | 'error' | null,
 	// Storage maintenance live state. Owned by
