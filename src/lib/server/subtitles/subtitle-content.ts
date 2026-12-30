@@ -69,7 +69,7 @@ export function detectSubtitleFormatFromContent(content: Buffer): SubtitleFormat
 
 	if (SUB_CUE_RE.test(trimmed)) return 'sub';
 	if (TIMESTAMP_RE.test(trimmed)) return 'srt';
-	if (/-->/.test(trimmed)) return 'vtt';
+	if (/--!?>/.test(trimmed)) return 'vtt';
 
 	return 'unknown';
 }
