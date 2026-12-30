@@ -618,6 +618,28 @@ export async function fetchWithTimeout(
 /** This machine by its usual names. A name that merely resolves to it does not count. */
 const LOOPBACK_HOST = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 
+/**
+ * Fetch one address, without following a redirect. fetchWithTimeout() refuses
+ * this machine whoever asks. An indexer that the operator set up on it is the
+ * one exception, by the address they typed in.
+ */
+export async function fetchFromConfiguredOrigin(
+	url: string,
+	options: Omit<RequestInit, 'redirect'> & { trustedPrivateOrigin?: string },
+	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
+): Promise<Response> {
+	const { trustedPrivateOrigin, ...init } = options;
+	const target = URL.parse(url);
+	if (target && target.origin === trustedPrivateOrigin && LOOPBACK_HOST.test(target.hostname)) {
+		return fetch(url, {
+			...init,
+			redirect: 'manual',
+			signal: init.signal ?? AbortSignal.timeout(timeoutMs)
+		});
+	}
+	return fetchWithTimeout(url, { ...options, redirect: 'manual' }, timeoutMs);
+}
+
 export interface FollowRedirectsOptions extends Omit<RequestInit, 'redirect' | 'headers' | 'body'> {
 	/** The headers for one address: a redirect may lead to a host that must not see them all. */
 	headersFor?: (url: string) => Record<string, string>;
@@ -651,20 +673,11 @@ export async function fetchFollowingRedirects(
 				if (name.toLowerCase() === 'content-type') delete headers[name];
 			}
 		}
-		const request = { ...init, method, body, headers, redirect: 'manual' as const };
-		// fetchWithTimeout() refuses this machine whoever asks. An indexer that the
-		// operator set up on it is the one exception, by the address they typed in.
-		const onThisMachine = trustedOrigin && LOOPBACK_HOST.test(new URL(currentUrl).hostname);
-		const response = onThisMachine
-			? await fetch(currentUrl, {
-					...request,
-					signal: init.signal ?? AbortSignal.timeout(timeoutMs)
-				})
-			: await fetchWithTimeout(
-					currentUrl,
-					{ ...request, trustedPrivateOrigin: trustedOrigin },
-					timeoutMs
-				);
+		const response = await fetchFromConfiguredOrigin(
+			currentUrl,
+			{ ...init, method, body, headers, trustedPrivateOrigin: trustedOrigin },
+			timeoutMs
+		);
 
 		const location = response.headers.get('location');
 		if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
