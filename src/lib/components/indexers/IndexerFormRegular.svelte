@@ -497,6 +497,7 @@
 				checked={enableReleaseFeed}
 				label={m.indexer_label_releaseFeed()}
 				description={m.indexer_desc_releaseFeed()}
+				disabled={!enableAutomaticSearch}
 				onchange={() => onReleaseFeedChange(!enableReleaseFeed)}
 			/>
 		{/if}

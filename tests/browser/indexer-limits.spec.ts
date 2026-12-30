@@ -31,6 +31,12 @@ test('the limits and the release feed switch of an indexer are saved from its fo
 	}
 	const releaseFeed = form.getByRole('checkbox', { name: /Release feed/i });
 	await expect(releaseFeed).toBeChecked();
+	// The feed only asks indexers with automatic search on.
+	const automaticSearch = form.getByRole('checkbox', { name: /Automatic Search/i });
+	await automaticSearch.uncheck();
+	await expect(releaseFeed).toBeDisabled();
+	await expect(releaseFeed).toBeChecked();
+	await automaticSearch.check();
 	await releaseFeed.uncheck();
 	await form.getByRole('button', { name: 'Save' }).click();
 	await expect(form).toHaveCount(0);
