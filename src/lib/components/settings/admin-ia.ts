@@ -218,7 +218,7 @@ export const settingsGroups: AdminGroup[] = [
 export const systemGroups: AdminGroup[] = [
 	{
 		id: 'diagnostics',
-		label: () => m.settings_ia_groupDiagnostics(),
+		label: () => m.settings_ia_groupMonitoring(),
 		destinations: [
 			{
 				href: '/settings/monitoring/status',
@@ -232,12 +232,6 @@ export const systemGroups: AdminGroup[] = [
 				label: () => m.settings_integrationHealth_heading(),
 				description: () => m.settings_integrationHealth_subtitle(),
 				icon: Plug
-			},
-			{
-				href: '/settings/monitoring/tasks',
-				label: () => m.nav_tasks(),
-				description: () => m.settings_tasks_subtitle(),
-				icon: ListTodo
 			},
 			{
 				href: '/settings/monitoring/logs',
@@ -257,6 +251,12 @@ export const systemGroups: AdminGroup[] = [
 		id: 'maintenance',
 		label: () => m.settings_ia_groupMaintenance(),
 		destinations: [
+			{
+				href: '/settings/monitoring/tasks',
+				label: () => m.nav_tasks(),
+				description: () => m.settings_tasks_subtitle(),
+				icon: ListTodo
+			},
 			{
 				href: '/settings/system/backup',
 				label: () => m.nav_backupRestore(),
