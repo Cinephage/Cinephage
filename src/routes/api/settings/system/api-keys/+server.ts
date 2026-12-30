@@ -1,14 +1,25 @@
 import type { RequestHandler } from './$types';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import {
+	ensureArrApiKey,
 	ensureDefaultApiKeysForUser,
 	getManagedApiKeysForRequest
 } from '#lib/server/auth/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { parseOptionalBody } from '#lib/server/api/validate.js';
+import { z } from 'zod';
 
 const logger = createChildLogger({ module: 'ApiKeysApi', logDomain: 'auth' });
 
-// POST /api/settings/system/api-keys - Auto-generate Main and Media Streaming API keys
+const createSchema = z.object({ type: z.literal('arr').optional() });
+
+/**
+ * POST /api/settings/system/api-keys
+ *
+ * Creates the Main and Media Streaming API keys if they are missing. With
+ * `{ "type": "arr" }`, creates the key that only works on `/api/radarr` and
+ * `/api/sonarr` instead, or returns the one that exists.
+ */
 export const POST: RequestHandler = async (event) => {
 	// Require admin authentication
 	const authError = requireAdmin(event);
@@ -18,9 +29,13 @@ export const POST: RequestHandler = async (event) => {
 
 	// After requireAdmin check, user is guaranteed to exist
 	const user = locals.user!;
+	const { type } = await parseOptionalBody(request, createSchema);
 
 	try {
-		const results = await ensureDefaultApiKeysForUser(user.id, request.headers);
+		const results =
+			type === 'arr'
+				? { arrKey: await ensureArrApiKey(user.id, request.headers) }
+				: await ensureDefaultApiKeysForUser(user.id, request.headers);
 
 		return Response.json(
 			{
@@ -49,7 +64,11 @@ export const GET: RequestHandler = async (event) => {
 		return Response.json(
 			{
 				success: true,
-				data: [apiKeysResult.mainApiKey, apiKeysResult.streamingApiKey].filter(Boolean)
+				data: [
+					apiKeysResult.mainApiKey,
+					apiKeysResult.streamingApiKey,
+					apiKeysResult.arrApiKey
+				].filter(Boolean)
 			},
 			{ headers: { 'Cache-Control': 'no-store' } }
 		);

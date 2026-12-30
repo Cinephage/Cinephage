@@ -18,6 +18,7 @@
  */
 
 import { withBase } from '#lib/paths.js';
+import { isCalledByArrCompat } from './key-scope.js';
 
 type FetchFn = typeof fetch;
 
@@ -26,6 +27,8 @@ type FetchFn = typeof fetch;
  * then the `apikey`/`api_key` query params real arr clients also use), and
  * returns a fetch function that attaches it to every call. App-relative paths
  * get the BASE_PATH of the build: without it the call would leave the app.
+ * A path that key-scope.ts does not list is refused for every key, because a
+ * key limited to this layer would be turned away there.
  */
 export function withForwardedApiKey(event: {
 	request: Request;
@@ -38,6 +41,12 @@ export function withForwardedApiKey(event: {
 		event.url.searchParams.get('api_key');
 
 	return (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+		if (
+			typeof input === 'string' &&
+			!isCalledByArrCompat(new URL(input, 'http://internal').pathname)
+		) {
+			throw new Error(`The Radarr/Sonarr layer may not call ${input}: see key-scope.ts`);
+		}
 		const target = typeof input === 'string' ? withBase(input) : input;
 		if (!apiKey) return event.fetch(target, init);
 
