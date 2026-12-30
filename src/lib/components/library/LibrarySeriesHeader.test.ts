@@ -71,3 +71,23 @@ describe('LibrarySeriesHeader back link', () => {
 		expect(getBackLink().getAttribute('href')).toContain('library=anime');
 	});
 });
+
+describe('LibrarySeriesHeader cast', () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	it('links an actor to their person page', () => {
+		renderHeader({
+			tmdbSeries: {
+				original_language: 'en',
+				credits: {
+					cast: [{ id: 8784, name: 'Daniel Craig', credit_id: 'c1', profile_path: null }],
+					crew: []
+				}
+			}
+		});
+		const link = screen.getByRole('link', { name: /Daniel Craig/ });
+		expect(link.getAttribute('href')).toBe('/discover/person/8784');
+	});
+});

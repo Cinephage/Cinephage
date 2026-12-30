@@ -4,6 +4,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { PageData } from './$types';
+	import { page } from '$app/state';
 	import type { PersonCastCredit, PersonCrewCredit } from '#lib/types/tmdb.js';
 	import PersonHero from '#lib/components/tmdb/PersonHero.svelte';
 	import FilmographyCard from '#lib/components/tmdb/FilmographyCard.svelte';
@@ -94,8 +95,10 @@
 			tvTotal = credits.tv?.total_results ?? 0;
 			crewTotal = credits.crew?.total_results ?? 0;
 
-			// Auto-select first non-empty tab
-			if (movieCredits.length > 0) {
+			// The tab a link asked for, else the first one with credits
+			if (page.url.searchParams.get('tab') === 'crew' && crewCredits.length > 0) {
+				activeTab = 'crew';
+			} else if (movieCredits.length > 0) {
 				activeTab = 'movies';
 			} else if (tvCredits.length > 0) {
 				activeTab = 'tv';

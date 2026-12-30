@@ -5,6 +5,7 @@
 	import { displayTitle } from '#lib/types/library.js';
 	import SceneTitle from '#lib/components/scene/SceneTitle.svelte';
 	import TmdbImage from '#lib/components/tmdb/TmdbImage.svelte';
+	import { resolvePath } from '#lib/utils/routing.js';
 	import SubtitleRequirementBadge from './SubtitleRequirementBadge.svelte';
 	import type { SubtitleRequirementProgress } from '#lib/utils/subtitle-status-display.js';
 	import CrewList from '#lib/components/tmdb/CrewList.svelte';
@@ -447,13 +448,16 @@
 					<div class="mb-2 text-sm text-base-content/60">{m.livetv_epgGuide_cast()}</div>
 					<div class="flex gap-3 overflow-x-auto pb-1">
 						{#each tmdbSeries.credits.cast.slice(0, 8) as actor (actor.credit_id)}
-							<div class="flex w-16 shrink-0 flex-col items-center gap-1.5">
+							<a
+								href={resolvePath(`/discover/person/${actor.id}`)}
+								class="group flex w-16 shrink-0 flex-col items-center gap-1.5"
+							>
 								<div class="h-14 w-14 overflow-hidden rounded-full bg-base-300">
 									{#if actor.profile_path}
 										<TmdbImage
 											path={actor.profile_path}
 											size="w185"
-											alt={actor.name}
+											alt=""
 											class="h-full w-full object-cover"
 										/>
 									{:else}
@@ -465,14 +469,18 @@
 									{/if}
 								</div>
 								<div class="text-center">
-									<div class="line-clamp-2 text-xs leading-tight font-medium">{actor.name}</div>
+									<div
+										class="line-clamp-2 text-xs leading-tight font-medium group-hover:text-primary group-focus-visible:text-primary"
+									>
+										{actor.name}
+									</div>
 									{#if actor.character}
 										<div class="line-clamp-1 text-xs leading-tight text-base-content/60">
 											{actor.character}
 										</div>
 									{/if}
 								</div>
-							</div>
+							</a>
 						{/each}
 					</div>
 				</div>
