@@ -1278,6 +1278,7 @@ export const nntpServerCreateSchema = z.object({
 	host: z.string().min(1, 'Host is required'),
 	port: z.number().int().min(1).max(65535).default(563),
 	useSsl: z.boolean().default(true),
+	allowInvalidCerts: z.boolean().default(false),
 	username: z.string().optional().nullable(),
 	password: z.string().optional().nullable(),
 	maxConnections: z.number().int().min(1).max(50).default(10),
@@ -1298,6 +1299,7 @@ export const nntpServerTestSchema = z.object({
 	host: z.string().min(1, 'Host is required'),
 	port: z.number().int().min(1).max(65535),
 	useSsl: z.boolean().default(true),
+	allowInvalidCerts: z.boolean().default(false),
 	username: z.string().optional().nullable(),
 	password: z.string().optional().nullable()
 });

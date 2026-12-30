@@ -525,7 +525,8 @@ export async function testIntegration(
 				server.port,
 				server.useSsl ?? true,
 				server.username,
-				server.password
+				server.password,
+				{ allowInvalidCerts: server.allowInvalidCerts ?? false }
 			);
 			await service.updateTestResult(
 				server.id,

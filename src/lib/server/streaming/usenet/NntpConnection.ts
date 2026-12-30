@@ -44,6 +44,7 @@ export interface NntpConnectionConfig {
 	host: string;
 	port: number;
 	useSsl: boolean;
+	allowInvalidCerts?: boolean;
 	username?: string;
 	password?: string;
 	timeouts?: Partial<TimeoutConfig>;
@@ -186,7 +187,7 @@ export class NntpConnection {
 						{
 							host: this.config.host,
 							port: this.config.port,
-							rejectUnauthorized: false // Many NNTP servers use self-signed certs
+							rejectUnauthorized: !this.config.allowInvalidCerts
 						},
 						onConnect
 					);

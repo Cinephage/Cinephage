@@ -64,6 +64,7 @@ export interface NntpServerInfo {
 	host: string;
 	port: number;
 	useSsl: boolean;
+	allowInvalidCerts: boolean;
 	username: string | null;
 	hasPassword: boolean;
 	maxConnections: number;
@@ -89,6 +90,7 @@ function toPublicInfo(record: NntpServerRecord): NntpServerInfo {
 		host: record.host,
 		port: record.port,
 		useSsl: record.useSsl ?? true,
+		allowInvalidCerts: record.allowInvalidCerts ?? false,
 		username: decryptNntpCredential(record.id, record.username, 'username'),
 		hasPassword: !!record.password,
 		maxConnections: record.maxConnections ?? 10,
@@ -153,6 +155,7 @@ class NntpServerService {
 			host: input.host,
 			port: input.port ?? 563,
 			useSsl: input.useSsl ?? true,
+			allowInvalidCerts: input.allowInvalidCerts ?? false,
 			username: encryptNntpCredential(id, input.username || null),
 			password: encryptNntpCredential(id, input.password || null),
 			maxConnections: input.maxConnections ?? 10,
@@ -186,6 +189,7 @@ class NntpServerService {
 		if (input.host !== undefined) updates.host = input.host;
 		if (input.port !== undefined) updates.port = input.port;
 		if (input.useSsl !== undefined) updates.useSsl = input.useSsl;
+		if (input.allowInvalidCerts !== undefined) updates.allowInvalidCerts = input.allowInvalidCerts;
 		if (input.username !== undefined)
 			updates.username = encryptNntpCredential(id, input.username || null);
 		if (input.password !== undefined)
@@ -263,6 +267,7 @@ class NntpServerService {
 						host: server.host,
 						port: server.port,
 						useSsl: server.useSsl,
+						allowInvalidCerts: false,
 						username: encryptNntpCredential(serverId, server.username || null),
 						password: encryptNntpCredential(serverId, server.password || null),
 						maxConnections: server.maxConnections,

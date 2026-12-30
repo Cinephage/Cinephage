@@ -3371,6 +3371,8 @@ export const nntpServers = sqliteTable(
 		host: text('host').notNull(),
 		port: integer('port').notNull().default(563),
 		useSsl: integer('use_ssl', { mode: 'boolean' }).default(true),
+		// Most news providers have a valid certificate; self-signed servers opt out.
+		allowInvalidCerts: integer('allow_invalid_certs', { mode: 'boolean' }).notNull().default(false),
 		username: text('username'),
 		password: text('password'),
 		maxConnections: integer('max_connections').default(10),

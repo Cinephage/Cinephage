@@ -24,6 +24,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean | null;
+		allowInvalidCerts: boolean | null;
 		username: string | null;
 		maxConnections: number | null;
 		priority: number | null;

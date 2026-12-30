@@ -26,6 +26,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean | null;
+		allowInvalidCerts: boolean | null;
 		username: string | null;
 		hasPassword?: boolean;
 		maxConnections: number | null;
@@ -41,6 +42,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean;
+		allowInvalidCerts: boolean;
 		username: string | null;
 		password?: string | null;
 		maxConnections: number;

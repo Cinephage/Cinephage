@@ -127,6 +127,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean;
+		allowInvalidCerts: boolean;
 		username: string | null;
 		password: string | null;
 		maxConnections: number;

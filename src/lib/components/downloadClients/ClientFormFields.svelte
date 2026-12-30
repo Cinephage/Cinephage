@@ -8,6 +8,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean;
+		allowInvalidCerts: boolean;
 		enabled: boolean;
 		username: string;
 		password: string;
@@ -31,6 +32,7 @@
 		host = $bindable(),
 		port = $bindable(),
 		useSsl = $bindable(),
+		allowInvalidCerts = $bindable(),
 		enabled = $bindable(),
 		username = $bindable(),
 		password = $bindable(),
@@ -198,6 +200,17 @@
 		<span class="label-text">{m.common_enabled()}</span>
 	</label>
 </div>
+
+{#if isNntpServer && useSsl}
+	<label class="label cursor-pointer justify-start gap-2">
+		<input
+			type="checkbox"
+			class="checkbox checkbox-sm checkbox-primary"
+			bind:checked={allowInvalidCerts}
+		/>
+		<span class="label-text">{m.notifications_field_smtpAllowInvalidCerts()}</span>
+	</label>
+{/if}
 
 {#if !isNntpServer}
 	<DownloadClientSettings

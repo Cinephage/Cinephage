@@ -36,11 +36,13 @@ export const POST: RequestHandler = async (event) => {
 		);
 	}
 
-	const { host, port, useSsl, username, password } = result.data;
+	const { host, port, useSsl, allowInvalidCerts, username, password } = result.data;
 
 	logger.info({ host, port, useSsl }, '[NNTP Test] Testing connection');
 
-	const testResult = await testNntpConnection(host, port, useSsl ?? true, username, password);
+	const testResult = await testNntpConnection(host, port, useSsl ?? true, username, password, {
+		allowInvalidCerts: allowInvalidCerts ?? false
+	});
 
 	if (testResult.success) {
 		logger.info({ host, greeting: testResult.greeting }, '[NNTP Test] Connection successful');

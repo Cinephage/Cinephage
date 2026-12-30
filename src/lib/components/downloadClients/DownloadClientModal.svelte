@@ -28,6 +28,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean | null;
+		allowInvalidCerts: boolean | null;
 		username: string | null;
 		hasPassword?: boolean;
 		maxConnections: number | null;
@@ -78,6 +79,7 @@
 	let host = $state('localhost');
 	let port = $state(8080);
 	let useSsl = $state(false);
+	let allowInvalidCerts = $state(false);
 	let urlBase = $state('');
 	let urlBaseEnabled = $state(false);
 	let mountMode = $state<'nzbdav' | 'altmount' | ''>('');
@@ -213,6 +215,7 @@
 			tempPathRemote = dcClient?.tempPathRemote ?? '';
 
 			const nntpClient = client as NntpServer | undefined;
+			allowInvalidCerts = nntpClient?.allowInvalidCerts ?? false;
 			maxConnections = nntpClient?.maxConnections ?? 10;
 
 			priority = client?.priority ?? 1;
@@ -245,6 +248,7 @@
 				}
 				if (newImpl === 'nntp') {
 					useSsl = true;
+					allowInvalidCerts = false;
 				}
 				if (newImpl === 'sabnzbd') {
 					mountMode = '';
@@ -266,6 +270,7 @@
 			host,
 			port,
 			useSsl,
+			allowInvalidCerts,
 			urlBase,
 			urlBaseEnabled,
 			mountMode,
@@ -496,6 +501,7 @@
 							bind:host
 							bind:port
 							bind:useSsl
+							bind:allowInvalidCerts
 							bind:enabled
 							bind:username
 							bind:password
