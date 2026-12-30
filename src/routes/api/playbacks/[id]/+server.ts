@@ -1,4 +1,4 @@
-/** GET /api/playbacks/{id} - one playback snapshot (member or joinable). */
+/** GET /api/playbacks/{id} - one playback snapshot (member or invited while open). */
 
 import type { RequestHandler } from './$types.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';

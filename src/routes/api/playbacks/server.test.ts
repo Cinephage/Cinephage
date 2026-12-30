@@ -31,6 +31,7 @@ const { GET: LIST, POST: CREATE } = await import('./+server.js');
 const { GET: GET_ONE } = await import('./[id]/+server.js');
 const { POST: INTENT } = await import('./[id]/intents/+server.js');
 const { POST: RENDERER } = await import('./[id]/renderer/+server.js');
+const { GET: USERS } = await import('./users/+server.js');
 
 const NOW = '2026-12-30T12:00:00.000Z';
 const USER_ID = 'test-user-user';
@@ -199,6 +200,7 @@ describe('playbacks API', () => {
 			crowd: false,
 			repeat: 'off',
 			joinable: false,
+			invites: [],
 			ownerUserId: USER_ID
 		});
 		expect(playback.members).toEqual([{ userId: USER_ID, name: 'user_tester', role: 'owner' }]);
@@ -420,7 +422,75 @@ describe('playbacks API', () => {
 		const adminView = await GET_ONE(
 			event('GET', `http://localhost/api/playbacks/${id}`, { auth: 'admin', params: { id } })
 		);
-		expect(adminView.status).toBe(200);
+		expect(adminView.status).toBe(403);
+
+		const notInvitedJoin = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				auth: 'admin',
+				deviceKey: ADMIN_KEY,
+				params: { id },
+				body: { intent: 'join' }
+			})
+		);
+		expect(notInvitedJoin.status).toBe(403);
+		expect(((await notInvitedJoin.json()) as { code: string }).code).toBe('FORBIDDEN');
+
+		const missingInvite = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'addInvite', userId: 'nobody' }
+			})
+		);
+		expect(missingInvite.status).toBe(404);
+		expect(((await missingInvite.json()) as { code: string }).code).toBe('USER_NOT_FOUND');
+
+		const invalidInvite = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'addInvite' }
+			})
+		);
+		expect(invalidInvite.status).toBe(400);
+		expect(((await invalidInvite.json()) as { code: string }).code).toBe('VALIDATION_ERROR');
+
+		const invited = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'addInvite', userId: ADMIN_ID }
+			})
+		);
+		expect(invited.status).toBe(200);
+		expect(
+			(
+				(await invited.json()) as {
+					playback: { invites: Array<{ userId: string; name: string }> };
+				}
+			).playback.invites
+		).toEqual([{ userId: ADMIN_ID, name: 'admin' }]);
+
+		const invitedSelf = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'addInvite', userId: USER_ID }
+			})
+		);
+		expect(invitedSelf.status).toBe(200);
+		expect(
+			(
+				(await invitedSelf.json()) as {
+					playback: { invites: Array<{ userId: string; name: string }> };
+				}
+			).playback.invites
+		).toEqual([{ userId: ADMIN_ID, name: 'admin' }]);
+
+		const invitedView = await GET_ONE(
+			event('GET', `http://localhost/api/playbacks/${id}`, { auth: 'admin', params: { id } })
+		);
+		expect(invitedView.status).toBe(200);
 
 		const joined = await INTENT(
 			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
@@ -434,6 +504,43 @@ describe('playbacks API', () => {
 		expect(
 			((await joined.json()) as { playback: { members: unknown[] } }).playback.members
 		).toHaveLength(2);
+
+		const nonOwnerInvite = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				auth: 'admin',
+				deviceKey: ADMIN_KEY,
+				params: { id },
+				body: { intent: 'addInvite', userId: FRIEND_ID }
+			})
+		);
+		expect(nonOwnerInvite.status).toBe(403);
+
+		const nonOwnerUninvite = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				auth: 'admin',
+				deviceKey: ADMIN_KEY,
+				params: { id },
+				body: { intent: 'removeInvite', userId: ADMIN_ID }
+			})
+		);
+		expect(nonOwnerUninvite.status).toBe(403);
+
+		const uninvited = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'removeInvite', userId: ADMIN_ID }
+			})
+		);
+		expect(uninvited.status).toBe(200);
+		const uninvitedBody = (await uninvited.json()) as {
+			playback: { invites: unknown[]; members: Array<{ userId: string }> };
+		};
+		expect(uninvitedBody.playback.invites).toEqual([]);
+		expect(uninvitedBody.playback.members.map((member) => member.userId)).toEqual([
+			USER_ID,
+			ADMIN_ID
+		]);
 
 		const notOwner = await INTENT(
 			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
@@ -506,7 +613,7 @@ describe('playbacks API', () => {
 		).toBe(404);
 	});
 
-	it('shows joinable playbacks to non-members and rejects joins when not joinable', async () => {
+	it('keeps joinable playbacks invite-only for list, get and join', async () => {
 		const { body } = await createPlayback();
 		const id = body.playback.id;
 
@@ -515,7 +622,12 @@ describe('playbacks API', () => {
 			expect(res.status).toBe(200);
 			return (
 				(await res.json()) as {
-					playbacks: Array<{ id: string; joinable: boolean; name?: string }>;
+					playbacks: Array<{
+						id: string;
+						joinable: boolean;
+						name?: string;
+						invites: Array<{ userId: string; name: string }>;
+					}>;
 				}
 			).playbacks;
 		};
@@ -542,11 +654,43 @@ describe('playbacks API', () => {
 		);
 		expect(opened.status).toBe(200);
 
+		expect((await listAsAdmin()).map((playback) => playback.id)).not.toContain(id);
+		const hiddenGet = await GET_ONE(
+			event('GET', `http://localhost/api/playbacks/${id}`, { auth: 'admin', params: { id } })
+		);
+		expect(hiddenGet.status).toBe(403);
+		const hiddenJoin = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				auth: 'admin',
+				deviceKey: ADMIN_KEY,
+				params: { id },
+				body: { intent: 'join' }
+			})
+		);
+		expect(hiddenJoin.status).toBe(403);
+		expect(((await hiddenJoin.json()) as { error: string }).error).toBe(
+			'Not invited to this playback'
+		);
+
+		const invite = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'addInvite', userId: ADMIN_ID }
+			})
+		);
+		expect(invite.status).toBe(200);
+
 		const visible = await listAsAdmin();
 		expect(visible.find((playback) => playback.id === id)).toMatchObject({
 			joinable: true,
-			name: 'Movie Night'
+			name: 'Movie Night',
+			invites: [{ userId: ADMIN_ID, name: 'admin' }]
 		});
+		const invitedGet = await GET_ONE(
+			event('GET', `http://localhost/api/playbacks/${id}`, { auth: 'admin', params: { id } })
+		);
+		expect(invitedGet.status).toBe(200);
 
 		const closed = await INTENT(
 			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
@@ -557,6 +701,38 @@ describe('playbacks API', () => {
 		);
 		expect(closed.status).toBe(200);
 		expect((await listAsAdmin()).map((playback) => playback.id)).not.toContain(id);
+		const closedGet = await GET_ONE(
+			event('GET', `http://localhost/api/playbacks/${id}`, { auth: 'admin', params: { id } })
+		);
+		expect(closedGet.status).toBe(403);
+
+		const reopened = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'setJoinable', joinable: true }
+			})
+		);
+		expect(reopened.status).toBe(200);
+		const joined = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				auth: 'admin',
+				deviceKey: ADMIN_KEY,
+				params: { id },
+				body: { intent: 'join' }
+			})
+		);
+		expect(joined.status).toBe(200);
+
+		const closedAgain = await INTENT(
+			event('POST', `http://localhost/api/playbacks/${id}/intents`, {
+				deviceKey: OWNER_KEY,
+				params: { id },
+				body: { intent: 'setJoinable', joinable: false }
+			})
+		);
+		expect(closedAgain.status).toBe(200);
+		expect((await listAsAdmin()).map((playback) => playback.id)).toContain(id);
 	});
 
 	it('validates rendererDeviceId on create for ownership and online presence', async () => {
@@ -599,5 +775,102 @@ describe('playbacks API', () => {
 		expect(online.status).toBe(201);
 		const body = (await online.json()) as { playback: { renderers: Array<{ deviceId: string }> } };
 		expect(body.playback.renderers[0].deviceId).toBe('d-tv');
+	});
+
+	it('lists non-banned users for the invite picker with id and name only', async () => {
+		testDb.db
+			.insert(user)
+			.values([
+				{
+					id: 'display-user',
+					name: 'Real Name',
+					displayUsername: 'Zed Display',
+					email: 'display@test.local',
+					username: 'display_user',
+					createdAt: NOW,
+					updatedAt: NOW
+				},
+				{
+					id: 'name-user',
+					name: 'Alpha Name',
+					email: 'alpha@test.local',
+					username: 'alpha',
+					createdAt: NOW,
+					updatedAt: NOW
+				},
+				{
+					id: 'anon-user',
+					email: 'anon@test.local',
+					username: 'anon',
+					createdAt: NOW,
+					updatedAt: NOW
+				},
+				{
+					id: 'bare-user',
+					email: 'bare@test.local',
+					createdAt: NOW,
+					updatedAt: NOW
+				},
+				{
+					id: 'twin-b',
+					name: 'Twin',
+					email: 'twinb@test.local',
+					username: 'twin_b',
+					createdAt: NOW,
+					updatedAt: NOW
+				},
+				{
+					id: 'twin-a',
+					name: 'Twin',
+					email: 'twina@test.local',
+					username: 'twin_a',
+					createdAt: NOW,
+					updatedAt: NOW
+				},
+				{
+					id: 'null-banned',
+					email: 'null@test.local',
+					username: 'nullbanned',
+					banned: null,
+					createdAt: NOW,
+					updatedAt: NOW
+				},
+				{
+					id: 'banned-user',
+					email: 'banned@test.local',
+					username: 'banned',
+					banned: 1,
+					createdAt: NOW,
+					updatedAt: NOW
+				}
+			])
+			.run();
+
+		const unauthorized = await USERS(
+			event('GET', 'http://localhost/api/playbacks/users', { auth: false })
+		);
+		expect(unauthorized.status).toBe(401);
+
+		const res = await USERS(event('GET', 'http://localhost/api/playbacks/users'));
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { users: Array<Record<string, unknown>> };
+		expect(body.users).toEqual([
+			{ id: ADMIN_ID, name: 'admin' },
+			{ id: 'name-user', name: 'Alpha Name' },
+			{ id: 'anon-user', name: 'anon' },
+			{ id: FRIEND_ID, name: 'friend' },
+			{ id: 'null-banned', name: 'nullbanned' },
+			{ id: 'twin-a', name: 'Twin' },
+			{ id: 'twin-b', name: 'Twin' },
+			{ id: 'bare-user', name: 'User' },
+			{ id: USER_ID, name: 'viewer' },
+			{ id: 'display-user', name: 'Zed Display' }
+		]);
+		for (const entry of body.users) {
+			expect(Object.keys(entry).sort()).toEqual(['id', 'name']);
+		}
+		const raw = JSON.stringify(body);
+		expect(raw).not.toContain('@test.local');
+		expect(raw).not.toContain('banned-user');
 	});
 });

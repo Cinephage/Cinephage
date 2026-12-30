@@ -39,6 +39,11 @@ export interface SnapshotMember {
 	role: 'owner' | 'member';
 }
 
+export interface SnapshotInvite {
+	userId: string;
+	name: string;
+}
+
 export interface SnapshotRenderer {
 	deviceId: string;
 	name: string;
@@ -64,6 +69,7 @@ export interface PlaybackSnapshot {
 	index: number;
 	repeat: RepeatMode;
 	members: SnapshotMember[];
+	invites: SnapshotInvite[];
 	renderers: SnapshotRenderer[];
 	joinable: boolean;
 	name?: string;
@@ -124,6 +130,8 @@ export type PlaybackIntent =
 	| { intent: 'setIgnoreWait'; on: boolean }
 	| { intent: 'addMember'; userId: string }
 	| { intent: 'removeMember'; userId: string }
+	| { intent: 'addInvite'; userId: string }
+	| { intent: 'removeInvite'; userId: string }
 	| { intent: 'setJoinable'; joinable: boolean; name?: string };
 
 export interface IntentContext {

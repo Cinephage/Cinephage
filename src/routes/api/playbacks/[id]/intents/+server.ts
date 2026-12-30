@@ -51,6 +51,8 @@ const intentSchema = z.discriminatedUnion('intent', [
 	z.object({ intent: z.literal('setIgnoreWait'), on: z.boolean() }),
 	z.object({ intent: z.literal('addMember'), userId: z.string().min(1) }),
 	z.object({ intent: z.literal('removeMember'), userId: z.string().min(1) }),
+	z.object({ intent: z.literal('addInvite'), userId: z.string().min(1) }),
+	z.object({ intent: z.literal('removeInvite'), userId: z.string().min(1) }),
 	z.object({ intent: z.literal('setJoinable'), joinable: z.boolean(), name: z.string().optional() })
 ]);
 
@@ -113,7 +115,7 @@ export const POST: RequestHandler = async (event) => {
 		ctx.targetDeviceName = target.name;
 	}
 
-	if (intent.intent === 'addMember') {
+	if (intent.intent === 'addMember' || intent.intent === 'addInvite') {
 		const row = db
 			.select({
 				id: user.id,

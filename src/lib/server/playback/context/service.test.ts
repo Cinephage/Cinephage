@@ -29,6 +29,15 @@ function createSolo(overrides: Record<string, unknown> = {}) {
 	});
 }
 
+function catchError(fn: () => unknown): unknown {
+	try {
+		fn();
+	} catch (error) {
+		return error;
+	}
+	return null;
+}
+
 function makeCrowd(playbackId: string) {
 	service.intent(
 		playbackId,
@@ -86,7 +95,8 @@ describe('solo fast path', () => {
 			positionSec: 12,
 			crowd: false,
 			repeat: 'off',
-			joinable: false
+			joinable: false,
+			invites: []
 		});
 		expect(created.members).toEqual([{ userId: 'owner', name: 'Owner', role: 'owner' }]);
 		expect(created.renderers).toMatchObject([
@@ -687,7 +697,7 @@ function snapshotQueueIds(snap: { queue: Array<{ entryId: string }> }): string[]
 }
 
 describe('membership, handoff and visibility', () => {
-	it('joins joinable playbacks, passes ownership on leave and ends empty', () => {
+	it('joins invited playbacks, passes ownership on leave and ends empty', () => {
 		const created = createSolo();
 		expect(service.listPlaybacks('stranger')).toHaveLength(0);
 		let joinError: unknown;
@@ -707,7 +717,14 @@ describe('membership, handoff and visibility', () => {
 			{ intent: 'setJoinable', joinable: true, name: 'Party' },
 			{ userId: 'owner', deviceId: 'dev-1' }
 		);
-		expect(service.listPlaybacks('stranger')).toHaveLength(1);
+		expect(service.listPlaybacks('stranger')).toHaveLength(0);
+		const invited = service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		)!;
+		expect(invited.invites).toEqual([{ userId: 'm1', name: 'M1' }]);
+		expect(service.listPlaybacks('m1')).toHaveLength(1);
 		const ownerEvents: Array<[string, unknown]> = [];
 		const memberEvents: Array<[string, unknown]> = [];
 		hub.register({
@@ -727,6 +744,7 @@ describe('membership, handoff and visibility', () => {
 		)!;
 		expect(joined.name).toBe('Party');
 		expect(joined.members).toHaveLength(2);
+		expect(joined.invites).toEqual([{ userId: 'm1', name: 'M1' }]);
 		expect(
 			ownerEvents.some(
 				([event, data]) =>
@@ -775,6 +793,11 @@ describe('membership, handoff and visibility', () => {
 		);
 		service.intent(
 			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		service.intent(
+			created.id,
 			{ intent: 'join' },
 			{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
 		);
@@ -807,6 +830,11 @@ describe('membership, handoff and visibility', () => {
 			created.id,
 			{ intent: 'setJoinable', joinable: true, name: 'Party' },
 			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
 		);
 		const joined = service.intent(
 			created.id,
@@ -913,6 +941,240 @@ describe('membership, handoff and visibility', () => {
 			{ userId: 'owner', deviceId: 'dev-1' }
 		);
 		expect(service.getPlayback('m2', created.id).ownerUserId).toBe('m2');
+	});
+
+	it('keeps joinable parties invisible and unjoinable to non-invited users', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Private Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(service.listPlaybacks('stranger')).toHaveLength(0);
+		expect(catchError(() => service.getPlayback('stranger', created.id))).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN',
+			message: 'Not a member of this playback'
+		});
+		expect(
+			catchError(() =>
+				service.intent(
+					created.id,
+					{ intent: 'join' },
+					{ userId: 'stranger', userName: 'Stranger', deviceId: 'd-stranger' }
+				)
+			)
+		).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN',
+			message: 'Not invited to this playback'
+		});
+	});
+
+	it('lets invited users see, open and join an open party, and keeps the invite after join and leave', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Private Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		const invited = service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		)!;
+		expect(invited.invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+
+		const listed = service.listPlaybacks('m3');
+		expect(listed.map((playback) => playback.id)).toEqual([created.id]);
+		expect(listed[0]!.invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+		expect(service.getPlayback('m3', created.id).invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+
+		const joined = service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm3', userName: 'M3', deviceId: 'dev-m3' }
+		)!;
+		expect(joined.members.map((member) => member.userId)).toEqual(['owner', 'm3']);
+		expect(joined.invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+
+		const left = service.intent(
+			created.id,
+			{ intent: 'leave' },
+			{ userId: 'm3', deviceId: 'dev-m3' }
+		)!;
+		expect(left.members.map((member) => member.userId)).toEqual(['owner']);
+		expect(left.invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+		expect(service.getPlayback('m3', created.id).invites).toEqual([{ userId: 'm3', name: 'M3' }]);
+
+		const rejoined = service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm3', userName: 'M3', deviceId: 'dev-m3' }
+		)!;
+		expect(rejoined.members.map((member) => member.userId)).toEqual(['owner', 'm3']);
+	});
+
+	it('hides an open party from invited non-members when it closes and keeps members seeing it', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm4' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm4', name: 'M4' } }
+		);
+		service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm4', userName: 'M4', deviceId: 'dev-m4' }
+		);
+
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: false },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(service.listPlaybacks('m3')).toHaveLength(0);
+		expect(catchError(() => service.getPlayback('m3', created.id))).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN'
+		});
+		expect(
+			catchError(() =>
+				service.intent(
+					created.id,
+					{ intent: 'join' },
+					{ userId: 'm3', userName: 'M3', deviceId: 'dev-m3' }
+				)
+			)
+		).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN',
+			message: 'Playback is not joinable'
+		});
+		expect(service.listPlaybacks('owner').map((playback) => playback.id)).toEqual([created.id]);
+		expect(service.listPlaybacks('m4').map((playback) => playback.id)).toEqual([created.id]);
+	});
+
+	it('lets the owner invite and uninvite with owner-only checks, user existence and no-ops', () => {
+		const created = createSolo();
+		service.intent(
+			created.id,
+			{ intent: 'setJoinable', joinable: true, name: 'Party' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+
+		expect(
+			catchError(() =>
+				service.intent(
+					created.id,
+					{ intent: 'addInvite', userId: 'm3' },
+					{ userId: 'owner', deviceId: 'dev-1' }
+				)
+			)
+		).toMatchObject({ status: 404, code: 'USER_NOT_FOUND' });
+
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		);
+		expect(
+			catchError(() =>
+				service.intent(
+					created.id,
+					{ intent: 'addInvite', userId: 'm3' },
+					{ userId: 'm1', deviceId: 'd-m1', member: { userId: 'm3', name: 'M3' } }
+				)
+			)
+		).toMatchObject({ status: 403, code: 'FORBIDDEN' });
+		expect(
+			catchError(() =>
+				service.intent(
+					created.id,
+					{ intent: 'removeInvite', userId: 'm1' },
+					{ userId: 'm1', deviceId: 'd-m1' }
+				)
+			)
+		).toMatchObject({ status: 403, code: 'FORBIDDEN' });
+
+		const selfInvite = service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'owner' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'owner', name: 'Owner' } }
+		)!;
+		expect(selfInvite.invites).toEqual([{ userId: 'm1', name: 'M1' }]);
+		expect(selfInvite.revision).toBe(service.getPlayback('owner', created.id).revision);
+
+		service.intent(
+			created.id,
+			{ intent: 'addMember', userId: 'm2' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm2', name: 'M2' } }
+		);
+		const memberInvite = service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm2' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm2', name: 'M2' } }
+		)!;
+		expect(memberInvite.invites).toEqual([{ userId: 'm1', name: 'M1' }]);
+		const settledRevision = memberInvite.revision;
+
+		const duplicateInvite = service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm1', name: 'M1' } }
+		)!;
+		expect(duplicateInvite.invites).toEqual([{ userId: 'm1', name: 'M1' }]);
+		expect(duplicateInvite.revision).toBe(settledRevision);
+
+		const noopRemove = service.intent(
+			created.id,
+			{ intent: 'removeInvite', userId: 'nobody' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(noopRemove.revision).toBe(settledRevision);
+
+		// An invited user who joined keeps membership after uninvite.
+		service.intent(
+			created.id,
+			{ intent: 'join' },
+			{ userId: 'm1', userName: 'M1', deviceId: 'dev-m1' }
+		);
+		const uninvited = service.intent(
+			created.id,
+			{ intent: 'removeInvite', userId: 'm1' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		)!;
+		expect(uninvited.invites).toEqual([]);
+		expect(uninvited.members.map((member) => member.userId)).toEqual(['owner', 'm2', 'm1']);
+		expect(service.getPlayback('m1', created.id).id).toBe(created.id);
+
+		// An uninvited non-member loses access immediately.
+		service.intent(
+			created.id,
+			{ intent: 'addInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1', member: { userId: 'm3', name: 'M3' } }
+		);
+		expect(service.listPlaybacks('m3')).toHaveLength(1);
+		service.intent(
+			created.id,
+			{ intent: 'removeInvite', userId: 'm3' },
+			{ userId: 'owner', deviceId: 'dev-1' }
+		);
+		expect(service.listPlaybacks('m3')).toHaveLength(0);
+		expect(catchError(() => service.getPlayback('m3', created.id))).toMatchObject({
+			status: 403,
+			code: 'FORBIDDEN'
+		});
 	});
 
 	it('requires the caller device to be a renderer for reports and enforces detach ownership', () => {

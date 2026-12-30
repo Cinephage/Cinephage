@@ -65,6 +65,12 @@ interface InternalMember {
 	joinedAt: number;
 }
 
+interface InternalInvite {
+	userId: string;
+	name: string;
+	invitedAt: number;
+}
+
 interface InternalRenderer {
 	deviceId: string;
 	name: string;
@@ -95,6 +101,7 @@ interface InternalPlayback {
 	index: number;
 	repeat: RepeatMode;
 	members: InternalMember[];
+	invites: InternalInvite[];
 	renderers: InternalRenderer[];
 	joinable: boolean;
 	name?: string;
@@ -238,6 +245,7 @@ export class PlaybackContextService {
 			index,
 			repeat: 'off',
 			members: [{ userId: params.userId, name: params.userName, role: 'owner', joinedAt: now }],
+			invites: [],
 			renderers: [
 				{
 					deviceId: targetDeviceId,
@@ -259,7 +267,7 @@ export class PlaybackContextService {
 		const now = this.now();
 		return [...this.playbacks.values()]
 			.filter((playback) => {
-				if (!this.isMember(playback, userId) && !playback.joinable) return false;
+				if (!this.canView(playback, userId)) return false;
 				return !this.isOrphanStale(playback, now);
 			})
 			.sort((a, b) => b.createdAt - a.createdAt)
@@ -268,7 +276,7 @@ export class PlaybackContextService {
 
 	getPlayback(userId: string, id: string): PlaybackSnapshot {
 		const playback = this.requirePlayback(id);
-		if (!this.isMember(playback, userId) && !playback.joinable) {
+		if (!this.canView(playback, userId)) {
 			throw forbidden('Not a member of this playback');
 		}
 		return this.snapshot(playback, this.now());
@@ -285,6 +293,9 @@ export class PlaybackContextService {
 		if (intent.intent === 'join') {
 			if (this.isMember(playback, ctx.userId)) return this.snapshot(playback, now);
 			if (!playback.joinable) throw forbidden('Playback is not joinable');
+			if (!this.isInvited(playback, ctx.userId)) {
+				throw forbidden('Not invited to this playback');
+			}
 			playback.members.push({
 				userId: ctx.userId,
 				name: ctx.userName ?? ctx.userId,
@@ -368,6 +379,10 @@ export class PlaybackContextService {
 				return this.handleAddMember(playback, intent.userId, ctx, now);
 			case 'removeMember':
 				return this.handleRemoveMember(playback, intent.userId, ctx, now);
+			case 'addInvite':
+				return this.handleAddInvite(playback, ctx, now);
+			case 'removeInvite':
+				return this.handleRemoveInvite(playback, intent.userId, ctx, now);
 			case 'setJoinable':
 				return this.handleSetJoinable(playback, intent.joinable, intent.name, ctx, now);
 			default:
@@ -729,6 +744,42 @@ export class PlaybackContextService {
 		}
 		this.bump(playback, now);
 		if (stateChanged) this.writeProgress(playback, now);
+		return this.emitPlayback(playback, now);
+	}
+
+	private handleAddInvite(
+		playback: InternalPlayback,
+		ctx: IntentContext,
+		now: number
+	): PlaybackSnapshot {
+		if (!this.isOwner(playback, ctx.userId)) throw forbidden('Only the owner can invite users');
+		if (!ctx.member) {
+			throw new PlaybackContextError(404, 'USER_NOT_FOUND', 'User not found');
+		}
+		if (this.isMember(playback, ctx.member.userId)) return this.snapshot(playback, now);
+		if (this.isInvited(playback, ctx.member.userId)) return this.snapshot(playback, now);
+		playback.invites.push({
+			userId: ctx.member.userId,
+			name: ctx.member.name,
+			invitedAt: now
+		});
+		this.bump(playback, now);
+		return this.emitPlayback(playback, now);
+	}
+
+	private handleRemoveInvite(
+		playback: InternalPlayback,
+		userId: string,
+		ctx: IntentContext,
+		now: number
+	): PlaybackSnapshot {
+		if (!this.isOwner(playback, ctx.userId)) {
+			throw forbidden('Only the owner can remove invites');
+		}
+		const index = playback.invites.findIndex((invite) => invite.userId === userId);
+		if (index === -1) return this.snapshot(playback, now);
+		playback.invites.splice(index, 1);
+		this.bump(playback, now);
 		return this.emitPlayback(playback, now);
 	}
 
@@ -1152,6 +1203,10 @@ export class PlaybackContextService {
 				name: member.name,
 				role: member.role
 			})),
+			invites: playback.invites.map((invite) => ({
+				userId: invite.userId,
+				name: invite.name
+			})),
 			renderers: playback.renderers.map((renderer): SnapshotRenderer => {
 				const out: SnapshotRenderer = {
 					deviceId: renderer.deviceId,
@@ -1173,6 +1228,16 @@ export class PlaybackContextService {
 
 	private isMember(playback: InternalPlayback, userId: string): boolean {
 		return playback.members.some((member) => member.userId === userId);
+	}
+
+	private isInvited(playback: InternalPlayback, userId: string): boolean {
+		return playback.invites.some((invite) => invite.userId === userId);
+	}
+
+	private canView(playback: InternalPlayback, userId: string): boolean {
+		return (
+			this.isMember(playback, userId) || (playback.joinable && this.isInvited(playback, userId))
+		);
 	}
 
 	private isOwner(playback: InternalPlayback, userId: string): boolean {
