@@ -203,7 +203,7 @@ export function candidateTitle(artist: string, album: string, files: SlskdSearch
 
 /** Deterministic per peer folder, so a grab can name what it saw. */
 export function soulseekGuid(username: string, directory: string): string {
-	const hash = createHash('sha1').update(`${username}\u0000${directory}`).digest('hex');
+	const hash = createHash('sha256').update(`${username}\u0000${directory}`).digest('hex');
 	return `slskd-${hash.slice(0, 16)}`;
 }
 
