@@ -276,11 +276,13 @@
 
 	// Computed
 	const hasChanges = $derived((preview?.totalWillChange || 0) > 0);
+	const hasProblems = $derived(Boolean(preview?.totalCollisions || preview?.totalErrors));
+	// Problems come before the files that need nothing
 	const allItems = $derived([
 		...(preview?.willChange || []),
-		...(preview?.alreadyCorrect || []),
 		...(preview?.collisions || []),
-		...(preview?.errors || [])
+		...(preview?.errors || []),
+		...(preview?.alreadyCorrect || [])
 	]);
 </script>
 
@@ -396,7 +398,7 @@
 						<div class="py-10 text-center text-base-content/60">
 							{m.library_renamePreview_noFilesFound()}.
 						</div>
-					{:else if !hasChanges}
+					{:else if !hasChanges && !hasProblems}
 						<div class="py-10 text-center text-base-content/60">
 							<CheckCircle class="mx-auto mb-2 h-8 w-8 text-success" />
 							{m.library_renamePreview_allCorrect()}
