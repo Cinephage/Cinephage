@@ -520,6 +520,9 @@ export class ActivityService {
 					const targetNormKey = normalizeReleaseKey(target.title);
 					for (const candidate of candidates) {
 						if (historyIds.has(candidate.id)) continue;
+						// The list groups by status too: a failed and an imported try of one
+						// release are two entries, and only the chosen one is to go.
+						if (candidate.status !== target.status) continue;
 						const sameGroup =
 							(target.movieId &&
 								candidate.movieId === target.movieId &&

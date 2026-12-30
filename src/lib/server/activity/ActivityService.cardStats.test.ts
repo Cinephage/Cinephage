@@ -288,3 +288,28 @@ describe('grab reason', () => {
 		expect(upgrades.activities.map((a) => a.mediaId)).toEqual([better]);
 	});
 });
+
+describe('deleting history entries', () => {
+	it('takes the repeats of an entry along, but not another outcome of the same release', async () => {
+		const movieId = await insertMovie('Dune');
+		const title = 'Dune.2021.1080p.WEB-DL-GRP';
+		const failed = { movieId, title, createdAt: '2026-11-20T00:00:00.000Z' };
+		await insertFailedHistory({ ...failed, downloadId: 'try-1' });
+		await insertFailedHistory({ ...failed, downloadId: 'try-2' });
+		await testDb.db.insert(downloadHistory).values({
+			downloadId: 'try-3',
+			title,
+			protocol: 'torrent',
+			movieId,
+			status: 'imported',
+			importedPath: '/movies/Dune/Dune.mkv'
+		});
+		const rows = await testDb.db.select().from(downloadHistory);
+		const first = rows.find((row) => row.downloadId === 'try-1')!;
+
+		await ActivityService.getInstance().deleteHistoryActivities([`history-${first.id}`]);
+
+		const left = await testDb.db.select().from(downloadHistory);
+		expect(left.map((row) => row.downloadId)).toEqual(['try-3']);
+	});
+});
