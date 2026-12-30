@@ -6971,6 +6971,7 @@
 	"downloadClients_unreachable_music": "Музыка будет сохраняться в {path}, но Cinephage не может найти эту папку. Завершённые загрузки не будут импортированы.",
 	"downloadClients_unreachable_ignoredCategory": "У категории «{category}» есть своя папка, {path}, но qBittorrent не использует её, пока автоматическое управление торрентами выключено.",
 	"downloadClients_unreachable_hint": "Проверьте сопоставление путей или измените папку в qBittorrent.",
+	"downloadClients_removesAtSeedLimit": "qBittorrent удаляет торренты при достижении лимита раздачи, иногда до того, как Cinephage их импортирует. В qBittorrent, в разделе «Настройки → BitTorrent», выберите остановку или приостановку торрента.",
 	"downloadClients_nntpElsewhere": "Серверы NNTP настраиваются на странице «Серверы NNTP».",
 	"settings_indexers_flaresolverrHint": "Если используется FlareSolverr, нажмите «Проверить», чтобы сбросить.",
 	"library_mediaInfo_mono": "Моно",
