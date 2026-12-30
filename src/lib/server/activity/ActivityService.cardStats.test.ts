@@ -5,6 +5,7 @@ import {
 	downloadClients,
 	downloadHistory,
 	downloadQueue,
+	mediaItems,
 	movies,
 	taskHistory
 } from '#lib/server/db/schema.js';
@@ -286,5 +287,65 @@ describe('grab reason', () => {
 
 		const upgrades = await service.getActivities({ isUpgrade: true }, sort, page, 'history');
 		expect(upgrades.activities.map((a) => a.mediaId)).toEqual([better]);
+	});
+});
+
+describe('deleting history entries', () => {
+	it('takes the repeats of an entry along, but not another outcome of the same release', async () => {
+		const movieId = await insertMovie('Dune');
+		const title = 'Dune.2021.1080p.WEB-DL-GRP';
+		const failed = { movieId, title, createdAt: '2026-11-20T00:00:00.000Z' };
+		await insertFailedHistory({ ...failed, downloadId: 'try-1' });
+		await insertFailedHistory({ ...failed, downloadId: 'try-2' });
+		await testDb.db.insert(downloadHistory).values({
+			downloadId: 'try-3',
+			title,
+			protocol: 'torrent',
+			movieId,
+			status: 'imported',
+			importedPath: '/movies/Dune/Dune.mkv'
+		});
+		const rows = await testDb.db.select().from(downloadHistory);
+		const first = rows.find((row) => row.downloadId === 'try-1')!;
+
+		await ActivityService.getInstance().deleteHistoryActivities([`history-${first.id}`]);
+
+		const left = await testDb.db.select().from(downloadHistory);
+		expect(left.map((row) => row.downloadId)).toEqual(['try-3']);
+	});
+
+	it('takes the repeats of an album or unlinked entry along, and nothing else', async () => {
+		await testDb.db.insert(mediaItems).values([
+			{ id: 'album-1', kind: 'album', title: 'Album' },
+			{ id: 'album-2', kind: 'album', title: 'Other' }
+		]);
+		const row = (downloadId: string, title: string, mediaItemId: string | null = null) => ({
+			downloadId,
+			title,
+			mediaItemId,
+			protocol: 'usenet',
+			status: 'failed' as const
+		});
+		await testDb.db
+			.insert(downloadHistory)
+			.values([
+				row('album-a', 'Artist-Album-FLAC', 'album-1'),
+				row('album-b', 'Artist-Album-FLAC', 'album-1'),
+				row('other-album', 'Artist-Album-FLAC', 'album-2'),
+				row('unlinked-a', 'Gone.2021.1080p-GRP'),
+				row('unlinked-b', 'Gone.2021.1080p-GRP'),
+				row('other-title', 'Kept.2021.1080p-GRP')
+			]);
+		const rows = await testDb.db.select().from(downloadHistory);
+		const idOf = (downloadId: string) =>
+			`history-${rows.find((r) => r.downloadId === downloadId)!.id}`;
+
+		await ActivityService.getInstance().deleteHistoryActivities([
+			idOf('album-a'),
+			idOf('unlinked-a')
+		]);
+
+		const left = await testDb.db.select().from(downloadHistory);
+		expect(left.map((r) => r.downloadId).sort()).toEqual(['other-album', 'other-title']);
 	});
 });
