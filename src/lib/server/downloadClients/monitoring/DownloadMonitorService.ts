@@ -29,6 +29,7 @@ import {
 import { eq, and, or, inArray, not, notInArray, isNull, isNotNull, desc, sql } from 'drizzle-orm';
 import { getDownloadClientManager } from '../DownloadClientManager';
 import type { DownloadClientProtocol } from '../DownloadClientManager';
+import { ClientOutages } from './client-outages.js';
 import { maxAttemptsMessage } from './import-attempts.js';
 import { joinCategoryPath, sanitizeCategorySegment } from '../core/client-utils.js';
 import { mapClientPathToLocal, mapClientPathToLocalWithResult } from './PathMapping';
@@ -741,6 +742,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	private pollTimer: ReturnType<typeof setTimeout> | null = null;
 	private lastPollTime = 0;
 	private activeDownloadCount = 0;
+	private readonly clientOutages = new ClientOutages();
 
 	// SSE clients for real-time updates
 	private sseClients: Set<(event: QueueEvent) => void> = new Set();
@@ -1234,7 +1236,9 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 						await this.pruneStalledOrphanTracking(client.id, seenStalledHashes);
 					}
 				} catch (error) {
-					logger.error(
+					// The poll has already reported a client that cannot be reached.
+					const level = this.clientOutages.isOut(client.id) ? 'debug' : 'error';
+					logger[level](
 						{ err: error, clientName: client.name },
 						'Failed to process client for orphan cleanup'
 					);
@@ -1676,6 +1680,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 	private async pollClients(): Promise<void> {
 		const manager = getDownloadClientManager();
 		const enabledClients = await manager.getEnabledClients();
+		this.clientOutages.keepOnly(enabledClients.map(({ client }) => client.id));
 
 		if (enabledClients.length === 0) {
 			this.activeDownloadCount = 0;
@@ -1715,15 +1720,25 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 				const clientItems = itemsByClient.get(client.id) || [];
 				const activeCount = await this.pollClient(client, instance, clientItems);
 				totalActive += activeCount;
+				const outageMs = this.clientOutages.recovered(client.id);
+				if (outageMs !== null) {
+					logger.info(
+						{
+							clientId: client.id,
+							clientName: client.name,
+							outageMinutes: Math.round(outageMs / 60_000)
+						},
+						'Download client can be polled again'
+					);
+				}
 			} catch (error) {
-				logger.error(
-					{
-						clientId: client.id,
-						clientName: client.name,
-						error: error instanceof Error ? error.message : String(error)
-					},
-					'Failed to poll download client'
-				);
+				const message = error instanceof Error ? error.message : String(error);
+				const context = { clientId: client.id, clientName: client.name, error: message };
+				if (this.clientOutages.failed(client.id, message)) {
+					logger.error(context, 'Failed to poll download client');
+				} else {
+					logger.debug(context, 'Download client still cannot be polled');
+				}
 			}
 		}
 
