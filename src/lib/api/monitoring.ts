@@ -25,6 +25,7 @@ export interface MonitoringStatusResponse {
 		upgrade: MonitoringTaskStatus;
 		newEpisode: MonitoringTaskStatus;
 		cutoffUnmet: MonitoringTaskStatus;
+		releaseFeedSync: MonitoringTaskStatus;
 		pendingRelease: MonitoringTaskStatus;
 		missingSubtitles: MonitoringTaskStatus;
 		subtitleUpgrade: MonitoringTaskStatus;
@@ -92,8 +93,8 @@ export interface MonitoringTaskResult {
 
 /**
  * Response of the manual search/processing trigger endpoints (missing,
- * new-episodes, cutoff-unmet, pending-releases, missing-subtitles,
- * subtitle-upgrade, and the non-dry-run upgrade search).
+ * new-episodes, cutoff-unmet, release-feed, pending-releases,
+ * missing-subtitles, subtitle-upgrade, and the non-dry-run upgrade search).
  */
 export interface MonitoringSearchResponse {
 	message: string;

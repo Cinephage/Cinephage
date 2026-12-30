@@ -119,7 +119,11 @@ function featuresFor(releases: ReleaseResult[]): Map<string, ResolvedIndexerFeat
 	const map = new Map<string, ResolvedIndexerFeatures>();
 	for (const release of releases) {
 		const living = /rutracker|kinozal/i.test(release.indexerName ?? '');
-		map.set(release.indexerId, { livingSeasonPacks: living, forumDownloadLinks: living });
+		map.set(release.indexerId, {
+			livingSeasonPacks: living,
+			forumDownloadLinks: living,
+			newestReleases: false
+		});
 	}
 	return map;
 }
@@ -2653,7 +2657,8 @@ describe('SearchOrchestrator.searchIndexer - quota-exceeded detection', () => {
 
 		expect(recordQuotaExceeded).toHaveBeenCalledWith(
 			'test-indexer',
-			expect.stringContaining('Daily API request limit')
+			expect.stringContaining('Daily API request limit'),
+			undefined
 		);
 		expect(recordFailure).not.toHaveBeenCalled();
 		expect(result.error).toContain('Daily API request limit');

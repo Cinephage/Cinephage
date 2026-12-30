@@ -7,6 +7,10 @@ language: en-US
 encoding: UTF-8
 requestdelay: 0.1
 
+# A search without a term answers with the newest releases (the release feed).
+features:
+  newestReleases: true
+
 links:
   - http://localhost:9696/api
 

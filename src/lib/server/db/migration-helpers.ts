@@ -818,7 +818,14 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'pending_releases', column: 'grab_reason' }
 	],
 	240: [{ table: 'download_history', column: 'imported_files' }],
-	241: [{ table: 'seasons', column: 'monitored_by_episode' }]
+	241: [{ table: 'seasons', column: 'monitored_by_episode' }],
+	243: [
+		{ table: 'indexers', column: 'daily_request_limit' },
+		{ table: 'indexers', column: 'daily_grab_limit' },
+		{ table: 'indexer_status', column: 'usage_day' },
+		{ table: 'indexer_status', column: 'requests_today' },
+		{ table: 'indexer_status', column: 'grabs_today' }
+	]
 };
 
 /**

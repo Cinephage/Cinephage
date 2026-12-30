@@ -325,6 +325,9 @@ export const indexers = sqliteTable(
 		// definition/default behavior. Protects real account API quotas (especially
 		// Usenet indexers) from being exceeded by a large automatic/manual search.
 		rateLimitPerMinute: integer('rate_limit_per_minute'),
+		// Most requests and grabs a day (UTC) for this indexer. Null = no limit.
+		dailyRequestLimit: integer('daily_request_limit'),
+		dailyGrabLimit: integer('daily_grab_limit'),
 		// Timestamps
 		createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 		updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
@@ -367,6 +370,11 @@ export const indexerStatus = sqliteTable(
 		// Lets the UI distinguish "the indexer told us its quota is exhausted" (expected,
 		// self-clearing) from "we can't reach it" (a real health problem).
 		disabledReason: text('disabled_reason'),
+
+		// What was used of the daily limits on usageDay (YYYY-MM-DD, UTC).
+		usageDay: text('usage_day'),
+		requestsToday: integer('requests_today').notNull().default(0),
+		grabsToday: integer('grabs_today').notNull().default(0),
 
 		// Last activity
 		lastSuccess: text('last_success'),

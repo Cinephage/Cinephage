@@ -85,6 +85,8 @@ export const PUT: RequestHandler = async (event) => {
 			alternateUrls: validated.alternateUrls,
 			priority: validated.priority,
 			rateLimitPerMinute: validated.rateLimitPerMinute,
+			dailyRequestLimit: validated.dailyRequestLimit,
+			dailyGrabLimit: validated.dailyGrabLimit,
 			settings,
 
 			// Search capability toggles

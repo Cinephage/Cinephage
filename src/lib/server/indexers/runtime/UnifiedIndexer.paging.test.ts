@@ -47,6 +47,8 @@ async function createNewznabIndexer(
 		cachedCategories: null,
 		additionalCategories: null,
 		rateLimitPerMinute: null,
+		dailyRequestLimit: null,
+		dailyGrabLimit: null,
 		createdAt: null,
 		updatedAt: null
 	};

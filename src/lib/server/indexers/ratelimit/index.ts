@@ -15,3 +15,10 @@ export {
 export { HostRateLimiter, getHostRateLimiter, resetHostRateLimiter } from './HostRateLimiter';
 
 export { waitForRequestSlot } from './request-slot';
+export {
+	claimDailyUsage,
+	getDailyUsage,
+	isDailyLimitReached,
+	DailyLimitReachedError,
+	type DailyUsageKind
+} from './daily-usage';

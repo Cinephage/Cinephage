@@ -96,6 +96,17 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'releaseFeedSync',
+		name: 'Release Feed Sync',
+		description: 'Check the newest releases of the indexers for missing content and upgrades',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/release-feed',
+		intervalKey: 'release_feed_sync_interval_hours',
+		defaultIntervalHours: 0.25, // 15 minutes
+		minIntervalHours: 0.25,
+		intervalEditable: true
+	},
+	{
 		id: 'pendingRelease',
 		name: 'Pending Release Processing',
 		description: 'Process releases waiting in the delay profile queue',

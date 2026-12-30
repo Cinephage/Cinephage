@@ -359,3 +359,65 @@ describe('ResponseParser - several category elements', () => {
 		expect(parse('xml', row, category)).toEqual([[2000]]);
 	});
 });
+
+describe('ResponseParser - the entries an answer held', () => {
+	function parse(type: 'xml' | 'json', content: string, rows?: object) {
+		const definition = {
+			id: 'test-entries-indexer',
+			name: 'Test Entries Indexer',
+			type: 'private',
+			protocol: 'torrent',
+			links: ['https://example.test'],
+			caps: {},
+			search: {
+				paths: [{ path: '/api', method: 'get', inputs: {} }],
+				response: { type },
+				rows: rows ?? { selector: type === 'json' ? '$' : 'li' },
+				fields: {
+					title: { selector: type === 'json' ? 'title' : 'b' },
+					download: { text: 'https://example.test/1.torrent' }
+				}
+			}
+		} as unknown as YamlDefinition;
+
+		const templateEngine = createTemplateEngine();
+		const filterEngine = createFilterEngine(templateEngine);
+		const selectorEngine = createSelectorEngine(templateEngine, filterEngine);
+		const parser = new ResponseParser(definition, templateEngine, filterEngine, selectorEngine);
+		const { releases, entries } = parser.parse(content, undefined, context);
+		return { releases: releases.length, entries };
+	}
+
+	// The second entry has no title, so no release can be read from it.
+	const list = '<ul><li><b>One</b></li><li><i>Two</i></li><li><b>Three</b></li></ul>';
+	const json = '[{"title":"One"},{"size":2},{"title":"Three"}]';
+
+	it('counts the entries no release could be read from', () => {
+		expect(parse('xml', list)).toEqual({ releases: 2, entries: 3 });
+		expect(parse('json', json)).toEqual({ releases: 2, entries: 3 });
+		expect(parse('json', json, {})).toEqual({ releases: 2, entries: 3 });
+	});
+
+	it('counts the rows a definition filters out', () => {
+		const filters = [{ name: 're_replace', args: ['^.*Two.*$', ''] }];
+		const titled = '<ul><li><b>One</b></li><li><b>Two</b></li><li><b>Three</b></li></ul>';
+		const titledJson = '[{"title":"One"},{"title":"Two"},{"title":"Three"}]';
+
+		expect(parse('xml', titled, { selector: 'li', filters })).toEqual({ releases: 2, entries: 3 });
+		expect(parse('json', titledJson, { selector: '$', filters })).toEqual({
+			releases: 2,
+			entries: 3
+		});
+	});
+
+	it('leaves out the rows a definition skips at the top', () => {
+		expect(parse('xml', list, { selector: 'li', after: 1 })).toEqual({ releases: 1, entries: 2 });
+		expect(parse('json', json, { selector: '$', after: 1 })).toEqual({ releases: 1, entries: 2 });
+	});
+
+	it('is 0 for an answer without entries, and for one that cannot be parsed', () => {
+		expect(parse('xml', '<ul></ul>')).toEqual({ releases: 0, entries: 0 });
+		expect(parse('json', '[]')).toEqual({ releases: 0, entries: 0 });
+		expect(parse('json', '{')).toEqual({ releases: 0, entries: 0 });
+	});
+});
