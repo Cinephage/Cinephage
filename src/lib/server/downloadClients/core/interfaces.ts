@@ -30,6 +30,13 @@ export interface DownloadClientConfig {
 	downloadPathRemote?: string | null;
 	tempPathLocal?: string | null;
 	tempPathRemote?: string | null;
+	/** qBittorrent connection tests only: check that Cinephage can find what will be downloaded. */
+	mediaFolders?: {
+		/** The category of each kind of media this client downloads. */
+		categories: { movie?: string; tv?: string; music?: string };
+		localPath?: string | null;
+		remotePath?: string | null;
+	};
 	/** qBittorrent only: enable sequential downloading when adding a torrent. */
 	sequentialDownload?: boolean;
 	/**

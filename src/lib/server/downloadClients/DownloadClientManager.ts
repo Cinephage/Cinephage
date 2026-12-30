@@ -6,7 +6,8 @@
 import { db } from '#lib/server/db/index.js';
 import {
 	downloadClients as downloadClientsTable,
-	downloadQueue as downloadQueueTable
+	downloadQueue as downloadQueueTable,
+	rootFolders
 } from '#lib/server/db/schema.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -634,7 +635,11 @@ export class DownloadClientManager {
 			username: clientConfig.username,
 			password: clientConfig.password,
 			implementation: clientConfig.implementation,
-			apiKey: usesPasswordAsApiKey(clientConfig.implementation) ? clientConfig.password : undefined
+			apiKey: usesPasswordAsApiKey(clientConfig.implementation) ? clientConfig.password : undefined,
+			mediaFolders: await mediaFoldersOf({
+				...clientConfig,
+				musicCategory: clientConfig.categoryMap?.music
+			})
 		});
 
 		if (result.success) {
@@ -688,7 +693,8 @@ export class DownloadClientManager {
 			password: effectivePassword,
 			implementation,
 			apiKey: usesPasswordAsApiKey(implementation) ? effectivePassword : undefined,
-			apiToken: effectiveApiToken
+			apiToken: effectiveApiToken,
+			mediaFolders: overrides.mediaFolders
 		});
 
 		if (!recordHealth) return result;
@@ -1150,6 +1156,39 @@ export class DownloadClientManager {
 			updatedAt: row.updatedAt ?? undefined
 		};
 	}
+}
+
+async function hasMusicFolder(): Promise<boolean> {
+	const [folder] = await db
+		.select({ id: rootFolders.id })
+		.from(rootFolders)
+		.where(and(eq(rootFolders.mediaType, 'music'), eq(rootFolders.readOnly, false)))
+		.limit(1);
+	return folder !== undefined;
+}
+
+/** What a connection test needs to check the folders of a client's settings. */
+export async function mediaFoldersOf(client: {
+	allowMovies?: boolean | null;
+	allowTv?: boolean | null;
+	movieCategory?: string | null;
+	tvCategory?: string | null;
+	musicCategory?: string | null;
+	downloadPathLocal?: string | null;
+	downloadPathRemote?: string | null;
+}): Promise<DownloadClientConfig['mediaFolders']> {
+	// Every client starts with a music category and every install with a music
+	// library: only a music folder tells that albums are wanted.
+	const music = client.musicCategory && (await hasMusicFolder()) ? client.musicCategory : undefined;
+	return {
+		categories: {
+			...(client.allowMovies !== false && { movie: client.movieCategory ?? '' }),
+			...(client.allowTv !== false && { tv: client.tvCategory ?? '' }),
+			...(music && { music })
+		},
+		localPath: client.downloadPathLocal,
+		remotePath: client.downloadPathRemote
+	};
 }
 
 /** Singleton instance */

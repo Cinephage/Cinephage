@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import {
 	getDownloadClientManager,
+	mediaFoldersOf,
 	usesPasswordAsApiKey
 } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { downloadClientImplementationSchema } from '#lib/validation/schemas.js';
@@ -17,7 +18,14 @@ const downloadClientTestWithIdSchema = z.object({
 	mountMode: z.enum(['nzbdav', 'altmount']).optional().nullable(),
 	username: z.string().optional().nullable(),
 	password: z.string().optional().nullable(),
-	apiToken: z.string().optional().nullable()
+	apiToken: z.string().optional().nullable(),
+	allowMovies: z.boolean().optional(),
+	allowTv: z.boolean().optional(),
+	movieCategory: z.string().optional(),
+	tvCategory: z.string().optional(),
+	musicCategory: z.string().optional(),
+	downloadPathLocal: z.string().optional().nullable(),
+	downloadPathRemote: z.string().optional().nullable()
 });
 
 /**
@@ -59,6 +67,12 @@ export const POST: RequestHandler = async ({ request }) => {
 		const hasPasswordOverride =
 			typeof validated.password === 'string' && validated.password.trim().length > 0;
 
+		// A caller that sends no category only asks whether the client answers.
+		const mediaFolders =
+			validated.movieCategory === undefined && validated.tvCategory === undefined
+				? undefined
+				: await mediaFoldersOf(validated);
+
 		const keyInPassword = usesPasswordAsApiKey(validated.implementation);
 
 		const testResult =
@@ -72,7 +86,8 @@ export const POST: RequestHandler = async ({ request }) => {
 						username: validated.username,
 						password: validated.password,
 						implementation: validated.implementation,
-						apiToken: isDebridTest ? validated.apiToken : undefined
+						apiToken: isDebridTest ? validated.apiToken : undefined,
+						mediaFolders
 					})
 				: await manager.testClient({
 						host: validated.host ?? '',
@@ -84,7 +99,8 @@ export const POST: RequestHandler = async ({ request }) => {
 						password: validated.password,
 						implementation: validated.implementation,
 						apiKey: keyInPassword ? validated.password : undefined,
-						apiToken: isDebridTest ? validated.apiToken : undefined
+						apiToken: isDebridTest ? validated.apiToken : undefined,
+						mediaFolders
 					});
 
 		if (!testResult.success) {
