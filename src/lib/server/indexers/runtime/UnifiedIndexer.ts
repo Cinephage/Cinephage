@@ -1150,6 +1150,12 @@ export class UnifiedIndexer implements IIndexer {
 			return 'Authentication failed';
 		}
 
+		// Also before it: the server answered, and this text is what makes the search
+		// pause the indexer until its limit resets instead of asking again in seconds.
+		if (/\bhttp 429\b/.test(lower)) {
+			return 'Too many requests (HTTP 429)';
+		}
+
 		if (
 			lower.includes('fetch failed') ||
 			lower.includes('all urls failed') ||
