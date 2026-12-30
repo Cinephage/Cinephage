@@ -265,6 +265,15 @@ export interface RootFolderFormData {
 /**
  * Connection test result with details
  */
+/** Where a client will save films, series or albums, when Cinephage cannot find that folder. */
+export interface UnreachableFolder {
+	media: 'movie' | 'tv' | 'music';
+	/** As the client sees it. */
+	path: string;
+	/** The category has a folder of its own that the client does not use. */
+	ignoredCategory?: { name: string; path: string };
+}
+
 export interface ConnectionTestResult {
 	success: boolean;
 	error?: string;
@@ -279,6 +288,7 @@ export interface ConnectionTestResult {
 		apiVersion?: string;
 		savePath?: string;
 		categories?: string[];
+		unreachableFolders?: UnreachableFolder[];
 		// qBittorrent-specific settings
 		maxRatioEnabled?: boolean;
 		maxRatio?: number;
