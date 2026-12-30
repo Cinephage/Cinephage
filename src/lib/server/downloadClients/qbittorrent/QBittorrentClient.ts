@@ -13,6 +13,7 @@ import type {
 	DownloadFileInfo
 } from '../core/interfaces';
 import { createChildLogger } from '#lib/logging/index.js';
+import { findUnreachableFolders } from './landing-folders.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
@@ -26,6 +27,7 @@ interface QBittorrentPreferences {
 	max_seeding_time_enabled: boolean;
 	max_seeding_time: number;
 	max_ratio_act: number;
+	auto_tmm_enabled: boolean;
 	queueing_enabled: boolean;
 	dht: boolean;
 }
@@ -315,7 +317,7 @@ export class QBittorrentClient implements IDownloadClient {
 				this.requestText('/api/v2/app/version'),
 				this.requestText('/api/v2/app/webapiVersion'),
 				this.request<QBittorrentPreferences>('/api/v2/app/preferences'),
-				this.getCategories()
+				this.fetchCategories()
 			]);
 
 			// Check if qBittorrent is configured to pause torrents when seeding limits are met
@@ -344,13 +346,24 @@ export class QBittorrentClient implements IDownloadClient {
 				);
 			}
 
+			const unreachableFolders = this.config.mediaFolders
+				? await findUnreachableFolders(this.config.mediaFolders, {
+						defaultPath: preferences.save_path,
+						autoManaged: preferences.auto_tmm_enabled,
+						categories: Object.fromEntries(
+							Object.entries(categories).map(([name, { savePath }]) => [name, savePath])
+						)
+					})
+				: [];
+
 			return {
 				success: true,
 				details: {
 					version: version.toString(),
 					apiVersion: apiVersion.toString(),
 					savePath: preferences.save_path,
-					categories,
+					categories: Object.keys(categories),
+					...(unreachableFolders.length > 0 && { unreachableFolders }),
 					maxRatioEnabled: preferences.max_ratio_enabled,
 					maxRatio: preferences.max_ratio,
 					maxSeedingTimeEnabled: preferences.max_seeding_time_enabled,
@@ -379,10 +392,11 @@ export class QBittorrentClient implements IDownloadClient {
 	 * Get all categories.
 	 */
 	async getCategories(): Promise<string[]> {
-		const categories = await this.request<Record<string, QBittorrentCategory>>(
-			'/api/v2/torrents/categories'
-		);
-		return Object.keys(categories);
+		return Object.keys(await this.fetchCategories());
+	}
+
+	private fetchCategories(): Promise<Record<string, QBittorrentCategory>> {
+		return this.request<Record<string, QBittorrentCategory>>('/api/v2/torrents/categories');
 	}
 
 	/**

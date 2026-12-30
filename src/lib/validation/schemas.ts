@@ -722,7 +722,14 @@ const nonDebridDownloadClientTestSchema = z.object({
 	urlBase: z.string().max(200).optional().nullable(),
 	mountMode: z.enum(['nzbdav', 'altmount']).optional().nullable(),
 	username: z.string().optional().nullable(),
-	password: z.string().optional().nullable()
+	password: z.string().optional().nullable(),
+	allowMovies: z.boolean().optional(),
+	allowTv: z.boolean().optional(),
+	movieCategory: z.string().optional(),
+	tvCategory: z.string().optional(),
+	musicCategory: z.string().optional(),
+	downloadPathLocal: z.string().optional().nullable(),
+	downloadPathRemote: z.string().optional().nullable()
 });
 
 export const downloadClientTestSchema = z.union([

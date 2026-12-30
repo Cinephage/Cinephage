@@ -5,6 +5,7 @@
 	import { Plus, Search } from '@lucide/svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { describeUnreachableFolders } from '#lib/downloadClients/unreachableFolders.js';
 	import { toFriendlyDownloadClientError } from '#lib/downloadClients/errorMessages.js';
 	import type { PageData } from './$types';
 	import type {
@@ -47,6 +48,8 @@
 	let confirmDeleteOpen = $state(false);
 	let deleteTarget = $state<UnifiedClientItem | null>(null);
 	let confirmBulkDeleteOpen = $state(false);
+	/** From the last test in the dialog: saving closes it before the warning can be read. */
+	let folderWarnings: string[] = [];
 	let testingId = $state<string | null>(null);
 	let bulkLoading = $state(false);
 	let defaultAcquisitionProtocol = $state<'torrent' | 'debrid'>('torrent');
@@ -301,6 +304,10 @@
 		return toFriendlyDownloadClientError(errorFromResponse(payload, fallback));
 	}
 
+	function warnAboutFolders(lines: string[]) {
+		toasts.warning(lines.join(' '), { duration: 15000 });
+	}
+
 	async function handleTest(
 		formData: DownloadClientFormData | NntpServerFormData,
 		isNntp: boolean
@@ -320,8 +327,9 @@
 				? editingClient.id
 				: undefined;
 
+		folderWarnings = [];
 		try {
-			return await testNewDownloadClient({
+			const result = await testNewDownloadClient({
 				id: fallbackId,
 				implementation: dcFormData.implementation,
 				host: dcFormData.host,
@@ -331,8 +339,17 @@
 				mountMode: dcFormData.mountMode,
 				username: dcFormData.username || null,
 				password: dcFormData.password || null,
-				apiToken: dcFormData.apiToken || null
+				apiToken: dcFormData.apiToken || null,
+				allowMovies: dcFormData.allowMovies,
+				allowTv: dcFormData.allowTv,
+				movieCategory: dcFormData.movieCategory,
+				tvCategory: dcFormData.tvCategory,
+				musicCategory: dcFormData.musicCategory,
+				downloadPathLocal: dcFormData.downloadPathLocal,
+				downloadPathRemote: dcFormData.downloadPathRemote
 			} as DownloadClientTest);
+			folderWarnings = describeUnreachableFolders(result.details?.unreachableFolders);
+			return result;
 		} catch (e) {
 			return {
 				success: false,
@@ -367,6 +384,7 @@
 
 			await refreshAll();
 			closeModal();
+			if (payload.enabled && folderWarnings.length > 0) warnAboutFolders(folderWarnings);
 		} catch (error) {
 			if (error instanceof ApiError) {
 				saveError = toDownloadClientErrorMessage(error.response, m.errors_saveClient());
@@ -453,7 +471,9 @@
 				return;
 			}
 
-			toasts.success(m.settings_integrations_connectionSuccessful());
+			const warnings = describeUnreachableFolders(result.details?.unreachableFolders);
+			if (warnings.length > 0) warnAboutFolders(warnings);
+			else toasts.success(m.settings_integrations_connectionSuccessful());
 		} catch (error) {
 			toasts.error(
 				toFriendlyDownloadClientError(
