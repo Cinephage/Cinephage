@@ -52,6 +52,20 @@
 	let container: HTMLElement;
 	let showLeftArrow = $state(false);
 	let showRightArrow = $state(true);
+	let touched = $state(false);
+
+	// The pointer-coarse classes only cover the main pointer. A touchscreen laptop has a
+	// mouse or touchpad as its main one, so snapping follows the input last used there.
+	function snapForTouch(node: HTMLElement) {
+		const onPointerDown = (event: PointerEvent) => (touched = event.pointerType === 'touch');
+		const onWheel = () => (touched = false);
+		node.addEventListener('pointerdown', onPointerDown);
+		node.addEventListener('wheel', onWheel, { passive: true });
+		return () => {
+			node.removeEventListener('pointerdown', onPointerDown);
+			node.removeEventListener('wheel', onWheel);
+		};
+	}
 
 	// Sync items from props
 	$effect(() => {
@@ -196,8 +210,12 @@
 		<div
 			bind:this={container}
 			{@attach fromAction(dragScroll, () => ({}))}
+			{@attach snapForTouch}
 			onscroll={handleScroll}
-			class="flex scroll-px-1 scrollbar-none gap-3 overflow-x-auto px-1 pb-4 sm:gap-4 pointer-coarse:snap-x pointer-coarse:snap-mandatory [&::-webkit-scrollbar]:hidden"
+			class={[
+				'flex scroll-px-1 scrollbar-none gap-3 overflow-x-auto px-1 pb-4 sm:gap-4 pointer-coarse:snap-x pointer-coarse:snap-mandatory [&::-webkit-scrollbar]:hidden',
+				touched && 'snap-x snap-mandatory'
+			]}
 		>
 			{#each displayedItems as item (getItemKey(item))}
 				<div class={`flex-none snap-start ${resolvedItemClass}`}>
