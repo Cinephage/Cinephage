@@ -8,6 +8,9 @@ export class EmbyStatsProvider extends EmbyCompatibleProvider {
 		super(config);
 	}
 
+	// Emby leaves these out of the user data unless they are asked for
+	protected override readonly userDataFields = ['UserDataPlayCount', 'UserDataLastPlayedDate'];
+
 	get serverName(): string {
 		return 'Emby';
 	}

@@ -26,6 +26,9 @@ const TYPE_MAP: Record<string, SyncedMediaItem['itemType']> = {
 export abstract class EmbyCompatibleProvider implements MediaServerStatsProvider {
 	protected constructor(protected config: MediaServerStatsProviderConfig) {}
 
+	/** Fields to ask for so that an item's user data is complete */
+	protected readonly userDataFields: string[] = [];
+
 	abstract get serverName(): string;
 	abstract buildUrl(path: string): string;
 	abstract getAuthHeaders(): Record<string, string>;
@@ -51,7 +54,8 @@ export abstract class EmbyCompatibleProvider implements MediaServerStatsProvider
 		do {
 			const data = await this.request(
 				`/Users/${userId}/Items?Recursive=true&IncludeItemTypes=${ITEM_TYPES}` +
-					`&Fields=${ITEM_FIELDS}&EnableUserData=true&Limit=${PAGE_SIZE}&StartIndex=${offset}`
+					`&Fields=${[ITEM_FIELDS, ...this.userDataFields].join(',')}` +
+					`&EnableUserData=true&Limit=${PAGE_SIZE}&StartIndex=${offset}`
 			);
 
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -114,7 +118,8 @@ export abstract class EmbyCompatibleProvider implements MediaServerStatsProvider
 				do {
 					const page = await this.request(
 						`/Users/${Id}/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Series,Season` +
-							`&Filters=${filter}&EnableUserData=true&Limit=${PAGE_SIZE}&StartIndex=${offset}`
+							`&Filters=${filter}&Fields=${this.userDataFields.join(',')}` +
+							`&EnableUserData=true&Limit=${PAGE_SIZE}&StartIndex=${offset}`
 					);
 					total = page.TotalRecordCount ?? 0;
 					for (const item of page.Items ?? []) {

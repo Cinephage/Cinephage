@@ -99,6 +99,28 @@ describe('EmbyStatsProvider', () => {
 		);
 	});
 
+	it('asks for play counts and dates, which Emby otherwise leaves out', async () => {
+		mockFetch.mockImplementation(async (url: string) =>
+			url.endsWith('/Users')
+				? mockAdminResponse()
+				: mockFetchResponse({ TotalRecordCount: 0, Items: [] })
+		);
+		const provider = new EmbyStatsProvider(mockConfig);
+
+		await provider.fetchAllItems();
+		await provider.fetchWatchRecords();
+
+		const itemRequests = mockFetch.mock.calls
+			.map(([url]) => new URL(url))
+			.filter((url) => url.pathname.endsWith('/Items'));
+		expect(itemRequests.length).toBeGreaterThan(1);
+		for (const url of itemRequests) {
+			expect(url.searchParams.get('Fields')?.split(',')).toEqual(
+				expect.arrayContaining(['UserDataPlayCount', 'UserDataLastPlayedDate'])
+			);
+		}
+	});
+
 	it('should authenticate with X-Emby-Token header', async () => {
 		mockFetch.mockResolvedValueOnce(mockAdminResponse());
 		mockFetch.mockResolvedValueOnce(mockFetchResponse({ TotalRecordCount: 0, Items: [] }));
