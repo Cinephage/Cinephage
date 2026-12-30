@@ -29,6 +29,14 @@ beforeEach(async () => {
 });
 afterEach(() => rm(out, { recursive: true, force: true }));
 
+/** Deluge's legacy web.conf stores SHA-1(salt + password); the test checks compatibility. */
+function delugePasswordHash(salt: string, password: string): string {
+	// codeql[js/insufficient-password-hash] Deluge requires this legacy format for its own config.
+	return createHash('sha1')
+		.update(salt + password)
+		.digest('hex');
+}
+
 const readCompose = async () => parse(await readFile(join(out, 'docker-compose.yaml'), 'utf8'));
 const readEnv = async () =>
 	Object.fromEntries(
@@ -175,11 +183,7 @@ describe('settings of the download clients', () => {
 	it('stores the Deluge password as the hash it checks', () => {
 		const web = clientSettings('deluge', { ...login, ports })['web.conf'];
 		const values = JSON.parse(web.slice(web.indexOf('}') + 1));
-		expect(values.pwd_sha1).toBe(
-			createHash('sha1')
-				.update(values.pwd_salt + login.password)
-				.digest('hex')
-		);
+		expect(values.pwd_sha1).toBe(delugePasswordHash(values.pwd_salt, login.password));
 	});
 
 	it('makes passwords that are long and never the same', () => {
@@ -332,7 +336,7 @@ describe('texts of the installers', () => {
 		let current: Record<string, number> = {};
 		for (const line of script.split(/\r?\n/)) {
 			const language = start.exec(line);
-			if (language) current = languages[language[1].replace('*', 'en')] = {};
+			if (language) current = languages[language[1].replaceAll('*', 'en')] = {};
 			const found = text.exec(line);
 			if (found) current[found[1]] = found[2].match(/%s|\{\d\}/g)?.length ?? 0;
 		}
