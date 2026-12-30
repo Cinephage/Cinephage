@@ -137,7 +137,7 @@ describe('SubtitleSearchModal', () => {
 		renderModal();
 
 		expect(await screen.findByText(/Broken Provider: API key invalid/)).toBeTruthy();
-		expect(await screen.findByText(/1 provider failed/)).toBeTruthy();
+		expect(await screen.findByText(/1 provider\(s\) failed/)).toBeTruthy();
 	});
 
 	it('shows the threshold message (not "No subtitles found") when results exist but none clears the profile', async () => {
@@ -219,8 +219,8 @@ describe('SubtitleSearchModal', () => {
 		await screen.findAllByRole('button', { name: /^download$/i });
 		// The seeded languages are reflected as selected (primary) pills.
 		await waitFor(() => {
-			expect(screen.getByRole('button', { name: 'French' }).className).toContain('btn-primary');
-			expect(screen.getByRole('button', { name: 'English' }).className).toContain('btn-primary');
+			expect(screen.getByRole('button', { name: 'French' }).className).toContain('btn-selected');
+			expect(screen.getByRole('button', { name: 'English' }).className).toContain('btn-selected');
 		});
 	});
 });

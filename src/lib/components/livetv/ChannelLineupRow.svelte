@@ -184,7 +184,7 @@
 
 	<!-- Drag Handle -->
 	<td class="w-10 cursor-grab">
-		<GripVertical class="h-4 w-4 text-base-content/30" />
+		<GripVertical class="h-4 w-4 text-base-content/60" />
 	</td>
 
 	<!-- Channel Number -->
@@ -203,7 +203,7 @@
 					disabled={saving}
 				/>
 				{#if saving}
-					<Loader2 class="h-3 w-3 animate-spin text-base-content/50" />
+					<Loader2 class="h-3 w-3 animate-spin text-base-content/60" />
 				{/if}
 			</div>
 		{:else}
@@ -250,7 +250,7 @@
 					disabled={saving}
 				/>
 				{#if saving}
-					<Loader2 class="h-3 w-3 animate-spin text-base-content/50" />
+					<Loader2 class="h-3 w-3 animate-spin text-base-content/60" />
 				{/if}
 			</div>
 		{:else}
@@ -266,7 +266,7 @@
 					{item.displayName}
 				</span>
 				{#if item.customName && item.customName !== item.channel.name}
-					<span class="text-xs text-base-content/50">{item.channel.name}</span>
+					<span class="text-xs text-base-content/60">{item.channel.name}</span>
 				{/if}
 			</div>
 		{/if}
@@ -295,14 +295,14 @@
 						value={epgNow.now.progress * 100}
 						max="100"
 					></progress>
-					<span class="text-xs text-base-content/50">
+					<span class="text-xs text-base-content/60">
 						{m.livetv_channelLineupRow_minutesLeft({ count: epgNow.now.remainingMinutes })}
 					</span>
 				</div>
 			</button>
 		{:else}
-			<div class="tooltip tooltip-left" data-tip="No program data. Check EPG status above.">
-				<span class="flex items-center gap-1 text-sm text-base-content/40">
+			<div class="tooltip tooltip-left" data-tip={m.livetv_lineup_noProgramData()}>
+				<span class="flex items-center gap-1 text-sm text-base-content/60">
 					<Info class="h-3 w-3" />
 					{m.livetv_channelLineupRow_noEpg()}
 				</span>

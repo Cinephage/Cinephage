@@ -200,7 +200,7 @@ describe('missingShortcutFiles', () => {
 			{ title: 'One', trackNumber: 1, discNumber: 2 }
 		]);
 
-		expect(missing).toEqual(['Disc 2/01 One.strm']);
+		expect(missing).toEqual([join('Disc 2', '01 One.strm')]);
 	});
 
 	it('is empty for a complete folder', async () => {

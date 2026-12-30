@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import { setContext } from 'svelte';
@@ -644,9 +645,9 @@
 			} as unknown as Record<string, unknown>);
 			closeProviderLinkModal();
 			await refreshSeriesFromApi();
-			toasts.success('Provider link updated');
+			toasts.success(m.library_providerLink_updated());
 		} catch (error) {
-			showActionError('Failed to update provider link', error);
+			showActionError(m.errors_updateProviderLink(), error);
 		} finally {
 			isSavingProviderRef = false;
 		}
@@ -800,15 +801,13 @@
 				series.episodeOrdering = editData.episodeOrdering ?? series.episodeOrdering;
 				series.episodeGroupId = editData.episodeGroupId ?? null;
 				// Full page reload needed since all seasons/episodes were rebuilt
-				toasts.info('Episode ordering updated. Reloading page...');
+				toasts.info(m.library_tvDetail_orderingUpdated());
 				window.location.reload();
 				return;
 			}
 
 			if (result?.moveQueued) {
-				toasts.success(
-					'Move queued. File transfer has started and will appear in Activity until completion.'
-				);
+				toasts.success(m.library_movieDetail_moveQueued());
 			} else {
 				series.rootFolderId = editData.rootFolderId;
 				const newFolder = data.rootFolders.find((f) => f.id === editData.rootFolderId);
@@ -1062,14 +1061,18 @@
 		autoSearchingEpisodes.add(episode.id);
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'episode',
-					episodeId: episode.id
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'episode',
+						episodeId: episode.id
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1104,14 +1107,18 @@
 		autoSearchingSeasons.add(season.id);
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'season',
-					seasonNumber: season.seasonNumber
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'season',
+						seasonNumber: season.seasonNumber
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1148,11 +1155,15 @@
 		missingSearchResult = null;
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ type: 'missing' })
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ type: 'missing' })
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1205,14 +1216,18 @@
 		}
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'bulk',
-					episodeIds
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'bulk',
+						episodeIds
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const results = searchProgress.results.results as
@@ -1635,7 +1650,7 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ wantsSubtitlesOverride: value })
 			});
-			if (!response.ok) throw new Error('Failed to update episode subtitle gate');
+			if (!response.ok) throw new Error(m.errors_updateEpisodeSubtitles());
 			await refreshAll();
 		} catch (error) {
 			showActionError(m.toast_library_tvDetail_failedToUpdateMonitor(), error);
@@ -1652,7 +1667,7 @@
 			});
 			if (!response.ok) {
 				const body = (await response.json().catch(() => ({}))) as { error?: string };
-				throw new Error(body.error ?? 'Search failed');
+				throw new Error(body.error ?? m.discover_searchFailed());
 			}
 			await refreshAll();
 		} catch (error) {
@@ -1672,7 +1687,7 @@
 			});
 			if (!response.ok) {
 				const body = (await response.json().catch(() => ({}))) as { error?: string };
-				throw new Error(body.error ?? 'Failed to save subtitle languages');
+				throw new Error(body.error ?? m.errors_subtitleLanguages());
 			}
 			await refreshAll();
 		} finally {
@@ -1858,8 +1873,10 @@
 	/>
 </svelte:head>
 
+<TitleScene backdropPath={series.backdropPath} posterPath={series.posterPath} />
+
 <div
-	class="flex w-full flex-col gap-4 px-4 pb-20 sm:pb-0 md:gap-6 md:overflow-x-hidden md:px-6 lg:px-8"
+	class="relative flex w-full flex-col gap-4 px-4 pb-20 sm:pb-0 md:gap-6 md:overflow-x-hidden md:px-6 lg:px-8"
 >
 	<!-- Header -->
 	<LibrarySeriesHeader
@@ -1898,22 +1915,10 @@
 		readOnly={!isAdminUser}
 	/>
 
-	<!-- Subtitle requirements (series-level fallback for all episodes) -->
-	<SubtitleRequirementsSection
-		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
-		source={data.effectiveSubtitleRequirements?.source ?? null}
-		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
-		audioShortfall={data.series.languageShortfall ?? false}
-		editable={isAdminUser}
-		saving={savingRequirements || searchingRequirements}
-		onSave={handleRequirementsSave}
-		onSearch={handleRequirementSearch}
-	/>
-
 	<!-- Main Content -->
-	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
-		<!-- Seasons (takes 2 columns) -->
-		<div class="min-w-0 space-y-4 md:col-span-2 lg:col-span-2">
+	<div class="grid gap-4 md:gap-6 xl:grid-cols-3">
+		<!-- Seasons -->
+		<div class="min-w-0 space-y-4 xl:col-span-2">
 			<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-3">
 					<h2 class="text-lg font-semibold">{m.library_tvDetail_seasonsHeading()}</h2>
@@ -1999,13 +2004,27 @@
 			{/if}
 		</div>
 
-		<!-- Sidebar -->
-		<TVSeriesSidebar
-			series={seriesForDisplay}
-			{qualityProfileName}
-			configuredProviders={data.configuredMetadataProviders}
-			onResolveProviderRef={openProviderLinkModal}
-		/>
+		<!-- Details and subtitle languages: beside the seasons on wide screens, else below -->
+		<div class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-1">
+			<TVSeriesSidebar
+				series={seriesForDisplay}
+				{qualityProfileName}
+				configuredProviders={data.configuredMetadataProviders}
+				onResolveProviderRef={openProviderLinkModal}
+			/>
+
+			<!-- Subtitle requirements (series-level fallback for all episodes) -->
+			<SubtitleRequirementsSection
+				requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
+				source={data.effectiveSubtitleRequirements?.source ?? null}
+				profileName={data.effectiveLanguageProfile?.profile.name ?? null}
+				audioShortfall={data.series.languageShortfall ?? false}
+				editable={isAdminUser}
+				saving={savingRequirements || searchingRequirements}
+				onSave={handleRequirementsSave}
+				onSearch={handleRequirementSearch}
+			/>
+		</div>
 	</div>
 </div>
 
@@ -2119,23 +2138,23 @@
 		maxWidth="sm"
 	>
 		<div class="mb-4 flex items-center justify-between">
-			<h3 class="text-lg font-bold">Enable monitoring</h3>
+			<h3 class="text-lg font-bold">{m.library_tvDetail_enableMonitoring()}</h3>
 			<button
 				type="button"
 				class="btn btn-circle btn-ghost btn-sm"
 				onclick={() => (cascadeMonitorOpen = false)}
-				aria-label="Close"
+				aria-label={m.action_close()}
 			>
 				<X class="h-4 w-4" />
 			</button>
 		</div>
-		<p class="py-2 text-base-content/80">Also enable monitoring for all seasons and episodes?</p>
+		<p class="py-2 text-base-content/80">{m.library_tvDetail_enableMonitoringAll()}</p>
 		<div class="modal-action">
 			<button type="button" class="btn btn-ghost" onclick={enableMonitorSeriesOnly}>
-				Series only
+				{m.library_tvDetail_seriesOnly()}
 			</button>
 			<button type="button" class="btn btn-primary" onclick={enableMonitorCascade}>
-				Yes, enable all
+				{m.library_tvDetail_enableAll()}
 			</button>
 		</div>
 	</ModalWrapper>
@@ -2190,12 +2209,16 @@
 	labelledBy="provider-link-modal-title"
 >
 	<ModalHeader
-		title={`Link ${resolvingProvider === 'anilist' ? 'AniList' : 'MAL'} ID`}
+		title={m.library_providerLink_title({
+			provider: resolvingProvider === 'anilist' ? 'AniList' : 'MAL'
+		})}
 		onClose={closeProviderLinkModal}
 	/>
 	<div class="space-y-4">
 		<p class="text-sm text-base-content/70">
-			This item is not linked for {resolvingProvider === 'anilist' ? 'AniList' : 'MAL'}.
+			{m.library_providerLink_notLinked({
+				provider: resolvingProvider === 'anilist' ? 'AniList' : 'MAL'
+			})}
 		</p>
 		<div class="rounded-lg bg-base-200 p-3 text-sm">
 			<a
@@ -2204,12 +2227,14 @@
 				rel="noopener noreferrer"
 				class="link link-primary"
 			>
-				Open provider search
+				{m.library_providerLink_openSearch()}
 			</a>
 		</div>
 		<label class="form-control w-full">
 			<span class="label-text mb-1 text-sm">
-				{resolvingProvider === 'anilist' ? 'AniList ID' : 'MAL ID'}
+				{m.library_providerLink_id({
+					provider: resolvingProvider === 'anilist' ? 'AniList' : 'MAL'
+				})}
 			</span>
 			<input
 				type="text"
@@ -2224,6 +2249,6 @@
 		onSave={() => void saveProviderRef()}
 		saving={isSavingProviderRef}
 		saveDisabled={!providerRefInput.trim()}
-		saveLabel="Save Link"
+		saveLabel={m.library_providerLink_save()}
 	/>
 </ModalWrapper>

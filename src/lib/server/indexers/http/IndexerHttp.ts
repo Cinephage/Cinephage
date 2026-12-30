@@ -676,10 +676,3 @@ export function createIndexerHttp(config: IndexerHttpConfig): IndexerHttp {
 export function cleanupIndexerCookies(indexerId: string): void {
 	cookieJars.delete(indexerId);
 }
-
-/**
- * Get count of active cookie jars (for debugging/monitoring).
- */
-export function getCookieJarCount(): number {
-	return cookieJars.size;
-}

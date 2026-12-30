@@ -1,18 +1,10 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import {
-		Clapperboard,
-		Tv,
-		Music,
-		HardDrive,
-		Calendar,
-		AlertCircle,
-		Search,
-		Trash2
-	} from '@lucide/svelte';
+	import { Clapperboard, Tv, Music, AlertCircle, Search, Trash2 } from '@lucide/svelte';
 	import type { UnmatchedFile } from '#lib/types/unmatched.js';
 	import type { MusicMatchId } from '#lib/components/library/import/types.js';
 	import { formatDisplayDateShort } from '#lib/utils/format.js';
+	import { pathWithin } from '#lib/shared/path-within.js';
 
 	interface Props {
 		file: UnmatchedFile;
@@ -46,10 +38,7 @@
 
 	function formatPath(fullPath: string, rootPath: string | null): string {
 		if (!rootPath) return fullPath;
-		if (fullPath.startsWith(rootPath)) {
-			return fullPath.substring(rootPath.length).replace(/^\//, '');
-		}
-		return fullPath;
+		return pathWithin(rootPath, fullPath) ?? fullPath;
 	}
 
 	const topCandidate = $derived(file.suggestedMatches?.[0] ?? null);
@@ -118,6 +107,13 @@
 		}
 	}
 
+	const episodeCode = $derived.by(() => {
+		if (file.mediaType !== 'tv' || file.parsedSeason === null) return '';
+		const pad = (value: number) => String(value).padStart(2, '0');
+		const episode = file.parsedEpisode === null ? '' : `E${pad(file.parsedEpisode)}`;
+		return `S${pad(file.parsedSeason)}${episode}`;
+	});
+
 	function scoreBarClass(index: number): string {
 		if (index === 0) return isAmbiguous ? 'progress-warning' : 'progress-primary';
 		return 'progress-base-content/30';
@@ -128,7 +124,7 @@
 	const hiddenCount = $derived(allCandidates.length - 3);
 </script>
 
-<div class="rounded-lg bg-base-200 p-3 transition-colors hover:bg-base-300">
+<div class="rounded-box bg-base-200 px-4 py-3">
 	<!-- Top row: checkbox + icon + content -->
 	<div class="flex items-start gap-3">
 		{#if showCheckboxes}
@@ -141,7 +137,7 @@
 		{/if}
 
 		<!-- Media type icon -->
-		<div class="mt-0.5 shrink-0 rounded-lg bg-base-300 p-2">
+		<div class="mt-0.5 shrink-0">
 			{#if file.mediaType === 'movie'}
 				<Clapperboard class="h-5 w-5 text-primary" />
 			{:else if file.mediaType === 'music'}
@@ -156,49 +152,37 @@
 			<p class="leading-snug font-medium break-all" title={file.path}>
 				{formatPath(file.path, file.rootFolderPath)}
 			</p>
-			{#if file.parsedTitle && !formatPath(file.path, file.rootFolderPath)
-					.toLowerCase()
-					.includes(file.parsedTitle.toLowerCase())}
-				<p class="mt-0.5 text-xs text-base-content/40">
-					{m.unmatched_file_parsedAs({ title: file.parsedTitle ?? '' })}
-					{#if file.mediaType === 'music' && file.parsedArtist}
-						&middot; {file.parsedArtist}
-					{/if}
-				</p>
-			{/if}
-
-			<!-- Metadata pills -->
-			<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-				<span class="flex items-center gap-1 text-base-content/50">
-					<HardDrive class="h-3 w-3" />
-					{formatSize(file.size)}
-				</span>
-				{#if file.parsedYear}
-					<span class="badge badge-outline badge-sm">{file.parsedYear}</span>
-				{/if}
-				{#if file.mediaType === 'tv' && file.parsedSeason !== null}
-					<span class="badge badge-sm badge-secondary">
-						S{String(file.parsedSeason).padStart(2, '0')}{#if file.parsedEpisode !== null}E{String(
-								file.parsedEpisode
-							).padStart(2, '0')}{/if}
+			<div class="mt-0.5 flex flex-col gap-x-6 gap-y-0.5 text-sm xl:flex-row">
+				<p class="flex flex-wrap gap-x-3 gap-y-0.5 text-base-content/70">
+					<span>
+						{file.mediaType === 'movie'
+							? m.unmatched_file_movie()
+							: file.mediaType === 'music'
+								? m.nav_music()
+								: m.unmatched_file_tv()}{#if episodeCode}&nbsp;{episodeCode}{/if}
 					</span>
-				{/if}
-				<span class="badge badge-outline badge-sm">
-					{file.mediaType === 'movie'
-						? m.unmatched_file_movie()
-						: file.mediaType === 'music'
-							? m.nav_music()
-							: m.unmatched_file_tv()}
-				</span>
-			</div>
+					{#if file.parsedTitle && !formatPath(file.path, file.rootFolderPath)
+							.toLowerCase()
+							.includes(file.parsedTitle.toLowerCase())}
+						<span class="wrap-anywhere">
+							{m.unmatched_file_parsedAs({ title: file.parsedTitle ?? '' })}
+							{#if file.mediaType === 'music' && file.parsedArtist}
+								&middot; {file.parsedArtist}
+							{/if}
+						</span>
+					{/if}
+					{#if file.parsedYear}<span class="tabular-nums">{file.parsedYear}</span>{/if}
+					<span class="tabular-nums">{formatSize(file.size)}</span>
+					<span>{formatDisplayDateShort(file.discoveredAt)}</span>
+				</p>
 
-			<!-- Reason -->
-			{#if file.reason}
-				<div class="mt-2 flex items-start gap-1 text-xs text-warning">
-					<AlertCircle class="mt-0.5 h-3 w-3 shrink-0" />
-					<span>{reasonLabel()}</span>
-				</div>
-			{/if}
+				{#if file.reason}
+					<p class="flex items-start gap-1.5 text-warning">
+						<AlertCircle class="mt-0.75 h-3.5 w-3.5 shrink-0" />
+						<span>{reasonLabel()}</span>
+					</p>
+				{/if}
+			</div>
 
 			<!-- Inline candidates -->
 			{#if showCandidates}
@@ -222,24 +206,24 @@
 											? useCaution
 												? 'bg-warning text-warning-content'
 												: 'bg-primary text-primary-content'
-											: 'bg-base-content/15 text-base-content/40'}"
+											: 'bg-base-content/15 text-base-content/60'}"
 									>
 										{i + 1}
 									</span>
 								{/if}
 								<span class="min-w-0 flex-1 leading-snug">
-									<span class={isTop ? 'font-medium text-base-content/80' : 'text-base-content/50'}>
+									<span class={isTop ? 'font-medium text-base-content/80' : 'text-base-content/60'}>
 										{candidate.title}
 									</span>
-									{#if candidateYear}<span class="text-base-content/50">
+									{#if candidateYear}<span class="text-base-content/60">
 											({candidateYear})
 										</span>{/if}
-									<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
+									<span class="ml-1 text-base-content/60">· {candidateSubtitle}</span>
 								</span>
 								<span
 									class="shrink-0 tabular-nums {isTop
 										? 'text-base-content/80'
-										: 'text-base-content/50'}"
+										: 'text-base-content/60'}"
 								>
 									{Math.round(candidate.confidence * 100)}%
 								</span>
@@ -264,7 +248,7 @@
 										? useCaution
 											? 'bg-warning text-warning-content'
 											: 'bg-primary text-primary-content'
-										: 'bg-base-content/15 text-base-content/40'}"
+										: 'bg-base-content/15 text-base-content/60'}"
 								>
 									{i + 1}
 								</span>
@@ -272,12 +256,12 @@
 							<span
 								class="truncate {isTop
 									? 'font-medium text-base-content/80'
-									: 'text-base-content/50'}"
+									: 'text-base-content/60'}"
 							>
-								{candidate.title}{#if candidateYear}<span class="font-normal text-base-content/50">
+								{candidate.title}{#if candidateYear}<span class="font-normal text-base-content/60">
 										({candidateYear})
 									</span>{/if}
-								<span class="ml-1 text-base-content/40">· {candidateSubtitle}</span>
+								<span class="ml-1 text-base-content/60">· {candidateSubtitle}</span>
 							</span>
 							<progress
 								class="progress h-1 w-full {scoreBarClass(i)}"
@@ -287,7 +271,7 @@
 							<span
 								class="text-right tabular-nums {isTop
 									? 'text-base-content/80'
-									: 'text-base-content/50'}"
+									: 'text-base-content/60'}"
 							>
 								{Math.round(candidate.confidence * 100)}%
 							</span>
@@ -295,7 +279,7 @@
 					{/each}
 					{#if hiddenCount > 0 || showAllCandidates}
 						<button
-							class="mt-0.5 w-full text-left text-xs text-base-content/40 transition-colors hover:text-base-content/60"
+							class="mt-0.5 w-full text-left text-xs text-base-content/60 transition-colors hover:text-base-content"
 							onclick={() => (showAllCandidates = !showAllCandidates)}
 						>
 							{showAllCandidates
@@ -305,16 +289,10 @@
 					{/if}
 				</div>
 			{/if}
-
-			<!-- Date -->
-			<div class="mt-2 flex items-center gap-1 text-xs text-base-content/40">
-				<Calendar class="h-3 w-3" />
-				<span>{formatDisplayDateShort(file.discoveredAt)}</span>
-			</div>
 		</div>
 
 		<!-- Actions: desktop sidebar (hidden on mobile) -->
-		<div class="hidden shrink-0 flex-col items-end gap-1.5 sm:flex">
+		<div class="hidden shrink-0 items-center gap-1.5 sm:flex">
 			{#if canForceMatch}
 				<div class="flex items-center gap-1.5">
 					<button
@@ -341,31 +319,22 @@
 						{/if}
 					</button>
 					<button
-						class="btn border border-base-content/20 btn-ghost btn-sm"
+						class="btn btn-sm"
 						onclick={onMatch}
 						aria-label={m.unmatched_file_searchManually()}
 					>
 						<Search class="h-3.5 w-3.5" />
 					</button>
 				</div>
-				<button
-					class="btn border-error/40 btn-outline text-error btn-xs hover:border-error hover:bg-error hover:text-error-content"
-					onclick={onDelete}
-				>
+				<button class="btn btn-ghost text-error btn-sm" onclick={onDelete}>
 					<Trash2 class="h-3 w-3" />{m.unmatched_file_delete()}
 				</button>
 			{:else}
-				<div class="flex flex-col items-end gap-1">
-					<button
-						class="btn border border-base-content/20 bg-transparent text-base-content btn-sm hover:border-base-content/30 hover:bg-base-content/10"
-						onclick={onMatch}
-					>
+				<div class="flex items-center gap-1.5">
+					<button class="btn btn-sm" onclick={onMatch}>
 						<Search class="h-3.5 w-3.5" />{m.unmatched_file_searchManually()}
 					</button>
-					<button
-						class="btn border-error/40 btn-outline text-error btn-xs hover:border-error hover:bg-error hover:text-error-content"
-						onclick={onDelete}
-					>
+					<button class="btn btn-ghost text-error btn-sm" onclick={onDelete}>
 						<Trash2 class="h-3 w-3" />{m.unmatched_file_delete()}
 					</button>
 				</div>
@@ -402,24 +371,18 @@
 				</button>
 			</div>
 			<button
-				class="btn shrink-0 border border-base-content/20 btn-ghost btn-sm"
+				class="btn shrink-0 btn-sm"
 				onclick={onMatch}
 				aria-label={m.unmatched_file_searchManually()}
 			>
 				<Search class="h-3.5 w-3.5" />
 			</button>
 		{:else}
-			<button
-				class="btn flex-1 border border-base-content/20 bg-transparent btn-sm hover:bg-base-content/10"
-				onclick={onMatch}
-			>
+			<button class="btn flex-1 btn-sm" onclick={onMatch}>
 				<Search class="h-3.5 w-3.5" />{m.unmatched_file_searchManually()}
 			</button>
 		{/if}
-		<button
-			class="btn border-error/40 btn-outline text-error btn-sm hover:border-error hover:bg-error hover:text-error-content"
-			onclick={onDelete}
-		>
+		<button class="btn btn-ghost text-error btn-sm" onclick={onDelete}>
 			<Trash2 class="h-3.5 w-3.5" />
 		</button>
 	</div>

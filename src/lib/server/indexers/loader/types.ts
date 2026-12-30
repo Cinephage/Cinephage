@@ -167,64 +167,9 @@ export interface IndexerDefinition {
 	filePath?: string;
 }
 
-/**
- * Simplified definition for UI display.
- * Contains only what's needed for the "Add Indexer" modal.
- */
-export interface IndexerDefinitionSummary {
-	id: string;
-	name: string;
-	description: string;
-	type: IndexerAccessType;
-	protocol: IndexerProtocol;
-	/** Definition-declared language; undefined when the definition omits it. */
-	language?: string;
-	settings: SettingField[];
-	urls: string[];
-}
-
-// ============================================================================
-// Factory Types
-// ============================================================================
-
-/** Config for creating an indexer instance */
-export interface CreateIndexerConfig {
-	/** Database-assigned ID */
-	id: string;
-	/** User-provided name */
-	name: string;
-	/** Definition ID to use */
-	definitionId: string;
-	/** Base URL to use */
-	baseUrl: string;
-	/** Alternate URLs */
-	alternateUrls?: string[];
-	/** User settings */
-	settings: Record<string, unknown>;
-	/** Whether indexer is enabled */
-	enabled: boolean;
-	/** Priority (lower = higher priority) */
-	priority: number;
-}
-
 // ============================================================================
 // Helpers
 // ============================================================================
-
-/**
- * Get default settings for a definition.
- */
-export function getDefaultSettings(definition: IndexerDefinition): Record<string, unknown> {
-	const defaults: Record<string, unknown> = {};
-
-	for (const field of definition.settings) {
-		if (field.default !== undefined) {
-			defaults[field.name] = field.default;
-		}
-	}
-
-	return { ...defaults, ...definition.defaultSettings };
-}
 
 /**
  * Get required settings fields.
@@ -240,22 +185,6 @@ export function getRequiredSettings(definition: IndexerDefinition): SettingField
  */
 export function requiresAuth(definition: IndexerDefinition): boolean {
 	return definition.type === 'private' || definition.type === 'semi-private';
-}
-
-/**
- * Convert definition to summary for UI.
- */
-export function toDefinitionSummary(definition: IndexerDefinition): IndexerDefinitionSummary {
-	return {
-		id: definition.id,
-		name: definition.name,
-		description: definition.description,
-		type: definition.type,
-		protocol: definition.protocol,
-		language: definition.language,
-		settings: definition.settings,
-		urls: definition.urls
-	};
 }
 
 // ============================================================================

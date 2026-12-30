@@ -104,8 +104,8 @@
 							/>
 							<button
 								type="button"
-								class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
-								aria-label={showPassword ? 'Hide password' : 'Show password'}
+								class="btn absolute top-1/2 right-2 z-1 -translate-y-1/2 btn-ghost btn-sm"
+								aria-label={showPassword ? m.common_hidePassword() : m.common_showPassword()}
 								aria-pressed={showPassword}
 								onclick={() => (showPassword = !showPassword)}
 							>

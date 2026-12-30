@@ -8,6 +8,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean;
+		allowInvalidCerts: boolean;
 		enabled: boolean;
 		username: string;
 		password: string;
@@ -31,6 +32,7 @@
 		host = $bindable(),
 		port = $bindable(),
 		useSsl = $bindable(),
+		allowInvalidCerts = $bindable(),
 		enabled = $bindable(),
 		username = $bindable(),
 		password = $bindable(),
@@ -65,7 +67,7 @@
 		class="input-bordered input input-sm"
 		bind:value={name}
 		maxlength={maxNameLength}
-		placeholder={selectedDefinitionName || 'My Download Client'}
+		placeholder={selectedDefinitionName || m.downloadClient_namePlaceholder()}
 	/>
 	<div class="label py-1">
 		<span class="label-text-alt text-xs {nameTooLong ? 'text-error' : 'text-base-content/60'}">
@@ -135,7 +137,7 @@
 			placeholder={mode === 'edit' && hasPassword
 				? '********'
 				: isSabnzbd
-					? 'Find in SABnzbd Config > General'
+					? m.downloadClient_sabKeyHint()
 					: '••••••••'}
 		/>
 		<div class="label py-1">
@@ -198,6 +200,17 @@
 		<span class="label-text">{m.common_enabled()}</span>
 	</label>
 </div>
+
+{#if isNntpServer && useSsl}
+	<label class="label cursor-pointer justify-start gap-2">
+		<input
+			type="checkbox"
+			class="checkbox checkbox-sm checkbox-primary"
+			bind:checked={allowInvalidCerts}
+		/>
+		<span class="label-text">{m.notifications_field_smtpAllowInvalidCerts()}</span>
+	</label>
+{/if}
 
 {#if !isNntpServer}
 	<DownloadClientSettings

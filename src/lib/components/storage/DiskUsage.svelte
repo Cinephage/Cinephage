@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { ChevronRight, CircleQuestionMark } from '@lucide/svelte';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import type { RootFolderBreakdownItem, StorageSummary } from './utils.js';
@@ -11,9 +12,6 @@
 	}
 
 	let { storage, rootFolderBreakdown }: Props = $props();
-
-	const OUTSIDE_HELP =
-		'Files on this disk that are not in your library: seeding downloads, backups, a recycle bin…';
 
 	// Side by side these stay apart for color-blind readers too.
 	const SLOT_COLORS = ['bg-primary', 'bg-secondary', 'bg-warning/75', 'bg-accent/75'];
@@ -30,15 +28,21 @@
 		return percent < 1 ? '<1%' : `${Math.round(percent)}%`;
 	}
 
-	function plural(count: number, word: string): string {
-		return `${count} ${word}${count === 1 ? '' : 's'}`;
+	function segmentLabel(segment: DiskSegment, disk: Disk): string {
+		if (segment.kind === 'outside') return m.storage_outsideLibrary();
+		if (segment.kind === 'free') return m.storage_freeLabel();
+		if (segment.kind === 'smaller') {
+			const count = disk.folders.filter((folder) => folder.slot === null).length;
+			return m.storage_smallerFolders({ count });
+		}
+		return segment.label;
 	}
 
 	function diskSummary(disk: Disk, index: number): string {
 		return [
-			disks.length > 1 ? `Disk ${index + 1}` : null,
-			plural(disk.folders.length, 'folder'),
-			disk.totalBytes === null ? null : `${disk.usedPercent}% used`
+			disks.length > 1 ? m.storage_diskNumber({ number: index + 1 }) : null,
+			m.storage_foldersCount({ count: disk.folders.length }),
+			disk.totalBytes === null ? null : m.storage_percentUsed({ percent: disk.usedPercent ?? 0 })
 		]
 			.filter((part) => part !== null)
 			.join(' · ');
@@ -52,7 +56,7 @@
 		{#if help}
 			<button
 				type="button"
-				class="tooltip shrink-0 cursor-help text-base-content/50 hover:text-base-content"
+				class="tooltip tooltip-left shrink-0 cursor-help text-base-content/60 hover:text-base-content"
 				data-tip={help}
 				aria-label={help}
 			>
@@ -68,38 +72,43 @@
 		class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-base-300 px-4 py-3"
 	>
 		<div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-			<h3 class="text-sm font-semibold text-base-content/70">Disk usage</h3>
+			<h3 class="text-sm font-semibold text-base-content/70">{m.storage_diskUsage()}</h3>
 			<span class="text-xs text-base-content/60">
-				Tracked media {formatBytes(storage.totalUsedBytes)} &middot; {plural(
-					storage.movieCount,
-					'movie'
-				)} &middot; {storage.seriesCount} series &middot; {plural(storage.albumCount, 'album')}
+				{m.storage_tracked()}
+				{formatBytes(storage.totalUsedBytes)} &middot; {m.storage_moviesSeries({
+					movies: storage.movieCount,
+					series: storage.seriesCount,
+					albums: storage.albumCount
+				})}
 			</span>
 		</div>
 		<a
 			href={resolvePath('/settings/monitoring/status/folders')}
 			class="btn -mr-2 gap-1 btn-ghost btn-xs"
 		>
-			Manage folders <ChevronRight class="h-3 w-3" />
+			{m.storage_manageFolders()}
+			<ChevronRight class="h-3 w-3" />
 		</a>
 	</div>
 
 	{#if disks.length === 0}
-		<div class="p-4 text-sm text-base-content/60">No root folders yet</div>
+		<div class="p-4 text-sm text-base-content/60">{m.storage_noRootFolders()}</div>
 	{/if}
 	{#each disks as disk, index (disk.key)}
 		<section
 			class="p-4 {index > 0 ? 'border-t border-base-300' : ''}"
-			aria-label={disks.length > 1 ? `Disk ${index + 1}` : 'Disk'}
+			aria-label={disks.length > 1
+				? m.storage_diskNumber({ number: index + 1 })
+				: m.storage_diskUsage()}
 		>
 			<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
 				{#if disk.totalBytes === null}
-					<div class="text-sm text-base-content/60">No disk data</div>
+					<div class="text-sm text-base-content/60">{m.storage_noDiskData()}</div>
 				{:else}
 					<div class="text-xl font-bold">
-						{formatBytes(disk.freeBytes)} free
+						{m.storage_free({ size: formatBytes(disk.freeBytes) })}
 						<span class="text-sm font-normal text-base-content/60">
-							of {formatBytes(disk.totalBytes)}
+							{m.storage_ofTotal({ total: formatBytes(disk.totalBytes) })}
 						</span>
 					</div>
 				{/if}
@@ -111,7 +120,11 @@
 				<div class="mt-2.5 flex h-3.5 gap-0.5 overflow-hidden rounded">
 					{#each disk.segments as segment (segment.key)}
 						{const text = $derived(
-							`${segment.label}: ${formatBytes(segment.bytes)} (${formatShare(segment.percent)} of the disk)`
+							m.storage_segmentText({
+								label: segmentLabel(segment, disk),
+								size: formatBytes(segment.bytes),
+								share: formatShare(segment.percent)
+							})
 						)}
 						<!-- The minimum width keeps a tiny folder visible. -->
 						<div
@@ -135,12 +148,12 @@
 				{/each}
 				{#if disk.totalBytes !== null}
 					{@render legendRow(
-						'Outside library',
+						m.storage_outsideLibrary(),
 						disk.outsideBytes,
 						colorClass('outside', null),
-						OUTSIDE_HELP
+						m.storage_outsideHelp()
 					)}
-					{@render legendRow('Free', disk.freeBytes, colorClass('free', null))}
+					{@render legendRow(m.storage_freeLabel(), disk.freeBytes, colorClass('free', null))}
 				{/if}
 			</ul>
 		</section>

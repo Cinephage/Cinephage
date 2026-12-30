@@ -24,6 +24,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean | null;
+		allowInvalidCerts: boolean | null;
 		username: string | null;
 		maxConnections: number | null;
 		priority: number | null;
@@ -94,25 +95,23 @@
 
 	function getStatusTooltip(server: NntpServer): string {
 		if (!server.enabled) {
-			return 'NNTP server is disabled by user';
+			return m.nntp_status_disabled();
 		}
 		if (server.testResult === 'failed') {
 			const testedAt = formatLastTested(server.lastTestedAt);
 			return server.testError
-				? `Connection failed: ${server.testError}. Last tested: ${testedAt}`
-				: `Connection test failed. Last tested: ${testedAt}`;
+				? m.nntp_status_failedWith({ error: server.testError, time: testedAt })
+				: m.nntp_status_failed({ time: testedAt });
 		}
 		if (server.testResult === 'success') {
-			return `Connection test succeeded. Last tested: ${formatLastTested(server.lastTestedAt)}`;
+			return m.nntp_status_ok({ time: formatLastTested(server.lastTestedAt) });
 		}
-		return 'Connection has not been tested yet';
+		return m.mediaBrowser_connectionNotTested();
 	}
 
 	const allSelected = $derived(servers.length > 0 && servers.every((s) => selectedIds.has(s.id)));
 	const someSelected = $derived(servers.some((s) => selectedIds.has(s.id)) && !allSelected);
-	const reorderDisabledReason = $derived(
-		canReorder ? '' : 'Clear filters to reorder all servers by priority'
-	);
+	const reorderDisabledReason = $derived(canReorder ? '' : m.nntp_status_clearFilters());
 
 	function toggleReorderMode() {
 		if (!reorderMode && !canReorder) return;
@@ -191,8 +190,8 @@
 {#if servers.length === 0}
 	<div class="py-12 text-center text-base-content/60">
 		<Server class="mx-auto mb-4 h-12 w-12 opacity-40" />
-		<p class="text-lg font-medium">No usenet servers configured</p>
-		<p class="mt-1 text-sm">Add an NNTP server to enable direct NZB streaming</p>
+		<p class="text-lg font-medium">{m.settings_integrations_nntpServers_emptyTitle()}</p>
+		<p class="mt-1 text-sm">{m.settings_integrations_nntpServers_emptyDescription()}</p>
 	</div>
 {:else}
 	<div class="space-y-3 overflow-x-hidden sm:hidden">
@@ -206,9 +205,11 @@
 						indeterminate={someSelected}
 						onchange={(e) => onSelectAll(e.currentTarget.checked)}
 					/>
-					Select all
+					{m.activity_searches_selectAll()}
 				</label>
-				<span class="text-xs text-base-content/60">{selectedIds.size} selected</span>
+				<span class="text-xs text-base-content/60">
+					{m.common_selected({ count: selectedIds.size })}
+				</span>
 			</div>
 
 			{#if onReorder}
@@ -217,25 +218,23 @@
 						<div
 							class="text-xs font-medium {reorderMode ? 'text-primary' : 'text-base-content/70'}"
 						>
-							{reorderMode ? 'Reorder mode is active' : 'Priority reordering'}
+							{reorderMode ? m.nntp_reorderModeActive() : m.nntp_priorityReordering()}
 						</div>
 						<button
-							class="btn gap-1 btn-xs {reorderMode ? 'btn-primary' : 'btn-ghost'}"
+							class="btn gap-1 btn-xs {reorderMode ? 'btn-selected' : 'btn-ghost'}"
 							onclick={toggleReorderMode}
 							disabled={!canReorder}
 							title={reorderDisabledReason}
 						>
 							<GripVertical class="h-3.5 w-3.5" />
-							{reorderMode ? 'Done' : 'Reorder'}
+							{reorderMode ? m.settings_indexers_done() : m.nntp_reorder()}
 						</button>
 					</div>
 					<p class="mt-1 text-xs text-base-content/60">
 						{#if canReorder}
-							{reorderMode
-								? 'Drag cards or use the up/down arrows to change priority.'
-								: 'Enable reorder mode to change NNTP server priority.'}
+							{reorderMode ? m.nntp_reorderHintActive() : m.nntp_reorderHint()}
 						{:else}
-							Clear filters to reorder priorities.
+							{m.nntp_clearFiltersToReorder()}
 						{/if}
 					</p>
 				</div>
@@ -263,7 +262,7 @@
 					<div class="flex min-w-0 items-start gap-2.5">
 						{#if reorderMode}
 							<div class="mt-0.5 flex h-5 w-5 items-center justify-center">
-								<GripVertical class="h-4 w-4 text-base-content/50" />
+								<GripVertical class="h-4 w-4 text-base-content/60" />
 							</div>
 						{:else}
 							<input
@@ -389,13 +388,13 @@
 		{#if onReorder}
 			<div class="flex items-center justify-end border-b border-base-300 px-4 py-2">
 				<button
-					class="btn btn-sm {reorderMode ? 'btn-primary' : 'btn-ghost'}"
+					class="btn btn-sm {reorderMode ? 'btn-selected' : 'btn-ghost'}"
 					onclick={toggleReorderMode}
 					disabled={!canReorder}
 					title={reorderDisabledReason}
 				>
 					<GripVertical class="h-4 w-4" />
-					{reorderMode ? 'Done Reordering' : 'Reorder Priorities'}
+					{reorderMode ? m.nntp_doneReordering() : m.nntp_reorderPriorities()}
 				</button>
 			</div>
 		{/if}
@@ -403,7 +402,7 @@
 		{#if reorderMode}
 			<div class="flex items-center gap-2 bg-info/10 px-4 py-2 text-sm text-info">
 				<GripVertical class="h-4 w-4" />
-				Drag servers to reorder. Lower priority numbers are used first.
+				{m.nntp_dragToReorder()}
 			</div>
 		{/if}
 
@@ -412,7 +411,7 @@
 				<tr>
 					<th class="w-10">
 						{#if reorderMode}
-							<GripVertical class="mx-auto h-4 w-4 text-base-content/50" />
+							<GripVertical class="mx-auto h-4 w-4 text-base-content/60" />
 						{:else}
 							<input
 								type="checkbox"
@@ -429,7 +428,7 @@
 							onclick={() => onSort('status')}
 							disabled={reorderMode}
 						>
-							Status
+							{m.common_status()}
 							{#if isSortedBy('status') && !reorderMode}
 								{#if isAscending()}
 									<ChevronUp class="h-3 w-3" />
@@ -445,7 +444,7 @@
 							onclick={() => onSort('name')}
 							disabled={reorderMode}
 						>
-							Name
+							{m.common_name()}
 							{#if isSortedBy('name') && !reorderMode}
 								{#if isAscending()}
 									<ChevronUp class="h-3 w-3" />
@@ -455,15 +454,15 @@
 							{/if}
 						</button>
 					</th>
-					<th>Host</th>
-					<th>Connections</th>
+					<th>{m.common_host()}</th>
+					<th>{m.table_connections()}</th>
 					<th>
 						<button
 							class="flex items-center gap-1 hover:text-primary"
 							onclick={() => onSort('priority')}
 							disabled={reorderMode}
 						>
-							Priority
+							{m.common_priority()}
 							{#if isSortedBy('priority') && !reorderMode}
 								{#if isAscending()}
 									<ChevronUp class="h-3 w-3" />
@@ -473,7 +472,7 @@
 							{/if}
 						</button>
 					</th>
-					<th class="pl-4! text-start">Actions</th>
+					<th class="pl-4! text-start">{m.common_actions()}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -489,7 +488,7 @@
 					>
 						<td class="w-10">
 							{#if reorderMode}
-								<GripVertical class="mx-auto h-4 w-4 text-base-content/50" />
+								<GripVertical class="mx-auto h-4 w-4 text-base-content/60" />
 							{:else}
 								<input
 									type="checkbox"
@@ -504,17 +503,17 @@
 								{#if !server.enabled}
 									<span class="badge gap-1 badge-ghost">
 										<XCircle class="h-3 w-3" />
-										<span class="text-xs">Disabled</span>
+										<span class="text-xs">{m.common_disabled()}</span>
 									</span>
 								{:else if server.testResult === 'failed'}
 									<span class="badge gap-1 badge-error">
 										<AlertTriangle class="h-3 w-3" />
-										<span class="text-xs">Unhealthy</span>
+										<span class="text-xs">{m.status_unhealthy()}</span>
 									</span>
 								{:else}
 									<span class="badge gap-1 badge-success">
 										<CheckCircle class="h-3 w-3" />
-										<span class="text-xs">Healthy</span>
+										<span class="text-xs">{m.settings_indexers_status_healthy()}</span>
 									</span>
 								{/if}
 							</div>
@@ -536,7 +535,7 @@
 								<button
 									class="btn btn-ghost btn-xs"
 									onclick={() => onTest(server)}
-									title="Test connection"
+									title={m.common_testConnection()}
 									disabled={testingId === server.id}
 								>
 									{#if testingId === server.id}
@@ -548,7 +547,7 @@
 								<button
 									class="btn btn-ghost btn-xs"
 									onclick={() => onToggle(server)}
-									title={server.enabled ? 'Disable' : 'Enable'}
+									title={server.enabled ? m.action_disable() : m.action_enable()}
 									disabled={testingId === server.id}
 								>
 									{#if server.enabled}
@@ -560,14 +559,14 @@
 								<button
 									class="btn btn-ghost btn-xs"
 									onclick={() => onEdit(server)}
-									title="Edit server"
+									title={m.action_editServer()}
 								>
 									<Settings class="h-4 w-4" />
 								</button>
 								<button
 									class="btn btn-ghost text-error btn-xs"
 									onclick={() => onDelete(server)}
-									title="Delete server"
+									title={m.action_deleteServer()}
 								>
 									<Trash2 class="h-4 w-4" />
 								</button>

@@ -59,8 +59,8 @@
 
 	function elapsedLabel(createdAt: string): string {
 		const diffMs = Date.now() - new Date(createdAt).getTime();
-		if (diffMs < 0 || diffMs < 60000) return 'just now';
-		return `${formatDuration(diffMs)} ago`;
+		if (diffMs < 0 || diffMs < 60000) return m.activity_relativeTime_justNow();
+		return m.common_durationAgo({ duration: formatDuration(diffMs) });
 	}
 
 	async function refresh() {
@@ -105,7 +105,7 @@
 					errorMessage: j.errorMessage ?? null
 				}));
 		} catch {
-			toasts.error('Failed to load import details');
+			toasts.error(m.activity_importJobs_loadFailed());
 			expandedKey = null;
 		} finally {
 			loadingDetailsKey = null;
@@ -123,7 +123,7 @@
 			expandedKey = null;
 			await refresh();
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to retry import batch');
+			toasts.error(error instanceof Error ? error.message : m.activity_importJobs_retryFailed());
 		} finally {
 			busyKey = null;
 		}
@@ -136,7 +136,7 @@
 			await dismissImportBatch(key);
 			batches = batches.map((b) => (b.key === key ? { ...b, acknowledged: true } : b));
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to dismiss import batch');
+			toasts.error(error instanceof Error ? error.message : m.activity_importJobs_dismissFailed());
 		} finally {
 			busyKey = null;
 		}
@@ -156,7 +156,7 @@
 			toasts.info(m.activity_importJobsCardCancelStarted());
 			await refresh();
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to cancel import batch');
+			toasts.error(error instanceof Error ? error.message : m.activity_importJobs_cancelFailed());
 		} finally {
 			busyKey = null;
 		}
@@ -260,7 +260,7 @@
 								{/if}
 								<span class="truncate text-sm font-medium">{batchLabel(batch)}</span>
 							</div>
-							<span class="shrink-0 text-xs text-base-content/50">
+							<span class="shrink-0 text-xs text-base-content/60">
 								{elapsedLabel(batch.createdAt)}
 							</span>
 						</div>

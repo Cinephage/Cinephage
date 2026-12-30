@@ -127,7 +127,9 @@
 			};
 
 			if (result?.status === 'failed') {
-				throw new Error(result?.errorMessage ?? result?.error ?? 'Smart list refresh failed');
+				throw new Error(
+					result?.errorMessage ?? result?.error ?? m.smartlists_detail_refreshFailed()
+				);
 			}
 
 			await refreshAll();
@@ -561,7 +563,7 @@
 		<div class="flex items-center gap-2 overflow-x-auto">
 			<div class="join shrink-0">
 				<button
-					class="btn join-item btn-xs sm:btn-sm {filterInLibrary === 'all' ? 'btn-active' : ''}"
+					class="btn join-item btn-xs sm:btn-sm {filterInLibrary === 'all' ? 'btn-selected' : ''}"
 					onclick={() => {
 						filterInLibrary = 'all';
 						applyFilters();
@@ -570,7 +572,7 @@
 					{m.smartlists_detail_filterAll()}
 				</button>
 				<button
-					class="btn join-item btn-xs sm:btn-sm {filterInLibrary === 'out' ? 'btn-active' : ''}"
+					class="btn join-item btn-xs sm:btn-sm {filterInLibrary === 'out' ? 'btn-selected' : ''}"
 					onclick={() => {
 						filterInLibrary = 'out';
 						applyFilters();
@@ -579,7 +581,7 @@
 					{m.smartlists_detail_filterNotInLibrary()}
 				</button>
 				<button
-					class="btn join-item btn-xs sm:btn-sm {filterInLibrary === 'in' ? 'btn-active' : ''}"
+					class="btn join-item btn-xs sm:btn-sm {filterInLibrary === 'in' ? 'btn-selected' : ''}"
 					onclick={() => {
 						filterInLibrary = 'in';
 						applyFilters();
@@ -600,19 +602,19 @@
 		</div>
 		<div class="group relative w-full sm:ml-auto sm:w-72">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/40 transition-colors group-focus-within:text-primary"
+				class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"
 				placeholder={m.smartlists_detail_searchPlaceholder()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={searchQuery}
 				oninput={onSearchInput}
 			/>
 			{#if searchQuery.trim()}
 				<button
 					type="button"
-					class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/40 transition-colors hover:bg-base-300 hover:text-base-content"
+					class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 					onclick={() => {
 						if (searchDebounceTimeout) {
 							clearTimeout(searchDebounceTimeout);
@@ -621,7 +623,7 @@
 						searchQuery = '';
 						applyFilters({ keepFocus: true, replaceState: true });
 					}}
-					aria-label="Clear search"
+					aria-label={m.discover_clearSearch()}
 				>
 					<X class="h-3.5 w-3.5" />
 				</button>
@@ -663,7 +665,7 @@
 							: 'aspect-2/3'} overflow-hidden rounded-lg bg-base-300 shadow-sm"
 						role="button"
 						tabindex="0"
-						aria-label={`Open details for ${item.title}`}
+						aria-label={m.smartlists_openDetails({ title: item.title })}
 						onpointerup={() => handleCardActivate(item)}
 						onkeydown={(event) => {
 							if (event.key === 'Enter' || event.key === ' ') {
@@ -789,7 +791,7 @@
 						<button
 							type="button"
 							class="line-clamp-1 w-full cursor-pointer text-left text-xs font-medium hover:underline"
-							title={`Open details for ${item.title}`}
+							title={m.smartlists_openDetails({ title: item.title })}
 							onclick={() => openItemDetails(item)}
 						>
 							{item.title}

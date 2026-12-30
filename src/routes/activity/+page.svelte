@@ -7,7 +7,6 @@
 	import {
 		getActivity,
 		getActivitySettings,
-		setRetentionDays,
 		deleteActivity,
 		purgeHistory as purgeHistoryApi
 	} from '#lib/api/activity.js';
@@ -55,7 +54,6 @@
 		Link2,
 		Trash2,
 		RotateCcw,
-		Save,
 		CalendarX,
 		AlertTriangle
 	} from '@lucide/svelte';
@@ -108,7 +106,6 @@
 	let canManageHistory = $state(false);
 	let retentionDays = $state(90);
 	let settingsLoading = $state(true);
-	let saveRetentionLoading = $state(false);
 	let purgeOlderLoading = $state(false);
 	let purgeAllLoading = $state(false);
 	let deleteSelectedLoading = $state(false);
@@ -398,7 +395,9 @@
 			if (requestToken !== activityRequestToken) return;
 			if (!payload?.success) {
 				throw new Error(
-					typeof payload?.error === 'string' ? payload.error : 'Failed to load activity'
+					typeof payload?.error === 'string'
+						? payload.error
+						: m.toast_activity_failedToLoadActivity()
 				);
 			}
 
@@ -456,17 +455,6 @@
 		const direction = sortDirection;
 		return sortActivitiesList(activities, field, direction);
 	});
-
-	// Derived inline stats (replaces inline template computations)
-	// The number of the Downloading tile, not of the rows on the loaded page. It
-	// ignores the status filter, so it is left out while only seeding or paused
-	// rows are listed.
-	const downloadingCount = $derived(
-		activityTab === 'active' && ['all', 'downloading'].includes(filters.status ?? 'all')
-			? queueStats.downloadingCount
-			: 0
-	);
-	const hasDownloading = $derived(downloadingCount > 0);
 
 	function getStatusLabel(status: NonNullable<FiltersType['status']>): string {
 		switch (status) {
@@ -809,39 +797,6 @@
 		}
 	});
 
-	async function saveRetention(): Promise<void> {
-		if (!canManageHistory || saveRetentionLoading) return;
-
-		saveRetentionLoading = true;
-		try {
-			let payload;
-			try {
-				payload = await setRetentionDays(retentionDays);
-			} catch (error) {
-				if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-					canManageHistory = false;
-					throw new Error('Admin access is required', { cause: error });
-				}
-				throw error;
-			}
-
-			if (!payload.success) {
-				throw new Error(
-					typeof payload.error === 'string' ? payload.error : 'Failed to save retention setting'
-				);
-			}
-
-			retentionDays = payload.retentionDays ?? retentionDays;
-			toasts.success(m.toast_activity_retentionUpdated({ count: retentionDays }));
-		} catch (error) {
-			toasts.error(
-				error instanceof Error ? error.message : m.toast_activity_failedToSaveRetention()
-			);
-		} finally {
-			saveRetentionLoading = false;
-		}
-	}
-
 	const historyConfirmTitle = $derived.by((): string => {
 		switch (historyConfirmAction) {
 			case 'purge_all':
@@ -1042,14 +997,14 @@
 			} catch (error) {
 				if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
 					canManageHistory = false;
-					throw new Error('Admin access is required', { cause: error });
+					throw new Error(m.toast_activity_adminRequired(), { cause: error });
 				}
 				throw error;
 			}
 
 			if (!payload.success) {
 				throw new Error(
-					typeof payload.error === 'string' ? payload.error : 'Failed to purge activity entries'
+					typeof payload.error === 'string' ? payload.error : m.toast_activity_failedToPurge()
 				);
 			}
 
@@ -1219,8 +1174,7 @@
 			} catch (error) {
 				failedCount += 1;
 				if (!firstFailureMessage) {
-					firstFailureMessage =
-						error instanceof Error ? error.message : 'One or more actions failed';
+					firstFailureMessage = error instanceof Error ? error.message : m.errors_someActions();
 				}
 			}
 		}
@@ -1252,7 +1206,9 @@
 			toasts.success(toastMessage);
 		}
 		if (failedCount > 0) {
-			const suffix = firstFailureMessage ? ` First error: ${firstFailureMessage}` : '';
+			const suffix = firstFailureMessage
+				? ` ${m.activity_firstError({ message: firstFailureMessage })}`
+				: '';
 			const toastMessage =
 				action === 'pause'
 					? m.toast_activity_failedToPause()
@@ -1403,7 +1359,9 @@
 					? error.message
 					: error instanceof Error
 						? error.message
-						: `Failed to ${action}`;
+						: action === 'pause'
+							? m.activity_detail_failedToPause()
+							: m.activity_detail_failedToResume();
 			throw new Error(message, { cause: error });
 		}
 	}
@@ -1606,6 +1564,60 @@
 			showActiveFilters={true}
 			showHistoryControls={canManageHistory && activityTab === 'history'}
 		>
+			{#snippet actions()}
+				{#if activityTab === 'active'}
+					<button
+						class="btn gap-1.5 btn-ghost btn-sm"
+						onclick={handleRefreshQueue}
+						disabled={refreshQueueLoading}
+					>
+						{#if refreshQueueLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<RefreshCw class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_queue_refresh()}
+					</button>
+					<button
+						class="btn gap-1.5 btn-ghost btn-sm"
+						onclick={handleRelinkOrphans}
+						disabled={relinkOrphansLoading}
+					>
+						{#if relinkOrphansLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<Link2 class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_queue_relinkOrphans()}
+					</button>
+				{:else if canManageHistory}
+					<button
+						class="btn gap-1.5 btn-ghost btn-sm"
+						onclick={() => openHistoryConfirm('purge_older_than_retention')}
+						disabled={settingsLoading || purgeOlderLoading}
+					>
+						{#if purgeOlderLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<CalendarX class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_history_purgeOlder()}
+					</button>
+					<button
+						class="btn gap-1.5 btn-ghost text-error btn-sm"
+						onclick={() => openHistoryConfirm('purge_all')}
+						disabled={settingsLoading || purgeAllLoading}
+					>
+						{#if purgeAllLoading}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						{:else}
+							<AlertTriangle class="h-3.5 w-3.5" />
+						{/if}
+						{m.activity_history_purgeAll()}
+					</button>
+				{/if}
+			{/snippet}
+
 			{#snippet activeFiltersContent()}
 				<ActiveFilters
 					{filters}
@@ -1614,14 +1626,9 @@
 					onClearAll={clearAllFilters}
 				/>
 				{#if activityTab === 'active'}
-					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-bold tracking-wide text-base-content/70">
-							{m.activity_queue_bulkActionsHeading()}
-						</span>
-						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-
-						{#if selectedActiveIds.size > 0}
-							<span class="text-xs text-base-content/60">
+					{#if selectedActiveIds.size > 0}
+						<div class="flex flex-wrap items-center gap-2 rounded-lg bg-primary/8 px-3 py-2">
+							<span class="mr-1 text-sm font-medium">
 								{m.common_selected({ count: selectedActiveIds.size })}
 							</span>
 							<button
@@ -1659,89 +1666,15 @@
 								<X class="h-3.5 w-3.5" />
 								{m.activity_queue_clearSelection()}
 							</button>
-						{:else}
-							<span class="text-xs text-base-content/60">
-								{m.activity_queue_bulkHint()}
-							</span>
-							<div class="ml-auto"></div>
-							<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-							<button
-								class="btn gap-1.5 btn-outline btn-sm"
-								onclick={handleRefreshQueue}
-								disabled={refreshQueueLoading}
-							>
-								{#if refreshQueueLoading}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									<RefreshCw class="h-3.5 w-3.5" />
-								{/if}
-								{m.activity_queue_refresh()}
-							</button>
-							<button
-								class="btn gap-1.5 btn-outline btn-sm"
-								onclick={handleRelinkOrphans}
-								disabled={relinkOrphansLoading}
-							>
-								{#if relinkOrphansLoading}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									<Link2 class="h-3.5 w-3.5" />
-								{/if}
-								{m.activity_queue_relinkOrphans()}
-							</button>
-						{/if}
-					</div>
+						</div>
+					{/if}
 				{/if}
 			{/snippet}
 
 			{#snippet historyControlsContent()}
-				<div class="flex flex-wrap items-center gap-2">
-					<span class="text-sm font-bold tracking-wide text-base-content/70">
-						{m.activity_history_management()}
-					</span>
-					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-					<label class="flex items-center gap-2 text-sm">
-						<span class="text-base-content/70">{m.activity_history_retention()}</span>
-						<select
-							class="select border-base-content/20 bg-base-200 select-sm"
-							bind:value={retentionDays}
-							disabled={settingsLoading}
-						>
-							<option value={7}>{m.activity_history_days7()}</option>
-							<option value={14}>{m.activity_history_days14()}</option>
-							<option value={30}>{m.activity_history_days30()}</option>
-							<option value={60}>{m.activity_history_days60()}</option>
-							<option value={90}>{m.activity_history_days90()}</option>
-						</select>
-					</label>
-					<button
-						class="btn gap-1.5 btn-outline btn-sm"
-						onclick={saveRetention}
-						disabled={settingsLoading || saveRetentionLoading}
-					>
-						{#if saveRetentionLoading}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" />
-						{:else}
-							<Save class="h-3.5 w-3.5" />
-						{/if}
-						{m.action_save()}
-					</button>
-					<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-					<button
-						class="btn gap-1.5 btn-outline btn-sm"
-						onclick={() => openHistoryConfirm('purge_older_than_retention')}
-						disabled={settingsLoading || purgeOlderLoading}
-					>
-						{#if purgeOlderLoading}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" />
-						{:else}
-							<CalendarX class="h-3.5 w-3.5" />
-						{/if}
-						{m.activity_history_purgeOlder()}
-					</button>
-					{#if selectedHistoryIds.size > 0}
-						<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
-						<span class="text-xs text-base-content/60">
+				{#if selectedHistoryIds.size > 0}
+					<div class="flex flex-wrap items-center gap-2 rounded-lg bg-primary/8 px-3 py-2">
+						<span class="mr-1 text-sm font-medium">
 							{m.common_selected({ count: selectedHistoryIds.size })}
 						</span>
 						<button
@@ -1784,34 +1717,12 @@
 							<X class="h-3.5 w-3.5" />
 							{m.activity_queue_clearSelection()}
 						</button>
-					{/if}
-					<div class="ml-auto"></div>
-					<button
-						class="btn gap-1.5 btn-outline btn-error btn-sm"
-						onclick={() => openHistoryConfirm('purge_all')}
-						disabled={settingsLoading || purgeAllLoading}
-					>
-						{#if purgeAllLoading}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" />
-						{:else}
-							<AlertTriangle class="h-3.5 w-3.5" />
-						{/if}
-						{m.activity_history_purgeAll()}
-					</button>
-				</div>
+					</div>
+				{/if}
 			{/snippet}
 		</ActivityFilters>
 
-		<!-- Activity Stats -->
-		<div class="flex items-center gap-4 text-sm text-base-content/70">
-			<span>{countLabel}</span>
-			{#if hasDownloading}
-				<span class="badge gap-1 badge-info">
-					<Loader2 class="h-3 w-3 animate-spin" />
-					{m.activity_downloadingCount({ count: downloadingCount })}
-				</span>
-			{/if}
-		</div>
+		<p class="text-sm text-base-content/70">{countLabel}</p>
 
 		<!-- Activity Table -->
 		{#if isLoading && filteredActivities.length === 0}

@@ -1,8 +1,6 @@
-import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 
-import { withBase } from '#lib/paths.js';
 /**
  * Check if admin setup is complete.
  *
@@ -66,17 +64,4 @@ export async function claimFirstUserBootstrap(): Promise<boolean> {
 /** Test helper: clear the bootstrap claim so a fresh first-user path can rerun. */
 export async function resetFirstUserClaim(): Promise<void> {
 	await db.run(sql`DELETE FROM settings WHERE key = ${FIRST_USER_CLAIM_KEY}`);
-}
-
-/**
- * Require setup to be incomplete (redirect to dashboard if setup is complete)
- * Use on setup/login pages
- */
-export async function requireSetup(_event: RequestEvent): Promise<void> {
-	const complete = await isSetupComplete();
-
-	if (complete) {
-		// Setup is complete, redirect to dashboard
-		throw redirect(302, withBase('/'));
-	}
 }

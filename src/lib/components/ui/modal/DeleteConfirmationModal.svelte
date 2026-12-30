@@ -17,7 +17,7 @@
 
 	let {
 		open,
-		title = 'Delete',
+		title = m.action_delete(),
 		itemName,
 		allowRemoveFromLibrary = true,
 		hasFiles = true,
@@ -126,7 +126,7 @@
 		/>
 		<span class="text-sm">
 			{m.ui_deleteModal_deleteFilesFromDisk()}{#if !hasFiles}
-				<span class="text-base-content/50">&nbsp({m.ui_deleteModal_noFilesOnDisk()})</span>{/if}
+				<span class="text-base-content/60">&nbsp({m.ui_deleteModal_noFilesOnDisk()})</span>{/if}
 		</span>
 	</label>
 

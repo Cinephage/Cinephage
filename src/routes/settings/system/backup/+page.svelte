@@ -511,7 +511,7 @@
 </svelte:head>
 
 <SettingsPage title={m.nav_backupRestore()} subtitle={m.settings_system_backup_subtitle()}>
-	<SettingsSection title="">
+	<div class="space-y-4">
 		<div class="alert overflow-hidden alert-info">
 			<AlertCircle class="h-5 w-5" />
 			<div class="min-w-0">
@@ -552,7 +552,7 @@
 
 		<div class="grid gap-4 lg:grid-cols-2">
 			<!-- Export -->
-			<div class="min-w-0 overflow-hidden rounded-lg bg-base-100 p-4">
+			<div class="min-w-0 overflow-hidden rounded-lg border border-base-content/10 p-4">
 				<div class="mb-3 flex items-center gap-2">
 					<Download class="h-5 w-5" />
 					<h3 class="text-base font-semibold">{m.settings_system_backup_exportTitle()}</h3>
@@ -610,7 +610,7 @@
 			</div>
 
 			<!-- Restore -->
-			<div class="min-w-0 overflow-hidden rounded-lg bg-base-100 p-4">
+			<div class="min-w-0 overflow-hidden rounded-lg border border-base-content/10 p-4">
 				<div class="mb-3 flex items-center gap-2">
 					<Upload class="h-5 w-5" />
 					<h3 class="text-base font-semibold">{m.settings_system_backup_restoreTitle()}</h3>
@@ -735,7 +735,7 @@
 				</div>
 			</div>
 		</div>
-	</SettingsSection>
+	</div>
 
 	<SettingsSection title={m.settings_system_backup_db_sectionTitle()}>
 		{#if showFolderBrowser}
@@ -765,7 +765,7 @@
 				{/if}
 
 				<!-- Settings -->
-				<div class="space-y-4 rounded-box border border-base-300 bg-base-200 p-4">
+				<div class="space-y-4">
 					<div class="flex items-center justify-between">
 						<div>
 							<p class="font-medium">{m.settings_system_backup_db_scheduledTitle()}</p>
@@ -776,7 +776,7 @@
 								{const latest = $derived(
 									[...dbScheduledBackups].sort((a, b) => b.filename.localeCompare(a.filename))[0]
 								)}
-								<p class="mt-1 text-xs text-base-content/40">
+								<p class="mt-1 text-xs text-base-content/60">
 									{m.settings_system_backup_db_lastBackup({
 										timestamp: latest.filename
 											.replace('cinephage-backup-', '')
@@ -795,7 +795,7 @@
 					</div>
 
 					<div class="space-y-2">
-						<label class="label" for="db-backup-retention">
+						<label class="label w-full" for="db-backup-retention">
 							<span class="label-text font-medium">
 								{m.settings_system_backup_db_copiesToKeep()}
 							</span>
@@ -810,7 +810,7 @@
 								<option value={n}>{n}</option>
 							{/each}
 						</select>
-						<p class="text-xs text-base-content/50">
+						<p class="text-xs text-base-content/60">
 							{m.settings_system_backup_db_copiesToKeepHint()}
 						</p>
 					</div>
@@ -826,19 +826,19 @@
 								id="db-backup-dir"
 								type="text"
 								class="input-bordered input flex-1"
-								placeholder="Default: data/backups/scheduled"
+								placeholder={m.backup_pathPlaceholder()}
 								bind:value={dbBackupSettings.directory}
 								onblur={saveDbBackupSettings}
 							/>
 							<button
 								class="btn btn-square btn-outline"
-								title="Browse folders"
+								title={m.common_browseFolders()}
 								onclick={() => (showFolderBrowser = true)}
 							>
 								<FolderOpen class="h-4 w-4" />
 							</button>
 						</div>
-						<p class="text-xs text-base-content/50">
+						<p class="text-xs text-base-content/60">
 							{m.settings_system_backup_db_backupFolderHint()}
 						</p>
 					</div>
@@ -870,9 +870,9 @@
 						{/if}
 					</h4>
 					{#if dbBackupLoading}
-						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noScheduled()}</p>
+						<p class="text-sm text-base-content/60">{m.settings_system_backup_db_noScheduled()}</p>
 					{:else if dbScheduledBackups.length === 0}
-						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noScheduled()}</p>
+						<p class="text-sm text-base-content/60">{m.settings_system_backup_db_noScheduled()}</p>
 					{:else}
 						{const reversed = $derived([...dbScheduledBackups].reverse())}
 						{const visible = $derived(
@@ -884,13 +884,13 @@
 									class="flex items-center justify-between rounded-box bg-base-200 px-3 py-2 text-sm"
 								>
 									<span class="truncate font-mono">{f.filename}</span>
-									<span class="ml-4 shrink-0 text-base-content/50">{fmtBytes(f.sizeBytes)}</span>
+									<span class="ml-4 shrink-0 text-base-content/60">{fmtBytes(f.sizeBytes)}</span>
 								</li>
 							{/each}
 						</ul>
 						{#if reversed.length > BACKUP_LIST_PREVIEW}
 							<button
-								class="flex items-center gap-1 text-xs text-base-content/50 transition-colors hover:text-base-content"
+								class="flex items-center gap-1 text-xs text-base-content/60 transition-colors hover:text-base-content"
 								onclick={() => (showAllScheduled = !showAllScheduled)}
 							>
 								{#if showAllScheduled}
@@ -917,9 +917,9 @@
 						{m.settings_system_backup_db_preUpdateDesc()}
 					</p>
 					{#if dbBackupLoading}
-						<p class="text-sm text-base-content/50">{m.common_loading()}</p>
+						<p class="text-sm text-base-content/60">{m.common_loading()}</p>
 					{:else if dbPreUpdateBackups.length === 0}
-						<p class="text-sm text-base-content/50">{m.settings_system_backup_db_noPreUpdate()}</p>
+						<p class="text-sm text-base-content/60">{m.settings_system_backup_db_noPreUpdate()}</p>
 					{:else}
 						{const reversedPre = $derived([...dbPreUpdateBackups].reverse())}
 						{const visiblePre = $derived(
@@ -931,13 +931,13 @@
 									class="flex items-center justify-between rounded-box bg-base-200 px-3 py-2 text-sm"
 								>
 									<span class="truncate font-mono">{f.filename}</span>
-									<span class="ml-4 shrink-0 text-base-content/50">{fmtBytes(f.sizeBytes)}</span>
+									<span class="ml-4 shrink-0 text-base-content/60">{fmtBytes(f.sizeBytes)}</span>
 								</li>
 							{/each}
 						</ul>
 						{#if reversedPre.length > BACKUP_LIST_PREVIEW}
 							<button
-								class="flex items-center gap-1 text-xs text-base-content/50 transition-colors hover:text-base-content"
+								class="flex items-center gap-1 text-xs text-base-content/60 transition-colors hover:text-base-content"
 								onclick={() => (showAllPreUpdate = !showAllPreUpdate)}
 							>
 								{#if showAllPreUpdate}

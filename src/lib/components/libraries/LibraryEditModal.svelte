@@ -269,13 +269,13 @@
 			});
 			if (!response.ok) {
 				const body = (await response.json().catch(() => ({}))) as { error?: string };
-				throw new Error(body.error ?? 'Bulk assignment failed');
+				throw new Error(body.error ?? m.errors_bulkAssign());
 			}
 			toasts.success(m.settings_general_libraryUpdated());
 			showApplyConfirm = false;
 			onClose();
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Bulk assignment failed');
+			toasts.error(error instanceof Error ? error.message : m.errors_bulkAssign());
 		} finally {
 			applyingToItems = false;
 		}
@@ -303,7 +303,7 @@
 			</div>
 		{/if}
 
-		<div class="grid gap-4 md:grid-cols-2">
+		<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
 			<div class="form-control">
 				<label class="label py-1" for="status-library-name">
 					<span class="label-text">{m.settings_general_libraryName()}</span>
@@ -428,7 +428,7 @@
 							<div
 								class="flex items-start gap-3 rounded-xl border border-dashed border-base-300 bg-base-200/60 p-4"
 							>
-								<AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-base-content/50" />
+								<AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-base-content/60" />
 								<div class="space-y-1 text-sm text-base-content/70">
 									<div class="font-medium text-base-content">
 										{m.settings_general_noMatchingRootFolders()}
@@ -530,7 +530,7 @@
 			</div>
 			<button
 				class="modal-backdrop cursor-default"
-				aria-label="Close"
+				aria-label={m.action_close()}
 				onclick={() => {
 					showApplyConfirm = false;
 					onClose();

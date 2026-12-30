@@ -203,7 +203,7 @@
 			}
 
 			if (!portalId) {
-				throw new Error('No portal selected');
+				throw new Error(m.livetv_portalScan_noPortal());
 			}
 
 			const scanRequest: Record<string, unknown> = {
@@ -324,7 +324,7 @@
 					</button>
 
 					{#if creatingPortal}
-						<div class="ml-4 space-y-3 border-l-2 border-primary/20 pl-4">
+						<div class="ml-4 space-y-3 border-l border-base-content/15 pl-4">
 							<div class="form-control">
 								<label class="label py-1" for="portalUrl">
 									<span class="label-text">{m.livetv_portalScanModal_portalUrlLabel()}</span>
@@ -414,19 +414,19 @@
 				</div>
 				<div class="flex flex-wrap gap-2">
 					<button
-						class="btn btn-sm {scanType === 'random' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-sm {scanType === 'random' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (scanType = 'random')}
 					>
 						{m.livetv_portalScanModal_randomScan()}
 					</button>
 					<button
-						class="btn btn-sm {scanType === 'sequential' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-sm {scanType === 'sequential' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (scanType = 'sequential')}
 					>
 						{m.livetv_portalScanModal_sequentialScan()}
 					</button>
 					<button
-						class="btn btn-sm {scanType === 'import' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-sm {scanType === 'import' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (scanType = 'import')}
 					>
 						{m.livetv_portalScanModal_importList()}
@@ -517,7 +517,7 @@
 						{const rangeSize = $derived(Math.abs(endNum - startNum) + 1)}
 						<div class="text-sm text-base-content/60">
 							{m.livetv_portalScanModal_rangeSize()}
-							{rangeSize.toLocaleString(undefined)} MACs
+							{m.livetv_portalScan_macCount({ count: rangeSize.toLocaleString(undefined) })}
 							{#if rangeSize > 1000000}
 								<span class="text-warning">{m.livetv_portalScanModal_largeRangeWarning()}</span>
 							{/if}

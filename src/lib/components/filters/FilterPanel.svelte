@@ -19,7 +19,7 @@
 	{#each groups as group (group.id)}
 		<div class="space-y-4">
 			{#if group.label}
-				<h3 class="px-1 text-xs font-bold tracking-wider text-base-content/40 uppercase">
+				<h3 class="px-1 text-xs font-bold text-base-content/60">
 					{group.label}
 				</h3>
 			{/if}

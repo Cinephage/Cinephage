@@ -31,7 +31,7 @@ export interface RemovedAlbumFiles {
 }
 
 /** Shortcuts stream from a catalog; there is no audio of the user's to hand back. */
-const isShortcut = (relativePath: string) => relativePath.toLowerCase().endsWith('.strm');
+export const isShortcut = (relativePath: string) => relativePath.toLowerCase().endsWith('.strm');
 
 /** The album a released file came from, kept as its ready-made candidate. */
 function releasedRow(albumId: string) {

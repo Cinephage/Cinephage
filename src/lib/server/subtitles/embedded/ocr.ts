@@ -89,11 +89,6 @@ export function getInstalledTesseractLanguages(): Promise<Set<string>> {
 	return installedLanguages;
 }
 
-/** Forget the cached model list (tests, or after installing a model). */
-export function resetTesseractLanguageCache(): void {
-	installedLanguages = null;
-}
-
 /**
  * Text of each image, in order. Throws when Tesseract fails or returns a
  * different number of pages than images.

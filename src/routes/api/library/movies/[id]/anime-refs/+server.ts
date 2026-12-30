@@ -13,7 +13,7 @@ function isAnimeMovieSignal(input: {
 	genres: string[] | null;
 	title: string;
 }): boolean {
-	const path = (input.rootFolderPath ?? '').toLowerCase();
+	const path = (input.rootFolderPath ?? '').replace(/\\/g, '/').toLowerCase();
 	if (path.includes('/anime/')) return true;
 	const genres = input.genres ?? [];
 	if (genres.some((genre) => genre.toLowerCase() === 'animation')) return true;

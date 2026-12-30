@@ -158,6 +158,83 @@ describe('mapExternalOrdering', () => {
 	});
 });
 
+describe('mapExternalOrdering with a show TMDB lists in segments', () => {
+	const week = (n: number) => new Date(Date.UTC(2020, 0, 6 + 7 * n)).toISOString().slice(0, 10);
+	const WEEKS = 40;
+
+	/** One TMDB season holding every story, three a week. */
+	const segments = () =>
+		Array.from({ length: WEEKS * 3 }, (_, i) =>
+			tmdbEp(5000 + i, 1, i + 1, week(Math.floor(i / 3)))
+		);
+	/** Two provider seasons of one broadcast a week. */
+	const broadcasts = (): ProviderEpisode[] =>
+		Array.from({ length: WEEKS }, (_, i) => ({
+			seasonNumber: i < 20 ? 1 : 2,
+			episodeNumber: (i % 20) + 1,
+			airDate: week(i)
+		}));
+
+	it('gives every broadcast one row, carried by its first segment', () => {
+		const result = mapExternalOrdering(segments(), broadcasts(), TODAY);
+		if (!result.ok) throw new Error(result.reason);
+
+		expect(result.mapped).toHaveLength(WEEKS);
+		expect(result.mapped[1]).toMatchObject({
+			tmdb: { id: 5003 },
+			seasonNumber: 1,
+			episodeNumber: 2
+		});
+		expect(result.mapped[20]).toMatchObject({
+			tmdb: { id: 5060 },
+			seasonNumber: 2,
+			episodeNumber: 1
+		});
+	});
+
+	it('leaves out a date the provider does not list', () => {
+		const extra = tmdbEp(9000, 1, 121, '2020-01-08');
+		const result = mapExternalOrdering([...segments(), extra], broadcasts(), TODAY);
+		if (!result.ok) throw new Error(result.reason);
+
+		expect(result.mapped).toHaveLength(WEEKS);
+		expect(result.mapped.some((entry) => entry.tmdb.id === 9000)).toBe(false);
+	});
+
+	it('shares the stories of a rare double broadcast between its episodes', () => {
+		// Week 4 airs two episodes, week 5 none.
+		const external = broadcasts();
+		external[5].airDate = external[4].airDate;
+		const stories = segments().map((ep) =>
+			ep.airDate === week(5) ? { ...ep, airDate: week(4) } : ep
+		);
+		const result = mapExternalOrdering(stories, external, TODAY);
+		if (!result.ok) throw new Error(result.reason);
+
+		expect(result.mapped).toHaveLength(WEEKS);
+		expect(result.mapped[4]).toMatchObject({ tmdb: { id: 5012 }, episodeNumber: 5 });
+		expect(result.mapped[5]).toMatchObject({ tmdb: { id: 5015 }, episodeNumber: 6 });
+	});
+
+	it('rejects when double broadcasts are common', () => {
+		const external = broadcasts().map((ep, i) =>
+			i % 4 === 1 ? { ...ep, airDate: week(i - 1) } : ep
+		);
+		expect(mapExternalOrdering(segments(), external, TODAY).ok).toBe(false);
+	});
+
+	it('rejects when too many provider dates are unknown to TMDB', () => {
+		const external = broadcasts().map((ep, i) =>
+			i % 4 === 0 ? { ...ep, airDate: ep.airDate!.replace('2020', '2019') } : ep
+		);
+		expect(mapExternalOrdering(segments(), external, TODAY).ok).toBe(false);
+	});
+
+	it('rejects when the provider covers only part of the show', () => {
+		expect(mapExternalOrdering(segments(), broadcasts().slice(0, 20), TODAY).ok).toBe(false);
+	});
+});
+
 describe('buildExternalOrderingPlan', () => {
 	it('keeps TMDB text and specials, and takes season art from the TMDB season', () => {
 		const mapping = mapExternalOrdering(lupinTmdb(), lupinTvmaze(), TODAY);

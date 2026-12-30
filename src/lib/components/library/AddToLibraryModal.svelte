@@ -160,7 +160,7 @@
 	let isSubmitting = $state(false);
 	let error = $state<string | null>(null);
 	let showAdvanced = $state(false);
-	/** Set once the item is added via "Add + Manual Search": opens the interactive search for it. */
+	/** Set once the item is added via "{m.library_add_addManualSearch()}": opens the interactive search for it. */
 	let manualSearchTarget = $state<{ movieId?: string; seriesId?: string } | null>(null);
 
 	let collection = $state<CollectionInfo | null>(null);
@@ -552,7 +552,7 @@
 				selectedScoringProfile = defaultProfile.id;
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load data';
+			error = e instanceof Error ? e.message : m.livetv_channels_failedToLoadData();
 		} finally {
 			isLoading = false;
 		}
@@ -593,7 +593,7 @@
 
 		if (musicKind === 'artist') {
 			if (!musicArtistMbid) {
-				error = 'Could not resolve this artist';
+				error = m.errors_resolveArtist();
 				return;
 			}
 			let added = 0;
@@ -619,12 +619,12 @@
 				);
 				if (!result.remaining || batches >= 12) break;
 			}
-			toasts.success(`${title} added to library`, {
-				description: searchOnAdd ? 'Searching for releases...' : undefined
+			toasts.success(m.smartlists_detail_addedToLibrary({ title }), {
+				description: searchOnAdd ? m.library_add_searchingReleases() : undefined
 			});
 		} else {
 			if (!musicReleaseGroupMbid && !musicDeezerAlbumId) {
-				error = 'Could not resolve this album';
+				error = m.errors_resolveAlbum();
 				return;
 			}
 			const result = await addMusicAlbum({
@@ -637,16 +637,16 @@
 				qualityProfileId
 			});
 			const viewAction = result.album?.id
-				? { label: 'View', href: `/library/music/${result.album.id}` }
+				? { label: m.action_view(), href: `/library/music/${result.album.id}` }
 				: undefined;
 			if (result.album?.searchWarning) {
-				toasts.warning(`${title} added to library`, {
+				toasts.warning(m.smartlists_detail_addedToLibrary({ title }), {
 					description: result.album.searchWarning,
 					action: viewAction
 				});
 			} else {
-				toasts.success(`${title} added to library`, {
-					description: searchOnAdd ? 'Searching for releases...' : undefined,
+				toasts.success(m.smartlists_detail_addedToLibrary({ title }), {
+					description: searchOnAdd ? m.library_add_searchingReleases() : undefined,
 					action: viewAction
 				});
 			}
@@ -662,7 +662,7 @@
 	 */
 	async function handleSubmit(manualSearch = false) {
 		if (!selectedRootFolder) {
-			error = 'Please select a root folder';
+			error = m.errors_selectRootFolder();
 			return;
 		}
 
@@ -723,13 +723,13 @@
 			const searchWarning = result.movie?.searchWarning ?? result.series?.searchWarning;
 			const viewAction = mediaId
 				? {
-						label: 'View',
+						label: m.action_view(),
 						href: mediaType === 'movie' ? `/library/movie/${mediaId}` : `/library/tv/${mediaId}`
 					}
 				: undefined;
 
 			if (manualSearch && mediaId) {
-				toasts.success(`${title} added to library`, { action: viewAction });
+				toasts.success(m.smartlists_detail_addedToLibrary({ title }), { action: viewAction });
 				// Defer onClose/onSuccess until the interactive search is dismissed:
 				// some parents unmount this component from either callback.
 				manualSearchTarget = mediaType === 'movie' ? { movieId: mediaId } : { seriesId: mediaId };
@@ -737,13 +737,14 @@
 			}
 
 			if (searchWarning) {
-				toasts.warning(`${title} added to library`, {
+				toasts.warning(m.smartlists_detail_addedToLibrary({ title }), {
 					description: searchWarning,
 					action: viewAction
 				});
 			} else {
-				toasts.success(`${title} added to library`, {
-					description: willSearchOnAdd && !manualSearch ? 'Searching for releases...' : undefined,
+				toasts.success(m.smartlists_detail_addedToLibrary({ title }), {
+					description:
+						willSearchOnAdd && !manualSearch ? m.library_add_searchingReleases() : undefined,
 					action: viewAction
 				});
 			}
@@ -751,7 +752,8 @@
 			onClose();
 			onSuccess?.();
 		} catch (e) {
-			const errorMessage = e instanceof Error ? e.message : 'Failed to add to library';
+			const errorMessage =
+				e instanceof Error ? e.message : m.smartlists_detail_failedToAddToLibrary();
 			error = errorMessage;
 			toasts.error(errorMessage);
 		} finally {
@@ -787,21 +789,24 @@
 
 			if (addedCount > 0) {
 				toasts.success(
-					`Added ${addedCount} movie${addedCount > 1 ? 's' : ''} from ${collection?.name}`,
+					m.library_add_addedFromCollection({
+						count: addedCount,
+						name: collection?.name ?? ''
+					}),
 					{
-						description: willSearchOnAdd ? 'Searching for releases...' : undefined
+						description: willSearchOnAdd ? m.library_add_searchingReleases() : undefined
 					}
 				);
 			}
 
 			if (errorCount > 0) {
-				toasts.error(`Failed to add ${errorCount} movie${errorCount > 1 ? 's' : ''}`);
+				toasts.error(m.library_add_failedToAddMovies({ count: errorCount }));
 			}
 
 			onClose();
 			onSuccess?.();
 		} catch (e) {
-			const errorMessage = e instanceof Error ? e.message : 'Failed to add collection';
+			const errorMessage = e instanceof Error ? e.message : m.errors_addCollection();
 			error = errorMessage;
 			toasts.error(errorMessage);
 		} finally {
@@ -829,12 +834,12 @@
 	labelledBy="add-library-modal-title"
 >
 	<div class="mb-6 flex items-center justify-between">
-		<h3 id="add-library-modal-title" class="text-xl font-bold">Add to Library</h3>
+		<h3 id="add-library-modal-title" class="text-xl font-bold">{m.calendar_addToLibrary()}</h3>
 		<button
 			class="btn btn-circle btn-ghost btn-sm"
 			onclick={handleClose}
 			disabled={isSubmitting}
-			aria-label="Close"
+			aria-label={m.action_close()}
 		>
 			<X class="h-4 w-4" />
 		</button>
@@ -936,7 +941,7 @@
 			/>
 			<span class="min-w-0">
 				<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
-				<span class="mt-0.5 block text-xs text-base-content/55">
+				<span class="mt-0.5 block text-xs text-base-content/60">
 					{m.stream_while_download_hint()}
 				</span>
 			</span>
@@ -944,7 +949,9 @@
 	{/if}
 
 	<div class="modal-action mt-6 border-t border-base-300 pt-4">
-		<button class="btn btn-ghost" onclick={handleClose} disabled={isSubmitting}> Cancel </button>
+		<button class="btn btn-ghost" onclick={handleClose} disabled={isSubmitting}>
+			{m.action_cancel()}
+		</button>
 		<button
 			class={[
 				'btn btn-outline',
@@ -954,12 +961,12 @@
 						(mediaType === 'movie' && addEntireCollection && missingCollectionMovies.length > 0)
 				}
 			]}
-			title="Add without searching automatically, then pick a release yourself"
+			title={m.library_add_manualSearchHint()}
 			onclick={() => handleSubmit(true)}
 			disabled={isLoading || isSubmitting || filteredRootFolders.length === 0}
 		>
 			<ListFilter class="mr-2 h-4 w-4" />
-			Add + Manual Search
+			{m.library_add_addManualSearch()}
 		</button>
 		<button
 			class="btn btn-primary"
@@ -967,16 +974,15 @@
 			disabled={isLoading || isSubmitting || musicResolving || filteredRootFolders.length === 0}
 		>
 			{#if isSubmitting}
-				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
-				Adding...
+				<Loader2 class="mr-2 h-4 w-4 animate-spin" /> {m.discover_bulkAdd_adding()}
 			{:else if musicResolving}
 				<Loader2 class="mr-2 h-4 w-4 animate-spin" />
 				{m.music_matchingAlbum()}
 			{:else if willSearchOnAdd}
 				<Search class="mr-2 h-4 w-4" />
-				Add + Search
+				{m.library_add_addSearch()}
 			{:else}
-				Add to Library
+				{m.calendar_addToLibrary()}
 			{/if}
 		</button>
 	</div>

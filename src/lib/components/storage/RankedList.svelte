@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts" generics="Item extends RankedListItem">
+	import * as m from '#lib/paraglide/messages.js';
 	import { fromAction } from 'svelte/attachments';
 	import type { Component, Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -83,7 +84,7 @@
 			{#each items as item, i (i)}
 				{const isExpanded = $derived(expanded.has(i))}
 				<div class="flex items-center gap-3 p-2.5">
-					<span class="w-5 shrink-0 text-center text-sm font-bold text-base-content/30">
+					<span class="w-5 shrink-0 text-center text-sm font-bold text-base-content/60">
 						{i + 1}
 					</span>
 					<div class="min-w-0 flex-1">
@@ -113,17 +114,17 @@
 									class="btn btn-square shrink-0 btn-ghost btn-xs"
 									onclick={() => toggle(i)}
 									aria-expanded={isExpanded}
-									aria-label={isExpanded ? 'Collapse title' : 'Show full title'}
+									aria-label={isExpanded ? m.storage_collapseTitle() : m.storage_showFullTitle()}
 								>
 									<ChevronDown
-										class="h-3 w-3 text-base-content/40 transition-transform {isExpanded
+										class="h-3 w-3 text-base-content/60 transition-transform {isExpanded
 											? 'rotate-180'
 											: ''}"
 									/>
 								</button>
 							{/if}
 						</div>
-						<div class="text-xs text-base-content/50">{detail(item)}</div>
+						<div class="text-xs text-base-content/60">{detail(item)}</div>
 					</div>
 					{#if asideBadge}
 						<span class="badge shrink-0 badge-ghost badge-sm">{aside(item)}</span>

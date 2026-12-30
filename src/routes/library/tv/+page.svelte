@@ -43,7 +43,7 @@
 	);
 	function profileNameFor(series: (typeof data.series)[number]): string | null {
 		const id = series.scoringProfileId;
-		if (!id) return profileNameMap.get('balanced') ?? 'Default';
+		if (!id) return profileNameMap.get('balanced') ?? m.common_default();
 		return profileNameMap.get(id) ?? id;
 	}
 
@@ -549,10 +549,10 @@
 						tabindex="0"
 						role="button"
 						class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm"
-						aria-label="Monitoring actions"
+						aria-label={m.library_movies_monitoringActions()}
 					>
 						<Eye class="h-4 w-4" />
-						<span class="hidden xl:inline">Monitoring</span>
+						<span class="hidden xl:inline">{m.nav_monitoring()}</span>
 						<ChevronDown class="hidden h-3 w-3 sm:block" />
 					</div>
 					<ul
@@ -596,7 +596,7 @@
 			discoverHref={resolvePath('/discover?type=tv')}
 			discoverLabel={m.library_tv_discoverTvShows()}
 			searchDiscoverHref={resolvePath(`/discover?type=tv&q=${encodeURIComponent(searchQuery)}`)}
-			searchDiscoverLabel="Search in Discover"
+			searchDiscoverLabel={m.music_searchInDiscover()}
 			noSearchTitle={m.library_tv_noSearchMatch({ query: searchQuery })}
 			noSearchHint={m.library_tv_tryDifferentSearch()}
 			clearSearchLabel={m.library_tv_clearSearchBtn()}
@@ -638,7 +638,7 @@
 					<!-- Progressive rendering sentinel -->
 					{#if renderer.hasMore}
 						<div bind:this={renderer.sentinel} class="flex justify-center py-8">
-							<span class="loading loading-md loading-dots text-base-content/30"></span>
+							<span class="loading loading-md loading-dots text-base-content/60"></span>
 						</div>
 					{/if}
 				</div>

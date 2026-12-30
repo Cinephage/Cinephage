@@ -1,4 +1,4 @@
-import { createHash, pbkdf2Sync } from 'node:crypto';
+import { pbkdf2Sync } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -173,13 +173,12 @@ describe('settings of the download clients', () => {
 	});
 
 	it('stores the Deluge password as the hash it checks', () => {
-		const web = clientSettings('deluge', { ...login, ports })['web.conf'];
+		const delugeSalt = '00112233445566778899aabbccddeeff00112233';
+		const web = clientSettings('deluge', { ...login, ports, delugeSalt })['web.conf'];
 		const values = JSON.parse(web.slice(web.indexOf('}') + 1));
-		expect(values.pwd_sha1).toBe(
-			createHash('sha1')
-				.update(values.pwd_salt + login.password)
-				.digest('hex')
-		);
+		expect(values.pwd_salt).toBe(delugeSalt);
+		// SHA-1(delugeSalt + login.password), the legacy web.conf format Deluge verifies.
+		expect(values.pwd_sha1).toBe('f259840eb2f5dd1ba76318effdf50288aa2966db');
 	});
 
 	it('makes passwords that are long and never the same', () => {
@@ -332,7 +331,7 @@ describe('texts of the installers', () => {
 		let current: Record<string, number> = {};
 		for (const line of script.split(/\r?\n/)) {
 			const language = start.exec(line);
-			if (language) current = languages[language[1].replace('*', 'en')] = {};
+			if (language) current = languages[language[1].replaceAll('*', 'en')] = {};
 			const found = text.exec(line);
 			if (found) current[found[1]] = found[2].match(/%s|\{\d\}/g)?.length ?? 0;
 		}

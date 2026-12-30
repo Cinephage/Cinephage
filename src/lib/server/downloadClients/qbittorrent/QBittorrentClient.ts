@@ -134,6 +134,7 @@ function mapTorrentStatus(
 		case 'uploading':
 		case 'forcedUP':
 		case 'stalledUP':
+		case 'queuedUP': // Finished, waits for a free upload slot
 			return 'seeding';
 
 		case 'pausedDL':
@@ -143,7 +144,6 @@ function mapTorrentStatus(
 			return 'paused';
 
 		case 'queuedDL':
-		case 'queuedUP':
 		case 'checkingDL':
 		case 'checkingUP':
 		case 'checkingResumeData':

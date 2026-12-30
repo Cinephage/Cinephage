@@ -18,6 +18,7 @@
 	import {
 		severityBadgeClass,
 		insightTypeLabel,
+		insightTitle,
 		dismissInsight,
 		formatBytes,
 		badgeToneColor,
@@ -90,10 +91,10 @@
 					displaySummary = res.meta.insight.summary;
 				}
 			} else {
-				error = res.error ?? 'Failed to load items';
+				error = res.error ?? m.errors_loadItems();
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load items';
+			error = e instanceof Error ? e.message : m.errors_loadItems();
 		} finally {
 			loading = false;
 		}
@@ -151,8 +152,7 @@
 	// library row to act on, so the row's "Search to add" link (or whatever
 	// remediation exists) isn't the only clue to what's going on.
 	const INSIGHT_GUIDANCE: Record<string, string> = {
-		'untracked-by-cinephage':
-			'These titles exist on your media server but aren\'t in your Cinephage library yet. Use "Search to add" on a row to find and add it, or ignore this insight if you don\'t want Cinephage managing them.'
+		'untracked-by-cinephage': m.storage_insight_untrackedGuide()
 	};
 	const guidanceText = $derived(insight ? (INSIGHT_GUIDANCE[insight.insightType] ?? null) : null);
 
@@ -183,32 +183,20 @@
 
 	function getRemediation(insightType: string, _item: ApiInsightItem): string {
 		const remediations: Record<string, string> = {
-			'missing-from-media-server':
-				'This item was not found during the last media server sync. Re-sync your media server library from the dashboard, or verify the file still exists at the expected path.',
-			'untracked-by-cinephage':
-				'This item exists on your media server but is not tracked in Cinephage. Import it to enable monitoring, downloads, and quality upgrades.',
-			'orphaned-files':
-				'This file has no matching library item. Either import it into a library or delete it manually to free storage space.',
-			'duplicate-items':
-				'Multiple entries exist for what appears to be the same media. Review and remove the duplicate from your library.',
-			'redundant-quality-tiers':
-				'This item has more files than your multi-quality setting keeps. Review the extra files and remove the ones you no longer need.',
-			'filename-duplicates':
-				'Multiple files share the same name. Review and remove unnecessary duplicates to avoid library clutter.',
-			'quality-below-cutoff':
-				'The current quality is below your configured cutoff profile. Consider upgrading to a higher quality release.',
-			unplayed:
-				'This item has never been played since being added to the library. Review whether you still want to keep it, or reclaim the storage.',
-			'broken-paths':
-				'The file path no longer exists on disk. Either fix the path in library settings or remove the broken reference.',
-			'health-issues':
-				'Review the item details to identify what needs attention. This could be a path issue, missing media, or configuration problem.',
-			'missing-subtitles':
-				'This item lacks subtitles its language profile requires. Search for them from the item page, or check that your subtitle providers are enabled and healthy.',
-			'naming-mismatch':
-				'This file does not match your naming format. Preview and apply the rename in Settings → Naming → Rename.'
+			'missing-from-media-server': m.storage_insight_fixMissing(),
+			'untracked-by-cinephage': m.storage_insight_fixUntracked(),
+			'orphaned-files': m.storage_insight_fixOrphaned(),
+			'duplicate-items': m.storage_insight_fixDuplicate(),
+			'redundant-quality-tiers': m.storage_insight_fixTiers(),
+			'filename-duplicates': m.storage_insight_fixFilename(),
+			'quality-below-cutoff': m.storage_insight_fixQuality(),
+			unplayed: m.storage_insight_fixUnplayed(),
+			'broken-paths': m.storage_insight_fixBroken(),
+			'health-issues': m.storage_insight_fixHealth(),
+			'missing-subtitles': m.storage_insight_fixSubtitles(),
+			'naming-mismatch': m.storage_insight_fixNaming()
 		};
-		return remediations[insightType] ?? 'Review this item and resolve the issue accordingly.';
+		return remediations[insightType] ?? m.storage_insight_fixDefault();
 	}
 
 	// storage_items tracks TV content per-episode for some insight types, so
@@ -285,17 +273,19 @@
 			}
 			if (searchProgress.results) {
 				if (searchProgress.results.grabbed) {
-					toasts.success(`Grabbed: ${searchProgress.results.releaseName || 'release'}`);
+					toasts.success(
+						m.storage_insight_grabbed({ name: searchProgress.results.releaseName || '?' })
+					);
 				} else if (getPrimaryAutoSearchIssue(searchProgress.results)) {
 					toasts.error(getPrimaryAutoSearchIssue(searchProgress.results)!.message);
 				} else if (searchProgress.results.found) {
-					toasts.info('Found releases but none were grabbed');
+					toasts.info(m.storage_insight_noneGrabbed());
 				} else {
-					toasts.info('No releases found');
+					toasts.info(m.storage_insight_noReleases());
 				}
 			}
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Search failed');
+			toasts.error(e instanceof Error ? e.message : m.storage_insight_searchFailed());
 		} finally {
 			actionLoading.delete(item.id);
 			searchProgress.reset();
@@ -318,10 +308,10 @@
 			} else {
 				await batchSeries([id], { monitored: false });
 			}
-			toasts.success('Unmonitored');
+			toasts.success(m.common_unmonitored());
 			void refreshAll();
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to unmonitor');
+			toasts.error(e instanceof Error ? e.message : m.storage_insight_unmonitorFailed());
 		} finally {
 			actionLoading.delete(item.id);
 		}
@@ -338,10 +328,10 @@
 			} else {
 				await deleteSeries(id, false, true);
 			}
-			toasts.success('Removed from library');
+			toasts.success(m.storage_insight_removed());
 			void refreshAll();
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to remove');
+			toasts.error(e instanceof Error ? e.message : m.storage_insight_removeFailed());
 		} finally {
 			actionLoading.delete(item.id);
 		}
@@ -353,10 +343,10 @@
 		actionLoading.add(item.id);
 		try {
 			await apiDelete(`/api/library/unmatched/${uuid}?deleteFile=true`);
-			toasts.success('File deleted');
+			toasts.success(m.toast_library_movieDetail_fileDeleted());
 			void refreshAll();
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to delete');
+			toasts.error(e instanceof Error ? e.message : m.storage_insight_deleteFailed());
 		} finally {
 			actionLoading.delete(item.id);
 		}
@@ -368,10 +358,10 @@
 		actionLoading.add('orphaned-all');
 		try {
 			await apiDelete('/api/library/unmatched', { fileIds: uuids, deleteFromDisk: true });
-			toasts.success(`Deleted ${uuids.length} file${uuids.length === 1 ? '' : 's'}`);
+			toasts.success(m.storage_insight_deletedFiles({ count: uuids.length }));
 			void refreshAll();
 		} catch (e) {
-			toasts.error(e instanceof Error ? e.message : 'Failed to delete');
+			toasts.error(e instanceof Error ? e.message : m.storage_insight_deleteFailed());
 		} finally {
 			actionLoading.delete('orphaned-all');
 		}
@@ -380,7 +370,7 @@
 
 <ModalWrapper {open} {onClose} maxWidth="4xl" flexContent labelledBy="insight-detail-title">
 	<div class="flex min-h-0 flex-1 flex-col">
-		<div class="flex items-center justify-between border-b border-base-300 px-6 py-4">
+		<div class="flex items-center justify-between border-b border-base-300 py-4 sm:px-6">
 			<div class="min-w-0 flex-1">
 				<div class="flex items-center gap-2">
 					<span
@@ -389,13 +379,13 @@
 						{insight ? insightTypeLabel(insight.insightType) : ''}
 					</span>
 					{#if insight?.reclaimableBytes}
-						<span class="text-xs text-base-content/50">
-							{formatBytes(insight.reclaimableBytes)} reclaimable
+						<span class="text-xs text-base-content/60">
+							{m.storage_insight_reclaimable({ size: formatBytes(insight.reclaimableBytes) })}
 						</span>
 					{/if}
 				</div>
 				<h3 id="insight-detail-title" class="mt-1 text-lg font-bold text-base-content">
-					{insight?.title ?? ''}
+					{insight ? insightTitle(insight) : ''}
 				</h3>
 				{#if displaySummary}
 					<p class="mt-0.5 text-sm text-base-content/70">{displaySummary}</p>
@@ -409,7 +399,7 @@
 						{#if syncingServer}
 							<span class="loading loading-xs loading-spinner"></span>
 						{/if}
-						Sync Now
+						{m.livetv_epgStatus_syncButton()}
 					</button>
 				{/if}
 			</div>
@@ -422,20 +412,20 @@
 			</button>
 		</div>
 
-		<div class="flex-1 overflow-y-auto px-6 py-4">
+		<div class="flex-1 overflow-y-auto py-4 sm:px-6">
 			{#if loading}
 				<div class="flex items-center justify-center py-16">
-					<span class="loading loading-lg loading-dots text-base-content/50"></span>
+					<span class="loading loading-lg loading-dots text-base-content/60"></span>
 				</div>
 			{:else if error}
 				<div class="flex flex-col items-center gap-3 py-12 text-center">
 					<AlertTriangle class="h-8 w-8 text-error" />
 					<p class="text-sm text-error">{error}</p>
-					<button class="btn btn-ghost btn-sm" onclick={fetchItems}>Retry</button>
+					<button class="btn btn-ghost btn-sm" onclick={fetchItems}>{m.common_retry()}</button>
 				</div>
 			{:else if items.length === 0}
-				<div class="flex items-center justify-center py-12 text-sm text-base-content/40">
-					No items found
+				<div class="flex items-center justify-center py-12 text-sm text-base-content/60">
+					{m.storage_insight_noItems()}
 				</div>
 			{:else}
 				{#if guidanceText}
@@ -473,21 +463,22 @@
 								}
 							}}
 						>
-							<div class="flex items-center gap-3">
+							<!-- On a phone the title has a line of its own, above its badges and buttons. -->
+							<div class="flex items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
 								{#if group.kind === 'movie'}
-									<Film class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Film class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'series'}
-									<Tv class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Tv class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'episode'}
-									<Monitor class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Monitor class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'album'}
-									<EighthNotes class="h-4 w-4 shrink-0 text-base-content/40" />
+									<EighthNotes class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else if group.kind === 'folder'}
-									<Folder class="h-4 w-4 shrink-0 text-base-content/40" />
+									<Folder class="h-4 w-4 shrink-0 text-base-content/60" />
 								{:else}
-									<File class="h-4 w-4 shrink-0 text-base-content/40" />
+									<File class="h-4 w-4 shrink-0 text-base-content/60" />
 								{/if}
-								<div class="min-w-0 flex-1">
+								<div class="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]">
 									<div class="truncate text-sm font-medium text-base-content">
 										{group.label}
 									</div>
@@ -502,7 +493,7 @@
 									<span class="badge badge-sm">{group.count}</span>
 								{/if}
 								{#if flatItem?.sizeBytes}
-									<span class="text-xs text-base-content/50">
+									<span class="text-xs text-base-content/60">
 										{formatBytes(flatItem.sizeBytes)}
 									</span>
 								{/if}
@@ -515,7 +506,9 @@
 											onClose();
 										}}
 									>
-										{flatItem.href.startsWith('/discover') ? 'Search to add' : 'Open'}
+										{flatItem.href.startsWith('/discover')
+											? m.storage_insight_searchToAdd()
+											: m.storage_insight_open()}
 									</a>
 								{/if}
 								{#if showGroupActions && !flatItem}
@@ -530,7 +523,7 @@
 										{#if actionLoading.has('orphaned-all')}
 											<span class="loading loading-xs loading-spinner"></span>
 										{/if}
-										Delete All
+										{m.storage_insight_deleteAll()}
 									</button>
 								{/if}
 							</div>
@@ -552,7 +545,8 @@
 											>
 												{#if flatItemLoading}<span class="loading loading-xs loading-spinner"
 													></span>{/if}
-												<Search class="h-3 w-3" /> Auto
+												<Search class="h-3 w-3" />
+												{m.activity_resolutionAuto()}
 											</button>
 										{/if}
 										{#if insight.insightType === 'missing-from-media-server'}
@@ -566,7 +560,8 @@
 											>
 												{#if flatItemLoading}<span class="loading loading-xs loading-spinner"
 													></span>{/if}
-												<Search class="h-3 w-3" /> Auto
+												<Search class="h-3 w-3" />
+												{m.activity_resolutionAuto()}
 											</button>
 											<button
 												class="btn btn-ghost btn-xs"
@@ -575,7 +570,7 @@
 													handleInteractiveSearch(flatItem);
 												}}
 											>
-												Interactive
+												{m.storage_insight_interactive()}
 											</button>
 										{/if}
 										{#if insight.insightType === 'unplayed'}
@@ -589,7 +584,7 @@
 											>
 												{#if flatItemLoading}<span class="loading loading-xs loading-spinner"
 													></span>{/if}
-												Unmonitor
+												{m.action_unmonitor()}
 											</button>
 											<button
 												class="btn btn-ghost text-error btn-xs"
@@ -601,7 +596,7 @@
 											>
 												{#if flatItemLoading}<span class="loading loading-xs loading-spinner"
 													></span>{/if}
-												Remove
+												{m.action_remove()}
 											</button>
 										{/if}
 										{#if insight.insightType === 'broken-paths'}
@@ -615,7 +610,7 @@
 											>
 												{#if flatItemLoading}<span class="loading loading-xs loading-spinner"
 													></span>{/if}
-												Remove
+												{m.action_remove()}
 											</button>
 										{/if}
 										{#if insight.insightType === 'orphaned-files'}
@@ -629,7 +624,7 @@
 											>
 												{#if flatItemLoading}<span class="loading loading-xs loading-spinner"
 													></span>{/if}
-												Delete
+												{m.common_delete()}
 											</button>
 										{/if}
 									</div>
@@ -651,9 +646,9 @@
 											if (e.key === 'Enter') expandedItemId = isExpanded ? null : item.id;
 										}}
 									>
-										<div class="flex items-center gap-2">
-											<Monitor class="h-3.5 w-3.5 shrink-0 text-base-content/40" />
-											<div class="min-w-0 flex-1">
+										<div class="flex items-center gap-2 max-sm:flex-wrap max-sm:gap-y-1">
+											<Monitor class="h-3.5 w-3.5 shrink-0 text-base-content/60" />
+											<div class="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]">
 												<div class="truncate text-xs font-medium text-base-content">
 													{item.title}
 												</div>
@@ -666,7 +661,7 @@
 												{/each}
 											{/if}
 											{#if item.sizeBytes}
-												<span class="text-xs text-base-content/50">
+												<span class="text-xs text-base-content/60">
 													{formatBytes(item.sizeBytes)}
 												</span>
 											{/if}
@@ -679,7 +674,9 @@
 														onClose();
 													}}
 												>
-													{item.href.startsWith('/discover') ? 'Search to add' : 'Open'}
+													{item.href.startsWith('/discover')
+														? m.storage_insight_searchToAdd()
+														: m.storage_insight_open()}
 												</a>
 											{/if}
 										</div>
@@ -700,7 +697,8 @@
 														>
 															{#if itemLoading}<span class="loading loading-xs loading-spinner"
 																></span>{/if}
-															<Search class="h-3 w-3" /> Auto
+															<Search class="h-3 w-3" />
+															{m.activity_resolutionAuto()}
 														</button>
 													{/if}
 													{#if insight.insightType === 'missing-from-media-server'}
@@ -714,7 +712,8 @@
 														>
 															{#if itemLoading}<span class="loading loading-xs loading-spinner"
 																></span>{/if}
-															<Search class="h-3 w-3" /> Auto
+															<Search class="h-3 w-3" />
+															{m.activity_resolutionAuto()}
 														</button>
 														<button
 															class="btn btn-ghost btn-xs"
@@ -723,7 +722,7 @@
 																handleInteractiveSearch(item);
 															}}
 														>
-															Interactive
+															{m.storage_insight_interactive()}
 														</button>
 													{/if}
 													{#if insight.insightType === 'unplayed'}
@@ -737,7 +736,7 @@
 														>
 															{#if itemLoading}<span class="loading loading-xs loading-spinner"
 																></span>{/if}
-															Unmonitor
+															{m.action_unmonitor()}
 														</button>
 														<button
 															class="btn btn-ghost text-error btn-xs"
@@ -749,7 +748,7 @@
 														>
 															{#if itemLoading}<span class="loading loading-xs loading-spinner"
 																></span>{/if}
-															Remove
+															{m.action_remove()}
 														</button>
 													{/if}
 													{#if insight.insightType === 'broken-paths'}
@@ -763,7 +762,7 @@
 														>
 															{#if itemLoading}<span class="loading loading-xs loading-spinner"
 																></span>{/if}
-															Remove
+															{m.action_remove()}
 														</button>
 													{/if}
 													{#if insight.insightType === 'orphaned-files'}
@@ -777,7 +776,7 @@
 														>
 															{#if itemLoading}<span class="loading loading-xs loading-spinner"
 																></span>{/if}
-															Delete
+															{m.common_delete()}
 														</button>
 													{/if}
 												</div>
@@ -792,8 +791,8 @@
 
 				{#if totalPages > 1}
 					<div class="mt-4 flex items-center justify-between">
-						<span class="text-xs text-base-content/40">
-							{total} item{total !== 1 ? 's' : ''}
+						<span class="text-xs text-base-content/60">
+							{m.storage_itemsCount({ count: total })}
 						</span>
 						<div class="join">
 							<button
@@ -801,7 +800,7 @@
 								disabled={page <= 1}
 								onclick={() => handlePageChange(page - 1)}
 							>
-								Prev
+								{m.smartlists_preview_prev()}
 							</button>
 							{#each pageButtons as btn, idx (idx)}
 								{const isActive = $derived(btn === page)}
@@ -809,7 +808,7 @@
 									<button class="btn join-item btn-ghost btn-xs" disabled> ... </button>
 								{:else}
 									<button
-										class={['btn join-item btn-ghost btn-xs', { 'btn-active': isActive }]}
+										class={['btn join-item btn-xs', isActive ? 'btn-selected' : 'btn-ghost']}
 										onclick={() => handlePageChange(btn)}
 									>
 										{btn}
@@ -821,7 +820,7 @@
 								disabled={page >= totalPages}
 								onclick={() => handlePageChange(page + 1)}
 							>
-								Next
+								{m.action_next()}
 							</button>
 						</div>
 					</div>
@@ -829,10 +828,10 @@
 			{/if}
 		</div>
 
-		<div class="flex items-center justify-between border-t border-base-300 px-6 py-3">
+		<div class="flex items-center justify-between border-t border-base-300 py-3 sm:px-6">
 			{#if insight && footerLink}
 				<a href={resolvePath(footerLink)} class="link text-sm link-hover">
-					View all in {insightTypeLabel(insight.insightType)}
+					{m.storage_insight_viewAllIn({ name: insightTypeLabel(insight.insightType) })}
 				</a>
 			{/if}
 			<div class="ml-auto flex items-center gap-2">
@@ -841,10 +840,10 @@
 						{#if dismissing}
 							<span class="loading loading-sm loading-spinner"></span>
 						{/if}
-						Dismiss
+						{m.reports_dismiss()}
 					</button>
 				{/if}
-				<button class="btn btn-ghost btn-sm" onclick={onClose}> Close </button>
+				<button class="btn btn-ghost btn-sm" onclick={onClose}> {m.action_close()} </button>
 			</div>
 		</div>
 	</div>

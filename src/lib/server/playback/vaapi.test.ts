@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHdr10, VAAPI_TONEMAP, vaapiBitrate, vaapiFilters } from './vaapi.js';
+import { isHdr10, TO_QSV, VAAPI_TONEMAP, vaapiBitrate, vaapiFilters } from './vaapi.js';
 
 const UPLOAD = 'format=nv12|p010le|vaapi,hwupload';
 
@@ -31,6 +31,10 @@ describe('vaapiFilters', () => {
 			'hwupload'
 		]);
 		expect(vaapiFilters({ scale, tonemap, download: true }).slice(2)).toEqual(software);
+		expect(vaapiFilters({ scale, tonemap, download: false, qsv: true }).slice(-2)).toEqual([
+			'hwupload',
+			TO_QSV
+		]);
 	});
 });
 

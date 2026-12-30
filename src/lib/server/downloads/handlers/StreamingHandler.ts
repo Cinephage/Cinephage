@@ -8,6 +8,7 @@ import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { fileExists, importService } from '#lib/server/downloadClients/import/index.js';
 import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { eventBuffer } from '#lib/server/sse/EventBuffer.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
@@ -115,7 +116,7 @@ export class StreamingHandler {
 
 		const parsed = StrmService.parseStreamUrl(release.downloadUrl ?? '');
 		if (!parsed) {
-			return { success: false, error: `Invalid streaming URL: ${release.downloadUrl}` };
+			return { success: false, error: 'Invalid streaming URL' };
 		}
 
 		const baseUrl = await getStreamingBaseUrl('http://localhost:5173');
@@ -802,6 +803,12 @@ export class StreamingHandler {
 				);
 				continue;
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath,
+				recycleEnabled,
+				owner: { movieId }
+			});
 			await db.delete(movieFiles).where(eq(movieFiles.id, oldFile.id));
 		}
 	}
@@ -832,6 +839,8 @@ export class StreamingHandler {
 		);
 		if (replaceIds.size === 0) return;
 
+		const { recycleEnabled } = await getFileManagementSettings();
+
 		for (const oldFile of allSeriesFiles) {
 			if (!replaceIds.has(oldFile.id)) continue;
 			const oldFilePath = join(rootFolderPath, seriesPath, oldFile.relativePath);
@@ -846,6 +855,12 @@ export class StreamingHandler {
 				);
 				continue;
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath,
+				recycleEnabled,
+				owner: { episodeIds: oldFile.episodeIds ?? [] }
+			});
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, oldFile.id));
 		}
 	}

@@ -174,7 +174,7 @@
 							<div class="flex flex-wrap items-center gap-x-2">
 								<span class="text-sm font-medium">{NAMES[account.provider]}</span>
 								{#if account.username}
-									<span class="truncate text-sm text-base-content/50">{account.username}</span>
+									<span class="truncate text-sm text-base-content/60">{account.username}</span>
 								{/if}
 							</div>
 							<div class="text-xs text-base-content/60">

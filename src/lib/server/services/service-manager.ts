@@ -128,13 +128,5 @@ export function getServiceManager(): ServiceManager {
 	return serviceManagerInstance;
 }
 
-// Reset singleton (for testing)
-export async function resetServiceManager(): Promise<void> {
-	if (serviceManagerInstance) {
-		await serviceManagerInstance.stopAll();
-		serviceManagerInstance = null;
-	}
-}
-
 // Backward-compatible export (prefer getServiceManager())
 export const serviceManager = getServiceManager();

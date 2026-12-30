@@ -42,7 +42,7 @@ import {
 import { createRequire } from 'node:module';
 import { freemem, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { findInstalledVersion, INSTALL_DIR } from 'camoucat';
+import { CamoucatFetcher, findInstalledVersion, INSTALL_DIR, installedVerStr } from 'camoucat';
 import { createChildLogger } from '#lib/logging/index.js';
 
 const logger = createChildLogger({ logDomain: 'indexers' as const });
@@ -395,6 +395,36 @@ function runCli(
 }
 
 /**
+ * The launcher downloads a missing browser by itself when it is started: into
+ * /tmp, inside this process, past every check in this file and past
+ * CAMOUFOX_AUTO_FETCH=false. The fetch below is the only one allowed; it runs
+ * in its own process and is not affected.
+ */
+CamoucatFetcher.prototype.install = async () => {
+	throw new Error('The installed captcha browser does not fit this version of Cinephage');
+};
+
+let fetchRunning = false;
+
+/**
+ * Why the browser cannot be started now, or null when it is installed.
+ *
+ * Ask before every launch: during a first install the launcher takes the
+ * half-extracted browser for old data and deletes it.
+ */
+export function missingBrowserReason(): string | null {
+	if (process.env.CAMOUCAT_EXECUTABLE_PATH || process.env.CAMOUFOX_EXECUTABLE_PATH) return null;
+	try {
+		installedVerStr();
+		return null;
+	} catch {
+		return fetchRunning
+			? 'The captcha browser is being installed'
+			: 'The captcha browser is not installed. The log says why: search it for CamoufoxProvision';
+	}
+}
+
+/**
  * Check the paired browser and fetch it when needed. Intended to run once at
  * startup: never throws, and the download runs in a child process so the
  * caller is not blocked.
@@ -482,12 +512,13 @@ export async function ensureCamoufoxBrowserInBackground(): Promise<void> {
 		state = { ...state, inProgressSince: Date.now() };
 		writeProvisionState(tempDir, state);
 
+		fetchRunning = true;
 		const result = await runCli(
 			cliPath,
 			['fetch'],
 			FETCH_TIMEOUT_MS,
 			buildFetchEnv(tempDir, process.env)
-		);
+		).finally(() => (fetchRunning = false));
 
 		// A killed child skips camoucat's own temp cleanup.
 		cleanupStaleFetchTempDirs(tempDir, 0);
@@ -507,8 +538,8 @@ export async function ensureCamoufoxBrowserInBackground(): Promise<void> {
 				output: result.output.trim().slice(-500)
 			},
 			killed
-				? '[CamoufoxProvision] Browser fetch was killed (likely out of memory); captcha solving will retry when a solve needs it'
-				: '[CamoufoxProvision] Browser provisioning failed; captcha solving will retry when a solve needs it'
+				? '[CamoufoxProvision] Browser fetch was killed (likely out of memory); the next start tries again'
+				: '[CamoufoxProvision] Browser provisioning failed; the next start tries again'
 		);
 	} catch (error) {
 		logger.warn({ err: error }, '[CamoufoxProvision] Unexpected provisioning error');

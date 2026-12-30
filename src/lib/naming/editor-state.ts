@@ -11,11 +11,6 @@ export interface NamingPresetSelection {
 	selectedCustomPresetId?: string;
 }
 
-export interface NamingEditorState<TConfig extends Partial<NamingConfigShape> = NamingConfigShape> {
-	config: TConfig;
-	presetSelection: NamingPresetSelection;
-}
-
 export const DEFAULT_NAMING_PRESET_SELECTION: NamingPresetSelection = {
 	selectedServerPresetId: 'plex',
 	selectedStylePresetId: 'recommended',

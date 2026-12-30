@@ -72,7 +72,8 @@
 
 			const maybeError = 'error' in entry ? entry.error : undefined;
 			const maybePath = 'path' in entry ? entry.path : undefined;
-			const error = typeof maybeError === 'string' ? maybeError : 'Unknown error';
+			const error =
+				typeof maybeError === 'string' ? maybeError : m.activity_importJobsCardUnknownError();
 			const path = typeof maybePath === 'string' ? maybePath : undefined;
 			items.push({ error, path });
 		}
@@ -207,7 +208,7 @@
 											{/if}
 										</div>
 									{:else}
-										<span class="text-base-content/40">-</span>
+										<span class="text-base-content/60">-</span>
 									{/if}
 								</td>
 							</tr>

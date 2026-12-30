@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 
 import { NamingService, type MediaNamingInfo } from './NamingService';
 import { namingSettingsService } from './NamingSettingsService';
+import { keepVersionSuffix } from './version-file-name.js';
 import { seasonYearFromEpisodes, yearOfDate } from './season-year.js';
 import { libraryOperationLock } from '../library-operation-lock.js';
 import { diskScanService } from '../disk-scan.js';
@@ -89,6 +90,7 @@ import type {
 	RenamePreviewResult,
 	RenameExecuteResult
 } from '#lib/library/naming/types.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 /**
  * Create an empty preview result
@@ -1208,9 +1210,7 @@ export class RenamePreviewService {
 			// touches the root folder itself. tryRemoveEmptyDir is a no-op on
 			// non-empty directories, so siblings in the same bucket are safe.
 			const oldParent = dirname(actualOldFolder);
-			const resolvedRoot = resolve(rootFolderPath);
-			const resolvedOldParent = resolve(oldParent);
-			if (resolvedOldParent !== resolvedRoot && resolvedOldParent.startsWith(resolvedRoot + '/')) {
+			if (relativeWithin(rootFolderPath, oldParent) !== null) {
 				await this.tryRemoveEmptyDir(oldParent);
 			}
 
@@ -2303,7 +2303,11 @@ export class RenamePreviewService {
 
 			// Generate new filename and folder name
 			const newFolderName = this.namingService.generateMovieFolderName(namingInfo);
-			const newFileName = this.namingService.generateMovieFileName(namingInfo);
+			const newFileName = keepVersionSuffix(
+				file.relativePath,
+				this.namingService.generateMovieFileName(namingInfo),
+				file.quality?.resolution
+			);
 
 			// Full paths - join root folder path with movie folder and file path
 			const currentFolderPath = join(rootFolderPath, movie.path);

@@ -265,11 +265,11 @@
 							)}
 						</span>
 					{/if}
-					<span class="shrink-0 text-base-content/50">{formatSize(file.size)}</span>
+					<span class="shrink-0 text-base-content/60">{formatSize(file.size)}</span>
 				</div>
 			{/each}
 			{#if selectedFiles.length > 5}
-				<p class="text-xs text-base-content/50">
+				<p class="text-xs text-base-content/60">
 					{m.library_batchMatch_andMore({ count: selectedFiles.length - 5 })}
 				</p>
 			{/if}
@@ -293,7 +293,7 @@
 					<TmdbImage
 						path={selectedMedia.poster_path}
 						size="w92"
-						alt={selectedMedia.title || selectedMedia.name || 'Media poster'}
+						alt={selectedMedia.title || selectedMedia.name || m.common_mediaPoster()}
 						class="h-16 w-12 rounded object-cover"
 					/>
 				{:else}
@@ -414,7 +414,7 @@
 		<!-- Suggested title chips (shown when multiple unique titles detected) -->
 		{#if suggestedTitles.length > 1}
 			<div class="mb-3">
-				<p class="mb-1.5 text-xs text-base-content/40">
+				<p class="mb-1.5 text-xs text-base-content/60">
 					{m.library_batchMatch_suggestedSearches()}
 				</p>
 				<div class="flex flex-wrap gap-1.5">
@@ -442,7 +442,7 @@
 		<!-- Search Results -->
 		<div class="max-h-96 overflow-y-auto">
 			{#if search.results.length > 0}
-				<p class="mb-2 text-xs text-base-content/40">
+				<p class="mb-2 text-xs text-base-content/60">
 					{search.results.length === 1
 						? m.library_batchMatch_resultCountSingular()
 						: m.library_batchMatch_resultCount({ count: search.results.length })}
@@ -455,9 +455,9 @@
 					onpick={selectMedia}
 				/>
 			{:else if !search.searching && searchQuery}
-				<p class="py-8 text-center text-base-content/50">{m.common_noResults()}</p>
+				<p class="py-8 text-center text-base-content/60">{m.common_noResults()}</p>
 			{:else if !search.searching}
-				<p class="py-8 text-center text-base-content/50">
+				<p class="py-8 text-center text-base-content/60">
 					{searchType === 'movie'
 						? m.library_batchMatch_searchForMovie()
 						: m.library_batchMatch_searchForTvShow()}

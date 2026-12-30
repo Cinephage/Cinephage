@@ -493,8 +493,8 @@ const HEALTH_SOURCE_PATHS: Record<NotificationHealthSource, string> = {
 	indexer: '/settings/integrations/indexers',
 	download_client: '/settings/integrations/download-clients',
 	media_server: '/settings/integrations/media-browsers',
-	subtitle_provider: '/settings/integrations/subtitle-providers',
-	livetv_account: '/livetv/accounts'
+	subtitle_provider: '/settings/library/languages?tab=providers',
+	livetv_account: '/settings/integrations/livetv?tab=accounts'
 };
 
 /** An integration crossed into an unhealthy state. */
@@ -536,7 +536,7 @@ export function publishLowDiskSpace(params: {
 					totalBytes: params.totalBytes ?? null,
 					thresholdBytes: params.thresholdBytes
 				},
-				link: await buildLink('/settings/library/root-folders'),
+				link: await buildLink('/settings/library/libraries?tab=folders'),
 				summary: `Root folder ${params.label ?? params.path} is running out of space`
 			});
 		})()

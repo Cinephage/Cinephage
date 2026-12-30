@@ -1,7 +1,7 @@
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { releaseEvents } from '#lib/server/db/schema.js';
-import type { NewReleaseEvent, ReleaseEvent, ReleaseKind, ReleaseMediaType } from './types.js';
+import type { NewReleaseEvent, ReleaseEvent, ReleaseMediaType } from './types.js';
 
 /**
  * Persistence for `release_events`.
@@ -50,32 +50,6 @@ export async function listEventsForMany(
 	}
 
 	return grouped;
-}
-
-export interface EventRangeQuery {
-	from: string;
-	to: string;
-	kinds?: readonly ReleaseKind[];
-	region?: string;
-	mediaType?: ReleaseMediaType;
-}
-
-export async function listEventsInRange(query: EventRangeQuery): Promise<ReleaseEvent[]> {
-	const conditions = [
-		gte(releaseEvents.releaseDate, query.from),
-		lte(releaseEvents.releaseDate, query.to)
-	];
-	if (query.kinds?.length) conditions.push(inArray(releaseEvents.kind, [...query.kinds]));
-	if (query.region) conditions.push(eq(releaseEvents.region, query.region));
-	if (query.mediaType) conditions.push(eq(releaseEvents.mediaType, query.mediaType));
-
-	const rows = await db
-		.select()
-		.from(releaseEvents)
-		.where(and(...conditions))
-		.orderBy(asc(releaseEvents.releaseDate));
-
-	return rows as ReleaseEvent[];
 }
 
 /**

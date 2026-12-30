@@ -108,9 +108,7 @@
 	<!-- Form -->
 	<div class="space-y-6">
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.library_metadata_section()}
 			</h4>
 			<div class="grid grid-cols-2 gap-3">
@@ -154,11 +152,11 @@
 						disabled={saving}
 					>
 						<option value="">-</option>
-						<option value="Album">Album</option>
+						<option value="Album">{m.music_albumLabel()}</option>
 						<option value="EP">EP</option>
-						<option value="Single">Single</option>
-						<option value="Broadcast">Broadcast</option>
-						<option value="Other">Other</option>
+						<option value="Single">{m.music_recordType_single()}</option>
+						<option value="Broadcast">{m.music_typeBroadcast()}</option>
+						<option value="Other">{m.library_movies_other()}</option>
 					</select>
 				</div>
 
@@ -213,9 +211,7 @@
 		</section>
 
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.common_qualityProfile()}
 			</h4>
 			<div class="form-control w-full">
@@ -234,9 +230,7 @@
 		</section>
 
 		<section>
-			<h4
-				class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold tracking-wider text-base-content/50 uppercase"
-			>
+			<h4 class="mb-3 border-b border-base-300 pb-1.5 text-xs font-semibold text-base-content/60">
 				{m.common_files()}
 			</h4>
 			<MusicLocationFields

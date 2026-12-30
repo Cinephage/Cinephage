@@ -23,6 +23,7 @@ import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
 import { originGuard } from '#lib/server/hooks/origin-guard.js';
+import { shouldPreload } from '#lib/server/http/preload.js';
 import { apiCompression } from '#lib/server/http/response-compression.js';
 import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
 import {
@@ -241,7 +242,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				// Self-scoped watch state: a viewer reads and reports its own
 				// playback position (the route keys every row by locals.user.id).
 				if (path === '/api/playback/progress') {
-					return method === 'GET' || method === 'HEAD' || method === 'POST';
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
 				}
 				// Self-scoped Continue Watching shelf (rows come from locals.user.id).
 				if (path === '/api/playback/continue-watching') {
@@ -365,6 +366,27 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				// Rows are hard-scoped to locals.user.id in the route.
 				if (path === '/api/calendar/subscription') {
 					return method === 'GET' || method === 'PUT';
+				}
+				// Music listening layer (viewer-readable): home shelves, recents,
+				// self-scoped progress, queue seeds, radio and lyrics. Playlists are
+				// server-owned and self-scoped in the routes, so a viewer may edit
+				// their own lists.
+				if (
+					path === '/api/music/home' ||
+					path === '/api/music/recents' ||
+					path === '/api/music/queue' ||
+					path === '/api/music/radio'
+				) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				if (path === '/api/music/progress') {
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
+				}
+				if (path === '/api/music/playlists' || path.startsWith('/api/music/playlists/')) {
+					return ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(method);
+				}
+				if (/^\/api\/music\/tracks\/[^/]+\/lyrics$/.test(path)) {
+					return method === 'GET' || method === 'HEAD';
 				}
 				if (method !== 'GET' && method !== 'HEAD') {
 					return false;
@@ -1001,7 +1023,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 
 			try {
 				const response = await resolve(event, {
-					preload: ({ type }) => type !== 'js'
+					preload: shouldPreload
 				});
 
 				response.headers.set('x-correlation-id', correlationId);

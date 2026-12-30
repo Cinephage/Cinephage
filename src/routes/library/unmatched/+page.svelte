@@ -333,8 +333,8 @@
 	<!-- Header -->
 	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 		<div>
-			<h1 class="text-3xl font-bold">{m.library_unmatched_heading()}</h1>
-			<p class={pagination.total === 0 ? 'text-success' : 'text-warning'}>
+			<h1 class="text-2xl font-bold">{m.library_unmatched_heading()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">
 				{m.library_unmatched_filesNeedAttention({ count: pagination.total })}
 			</p>
 		</div>
@@ -426,7 +426,7 @@
 				<span class="loading loading-md loading-spinner"></span>
 			</div>
 		{:else}
-			<div class="space-y-3">
+			<div class="space-y-2">
 				{#each filteredFiles as file (file.id)}
 					<UnmatchedFileCard
 						{file}
@@ -525,10 +525,10 @@
 <UnmatchedDeleteModal
 	open={showDeleteModal}
 	itemName={isBulkDelete && !folderToDelete
-		? `${selectedCount} selected files`
+		? m.unmatched_selectedFiles({ count: selectedCount })
 		: fileToDelete
 			? getFileName(fileToDelete.path)
-			: 'Unknown'}
+			: m.common_unknown()}
 	isBulk={isBulkDelete && !folderToDelete}
 	folderName={folderToDelete?.folderName}
 	folderFileCount={folderToDelete?.fileCount}

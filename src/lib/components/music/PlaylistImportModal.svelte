@@ -46,6 +46,13 @@
 		rows: JobRow[];
 		unmatched: Array<{ title: string; artist: string | null; reason: string }>;
 		summary: { added: number; existing: number; failed: number } | null;
+		mirror?: {
+			playlistId: string | null;
+			name: string;
+			added: number;
+			total: number;
+			missed: Array<{ title: string; artist: string | null; reason: string }>;
+		} | null;
 		error: string | null;
 		url: string;
 		createdAt: string;
@@ -58,6 +65,8 @@
 	let job = $state<Job | null>(null);
 	let error = $state<string | null>(null);
 	let submitting = $state(false);
+	let savingPlaylist = $state(false);
+	let mirrorError = $state<string | null>(null);
 	/** Selected release-group mbids; a Set so re-resolving never keeps a stale id. */
 	let selected = $state<Set<string>>(new Set());
 	let hideInLibrary = $state(true);
@@ -165,6 +174,7 @@
 		stopPolling();
 		submitting = true;
 		error = null;
+		mirrorError = null;
 		job = null;
 		selected = new Set();
 		try {
@@ -363,6 +373,32 @@
 		}
 	}
 
+	/**
+	 * Save the imported playlist as one of the user's server playlists, in its
+	 * original order. Entries the server could not map to a library track are
+	 * reported, never guessed at.
+	 */
+	async function savePlaylist() {
+		if (!job || job.phase !== 'done' || savingPlaylist) return;
+		savingPlaylist = true;
+		mirrorError = null;
+		try {
+			const response = await fetch(withBase(`/api/music/playlists/jobs/${job.id}/mirror`), {
+				method: 'POST'
+			});
+			const body = (await response.json()) as { mirror?: Job['mirror']; error?: string };
+			if (!response.ok || !body.mirror) {
+				mirrorError = body.error ?? m.music_importFailedTitle();
+				return;
+			}
+			job = { ...job, mirror: body.mirror };
+		} catch (err) {
+			mirrorError = err instanceof Error ? err.message : String(err);
+		} finally {
+			savingPlaylist = false;
+		}
+	}
+
 	function toggle(id: string) {
 		const next = new SvelteSet(selected);
 		if (next.has(id)) next.delete(id);
@@ -382,6 +418,8 @@
 			stopRecentPolling();
 			job = null;
 			error = null;
+			mirrorError = null;
+			savingPlaylist = false;
 			url = '';
 			selected = new Set();
 		}
@@ -479,7 +517,7 @@
 				</select>
 			</label>
 			{#if scope !== 'album'}
-				<p class="mt-1 text-xs text-base-content/50">
+				<p class="mt-1 text-xs text-base-content/60">
 					{scope === 'artist'
 						? m.music_importScopeHint()
 						: scope === 'features'
@@ -498,16 +536,16 @@
 				<span>{m.music_importExpandSummary({ count: expansion.total })}</span>
 				{#if expansion.total > 0}
 					<details class="mt-0.5">
-						<summary class="cursor-pointer text-base-content/45">
+						<summary class="cursor-pointer text-base-content/60">
 							{m.music_importExpandShow()}
 						</summary>
 						<ul class="mt-1 max-h-40 space-y-0.5 overflow-y-auto">
 							{#each expansion.byArtist as artist (artist.artistName)}
 								<li>
 									<span class="font-medium">{artist.artistName}</span>
-									<span class="text-base-content/45">+{artist.count}</span>
+									<span class="text-base-content/60">+{artist.count}</span>
 									{#if artist.count > 0}
-										<span class="text-base-content/40">
+										<span class="text-base-content/60">
 											- {artist.albums
 												.slice(0, 4)
 												.map((album) => album.title)
@@ -546,7 +584,7 @@
 							{statusLabel(entry)}
 						</span>
 						{#if entry.summary}
-							<span class="text-xs text-base-content/50">
+							<span class="text-xs text-base-content/60">
 								{entry.summary.added} / {entry.summary.existing} / {entry.summary.failed}
 							</span>
 						{/if}
@@ -614,9 +652,9 @@
 				<div class="flex shrink-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
 					<span class="font-semibold">{job.playlist.title}</span>
 					{#if job.playlist.owner}
-						<span class="text-base-content/50">· {job.playlist.owner}</span>
+						<span class="text-base-content/60">· {job.playlist.owner}</span>
 					{/if}
-					<span class="text-base-content/50">
+					<span class="text-base-content/60">
 						· {m.music_importResolvedSummary({
 							albums: job.rows.length,
 							tracks: job.trackTotal
@@ -660,7 +698,7 @@
 							value={job.progress.done}
 							max={job.progress.total}
 						></progress>
-						<p class="text-xs text-base-content/50">
+						<p class="text-xs text-base-content/60">
 							{job.progress.done} / {job.progress.total}
 						</p>
 					{/if}
@@ -683,7 +721,7 @@
 						<input type="checkbox" class="checkbox checkbox-xs" bind:checked={hideInLibrary} />
 						{m.music_importHideInLibrary()}
 					</label>
-					<span class="ml-auto text-base-content/50">
+					<span class="ml-auto text-base-content/60">
 						{selected.size} / {job.rows.length}
 					</span>
 				</div>
@@ -714,7 +752,7 @@
 									</td>
 									<td>
 										<div class="font-medium">{row.title}</div>
-										<div class="text-xs text-base-content/50">
+										<div class="text-xs text-base-content/60">
 											{row.primaryType ?? ''}{row.year ? ` · ${row.year}` : ''}
 										</div>
 									</td>
@@ -787,12 +825,29 @@
 			{/if}
 
 			{#if job.phase === 'done' && job.summary}
-				<div class="mt-4 alert shrink-0 py-2 text-sm alert-success">
-					{m.music_importSummary({
-						added: job.summary.added,
-						existing: job.summary.existing,
-						failed: job.summary.failed
-					})}
+				<div class="mt-4 space-y-2">
+					<div class="alert shrink-0 py-2 text-sm alert-success">
+						{m.music_importSummary({
+							added: job.summary.added,
+							existing: job.summary.existing,
+							failed: job.summary.failed
+						})}
+					</div>
+					{#if job.mirror?.playlistId}
+						<p class="text-sm text-base-content/70" role="status">
+							{m.music_importSavedPlaylist({
+								added: job.mirror.added,
+								total: job.mirror.total
+							})}{#if job.mirror.missed.length > 0}
+								· {m.music_importSavedPlaylistMissed({ missed: job.mirror.missed.length })}{/if}
+						</p>
+					{:else if job.mirror}
+						<p class="text-sm text-base-content/70" role="status">
+							{m.music_importSavePlaylistEmpty()}
+						</p>
+					{:else if mirrorError}
+						<p class="text-sm text-error" role="alert">{mirrorError}</p>
+					{/if}
 				</div>
 			{/if}
 		</div>
@@ -801,6 +856,15 @@
 			<button class="btn btn-ghost btn-sm" onclick={onClose}>
 				{job.phase === 'done' || busy ? m.action_close() : m.action_cancel()}
 			</button>
+			{#if job.phase === 'done' && !job.mirror?.playlistId}
+				<button
+					class="btn btn-primary btn-sm"
+					disabled={savingPlaylist}
+					onclick={() => void savePlaylist()}
+				>
+					{savingPlaylist ? m.music_importSavingPlaylist() : m.music_importSavePlaylist()}
+				</button>
+			{/if}
 			{#if job.phase === 'ready'}
 				<button
 					class="btn btn-primary btn-sm"

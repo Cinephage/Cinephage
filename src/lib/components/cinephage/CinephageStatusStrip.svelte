@@ -96,7 +96,7 @@
 			{statusLabel}
 		</span>
 	</button>
-	<span class="text-base-content/30">·</span>
+	<span class="text-base-content/60">·</span>
 	<span class="font-mono text-xs">
 		{ensureVersionPrefix(identity.version)}
 		{#if identity.commit}
@@ -107,7 +107,7 @@
 	</span>
 	<input
 		type="checkbox"
-		class="toggle ml-auto toggle-xs"
+		class="toggle ml-auto toggle-primary toggle-xs"
 		checked={config.enabled}
 		aria-label={m.settings_cinephage_masterToggle()}
 		onchange={handleToggleSubsystem}

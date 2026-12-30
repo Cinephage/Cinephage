@@ -54,7 +54,7 @@
 			type="button"
 			class="btn btn-circle btn-ghost btn-sm"
 			onclick={handleClose}
-			aria-label="Close"
+			aria-label={m.action_close()}
 			disabled={loading}
 		>
 			<X class="h-4 w-4" />
@@ -63,14 +63,14 @@
 
 	<div class="mb-4 grid gap-2 sm:grid-cols-3">
 		<div class="rounded-box border border-base-content/10 bg-base-200/50 p-3">
-			<div class="text-xs tracking-wide text-base-content/50 uppercase">
+			<div class="text-xs text-base-content/60">
 				{m.livetv_channelBulkCleanNamesModal_selected({ count: selectedCount })}
 			</div>
 			<div class="mt-1 text-lg font-semibold">{selectedCount}</div>
 			<div class="text-sm text-base-content/60">{selectedLabel}</div>
 		</div>
 		<div class="rounded-box border border-success/20 bg-success/10 p-3">
-			<div class="text-xs tracking-wide text-success/70 uppercase">
+			<div class="text-xs text-success">
 				{m.livetv_channelBulkCleanNamesModal_willApply({ count: applicableCount })}
 			</div>
 			<div class="mt-1 text-lg font-semibold text-success">{applicableCount}</div>
@@ -79,7 +79,7 @@
 			</div>
 		</div>
 		<div class="rounded-box border border-base-content/10 bg-base-200/50 p-3">
-			<div class="text-xs tracking-wide text-base-content/50 uppercase">
+			<div class="text-xs text-base-content/60">
 				{m.livetv_channelBulkCleanNamesModal_skipped({
 					count: skippedExistingCustom + skippedUnchanged
 				})}
@@ -112,7 +112,7 @@
 								<td>
 									<div class="flex flex-col gap-1">
 										<span class="badge w-fit badge-ghost badge-sm">{preview.accountName}</span>
-										<span class="text-xs text-base-content/50 uppercase">
+										<span class="text-xs text-base-content/60">
 											{preview.providerType}
 										</span>
 									</div>

@@ -58,8 +58,10 @@
 	<p class="py-2 text-sm text-base-content/70">
 		{#if isFolder}
 			<strong class="text-base-content">
-				{folderFileCount}
-				{folderFileCount === 1 ? m.common_file() : m.common_files()} in {folderName}
+				{m.unmatched_delete_filesInFolder({
+					count: folderFileCount ?? 0,
+					folder: folderName ?? ''
+				})}
 			</strong>
 			{m.unmatched_delete_bodyRemovedNote()}
 			{m.unmatched_delete_bodyFilesNote()}

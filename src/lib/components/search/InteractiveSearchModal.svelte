@@ -69,6 +69,9 @@
 		expectedEpisodeCount?: number | null;
 		year?: number | null;
 		mediaType: 'movie' | 'tv';
+		/** Library item the search is for. A blocklist entry only matches with one of these. */
+		movieId?: string;
+		seriesId?: string;
 		scoringProfileId?: string | null;
 		season?: number;
 		episode?: number;
@@ -91,6 +94,8 @@
 		expectedEpisodeCount,
 		year,
 		mediaType,
+		movieId,
+		seriesId,
 		scoringProfileId,
 		season,
 		episode,
@@ -264,11 +269,11 @@
 	const usenetStreamUnavailableReason = $derived.by(() => {
 		switch (usenetStreamingState) {
 			case 'unknown':
-				return 'Checking NNTP server availability...';
+				return m.search_checkingNntp();
 			case 'noEnabledServers':
-				return 'NNTP servers are configured but disabled. Enable one to stream.';
+				return m.search_nntpDisabled();
 			case 'unavailable':
-				return 'Unable to verify NNTP server status right now.';
+				return m.errors_nntpStatus();
 			default:
 				return null;
 		}
@@ -415,7 +420,7 @@
 			releases = data.releases || [];
 			meta = data.meta;
 		} catch (err) {
-			searchError = err instanceof Error ? err.message : 'Search failed';
+			searchError = err instanceof Error ? err.message : m.discover_searchFailed();
 			releases = [];
 		} finally {
 			searching = false;
@@ -424,7 +429,7 @@
 
 	async function handleGrab(release: Release, streaming?: boolean) {
 		if (streaming && !canUsenetStream) {
-			const reason = usenetStreamUnavailableReason ?? 'NNTP streaming is unavailable';
+			const reason = usenetStreamUnavailableReason ?? m.search_nntpUnavailable();
 			grabErrors.set(releaseKey(release), reason);
 			return;
 		}
@@ -444,7 +449,7 @@
 				grabErrors.set(key, getGrabErrorMessage(result.errorCode, result.error));
 			}
 		} catch (err) {
-			grabErrors.set(key, err instanceof Error ? err.message : 'Failed');
+			grabErrors.set(key, err instanceof Error ? err.message : m.status_failed());
 		} finally {
 			grabbingIds.delete(key);
 			streamingIds.delete(key);
@@ -464,6 +469,8 @@
 				title: releaseToBlock.title,
 				infoHash: releaseToBlock.infoHash,
 				indexerId: releaseToBlock.indexerId,
+				movieId,
+				seriesId,
 				size: releaseToBlock.size,
 				protocol: releaseToBlock.protocol,
 				reason: 'manual',
@@ -472,7 +479,7 @@
 			blockedIds.add(releaseKey(releaseToBlock));
 			toasts.success(m.blocklist_addedToBlocklist());
 		} catch (err) {
-			toasts.error(err instanceof Error ? err.message : 'Failed to block release');
+			toasts.error(err instanceof Error ? err.message : m.errors_blockRelease());
 		} finally {
 			blocking = false;
 			blockModalOpen = false;
@@ -563,7 +570,7 @@
 	/>
 
 	<div class="modal-action mt-0 shrink-0 border-t border-base-300 pt-3">
-		<button class="btn" onclick={onClose}>Close</button>
+		<button class="btn" onclick={onClose}>{m.action_close()}</button>
 	</div>
 </ModalWrapper>
 

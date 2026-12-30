@@ -9,8 +9,17 @@ const logger = createChildLogger({ module: 'LibraryUnmatchedMatchApi', logDomain
 
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
 	try {
-		const { fileIds, tmdbId, musicId, mediaType, season, episode, episodeMapping, trackMapping } =
-			await parseBody(request, unmatchedMatchSchema);
+		const {
+			fileIds,
+			tmdbId,
+			musicId,
+			mediaType,
+			season,
+			episode,
+			episodeEnd,
+			episodeMapping,
+			trackMapping
+		} = await parseBody(request, unmatchedMatchSchema);
 
 		const result = await unmatchedFileService.matchFiles({
 			fileIds,
@@ -19,6 +28,7 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
 			mediaType,
 			season,
 			episode,
+			episodeEnd,
 			episodeMapping,
 			trackMapping
 		});

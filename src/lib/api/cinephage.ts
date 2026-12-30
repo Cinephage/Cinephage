@@ -1,6 +1,6 @@
 import type { CinephageSubsystemUpdate, CinephageModuleUpdate } from '#lib/validation/schemas.js';
 
-import { apiGet, apiPost, apiPut } from './client.js';
+import { apiPost, apiPut } from './client.js';
 
 /**
  * CinephageAPI subsystem state (returned from GET /api/cinephage).
@@ -60,10 +60,6 @@ export interface CinephageRevokeResult {
 	revoked?: boolean;
 	wasRegistered?: boolean;
 	error?: string;
-}
-
-export async function getCinephageState() {
-	return apiGet<CinephageSubsystemState>('/api/cinephage');
 }
 
 export async function testCinephageConnection() {

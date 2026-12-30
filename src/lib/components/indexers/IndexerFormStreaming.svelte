@@ -53,7 +53,7 @@
 	// Build configuration summary
 	const configSummary = $derived.by(() => {
 		const totalFields = textSettings.length + checkboxSettings.length;
-		if (totalFields === 0) return 'No configuration required';
+		if (totalFields === 0) return m.settings_indexers_noConfigRequired();
 
 		const configuredText = textSettings.filter((s) => {
 			const val = settings[s.name];
@@ -67,21 +67,24 @@
 
 		const totalConfigured = configuredText + configuredCheckboxes;
 
-		if (totalConfigured === 0) return 'Not configured';
-		if (totalConfigured === totalFields) return 'Fully configured';
-		return `${totalConfigured}/${totalFields} fields configured`;
+		if (totalConfigured === 0) return m.settings_indexers_notConfigured();
+		if (totalConfigured === totalFields) return m.settings_indexers_fullyConfigured();
+		return m.settings_indexers_partiallyConfigured({
+			configured: totalConfigured,
+			total: totalFields
+		});
 	});
 </script>
 
 <div class="space-y-4">
 	<!-- Connection Section -->
-	<SectionHeader title="Connection" />
+	<SectionHeader title={m.common_connection()} />
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 		<!-- Name -->
 		<div class="form-control">
 			<label class="label py-1" for="streaming-name">
-				<span class="label-text">Name</span>
+				<span class="label-text">{m.common_name()}</span>
 				<span class="label-text-alt text-xs {nameTooLong ? 'text-error' : 'text-base-content/60'}">
 					{name.length}/{MAX_NAME_LENGTH}
 				</span>
@@ -93,11 +96,13 @@
 				value={name}
 				oninput={(e) => onNameChange(e.currentTarget.value)}
 				maxlength={MAX_NAME_LENGTH}
-				placeholder={definition.name ?? 'Streaming Indexer'}
+				placeholder={definition.name ?? m.settings_indexers_streamingNamePlaceholder()}
 			/>
 			{#if nameTooLong}
 				<p class="label py-0">
-					<span class="label-text-alt text-xs text-error">Max {MAX_NAME_LENGTH} characters.</span>
+					<span class="label-text-alt text-xs text-error">
+						{m.settings_indexers_nameTooLong({ count: MAX_NAME_LENGTH })}
+					</span>
 				</p>
 			{/if}
 		</div>
@@ -105,8 +110,8 @@
 		<!-- Priority -->
 		<div class="form-control">
 			<label class="label py-1" for="streaming-priority">
-				<span class="label-text">Priority</span>
-				<span class="label-text-alt text-xs">1-100, lower = higher</span>
+				<span class="label-text">{m.common_priority()}</span>
+				<span class="label-text-alt text-xs">{m.settings_indexers_priorityHint()}</span>
 			</label>
 			<input
 				id="streaming-priority"
@@ -124,7 +129,7 @@
 		<!-- Enabled -->
 		<div class="form-control">
 			<label class="label py-1" for="streaming-enabled">
-				<span class="label-text">Status</span>
+				<span class="label-text">{m.common_status()}</span>
 			</label>
 			<label class="flex cursor-pointer items-center gap-2 py-2">
 				<input
@@ -134,7 +139,7 @@
 					checked={enabled}
 					onchange={(e) => onEnabledChange(e.currentTarget.checked)}
 				/>
-				<span class="text-sm">{enabled ? 'Enabled' : 'Disabled'}</span>
+				<span class="text-sm">{enabled ? m.common_enabled() : m.common_disabled()}</span>
 			</label>
 		</div>
 
@@ -163,9 +168,9 @@
 			>
 				<div class="flex min-w-0 items-center gap-2">
 					<Settings class="h-4 w-4 shrink-0 text-base-content/70" />
-					<span>Configuration</span>
+					<span>{m.livetv_portalScanModal_stepConfig()}</span>
 					{#if !configOpen}
-						<span class="ml-2 text-xs font-normal text-base-content/50">
+						<span class="ml-2 text-xs font-normal text-base-content/60">
 							{configSummary}
 						</span>
 					{/if}
@@ -207,7 +212,7 @@
 					<!-- Checkboxes - 3 column grid -->
 					{#if checkboxSettings.length > 0}
 						<div class="border-t border-base-300 pt-4">
-							<p class="mb-3 text-sm font-medium">Streaming Providers</p>
+							<p class="mb-3 text-sm font-medium">{m.settings_indexers_streamingProviders()}</p>
 							<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
 								{#each checkboxSettings as setting (setting.name)}
 									<label
@@ -224,7 +229,7 @@
 										<div class="min-w-0">
 											<span class="text-sm font-medium">{setting.label}</span>
 											{#if setting.helpText}
-												<p class="truncate text-xs text-base-content/50" title={setting.helpText}>
+												<p class="truncate text-xs text-base-content/60" title={setting.helpText}>
 													{setting.helpText}
 												</p>
 											{/if}
@@ -242,7 +247,7 @@
 	<!-- Streaming Info -->
 	<div class="rounded-lg bg-info/10 p-4">
 		<p class="text-sm text-base-content/70">
-			Streaming provides instant playback via .strm files. No torrent client required.
+			{m.settings_indexers_streamingNoClient()}
 		</p>
 	</div>
 </div>

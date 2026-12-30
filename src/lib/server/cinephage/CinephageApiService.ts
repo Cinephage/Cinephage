@@ -132,7 +132,3 @@ export function getCinephageApiService(): CinephageApiService {
 	}
 	return _instance;
 }
-
-export function resetCinephageApiService(): void {
-	_instance = null;
-}

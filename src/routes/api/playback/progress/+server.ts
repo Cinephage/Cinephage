@@ -1,18 +1,20 @@
 /**
- * GET/POST /api/playback/progress - per-user watch state.
+ * GET/POST/DELETE /api/playback/progress - per-user watch state.
  *
- * GET  ?kind=movie&fileId=…  → { progress: PlaybackProgressView | null }
- * POST { kind?, fileId, positionSec, durationSec, completed?, clientSessionId?, seq? }
- *                             → { progress, stale }
+ * GET    ?kind=movie&fileId=…  → { progress: PlaybackProgressView | null }
+ * POST   { kind?, fileId, positionSec, durationSec, completed?, clientSessionId?, seq? }
+ *                               → { progress, stale }
+ * DELETE ?kind=movie&fileId=…  → { cleared: true }
  *
  * Every row is keyed by the authenticated user; the viewer allowlist lets a
- * viewer read and report only its own progress.
+ * viewer read, report and clear only its own progress.
  */
 
 import type { RequestHandler } from './$types.js';
 import { z } from 'zod';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import {
+	clearPlaybackProgress,
 	getPlaybackProgress,
 	playbackFileExists,
 	savePlaybackProgress
@@ -85,5 +87,27 @@ export const POST: RequestHandler = async (event) => {
 			'[API] Failed to save playback progress'
 		);
 		return Response.json({ error: 'Failed to save playback progress' }, { status: 500 });
+	}
+};
+
+/** Clear the signed-in user's watch state for a file (mark as not watched) */
+export const DELETE: RequestHandler = async (event) => {
+	const authError = requireAuth(event);
+	if (authError) return authError;
+
+	const kindParsed = kindSchema.safeParse(event.url.searchParams.get('kind') ?? 'movie');
+	const fileId = event.url.searchParams.get('fileId') ?? '';
+	if (!kindParsed.success || !fileId) {
+		return Response.json({ error: 'kind and fileId are required' }, { status: 400 });
+	}
+	try {
+		await clearPlaybackProgress(event.locals.user!.id, kindParsed.data, fileId);
+		return Response.json({ cleared: true });
+	} catch (error) {
+		logger.error(
+			{ err: error instanceof Error ? error : undefined, fileId },
+			'[API] Failed to clear playback progress'
+		);
+		return Response.json({ error: 'Failed to clear playback progress' }, { status: 500 });
 	}
 };

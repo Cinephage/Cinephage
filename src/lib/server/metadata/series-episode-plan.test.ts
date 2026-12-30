@@ -215,6 +215,73 @@ describe('resolveEpisodeOrderingPlan', () => {
 		expect(result).toEqual({ kind: 'default-ordering', fallbackReason: 'no-suitable-group' });
 	});
 
+	describe('a group picked on add and the default listing', () => {
+		/** A group of two seasons: three regular episodes and one special. */
+		const group = makeGroup({
+			id: 'recut',
+			groups: [
+				{
+					name: 'Part 1',
+					locked: true,
+					episodes: [
+						makeGroupEpisode({ id: 1001, season_number: 1, episode_number: 1 }),
+						makeGroupEpisode({ id: 1002, season_number: 1, episode_number: 2 })
+					]
+				},
+				{
+					name: 'Part 2',
+					locked: true,
+					episodes: [
+						makeGroupEpisode({ id: 2001, season_number: 2, episode_number: 1 }),
+						makeGroupEpisode({ id: 9001, season_number: 0, episode_number: 1 })
+					]
+				}
+			]
+		});
+		const add = (defaultEpisodeCount?: number) =>
+			resolveEpisodeOrderingPlan({
+				seriesId: 's1',
+				tmdbId: 1,
+				stored: { source: 'tmdb' },
+				selection: 'auto',
+				defaultEpisodeCount
+			});
+
+		beforeEach(() => {
+			tmdbMock.getEpisodeGroups.mockResolvedValue({
+				results: [makeSummary({ id: 'recut', type: 4, episode_count: 4 })]
+			});
+			tmdbMock.getEpisodeGroup.mockResolvedValue(group);
+		});
+
+		it('takes a group that holds every regular episode of the listing', async () => {
+			expect(await add(3)).toMatchObject({
+				kind: 'alternate-ordering',
+				ordering: { source: 'tmdb_group', groupId: 'recut' }
+			});
+		});
+
+		it('leaves a group that stops short of the listing', async () => {
+			expect(await add(5)).toEqual({
+				kind: 'default-ordering',
+				fallbackReason: 'group-incomplete'
+			});
+		});
+
+		it('does not count a special of the group as a regular episode', async () => {
+			// Four episodes in the group, four regular ones in the listing: the
+			// sizes agree, but one of the four is a special.
+			expect(await add(4)).toEqual({
+				kind: 'default-ordering',
+				fallbackReason: 'group-incomplete'
+			});
+		});
+
+		it('takes the group when the size of the listing is not given', async () => {
+			expect(await add()).toMatchObject({ kind: 'alternate-ordering' });
+		});
+	});
+
 	it('re-selects when the stored group vanished mid-add (auto)', async () => {
 		tmdbMock.getEpisodeGroup.mockRejectedValue(new Error('TMDB 404'));
 		tmdbMock.getEpisodeGroups.mockResolvedValue({ results: [] });
@@ -345,6 +412,46 @@ describe('resolveEpisodeOrderingPlan with external orderings', () => {
 
 		expect(result).toEqual({ kind: 'default-ordering', fallbackReason: 'no-suitable-group' });
 		expect(tmdbMock.getEpisodeGroups).toHaveBeenCalled();
+	});
+
+	const listed = [{ seasonNumber: 1, episodeNumber: 1, airDate: '2020-01-01', tmdbId: 1 }];
+	const filesAsListed = { episodes: listed, loadListing: async () => listed };
+
+	it("applies the library's TVmaze default also for a caller with files of its own", async () => {
+		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
+			ok: true,
+			plan: externalPlan
+		});
+
+		const result = await resolveEpisodeOrderingPlan({
+			seriesId: 's1',
+			tmdbId: 96677,
+			stored: { source: 'tmdb' },
+			selection: 'auto',
+			preferredOrdering: 'tvmaze',
+			files: filesAsListed
+		});
+
+		expect(result).toMatchObject({ kind: 'alternate-ordering', ordering: { source: 'tvmaze' } });
+	});
+
+	it('asks for no group where the library default cannot serve the series and the listing fits the files', async () => {
+		externalOrderingMock.resolveExternalOrderingPlan.mockResolvedValue({
+			ok: false,
+			reason: 'ordering-mismatch'
+		});
+
+		const result = await resolveEpisodeOrderingPlan({
+			seriesId: 's1',
+			tmdbId: 96677,
+			stored: { source: 'tmdb' },
+			selection: 'auto',
+			preferredOrdering: 'tvmaze',
+			files: filesAsListed
+		});
+
+		expect(result).toEqual({ kind: 'default-ordering' });
+		expect(tmdbMock.getEpisodeGroups).not.toHaveBeenCalled();
 	});
 
 	it('never consults external providers for a TMDB-default library', async () => {

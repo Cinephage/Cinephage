@@ -106,14 +106,14 @@
 		</div>
 
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-			<div class="relative w-full sm:w-56">
+			<div class="group relative w-full sm:w-56">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+					class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 				<input
 					type="text"
 					placeholder={m.livetv_epgCoverage_searchPlaceholder()}
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					bind:value={searchQuery}
 				/>
 			</div>
@@ -131,7 +131,7 @@
 			<Loader2 class="h-8 w-8 animate-spin text-primary" />
 		</div>
 	{:else if filteredLineup.length === 0}
-		<div class="py-12 text-center text-base-content/50">
+		<div class="py-12 text-center text-base-content/60">
 			{#if lineup.length === 0}
 				{m.livetv_epgCoverage_noChannels()}
 			{:else}
@@ -162,7 +162,7 @@
 							<div class="truncate font-medium">{channel.displayName}</div>
 							<div class="text-xs text-base-content/60">{channel.accountName}</div>
 							{#if channel.channelNumber}
-								<div class="mt-0.5 text-xs text-base-content/50">#{channel.channelNumber}</div>
+								<div class="mt-0.5 text-xs text-base-content/60">#{channel.channelNumber}</div>
 							{/if}
 						</div>
 
@@ -185,7 +185,7 @@
 					</div>
 
 					<div class="mt-3 rounded-lg bg-base-200 px-3 py-2">
-						<div class="mb-1 text-[11px] tracking-wide text-base-content/50 uppercase">
+						<div class="mb-1 text-[11px] text-base-content/60">
 							{m.livetv_epgCoverage_currentProgram()}
 						</div>
 						{#if epg?.now}
@@ -196,20 +196,20 @@
 									value={epg.now.progress * 100}
 									max="100"
 								></progress>
-								<span class="text-xs text-base-content/50">
+								<span class="text-xs text-base-content/60">
 									{m.livetv_channelLineupRow_minutesLeft({
 										count: epg.now.remainingMinutes
 									})}
 								</span>
 							</div>
 						{:else}
-							<div class="text-sm text-base-content/40">{m.livetv_epgCoverage_noData()}</div>
+							<div class="text-sm text-base-content/60">{m.livetv_epgCoverage_noData()}</div>
 						{/if}
 					</div>
 
 					<div class="mt-3 flex items-center justify-between gap-2">
 						<div class="min-w-0 text-sm">
-							<div class="text-[11px] tracking-wide text-base-content/50 uppercase">
+							<div class="text-[11px] text-base-content/60">
 								{m.livetv_epgCoverage_epgSource()}
 							</div>
 							{#if channel.epgSourceChannel}
@@ -242,7 +242,7 @@
 						<th class="w-12"></th>
 						<th>{m.common_name()}</th>
 						<th class="hidden lg:table-cell">{m.nav_accounts()}</th>
-						<th>EPG {m.common_status()}</th>
+						<th>{m.livetv_epgStatus_title()}</th>
 						<th class="hidden md:table-cell">{m.livetv_epgCoverage_currentProgram()}</th>
 						<th>{m.livetv_epgCoverage_epgSource()}</th>
 						<th class="w-24">{m.common_actions()}</th>
@@ -269,7 +269,7 @@
 							<td>
 								<div class="font-medium">{channel.displayName}</div>
 								{#if channel.channelNumber}
-									<div class="text-xs text-base-content/50">#{channel.channelNumber}</div>
+									<div class="text-xs text-base-content/60">#{channel.channelNumber}</div>
 								{/if}
 							</td>
 							<td class="hidden lg:table-cell">
@@ -304,14 +304,14 @@
 											value={epg.now.progress * 100}
 											max="100"
 										></progress>
-										<span class="text-xs text-base-content/50">
+										<span class="text-xs text-base-content/60">
 											{m.livetv_channelLineupRow_minutesLeft({
 												count: epg.now.remainingMinutes
 											})}
 										</span>
 									</div>
 								{:else}
-									<span class="text-sm text-base-content/40">{m.livetv_epgCoverage_noData()}</span>
+									<span class="text-sm text-base-content/60">{m.livetv_epgCoverage_noData()}</span>
 								{/if}
 							</td>
 							<td
@@ -328,7 +328,7 @@
 										<span class="max-w-24 truncate">{channel.epgSourceChannel.name}</span>
 									</div>
 								{:else}
-									<span class="text-sm text-base-content/40">{m.livetv_epgCoverage_default()}</span>
+									<span class="text-sm text-base-content/60">{m.livetv_epgCoverage_default()}</span>
 								{/if}
 							</td>
 							<td>

@@ -373,6 +373,19 @@ describe('QBittorrentClient swarm signals', () => {
 		});
 	});
 
+	it.each([
+		['queuedUP', 1, 'seeding'],
+		['queuedDL', 0.5, 'queued']
+	])('reports %s at progress %s as %s', async (state, progress, status) => {
+		stubInfo([{ ...base, state, progress }]);
+		const [d] = await new QBittorrentClient({
+			host: 'localhost',
+			port: 8080,
+			useSsl: false
+		}).getDownloads();
+		expect(d).toMatchObject({ status, canMoveFiles: false, canBeRemoved: false });
+	});
+
 	it('flags a magnet that is still fetching metadata', async () => {
 		stubInfo([{ ...base, size: 0, progress: 0, state: 'metaDL', num_seeds: 0, num_leechs: 0 }]);
 		const [d] = await new QBittorrentClient({

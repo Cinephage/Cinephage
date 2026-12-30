@@ -1075,7 +1075,10 @@
 				<span class="hidden text-xs text-warning sm:inline">{m.music_noRootFolder()}</span>
 			{/if}
 			{#if data.scanIssueCount > 0}
-				<a class="text-xs text-warning hover:underline" href={resolve('library/music/scan-issues')}>
+				<a
+					class="hidden text-xs text-warning hover:underline sm:inline"
+					href={resolve('library/music/scan-issues')}
+				>
 					{m.music_scanIssuesBanner({ count: data.scanIssueCount })}
 				</a>
 			{/if}
@@ -1141,10 +1144,10 @@
 						tabindex="0"
 						role="button"
 						class="btn gap-1.5 btn-ghost btn-xs sm:btn-sm"
-						aria-label="Monitoring actions"
+						aria-label={m.music_monitoringActions()}
 					>
 						<Eye class="h-4 w-4" />
-						<span class="hidden xl:inline">Monitoring</span>
+						<span class="hidden xl:inline">{m.nav_monitoring()}</span>
 						<ChevronDown class="hidden h-3 w-3 sm:block" />
 					</div>
 					<ul
@@ -1167,6 +1170,16 @@
 			</div>
 		{/snippet}
 	</LibraryListHeader>
+
+	<!-- On a phone the header has no room left for it: it hid the title. -->
+	{#if data.scanIssueCount > 0}
+		<a
+			class="block px-4 pt-3 text-sm text-warning hover:underline sm:hidden"
+			href={resolve('library/music/scan-issues')}
+		>
+			{m.music_scanIssuesBanner({ count: data.scanIssueCount })}
+		</a>
+	{/if}
 
 	<!-- Main content -->
 	<main class="w-full px-4 pt-4 pb-8 md:py-8">
@@ -1283,7 +1296,7 @@
 							href={resolvePath(`/discover?type=music&q=${encodeURIComponent(searchQuery)}`)}
 							class="btn btn-primary"
 						>
-							Search in Discover
+							{m.music_searchInDiscover()}
 						</a>
 					</div>
 				</div>
@@ -1419,7 +1432,6 @@
 	<BulkDeleteModal
 		open={removeSelectedOpen}
 		selectedCount={selection.count}
-		itemNoun={bulkItemLabel}
 		loading={bulkLoading}
 		onConfirm={bulkRemoveSelected}
 		onCancel={() => (removeSelectedOpen = false)}

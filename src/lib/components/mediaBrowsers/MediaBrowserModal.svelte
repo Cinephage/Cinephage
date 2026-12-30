@@ -242,7 +242,7 @@
 		</div>
 
 		<div class="modal-action">
-			<button class="btn btn-ghost" onclick={onClose}>Cancel</button>
+			<button class="btn btn-ghost" onclick={onClose}>{m.action_cancel()}</button>
 		</div>
 	{:else}
 		<!-- Selected server type header (in add mode) -->
@@ -253,7 +253,7 @@
 						{getServerTypeName(serverType as MediaBrowserServerType)}
 					</div>
 					<div class="badge badge-sm {getServerTypeBadge(serverType as MediaBrowserServerType)}">
-						Media Server
+						{m.link_sectionTitle()}
 					</div>
 				</div>
 				<button type="button" class="btn btn-ghost btn-sm" onclick={() => (serverType = '')}>
@@ -437,7 +437,7 @@
 								value={mapping.localPath}
 								onchange={(e) => updatePathMapping(index, 'localPath', e.currentTarget.value)}
 							/>
-							<span class="text-base-content/50">{m.mediaBrowser_to()}</span>
+							<span class="text-base-content/60">{m.mediaBrowser_to()}</span>
 							<input
 								type="text"
 								class="input-bordered input flex-1 input-sm"

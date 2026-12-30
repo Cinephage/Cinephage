@@ -83,24 +83,3 @@ export function isCloudflareProtected(statusCode: number, headers: Headers, body
 
 	return false;
 }
-
-/**
- * Check response for Cloudflare protection and throw if detected.
- *
- * @param url - The URL that was fetched
- * @param statusCode - HTTP status code
- * @param headers - Response headers
- * @param body - Response body text
- * @throws CloudflareProtectedError if protection is detected
- */
-export function detectAndThrow(
-	url: string,
-	statusCode: number,
-	headers: Headers,
-	body: string
-): void {
-	if (isCloudflareProtected(statusCode, headers, body)) {
-		const host = new URL(url).hostname;
-		throw new CloudflareProtectedError(host, statusCode);
-	}
-}

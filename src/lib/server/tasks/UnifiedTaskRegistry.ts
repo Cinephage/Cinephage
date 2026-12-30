@@ -188,6 +188,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'music-loudness',
+		name: 'Analyze Music Loudness',
+		description:
+			'Run one EBU R128 pass over new local track files, so playback can level tracks (ReplayGain, -18 LUFS) and show codec, rate and gain. Analyses files only; never changes audio.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/music-loudness',
+		intervalKey: 'music_loudness_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'historyCleanup',
 		name: 'History Cleanup',
 		description: 'Automatically purge old history entries based on the retention period setting',

@@ -17,6 +17,9 @@
 		Step4Completion
 	} from '#lib/components/library/import/index.js';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { detectedEpisodeEnd } from '#lib/utils/episode-range.js';
+	import { areDifferentTitles } from '#lib/utils/title-mismatch.js';
+	import { titleWords } from '#lib/utils/title-words.js';
 	import {
 		getRootFolders,
 		getLibraryClassificationSettings,
@@ -100,6 +103,8 @@
 		importTarget: 'new' | 'existing';
 		seasonNumber: number;
 		episodeNumber: number;
+		/** Last episode of a multi-episode file, null for a single one. */
+		episodeEnd: number | null;
 		batchSeasonOverride: number | null;
 		selectedRootFolder: string;
 		importMode: 'move' | 'copy' | 'symlink';
@@ -182,6 +187,9 @@
 	let detectedGroupQuery = $state('');
 	let detectedGroupFilter = $state<'all' | 'pending' | 'ready' | 'imported' | 'skipped'>('pending');
 	let detectedMediaFilter = $state<QueueMediaFilter>('all');
+	// The listed groups as they were when a season or episode field got focus. Typing changes a
+	// group's status, and refiltering then would rebuild the editor around the field.
+	let heldGroupIds = $state<string[] | null>(null);
 	let importMediaFilter = $state<QueueMediaFilter>('all');
 	let reviewSelectedSeriesSectionId = $state<string | null>(null);
 	let reviewSelectedSeasonSectionKey = $state<string | null>(null);
@@ -198,6 +206,7 @@
 
 	let seasonNumber = $state(1);
 	let episodeNumber = $state(1);
+	let episodeEnd = $state<number | null>(null);
 	let batchSeasonOverride = $state<number | null>(null);
 	let trackIdOverride = $state<string | null | undefined>(undefined);
 	let selectedRootFolder = $state('');
@@ -269,13 +278,8 @@
 			return false;
 		}
 
-		const normalizedParsedTitle = normalizeTitleForComparison(group.parsedTitle || '');
-		const normalizedContextTitle = normalizeTitleForComparison(context.title);
-		if (!normalizedParsedTitle || !normalizedContextTitle) {
-			return false;
-		}
-
-		if (normalizedParsedTitle !== normalizedContextTitle) {
+		if (!group.parsedTitle) return false;
+		if (areDifferentTitles(group.parsedTitle, context.title)) {
 			return true;
 		}
 
@@ -331,6 +335,7 @@
 		const query = detectedGroupQuery.trim().toLowerCase();
 
 		const filtered = detectionGroups.filter((group) => {
+			if (heldGroupIds) return heldGroupIds.includes(group.id);
 			const status = getGroupStatus(group);
 
 			if (detectedGroupFilter === 'imported' && status !== 'imported') return false;
@@ -871,7 +876,7 @@
 			});
 
 			if (!payload || typeof payload !== 'object') {
-				browserError = 'Invalid response from filesystem browser';
+				browserError = m.errors_browseInvalid();
 				return;
 			}
 
@@ -892,7 +897,7 @@
 			browserParentPath = data.parentPath ?? null;
 			browserEntries = data.entries ?? [];
 		} catch (error) {
-			browserError = error instanceof Error ? error.message : 'Failed to browse path';
+			browserError = error instanceof Error ? error.message : m.library_import_browseFailed();
 		} finally {
 			browserLoading = false;
 		}
@@ -1006,6 +1011,7 @@
 			importTarget: initialMatch?.inLibrary ? 'existing' : 'new',
 			seasonNumber: group.parsedSeason ?? 1,
 			episodeNumber: group.parsedEpisode ?? 1,
+			episodeEnd: detectedEpisodeEnd(group.parsedEpisodes),
 			batchSeasonOverride: group.suggestedSeason ?? null,
 			selectedRootFolder: initialRootFolder ?? '',
 			importMode,
@@ -1033,6 +1039,7 @@
 		importTarget = state.importTarget;
 		seasonNumber = state.seasonNumber;
 		episodeNumber = state.episodeNumber;
+		episodeEnd = state.episodeEnd;
 		batchSeasonOverride = state.batchSeasonOverride;
 		trackIdOverride = state.trackIdOverride;
 		selectedRootFolder = state.selectedRootFolder;
@@ -1052,6 +1059,7 @@
 				importTarget,
 				seasonNumber,
 				episodeNumber,
+				episodeEnd,
 				batchSeasonOverride,
 				trackIdOverride,
 				selectedRootFolder,
@@ -1088,6 +1096,7 @@
 				importTarget,
 				seasonNumber,
 				episodeNumber,
+				episodeEnd,
 				batchSeasonOverride: nextBatchSeasonOverride,
 				selectedRootFolder,
 				importMode,
@@ -1100,6 +1109,10 @@
 		if (!activeGroup) return false;
 		if (selectedMediaType !== 'tv' || isBatchTvImport) return false;
 		return typeof activeGroup.parsedSeason !== 'number';
+	}
+
+	function holdGroupList(hold: boolean) {
+		heldGroupIds = hold ? filteredDetectionGroups.map((group) => group.id) : null;
 	}
 
 	function switchGroup(groupId: string) {
@@ -1465,18 +1478,7 @@
 	}
 
 	function normalizeGroupingKey(value: string): string {
-		return value
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, ' ')
-			.trim()
-			.replace(/\s+/g, '-');
-	}
-
-	function normalizeTitleForComparison(value: string): string {
-		return value
-			.toLowerCase()
-			.replace(/^(?:the|an?)\s+/, '') // Remove leading articles before stripping spaces
-			.replace(/[^a-z0-9]/g, '');
+		return titleWords(value).join('-');
 	}
 
 	function buildTvSeasonSections(items: DetectionGroup[]): TvSeasonSection[] {
@@ -2105,7 +2107,7 @@
 
 	function getGroupEpisodeInfo(
 		group: DetectionGroup
-	): { season: number; episode: number; title?: string } | null {
+	): { season: number; episode: number; episodeEnd: number | null; title?: string } | null {
 		if (getEffectiveMediaType(group) !== 'tv') return null;
 		const state = getGroupState(group);
 		if (group.detectedFileCount > 1) return null;
@@ -2113,7 +2115,12 @@
 		const tmdbId = state.selectedMatch?.tmdbId;
 		const cacheKey = tmdbId ? `${tmdbId}-S${state.seasonNumber}` : null;
 		const title = cacheKey ? episodeTitleCache[cacheKey]?.[state.episodeNumber] : undefined;
-		return { season: state.seasonNumber, episode: state.episodeNumber, title };
+		return {
+			season: state.seasonNumber,
+			episode: state.episodeNumber,
+			episodeEnd: state.episodeEnd,
+			title
+		};
 	}
 
 	/** The real library album id a group's current match resolves to, when
@@ -2228,7 +2235,7 @@
 	function buildImportPayload(group: DetectionGroup) {
 		const state = getGroupState(group);
 		if (!state.selectedMatch) {
-			throw new Error(`No match selected for "${group.displayName}"`);
+			throw new Error(m.library_import_noMatchSelected({ name: group.displayName }));
 		}
 
 		const resolvedImportTarget = state.selectedMatch.inLibrary ? 'existing' : state.importTarget;
@@ -2259,7 +2266,8 @@
 			...(state.selectedMediaType === 'tv' && !isBatchTv
 				? {
 						seasonNumber: state.seasonNumber,
-						episodeNumber: state.episodeNumber
+						episodeNumber: state.episodeNumber,
+						...(state.episodeEnd !== null ? { episodeEnd: state.episodeEnd } : {})
 					}
 				: {}),
 			...(state.selectedMediaType === 'tv' && isBatchTv && state.batchSeasonOverride !== null
@@ -2414,16 +2422,14 @@
 		try {
 			const resolved = await resolveUnmatched(entries);
 			if (resolved.missing.length > 0) {
-				toasts.warning(`${resolved.missing.length} download(s) left the client and were skipped`);
+				toasts.warning(m.library_import_leftClient({ count: resolved.missing.length }));
 			}
 			if (resolved.alreadyTracked.length > 0) {
-				toasts.warning(
-					`${resolved.alreadyTracked.length} download(s) are already tracked - see the Queue tab`
-				);
+				toasts.warning(m.library_import_alreadyTracked({ count: resolved.alreadyTracked.length }));
 			}
 			const usable = resolved.resolved.filter((r) => r.localPath);
 			if (resolved.resolved.length - usable.length > 0) {
-				toasts.warning('Some downloads have no resolvable path and were skipped');
+				toasts.warning(m.library_import_noPath());
 			}
 			if (usable.length === 0) return;
 
@@ -2437,9 +2443,7 @@
 				for (const group of detectionGroups) {
 					const origin = findUnmatchedOrigin(group, byPath);
 					if (!origin) {
-						toasts.warning(
-							`"${group.displayName}" lost its download link - it will import untracked`
-						);
+						toasts.warning(m.library_import_lostLink({ name: group.displayName }));
 						continue;
 					}
 					if (!unmatchedOrigins[group.id]) {
@@ -2502,7 +2506,7 @@
 				step = 2;
 			}
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to load unmatched downloads');
+			toasts.error(error instanceof Error ? error.message : m.activity_unmatched_loadFailed());
 		}
 	}
 
@@ -2733,6 +2737,7 @@
 		searchQuery = '';
 		seasonNumber = 1;
 		episodeNumber = 1;
+		episodeEnd = null;
 		batchSeasonOverride = null;
 		executeResult = null;
 		executeError = null;
@@ -2799,11 +2804,13 @@
 			]);
 			if (tracked.skipped.length > 0) {
 				toasts.warning(
-					`Imported but not tracked: ${tracked.skipped.map((s) => s.reason).join(', ')}`
+					m.library_import_importedUntracked({
+						reasons: tracked.skipped.map((s) => s.reason).join(', ')
+					})
 				);
 			}
 		} catch {
-			toasts.warning('Imported but not tracked - the download is still unmatched');
+			toasts.warning(m.library_import_importedUnmatched());
 		}
 	}
 
@@ -2844,11 +2851,13 @@
 				continueWithNextDetected();
 			} else {
 				toasts.warning(
-					`Enroll skipped: ${result.skipped.map((s) => s.reason).join(', ') || 'unknown'}`
+					m.library_import_enrollSkipped({
+						reasons: result.skipped.map((s) => s.reason).join(', ') || '?'
+					})
 				);
 			}
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Enroll failed');
+			toasts.error(error instanceof Error ? error.message : m.errors_enroll());
 		} finally {
 			executingImport = false;
 		}
@@ -2877,11 +2886,13 @@
 				continueWithNextDetected();
 			} else {
 				toasts.warning(
-					`Link skipped: ${result.skipped.map((s) => s.reason).join(', ') || 'unknown'}`
+					m.library_import_linkSkipped({
+						reasons: result.skipped.map((s) => s.reason).join(', ') || '?'
+					})
 				);
 			}
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Link failed');
+			toasts.error(error instanceof Error ? error.message : m.errors_link());
 		} finally {
 			executingImport = false;
 		}
@@ -2920,7 +2931,7 @@
 			}
 			step = 4;
 		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Import failed';
+			const message = error instanceof Error ? error.message : m.activity_importFailed();
 			if (isDirectLibraryImportContext) {
 				executeError = message;
 				step = 4;
@@ -2955,7 +2966,7 @@
 			}
 			step = 4;
 		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Import failed';
+			const message = error instanceof Error ? error.message : m.activity_importFailed();
 			if (isDirectLibraryImportContext) {
 				executeError = message;
 				step = 4;
@@ -3221,7 +3232,7 @@
 						) ??
 						null;
 					if (!rootFolderId) {
-						errors.push(`${group.displayName}: no destination library`);
+						errors.push(m.library_import_noLibrary({ name: group.displayName }));
 						return false;
 					}
 				}
@@ -3245,7 +3256,9 @@
 			markGroupImported(group.id);
 			return true;
 		} catch (error) {
-			errors.push(`${group.displayName}: ${error instanceof Error ? error.message : 'failed'}`);
+			errors.push(
+				`${group.displayName}: ${error instanceof Error ? error.message : m.status_failed()}`
+			);
 			return false;
 		}
 	}
@@ -3301,7 +3314,7 @@
 				jobGroupIds.push(group.id);
 			} catch (error) {
 				toasts.error(
-					`${group.displayName}: ${error instanceof Error ? error.message : 'Invalid payload'}`
+					`${group.displayName}: ${error instanceof Error ? error.message : m.library_import_invalidPayload()}`
 				);
 				return;
 			}
@@ -3360,7 +3373,7 @@
 			executingImport = false;
 			bulkProgress = null;
 			bulkCurrentGroup = null;
-			toasts.error(error instanceof Error ? error.message : 'Failed to start bulk import');
+			toasts.error(error instanceof Error ? error.message : m.library_import_bulkFailed());
 		}
 	}
 
@@ -3424,8 +3437,8 @@
 	     edge of the centered max-w-6xl column. -->
 	<div class="flex items-center justify-between gap-2">
 		<div class="flex flex-col gap-2">
-			<h1 class="text-3xl font-bold">{m.library_import_heading()}</h1>
-			<p class="text-base-content/70">{m.library_import_subtitle()}</p>
+			<h1 class="text-2xl font-bold">{m.library_import_heading()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.library_import_subtitle()}</p>
 		</div>
 		<!-- Desktop only: mobile already has a bell inline in its own app-bar
 		     header (see root +layout.svelte). -->
@@ -3512,6 +3525,7 @@
 							bind:importTarget
 							bind:seasonNumber
 							bind:episodeNumber
+							bind:episodeEnd
 							{suggestsTvFromMovie}
 							{activeReviewTvSection}
 							{activeReviewSeasonSection}
@@ -3566,6 +3580,7 @@
 							onClearSearch={clearMatchSearch}
 							onSeasonNumberChange={handleSeasonNumberChange}
 							onEpisodeNumberChange={persistActiveGroupState}
+							onNumberFieldFocusChange={holdGroupList}
 							onToggleSkip={toggleSkipActiveGroup}
 						/>
 					</div>
@@ -3639,7 +3654,10 @@
 				<div class="mt-4 rounded-lg border border-primary/30 bg-base-200 p-4">
 					<div class="mb-2 flex items-center justify-between text-sm">
 						<span class="font-medium">
-							Importing {bulkProgress.completed + bulkProgress.failed} of {bulkProgress.total}...
+							{m.library_import_bulkProgress({
+								count: bulkProgress.completed + bulkProgress.failed,
+								total: bulkProgress.total
+							})}
 						</span>
 						{#if bulkCurrentGroup}
 							<span class="ml-2 truncate text-base-content/60">{bulkCurrentGroup}</span>
@@ -3650,12 +3668,15 @@
 						value={progressPct}
 						max={bulkProgress.total}
 					></progress>
-					<div class="mt-1 flex justify-between text-xs text-base-content/50">
+					<div class="mt-1 flex justify-between text-xs text-base-content/60">
 						<span>
-							{bulkProgress.completed} completed{#if bulkProgress.failed > 0}, {bulkProgress.failed}
-								failed{/if}
+							{m.library_import_bulkCompleted({
+								count: bulkProgress.completed
+							})}{#if bulkProgress.failed > 0}, {m.library_import_bulkFailedCount({
+									count: bulkProgress.failed
+								})}{/if}
 						</span>
-						<span>{progressRemaining} remaining</span>
+						<span>{m.library_import_bulkRemaining({ count: progressRemaining })}</span>
 					</div>
 				</div>
 			{/if}
@@ -3704,7 +3725,7 @@
 												? m.nav_music()
 												: 'Movie'
 								})}
-								<a class="link" href={resolvePath('/settings/library/root-folders')}>
+								<a class="link" href={resolvePath('/settings/library/libraries?tab=folders')}>
 									{m.activity_unmatched_noDestinationLink()}
 								</a>
 							</span>

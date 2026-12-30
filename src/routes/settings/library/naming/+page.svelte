@@ -39,6 +39,7 @@
 		serializeNamingEditorState,
 		type NamingPresetSelection
 	} from '#lib/naming/editor-state.js';
+	import { namingPresetText } from '#lib/naming/preset-text.js';
 	import { buildConfigFromSetup, type NamingPreset } from '#lib/naming/setup-presets.js';
 	import type { NamingConfigUpdate } from '#lib/validation/schemas.js';
 	import {
@@ -317,7 +318,7 @@
 				});
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Apply preset failed';
+			error = e instanceof Error ? e.message : m.errors_applyPreset();
 		}
 	}
 
@@ -339,7 +340,7 @@
 			success = true;
 			setTimeout(() => (success = false), 3000);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Save preset failed';
+			error = e instanceof Error ? e.message : m.errors_savePreset();
 		} finally {
 			savingPreset = false;
 		}
@@ -367,7 +368,7 @@
 						selectedPresetId = '';
 					}
 				} catch (e) {
-					error = e instanceof Error ? e.message : 'Delete preset failed';
+					error = e instanceof Error ? e.message : m.errors_deletePreset();
 				}
 			}
 		};
@@ -482,7 +483,7 @@
 			success = true;
 			setTimeout(() => (success = false), 3000);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Save failed';
+			error = e instanceof Error ? e.message : m.smartlists_editor_saveFailed();
 		} finally {
 			saving = false;
 		}
@@ -522,7 +523,7 @@
 			success = true;
 			setTimeout(() => (success = false), 3000);
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Reset failed';
+			error = e instanceof Error ? e.message : m.errors_reset();
 		} finally {
 			saving = false;
 		}
@@ -587,13 +588,13 @@
 		{/if}
 
 		<!-- Setup Presets Card -->
-		<div class="card mb-6 bg-base-200">
-			<div class="card-body p-4 sm:p-5">
+		<div class="settings-section">
+			<div>
 				<div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 					<div>
 						<div class="flex items-center gap-2">
 							<Wand2 class="h-5 w-5 text-primary" />
-							<h2 class="card-title text-base">{m.settings_naming_setupPresets()}</h2>
+							<h2 class="text-lg font-semibold">{m.settings_naming_setupPresets()}</h2>
 						</div>
 						<p class="mt-1 text-sm text-base-content/65">
 							{m.settings_naming_setupPresetsDesc()}
@@ -611,9 +612,9 @@
 						bind:value={selectedServerPresetId}
 						options={data.setupPresets.servers.map((preset) => ({
 							value: preset.id,
-							label: preset.name
+							label: namingPresetText('server', preset).name
 						}))}
-						helpText={selectedServerPreset?.description}
+						helpText={namingPresetText('server', selectedServerPreset).description}
 					/>
 
 					<FormSelect
@@ -622,9 +623,9 @@
 						bind:value={selectedStylePresetId}
 						options={data.setupPresets.styles.map((preset) => ({
 							value: preset.id,
-							label: preset.name
+							label: namingPresetText('style', preset).name
 						}))}
-						helpText={selectedStylePreset?.description}
+						helpText={namingPresetText('style', selectedStylePreset).description}
 					/>
 
 					<FormSelect
@@ -633,71 +634,10 @@
 						bind:value={selectedDetailPresetId}
 						options={data.setupPresets.details.map((preset) => ({
 							value: preset.id,
-							label: preset.name
+							label: namingPresetText('detail', preset).name
 						}))}
-						helpText={selectedDetailPreset?.description}
+						helpText={namingPresetText('detail', selectedDetailPreset).description}
 					/>
-				</div>
-
-				<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-							{m.settings_naming_server()}
-						</p>
-						<p class="mt-1 font-medium">{selectedServerPreset?.name}</p>
-						<p class="mt-1 text-sm text-base-content/65">{selectedServerPreset?.description}</p>
-					</div>
-					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-							{m.settings_naming_style()}
-						</p>
-						<p class="mt-1 font-medium">{selectedStylePreset?.name}</p>
-						<p class="mt-1 text-sm text-base-content/65">{selectedStylePreset?.description}</p>
-					</div>
-					<div class="rounded-xl border border-base-300 bg-base-100 p-3">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-							{m.settings_naming_detail()}
-						</p>
-						<p class="mt-1 font-medium">{selectedDetailPreset?.name}</p>
-						<p class="mt-1 text-sm text-base-content/65">{selectedDetailPreset?.description}</p>
-					</div>
-				</div>
-
-				<div class="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-3">
-					<div
-						class="rounded-xl border border-base-300 bg-base-100 p-3 text-sm text-base-content/70 xl:col-span-2"
-					>
-						<p class="font-medium">{m.settings_naming_currentSavedSetup()}</p>
-						<p class="mt-1">
-							{m.settings_naming_currentSavedSetupDesc()}
-						</p>
-						{#if savedCustomPresetName}
-							<p class="mt-2 text-xs text-base-content/55">
-								{m.settings_naming_savedCustomSource()}: {savedCustomPresetName}
-							</p>
-						{/if}
-						{#if draftCustomPresetName && draftCustomPresetName !== savedCustomPresetName}
-							<p class="mt-1 text-xs text-base-content/55">
-								{m.settings_naming_draftCustomSource()}: {draftCustomPresetName}
-							</p>
-						{/if}
-					</div>
-					<div
-						class="rounded-xl border border-base-300 bg-base-100 p-3 text-sm text-base-content/70"
-					>
-						<p class="font-medium">{m.settings_naming_editorHealth()}</p>
-						<p class="mt-1">
-							{#if validatingFormats}
-								{m.settings_naming_checkingFormats()}
-							{:else if invalidFormatFields.length > 0}
-								{m.settings_naming_fixInvalidFormats({ count: invalidFormatFields.length })}
-							{:else if validationWarningFields.length > 0}
-								{m.settings_naming_formatWarnings({ count: validationWarningFields.length })}
-							{:else}
-								{m.settings_naming_allFormatsValid()}
-							{/if}
-						</p>
-					</div>
 				</div>
 
 				{#if setupDirty}
@@ -711,10 +651,10 @@
 		</div>
 
 		<!-- Custom Presets Section -->
-		<div class="card mb-6 bg-base-200">
+		<div class="settings-section">
 			<button
 				type="button"
-				class="card-body w-full p-4 text-left"
+				class="w-full cursor-pointer text-left"
 				onclick={() => (customPresetsSectionOpen = !customPresetsSectionOpen)}
 				aria-expanded={customPresetsSectionOpen}
 				aria-controls="custom-presets-panel"
@@ -722,7 +662,7 @@
 				<div class="flex items-center justify-between">
 					<div class="flex items-center gap-2">
 						<Settings2 class="h-5 w-5 text-secondary" />
-						<h2 class="card-title text-base">{m.settings_naming_customPresets()}</h2>
+						<h2 class="text-lg font-semibold">{m.settings_naming_customPresets()}</h2>
 						{#if customPresets.length > 0}
 							<span class="badge badge-ghost badge-sm">{customPresets.length}</span>
 						{/if}
@@ -735,7 +675,7 @@
 				</div>
 			</button>
 			{#if customPresetsSectionOpen}
-				<div id="custom-presets-panel" class="card-body border-t border-base-300 pt-4">
+				<div id="custom-presets-panel" class="mt-5">
 					<div class="flex flex-wrap items-start gap-3">
 						{#if customPresets.length > 0}
 							<div class="form-control max-w-md min-w-50 flex-1">
@@ -757,7 +697,7 @@
 									{#if selectedPreset?.description}
 										<p class="mt-1 text-xs text-base-content/60">{selectedPreset.description}</p>
 									{/if}
-									<p class="mt-1 text-xs text-base-content/50">
+									<p class="mt-1 text-xs text-base-content/60">
 										{m.settings_naming_loadPresetDraftOnly()}
 									</p>
 								{/if}
@@ -815,14 +755,14 @@
 		</div>
 
 		<!-- Main Content Grid -->
-		<div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+		<div class="grid grid-cols-1 gap-10 border-t border-base-content/10 pt-7 lg:grid-cols-3">
 			<!-- Settings Column -->
-			<div class="space-y-4 lg:col-span-2">
+			<div class="space-y-8 lg:col-span-2">
 				<!-- Movie Settings -->
-				<div class="card overflow-hidden bg-base-200">
+				<div class="settings-section">
 					<button
 						type="button"
-						class="card-body w-full p-4 text-left"
+						class="w-full cursor-pointer text-left"
 						onclick={() => (movieSectionOpen = !movieSectionOpen)}
 						aria-expanded={movieSectionOpen}
 						aria-controls="movie-naming-panel"
@@ -833,7 +773,7 @@
 									<Film class="h-5 w-5 text-primary" />
 								</div>
 								<div>
-									<h2 class="card-title">{m.settings_naming_movieNaming()}</h2>
+									<h2 class="text-lg font-semibold">{m.settings_naming_movieNaming()}</h2>
 									<p class="text-sm text-base-content/60">{m.settings_naming_movieNamingDesc()}</p>
 								</div>
 							</div>
@@ -845,7 +785,7 @@
 						</div>
 					</button>
 					{#if movieSectionOpen}
-						<div id="movie-naming-panel" class="card-body space-y-5 border-t border-base-300 pt-4">
+						<div id="movie-naming-panel" class="mt-5 space-y-5">
 							<NamingFormatField
 								id="movieFolderFormat"
 								label={m.settings_naming_folderFormat()}
@@ -861,25 +801,14 @@
 									class="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-									<span>
-										Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
-										treated as an illegal character and will be <strong>stripped</strong> from
-										folder names, merging the segments into one. Use
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> instead; it creates
-										subfolders correctly on all platforms.
-									</span>
+									<span>{m.naming_backslashUsed()}</span>
 								</div>
 							{:else}
 								<div
 									class="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-info" />
-									<span>
-										Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
-										subfolders; it works correctly on all platforms. Backslash
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is treated as an
-										illegal character and will be stripped from folder names.
-									</span>
+									<span>{m.naming_slashHint()}</span>
 								</div>
 							{/if}
 							<NamingFormatField
@@ -897,10 +826,10 @@
 				</div>
 
 				<!-- Series Settings -->
-				<div class="card overflow-hidden bg-base-200">
+				<div class="settings-section">
 					<button
 						type="button"
-						class="card-body w-full p-4 text-left"
+						class="w-full cursor-pointer text-left"
 						onclick={() => (seriesSectionOpen = !seriesSectionOpen)}
 						aria-expanded={seriesSectionOpen}
 						aria-controls="series-naming-panel"
@@ -911,7 +840,7 @@
 									<Tv class="h-5 w-5 text-secondary" />
 								</div>
 								<div>
-									<h2 class="card-title">{m.settings_naming_seriesNaming()}</h2>
+									<h2 class="text-lg font-semibold">{m.settings_naming_seriesNaming()}</h2>
 									<p class="text-sm text-base-content/60">{m.settings_naming_seriesNamingDesc()}</p>
 								</div>
 							</div>
@@ -923,7 +852,7 @@
 						</div>
 					</button>
 					{#if seriesSectionOpen}
-						<div id="series-naming-panel" class="card-body space-y-5 border-t border-base-300 pt-4">
+						<div id="series-naming-panel" class="mt-5 space-y-5">
 							<NamingFormatField
 								id="seriesFolderFormat"
 								label={m.settings_naming_seriesFolder()}
@@ -949,25 +878,14 @@
 									class="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-									<span>
-										Backslash <code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is
-										treated as an illegal character and will be <strong>stripped</strong> from
-										folder names, merging the segments into one. Use
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> instead; it creates
-										subfolders correctly on all platforms.
-									</span>
+									<span>{m.naming_backslashUsed()}</span>
 								</div>
 							{:else}
 								<div
 									class="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-sm text-base-content/75"
 								>
 									<Info class="mt-0.5 h-4 w-4 shrink-0 text-info" />
-									<span>
-										Use <code class="rounded bg-base-300 px-1 font-mono text-xs">/</code> to create
-										subfolders; it works correctly on all platforms. Backslash
-										<code class="rounded bg-base-300 px-1 font-mono text-xs">\</code> is treated as an
-										illegal character and will be stripped from folder names.
-									</span>
+									<span>{m.naming_slashHint()}</span>
 								</div>
 							{/if}
 							<NamingFormatField
@@ -1005,10 +923,10 @@
 				</div>
 
 				<!-- Music Settings -->
-				<div class="card overflow-hidden bg-base-200">
+				<div class="settings-section">
 					<button
 						type="button"
-						class="card-body w-full p-4 text-left"
+						class="w-full cursor-pointer text-left"
 						onclick={() => (musicSectionOpen = !musicSectionOpen)}
 						aria-expanded={musicSectionOpen}
 						aria-controls="music-naming-panel"
@@ -1019,7 +937,7 @@
 									<Music class="h-5 w-5 text-accent" />
 								</div>
 								<div>
-									<h2 class="card-title">{m.settings_naming_musicNaming()}</h2>
+									<h2 class="text-lg font-semibold">{m.settings_naming_musicNaming()}</h2>
 									<p class="text-sm text-base-content/60">{m.settings_naming_musicNamingDesc()}</p>
 								</div>
 							</div>
@@ -1031,7 +949,7 @@
 						</div>
 					</button>
 					{#if musicSectionOpen}
-						<div id="music-naming-panel" class="card-body space-y-5 border-t border-base-300 pt-4">
+						<div id="music-naming-panel" class="mt-5 space-y-5">
 							<NamingFormatField
 								id="musicArtistFolderFormat"
 								label={m.settings_naming_musicArtistFolder()}

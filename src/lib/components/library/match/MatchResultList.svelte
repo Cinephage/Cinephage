@@ -37,7 +37,7 @@
 				{#if result.poster_path}
 					<TmdbImage
 						path={result.poster_path}
-						alt={result.title ?? result.name ?? 'Poster'}
+						alt={result.title ?? result.name ?? m.library_libraryMediaTable_posterColumn()}
 						size="w92"
 						class="h-full w-full object-cover"
 					/>
@@ -58,13 +58,13 @@
 						m.common_unknownYear()}
 				</p>
 				{#if result.overview}
-					<p class="mt-0.5 line-clamp-1 text-xs text-base-content/40">{result.overview}</p>
+					<p class="mt-0.5 line-clamp-1 text-xs text-base-content/60">{result.overview}</p>
 				{/if}
 			</div>
 			{#if trailing === 'chevron'}
 				<div class="shrink-0">
 					{#if busy}
-						<Loader2 class="h-4 w-4 animate-spin text-base-content/40" />
+						<Loader2 class="h-4 w-4 animate-spin text-base-content/60" />
 					{:else}
 						<ChevronRight
 							class="h-4 w-4 text-base-content/20 transition-all group-hover:translate-x-0.5 group-hover:text-base-content/60"

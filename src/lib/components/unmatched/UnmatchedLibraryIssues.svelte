@@ -166,7 +166,7 @@
 				}
 			} else {
 				toasts.error(m.unmatched_libraryIssues_failedToLoad(), {
-					description: result.error || 'Please try again'
+					description: result.error || m.unmatched_libraryIssues_tryAgain()
 				});
 			}
 		} catch {
@@ -322,7 +322,10 @@
 				<div>
 					<div class="font-semibold">{m.unmatched_libraryIssues_title()}</div>
 					<div class="text-xs text-base-content/60">
-						{issueSummaryLabel} on {libraryItems.length} item{libraryItems.length !== 1 ? 's' : ''}
+						{m.unmatched_libraryIssues_onItems({
+							issues: issueSummaryLabel,
+							count: libraryItems.length
+						})}
 					</div>
 				</div>
 			</div>
@@ -339,14 +342,14 @@
 
 				<div class="mt-3 flex flex-wrap gap-2">
 					<button
-						class="btn btn-xs {libraryIssuesFilter === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-xs {libraryIssuesFilter === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (libraryIssuesFilter = 'movie')}
 						disabled={movieIssueCount === 0}
 					>
 						{m.unmatched_libraryIssues_movies()} ({movieIssueCount})
 					</button>
 					<button
-						class="btn btn-xs {libraryIssuesFilter === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+						class="btn btn-xs {libraryIssuesFilter === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 						onclick={() => (libraryIssuesFilter = 'tv')}
 						disabled={tvIssueCount === 0}
 					>
@@ -397,7 +400,10 @@
 							{:else}
 								<span class="text-xs text-warning">
 									{m.unmatched_libraryIssues_noMovieFolders()}
-									<a class="ml-1 link" href={resolvePath('/settings/library/root-folders')}>
+									<a
+										class="ml-1 link"
+										href={resolvePath('/settings/library/libraries?tab=folders')}
+									>
 										{m.unmatched_libraryIssues_addRootFolder()}
 									</a>
 								</span>
@@ -429,7 +435,10 @@
 							{:else}
 								<span class="text-xs text-warning">
 									{m.unmatched_libraryIssues_noTvFolders()}
-									<a class="ml-1 link" href={resolvePath('/settings/library/root-folders')}>
+									<a
+										class="ml-1 link"
+										href={resolvePath('/settings/library/libraries?tab=folders')}
+									>
 										{m.unmatched_libraryIssues_addRootFolder()}
 									</a>
 								</span>

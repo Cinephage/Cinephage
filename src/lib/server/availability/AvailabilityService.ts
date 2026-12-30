@@ -212,8 +212,3 @@ export function getAvailabilityService(): AvailabilityService {
 	instance ??= new AvailabilityService();
 	return instance;
 }
-
-/** Test hook: drop the singleton so a fresh service is built. */
-export function resetAvailabilityService(): void {
-	instance = null;
-}

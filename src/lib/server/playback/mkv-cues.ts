@@ -24,7 +24,6 @@ const ID_SEGMENT = 0x18538067;
 const ID_INFO = 0x1549a966;
 const ID_TRACKS = 0x1654ae6b;
 const ID_CUES = 0x1c53bb6b;
-const ID_CLUSTER = 0x1f43b675;
 const ID_TRACK_ENTRY = 0xae;
 const ID_TRACK_NUMBER = 0xd7;
 const ID_TRACK_TYPE = 0x83;
@@ -194,71 +193,6 @@ function parseCues(buf: Buffer, videoTrack: number, timestampScale: number): num
 	}
 	cueTimesUs.sort((a, b) => a - b);
 	return cueTimesUs;
-}
-
-/** Parse a whole MKV buffer that starts at byte 0 of the file. */
-export function parseMkvCues(file: Buffer): MkvCueData | null {
-	if (file.length < 16) return null;
-	const first = elementHeader(file, 0);
-	if (!first || first.id !== ID_EBML || first.size === null) return null;
-
-	let pos = first.headerLen + first.size;
-	let segment: { start: number; end: number } | null = null;
-	while (pos + 8 <= file.length) {
-		const header = elementHeader(file, pos);
-		if (!header) return null;
-		if (header.id === ID_SEGMENT) {
-			const start = pos + header.headerLen;
-			const end = header.size === null ? file.length : Math.min(file.length, start + header.size);
-			segment = { start, end };
-			break;
-		}
-		if (header.size === null) return null;
-		pos = pos + header.headerLen + header.size;
-	}
-	if (!segment) return null;
-
-	let info: InfoResult | null = null;
-	let videoTrack: number | null = null;
-	let cuesBuffer: Buffer | null = null;
-
-	pos = segment.start;
-	while (pos + 8 <= segment.end) {
-		const header = elementHeader(file.subarray(pos, Math.min(file.length, pos + 16)), 0);
-		if (!header) return null;
-		const dataStart = pos + header.headerLen;
-		if (header.id === ID_INFO || header.id === ID_TRACKS || header.id === ID_CUES) {
-			if (
-				header.size === null ||
-				header.size > CUE_MAX_BYTES ||
-				dataStart + header.size > file.length
-			) {
-				return null;
-			}
-			const data = file.subarray(dataStart, dataStart + header.size);
-			if (header.id === ID_INFO) info = parseInfo(data);
-			else if (header.id === ID_TRACKS) videoTrack = parseVideoTrackNumber(data);
-			else cuesBuffer = data;
-			pos = dataStart + header.size;
-			if (info && videoTrack !== null && cuesBuffer) break;
-			continue;
-		}
-		if (header.id === ID_CLUSTER && header.size === null) return null;
-		if (header.size === null) return null;
-		pos = dataStart + header.size;
-	}
-
-	if (!info || videoTrack === null || !cuesBuffer) return null;
-	const cueTimesUs = parseCues(cuesBuffer, videoTrack, info.timestampScale);
-	if (cueTimesUs.length === 0) return null;
-	if (info.durationRaw === null) return null;
-	const scale = info.timestampScale / 1_000_000_000;
-	const durationSec = info.durationRaw * scale;
-	if (!(durationSec > 0)) return null;
-	return {
-		keyframesSec: cueTimesUs.map((us) => us / 1_000_000),
-		durationSec
-	};
 }
 
 export interface MkvSections {

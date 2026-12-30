@@ -4,6 +4,7 @@
  * counted in turns of the event loop, so nothing here depends on real time.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { clearTestDb, createTestDb, destroyTestDb } from '../../../../test/db-helper';
@@ -338,8 +339,8 @@ describe('whole-library preview while series change', () => {
 
 			const paths = items.filter((i) => i.mediaId === 'two').map((i) => i.currentFullPath);
 			expect([
-				['two/two-1.mkv', 'two/two-2.mkv'],
-				['renamed/renamed-1.mkv', 'renamed/renamed-2.mkv']
+				[join('two', 'two-1.mkv'), join('two', 'two-2.mkv')],
+				[join('renamed', 'renamed-1.mkv'), join('renamed', 'renamed-2.mkv')]
 			]).toContainEqual(paths);
 		}
 	);

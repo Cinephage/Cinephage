@@ -14,6 +14,14 @@ import type { YamlDefinition } from '../schema/yamlDefinition.js';
 const solverFetch = vi.fn();
 const solverAvailable = vi.fn(() => true);
 
+vi.mock('node:dns', () => ({
+	promises: { lookup: async () => [{ address: '93.184.216.34', family: 4 }] }
+}));
+vi.mock('undici', async (importOriginal) => ({
+	...(await importOriginal<typeof import('undici')>()),
+	fetch: (url: string, init?: RequestInit) => globalThis.fetch(url, init)
+}));
+
 vi.mock('#lib/server/captcha/index.js', () => ({
 	getCaptchaSolver: () => ({ isAvailable: solverAvailable, fetch: solverFetch }),
 	captchaSolverSettingsService: { isEnabled: () => true }
@@ -84,8 +92,18 @@ type Probe = {
 	): Promise<{ valid: boolean; data?: Buffer }>;
 };
 
+const context = {
+	baseUrl: 'https://rutracker.org/',
+	ownUrls: ['https://rutracker.org/'],
+	cookies: {},
+	settings: {}
+};
+
 function probe(): Probe {
-	return createHandler() as unknown as Probe;
+	const handler = createHandler() as unknown as {
+		testTorrentLink(...args: unknown[]): ReturnType<Probe['testTorrentLink']>;
+	};
+	return { testTorrentLink: (url, headers) => handler.testTorrentLink(url, headers, context) };
 }
 
 describe('DownloadHandler.testTorrentLink', () => {

@@ -88,12 +88,12 @@
 		<div class="group relative flex-1">
 			<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 				<Search
-					class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+					class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 			</div>
 			<input
 				type="text"
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 py-2 pr-4 pl-10 text-sm transition-all duration-200 placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 py-2 pr-4 pl-10 text-sm transition-all duration-200 placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				placeholder={m.profiles_searchFormats()}
 				bind:value={searchQuery}
 			/>
@@ -158,7 +158,9 @@
 						<span class="flex-1 font-medium">{FORMAT_CATEGORY_LABELS[category]}</span>
 
 						{#if requiredCount > 0}
-							<span class="badge badge-sm badge-warning">{requiredCount} required</span>
+							<span class="badge badge-sm badge-warning">
+								{m.profiles_requiredCount({ count: requiredCount })}
+							</span>
 						{/if}
 						{#if nonZeroCount > 0}
 							<span class="badge badge-sm badge-primary">
@@ -183,7 +185,9 @@
 										</span>
 
 										{#if isRequired}
-											<span class="badge shrink-0 badge-xs badge-warning">required</span>
+											<span class="badge shrink-0 badge-xs badge-warning">
+												{m.profiles_required()}
+											</span>
 										{/if}
 
 										<!-- Score input -->
@@ -208,7 +212,7 @@
 
 		{#if filteredScores.size === 0}
 			<div class="rounded-lg bg-base-200 p-8 text-center">
-				<Search class="mx-auto mb-2 h-8 w-8 text-base-content/40" />
+				<Search class="mx-auto mb-2 h-8 w-8 text-base-content/60" />
 				<p class="text-base-content/60">{m.profiles_noFormatsMatchSearch()}</p>
 			</div>
 		{/if}

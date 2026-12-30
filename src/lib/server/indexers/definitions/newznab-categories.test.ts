@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NEWZNAB_CATEGORIES } from '../categories/newznabCategories.js';
+import { NEWZNAB_CATEGORIES } from './newznab-categories.fixture.js';
 import { FilterEngine } from '../engine/FilterEngine.js';
 import { SelectorEngine } from '../engine/SelectorEngine.js';
 import { TemplateEngine } from '../engine/TemplateEngine.js';

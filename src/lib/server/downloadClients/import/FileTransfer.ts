@@ -29,7 +29,7 @@ import {
 import { ensureMediaDirectory } from '#lib/server/filesystem/mkdir-helpers.js';
 import { createReadStream, createWriteStream } from 'fs';
 import { pipeline } from 'stream/promises';
-import { join, dirname, basename, extname, resolve } from 'path';
+import { join, dirname, basename, extname, parse, resolve } from 'path';
 import { createChildLogger } from '#lib/logging/index.js';
 import {
 	VIDEO_EXTENSIONS,
@@ -37,8 +37,12 @@ import {
 	DANGEROUS_EXTENSIONS,
 	EXECUTABLE_EXTENSIONS
 } from '#lib/config/constants.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
+
+/** Destinations that are being written right now, and so hold a partial file. */
+const copiesInProgress = new Set<string>();
 
 /**
  * Copy a file without preserving the source mode bits. Node's built-in
@@ -48,7 +52,23 @@ const logger = createChildLogger({ logDomain: 'imports' as const });
  * permission handling is owned by applyFilePermissions where requested.
  */
 async function copyFileNoChmod(source: string, dest: string): Promise<void> {
-	await pipeline(createReadStream(source), createWriteStream(dest));
+	await trackCopy(dest, () => pipeline(createReadStream(source), createWriteStream(dest)));
+}
+
+/** Run `copy`, with `dest` listed as unfinished until it settles. */
+export async function trackCopy<T>(dest: string, copy: () => Promise<T>): Promise<T> {
+	const destination = resolve(dest);
+	copiesInProgress.add(destination);
+	try {
+		return await copy();
+	} finally {
+		copiesInProgress.delete(destination);
+	}
+}
+
+/** Whether `filePath` is the unfinished destination of a running copy. */
+export function isCopyInProgress(filePath: string): boolean {
+	return copiesInProgress.has(resolve(filePath));
 }
 
 /**
@@ -202,6 +222,14 @@ export async function transferFile(
 	preserveSymlinks = false
 ): Promise<TransferResult> {
 	try {
+		// The destination is removed first, and here it is the only copy.
+		if (await isSameFile(source, dest)) {
+			throw new Error(`Source and destination are the same file: ${dest}`);
+		}
+
+		// A source that is gone must not cost the file that is already there.
+		await stat(source);
+
 		// Ensure destination directory exists
 		await ensureDirectory(dirname(dest));
 
@@ -311,6 +339,71 @@ export async function transferFile(
 	}
 }
 
+/** Whether two paths that differ only by case lead to the same file. */
+async function isOtherSpelling(first: string, second: string): Promise<boolean> {
+	if (first.toLowerCase() !== second.toLowerCase()) return false;
+	try {
+		const [a, b] = await Promise.all([
+			lstat(first, { bigint: true }),
+			lstat(second, { bigint: true })
+		]);
+		return a.dev === b.dev && a.ino === b.ino;
+	} catch {
+		return false;
+	}
+}
+
+/** The entry a path names, with the folders above it followed. */
+async function entryOf(path: string): Promise<string> {
+	return join(await realpath(dirname(path)), basename(path));
+}
+
+/**
+ * Whether two paths lead to one file that has a single name on its disk. No
+ * path shows this for a disk that is mounted twice, or for the short name that
+ * Windows gives a file. A file with several hard links does not count: there
+ * the destination can be another link, which may be replaced.
+ */
+async function isOnlyNameOfSource(source: string, dest: string): Promise<boolean> {
+	try {
+		const [a, b] = await Promise.all([
+			stat(source, { bigint: true }),
+			lstat(dest, { bigint: true })
+		]);
+		return (
+			b.isFile() &&
+			b.nlink === 1n &&
+			b.ino !== 0n &&
+			a.dev === b.dev &&
+			a.ino === b.ino &&
+			a.size === b.size &&
+			a.mtimeNs === b.mtimeNs
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Whether removing the destination removes the source: both name one entry,
+ * as written or through a linked folder, the source is a link to the
+ * destination, the two are spellings of one name on a case-insensitive disk,
+ * or both lead to a file that has no other name. A hard link of the source is
+ * another file.
+ */
+async function isSameFile(source: string, dest: string): Promise<boolean> {
+	if (await isOnlyNameOfSource(source, dest)) return true;
+	try {
+		const [from, to] = [await entryOf(source), await entryOf(dest)];
+		if (from === to || (await isOtherSpelling(from, to))) return true;
+		const target = await realpath(source);
+		return target === to || (await isOtherSpelling(target, to));
+	} catch {
+		// A folder that is not there, or a source that leads nowhere.
+		return false;
+	}
+}
+
 /**
  * Move a file (rename if same filesystem, copy+delete if different).
  *
@@ -353,8 +446,7 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
 
 		// Parent-path collision: refuse to move a file into one of its own
 		// descendant directories.  Pattern: Radarr's DiskTransferService.
-		const sourceDir = resolvedSource.endsWith('/') ? resolvedSource.slice(0, -1) : resolvedSource;
-		if (resolvedDest.startsWith(sourceDir + '/') || resolvedDest.startsWith(sourceDir + '\\')) {
+		if (relativeWithin(resolvedSource, resolvedDest) !== null) {
 			return {
 				success: false,
 				sourcePath: source,
@@ -379,6 +471,31 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
 		}
 
 		await ensureDirectory(dirname(dest));
+
+		// On a case-insensitive disk the new spelling of a name already exists: it is
+		// the source, and neither removing it nor copying it onto itself keeps the data.
+		if (await isOtherSpelling(resolvedSource, resolvedDest)) {
+			await rename(source, dest);
+			return {
+				success: true,
+				sourcePath: source,
+				destPath: dest,
+				mode: 'move',
+				sizeBytes
+			};
+		}
+
+		// The same for a file that has both paths through a second mount or a linked
+		// folder. It is where it should be.
+		if (await isOnlyNameOfSource(resolvedSource, resolvedDest)) {
+			return {
+				success: true,
+				sourcePath: source,
+				destPath: dest,
+				mode: 'move',
+				sizeBytes
+			};
+		}
 
 		// Remove pre-existing destination (safe - we already confirmed source !== dest).
 		if (await fileExists(dest)) {
@@ -427,6 +544,15 @@ export async function moveFile(source: string, dest: string): Promise<TransferRe
  */
 export async function createSymlinkImport(source: string, dest: string): Promise<TransferResult> {
 	try {
+		// A link to itself leads nowhere, and the destination is the only copy.
+		if (await isSameFile(source, dest)) {
+			throw new Error(`Source and destination are the same file: ${dest}`);
+		}
+
+		// A broken link is linked to all the same. A path that is not there at all
+		// must not cost the file that is at the destination.
+		await lstat(source);
+
 		await ensureDirectory(dirname(dest));
 
 		// Use lstat (not stat) so we detect and remove dangling symlinks too;
@@ -581,96 +707,6 @@ export async function transferFileWithMode(
 	// source had, so normalizing here is the only place that sees both.
 	if (result.success && permissionMode !== null && result.mode !== 'symlink') {
 		await applyFileMode(dest, permissionMode);
-	}
-
-	return result;
-}
-
-/**
- * Options for batch transfer
- */
-export interface BatchTransferOptions {
-	/** Prefer hardlinks over copies */
-	preferHardlink?: boolean;
-	/** File extensions to transfer (e.g., ['.mkv', '.mp4']) */
-	extensions?: string[];
-	/** Preserve folder structure relative to source root */
-	preserveStructure?: boolean;
-}
-
-/**
- * Batch transfer result
- */
-export interface BatchTransferResult {
-	success: boolean;
-	totalFiles: number;
-	successfulFiles: number;
-	failedFiles: number;
-	totalBytes: number;
-	hardlinkedCount: number;
-	copiedCount: number;
-	results: TransferResult[];
-	errors: string[];
-}
-
-/**
- * Transfer all matching files from a directory
- */
-export async function transferDirectory(
-	sourceDir: string,
-	destDir: string,
-	options: BatchTransferOptions = {}
-): Promise<BatchTransferResult> {
-	const { preferHardlink = true, extensions, preserveStructure = true } = options;
-
-	const result: BatchTransferResult = {
-		success: true,
-		totalFiles: 0,
-		successfulFiles: 0,
-		failedFiles: 0,
-		totalBytes: 0,
-		hardlinkedCount: 0,
-		copiedCount: 0,
-		results: [],
-		errors: []
-	};
-
-	try {
-		const files = await findFilesRecursive(sourceDir, extensions);
-		result.totalFiles = files.length;
-
-		for (const file of files) {
-			// Calculate destination path
-			let destPath: string;
-			if (preserveStructure) {
-				const relativePath = file.slice(sourceDir.length).replace(/^\/+/, '');
-				destPath = join(destDir, relativePath);
-			} else {
-				destPath = join(destDir, basename(file));
-			}
-
-			const transferResult = await transferFile(file, destPath, preferHardlink);
-			result.results.push(transferResult);
-
-			if (transferResult.success) {
-				result.successfulFiles++;
-				result.totalBytes += transferResult.sizeBytes || 0;
-
-				if (transferResult.mode === 'hardlink') {
-					result.hardlinkedCount++;
-				} else {
-					result.copiedCount++;
-				}
-			} else {
-				result.failedFiles++;
-				result.errors.push(`${file}: ${transferResult.error}`);
-			}
-		}
-
-		result.success = result.failedFiles === 0;
-	} catch (error) {
-		result.success = false;
-		result.errors.push((error as Error).message);
 	}
 
 	return result;
@@ -989,13 +1025,9 @@ export async function copyExtraFiles(
  * collide. The original file is removed; the DB record is untouched by this call.
  */
 export async function moveToRecycleBin(filePath: string, rootFolderPath: string): Promise<void> {
-	const normalizedRoot = rootFolderPath.endsWith('/')
-		? rootFolderPath.slice(0, -1)
-		: rootFolderPath;
-	const relativePath = filePath.startsWith(normalizedRoot + '/')
-		? filePath.slice(normalizedRoot.length + 1)
-		: filePath.replace(/^\/+/, '');
-	const trashPath = join(normalizedRoot, '.trash', relativePath);
+	const relativePath =
+		relativeWithin(rootFolderPath, filePath) ?? filePath.slice(parse(filePath).root.length);
+	const trashPath = join(rootFolderPath, '.trash', relativePath);
 	const result = await moveFile(filePath, trashPath);
 	if (!result.success) {
 		throw new Error(`Failed to move file to recycle bin: ${result.error}`);
@@ -1015,13 +1047,37 @@ export async function deletePhysicalFile(
 	recycleEnabled: boolean,
 	rootFolderPath: string
 ): Promise<void> {
-	if (await fileExists(filePath)) {
-		if (recycleEnabled) {
-			await moveToRecycleBin(filePath, rootFolderPath);
-		} else {
-			await unlink(filePath);
-		}
+	try {
+		await stat(filePath);
+	} catch (error) {
+		// Only a file that is gone needs no deletion: one that cannot be reached
+		// (EACCES, EIO) is still there, and the caller has to know.
+		if (isMissingFileError(error)) return;
+		throw error;
 	}
+	if (recycleEnabled) {
+		await moveToRecycleBin(filePath, rootFolderPath);
+	} else {
+		await unlink(filePath);
+	}
+}
+
+/**
+ * Whether the storage of a root folder is there. An unmounted share leaves an
+ * empty folder or none, and every file in it then looks as if it was deleted.
+ */
+export async function isRootFolderAvailable(rootFolderPath: string): Promise<boolean> {
+	try {
+		return (await readdir(rootFolderPath)).length > 0;
+	} catch {
+		return false;
+	}
+}
+
+/** Whether a filesystem error says that the file is not there (any more). */
+export function isMissingFileError(error: unknown): boolean {
+	const code = (error as NodeJS.ErrnoException | null)?.code;
+	return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /**
@@ -1030,10 +1086,9 @@ export async function deletePhysicalFile(
  * itself. Safe to call after a move; silently skips non-empty dirs.
  */
 export async function removeEmptyDirectories(startPath: string, stopAt: string): Promise<void> {
-	const normalizedStop = stopAt.endsWith('/') ? stopAt : stopAt + '/';
 	let current = startPath;
 
-	while (current.startsWith(normalizedStop) && current !== stopAt) {
+	while (relativeWithin(stopAt, current) !== null) {
 		let entries: string[];
 		try {
 			const dirEntries = await readdir(current);
@@ -1051,6 +1106,6 @@ export async function removeEmptyDirectories(startPath: string, stopAt: string):
 			break;
 		}
 
-		current = current.substring(0, current.lastIndexOf('/')) || '/';
+		current = dirname(current);
 	}
 }

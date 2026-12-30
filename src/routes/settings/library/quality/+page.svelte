@@ -184,7 +184,7 @@
 					});
 					if (!response.ok) {
 						const body = (await response.json().catch(() => ({}))) as { error?: string };
-						throw new Error(body.error ?? 'Could not set the default music profile');
+						throw new Error(body.error ?? m.errors_musicProfile());
 					}
 				}
 			} else if (profileModalMode === 'add') {
@@ -198,12 +198,12 @@
 			await refreshAll();
 			closeProfileModal();
 		} catch (e) {
-			profileError = e instanceof Error ? e.message : 'An unexpected error occurred';
+			profileError = e instanceof Error ? e.message : m.login_unexpectedError();
 			const duplicateMatch = profileError.match(/^Profile with name '(.+)' already exists$/);
 			if (duplicateMatch) {
-				profileErrorPrefix = "Profile with name '";
+				profileErrorPrefix = m.profiles_duplicateBefore();
 				profileErrorEmphasis = duplicateMatch[1] ?? '';
-				profileErrorSuffix = "' already exists";
+				profileErrorSuffix = m.profiles_duplicateAfter();
 			}
 		} finally {
 			profileSaving = false;
@@ -219,7 +219,7 @@
 
 			await refreshAll();
 		} catch (e) {
-			profileError = e instanceof Error ? e.message : 'An unexpected error occurred';
+			profileError = e instanceof Error ? e.message : m.login_unexpectedError();
 		} finally {
 			profileSaving = false;
 		}
@@ -255,7 +255,7 @@
 				});
 				if (!response.ok) {
 					const body = (await response.json().catch(() => ({}))) as { error?: string };
-					throw new Error(body.error ?? 'Could not set the default music profile');
+					throw new Error(body.error ?? m.errors_musicProfile());
 				}
 			} else {
 				await updateScoringProfile({
@@ -327,7 +327,7 @@
 			await refreshAll();
 			closeFormatModal();
 		} catch (e) {
-			formatError = e instanceof Error ? e.message : 'An unexpected error occurred';
+			formatError = e instanceof Error ? e.message : m.login_unexpectedError();
 		} finally {
 			formatSaving = false;
 		}
@@ -427,11 +427,6 @@
 		class="space-y-6"
 	>
 		{#if activeTab === 'profiles'}
-			<div class="-mt-2">
-				<p class="text-sm text-base-content/60">
-					{m.settings_quality_profilesDescription()}
-				</p>
-			</div>
 			{#each data.newScores as offer (offer.profileId)}
 				<NewScoresNotice {offer} />
 			{/each}
@@ -441,15 +436,12 @@
 				onEdit={openEditProfileModal}
 				onDelete={confirmProfileDelete}
 				onSetDefault={handleSetDefault}
-			/>
-			<div class="divider my-6"></div>
-			<div class="space-y-4">
-				<div>
-					<h2 class="text-lg font-semibold">{m.music_profilesTitle()}</h2>
-					<p class="mt-1 max-w-3xl text-sm text-base-content/60">
-						{m.music_profilesDescription()}
-					</p>
-				</div>
+			>
+				{#snippet intro()}
+					<p class="text-sm text-base-content/60">{m.settings_quality_profilesDescription()}</p>
+				{/snippet}
+			</ProfileList>
+			<div class="border-t border-base-content/10 pt-6">
 				<ProfileList
 					profiles={musicProfiles}
 					mediaKind="music"
@@ -457,7 +449,12 @@
 					onEdit={openEditProfileModal}
 					onDelete={confirmProfileDelete}
 					onSetDefault={handleSetDefault}
-				/>
+				>
+					{#snippet intro()}
+						<h2 class="text-lg font-semibold">{m.music_profilesTitle()}</h2>
+						<p class="mt-1 text-sm text-base-content/60">{m.music_profilesDescription()}</p>
+					{/snippet}
+				</ProfileList>
 			</div>
 		{:else if activeTab === 'formats'}
 			<div class="-mt-2">
