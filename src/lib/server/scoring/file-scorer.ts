@@ -270,9 +270,8 @@ async function getProfileForMedia(scoringProfileId: string | null): Promise<Scor
 /**
  * Calculate upgrade status from scoring result and profile
  *
- * NOTE: isAtCutoff is now informational only - hard cutoffs have been removed.
- * Upgrades will always be searched for as long as upgradesAllowed is true.
- * The minScoreIncrement ensures only meaningful improvements are grabbed.
+ * isAtCutoff also ends the scheduled cutoff search for the file, see
+ * CutoffUnmetSpecification. The upgrade task still looks for something better.
  */
 function calculateUpgradeStatus(
 	scoringResult: ScoringResult,
@@ -281,8 +280,6 @@ function calculateUpgradeStatus(
 	const currentScore = scoringResult.totalScore;
 	const upgradeUntilScore = profile.upgradeUntilScore ?? -1;
 
-	// Calculate if at threshold for informational/display purposes only
-	// This no longer prevents upgrade searching - it's just a visual indicator
 	const isAtCutoff = upgradeUntilScore > 0 && currentScore >= upgradeUntilScore;
 
 	return {
