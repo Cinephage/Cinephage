@@ -719,19 +719,21 @@
 						<Menu class="h-6 w-6" />
 					</label>
 				</div>
-				<div class="flex min-w-0 flex-1 items-center gap-2 sm:mx-2 sm:px-2">
-					<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
-					<div class="relative min-w-0">
-						<span class="block truncate pr-10 text-lg leading-tight font-bold sm:text-xl">
-							{m.common_appName()}
-						</span>
+				<div class="flex min-w-0 flex-1 items-center sm:mx-2 sm:px-2">
+					<a href={resolvePath('/')} class="flex min-w-0 items-center gap-2" title={m.nav_home()}>
+						<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
+						<div class="relative min-w-0">
+							<span class="block truncate pr-10 text-lg leading-tight font-bold sm:text-xl">
+								{m.common_appName()}
+							</span>
 
-						<span
-							class="absolute -top-1 right-0 badge h-4 min-h-4 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
-						>
-							{m.common_alpha()}
-						</span>
-					</div>
+							<span
+								class="absolute -top-1 right-0 badge h-4 min-h-4 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
+							>
+								{m.common_alpha()}
+							</span>
+						</div>
+					</a>
 				</div>
 				<div class="flex flex-none items-center gap-2 pr-2">
 					<button
@@ -796,7 +798,12 @@
 					]}
 				>
 					{#if layoutState.isSidebarExpanded}
-						<div class="flex min-w-0 items-center gap-2">
+						<a
+							href={resolvePath('/')}
+							class="flex min-w-0 items-center gap-2"
+							title={m.nav_home()}
+							onclick={closeMobileDrawer}
+						>
 							<img src={withBase('/logo.png')} alt="" class="h-7 w-7 rounded" />
 							<div class="relative min-w-0">
 								<span class="block truncate pr-10 text-xl leading-tight font-bold">
@@ -809,9 +816,14 @@
 									{m.common_alpha()}
 								</span>
 							</div>
-						</div>
+						</a>
 					{:else}
-						<div class="relative -mr-1 -ml-3">
+						<a
+							href={resolvePath('/')}
+							class="relative -mr-1 -ml-3"
+							title={m.nav_home()}
+							onclick={closeMobileDrawer}
+						>
 							<div class="grid h-11 w-11 place-items-center rounded-lg bg-base-100/70">
 								<img
 									src={withBase('/logo.png')}
@@ -824,7 +836,7 @@
 							>
 								{m.common_alphaShort()}
 							</span>
-						</div>
+						</a>
 					{/if}
 					<button
 						class="absolute top-1/2 right-0 z-50 hidden h-6.5 w-6.5 translate-x-1/2 -translate-y-1/2 items-center justify-center overflow-visible rounded-full border border-black/35 bg-base-100/95 shadow-sm transition-colors hover:border-black/45 hover:bg-base-100 lg:flex"
@@ -935,7 +947,8 @@
 														: ''}"
 												/>
 											</summary>
-											<ul>
+											<!-- Keeps the parent's highlight off the first child's -->
+											<ul class="mt-1">
 												{#each item.children as child (child.href)}
 													<li>
 														<a
