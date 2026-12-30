@@ -21,6 +21,8 @@ import {
 	applyCookieSecurity
 } from '#lib/server/auth/session-helpers.js';
 import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
+import { startAuthSessionPruner } from '#lib/server/auth/session-maintenance.js';
+import { resolveDevice } from '#lib/server/devices/service.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
 import { originGuard } from '#lib/server/hooks/origin-guard.js';
@@ -80,6 +82,7 @@ function normalizeRoutePath(pathname: string): string {
 
 const customHandler: Handle = async ({ event, resolve }) => {
 	ensureServicesInitialized();
+	startAuthSessionPruner();
 
 	const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 	const clientId = event.request.headers.get('x-correlation-id');
@@ -213,7 +216,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			 * Viewer (non-admin) API allowlist. Most routes carry no local role
 			 * check, so this central gate is the enforcement layer: a viewer
 			 * session may read the shared library/discover/calendar surfaces and
-			 * manage its own language and sessions; everything else under /api/
+			 * manage its own devices, playback contexts and language; everything else under /api/
 			 * is admin territory. GET-only by design - the write paths those
 			 * pages offer (auto-search, subtitles, edits) are admin operations.
 			 */
@@ -273,9 +276,21 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/user/language') {
 					return method === 'POST' || method === 'PUT';
 				}
-				// Self-scoped session management (own rows only, server-side).
-				if (path === '/api/user/sessions') {
-					return method === 'GET' || method === 'DELETE';
+				// Self-scoped devices (own rows only, server-side).
+				if (path === '/api/devices' || path.startsWith('/api/devices/')) {
+					return true;
+				}
+				// Single SSE stream and the clock sync endpoint used by the player.
+				if (path === '/api/stream') {
+					return method === 'GET';
+				}
+				if (path === '/api/time') {
+					return method === 'GET';
+				}
+				// Playback contexts: membership and self-scoped renderer checks live in
+				// the routes, so a viewer can drive a playback of a title it can read.
+				if (path === '/api/playbacks' || path.startsWith('/api/playbacks/')) {
+					return true;
 				}
 				// Self-scoped media-server account linking (Quick Connect).
 				if (path === '/api/user/media-server/link') {
@@ -589,6 +604,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 						}
 
 						setAuthenticatedLocals(event, session, apiKey);
+						try {
+							event.locals.device = await resolveDevice(event);
+						} catch {
+							event.locals.device = null;
+						}
 					} else {
 						clearAuthenticatedLocals(event);
 					}

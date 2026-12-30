@@ -148,6 +148,7 @@ function setAuthenticatedLocals(
 function clearAuthenticatedLocals(event: Parameters<Handle>[0]['event']): void {
 	event.locals.user = null;
 	event.locals.session = null;
+	event.locals.device = null;
 	event.locals.apiKey = null;
 	event.locals.apiKeyPermissions = null;
 }

@@ -893,9 +893,22 @@ describe('hooks chain - viewer API gate', () => {
 		expect((await harness.callHandle(adminRoute.event)).status).toBe(403);
 	});
 
-	it('lets a viewer manage their own sessions', async () => {
-		for (const method of ['GET', 'DELETE'] as const) {
-			const { event } = harness.makeEvent(method, '/api/user/sessions', {
+	it('lets a viewer manage their own devices and playback contexts', async () => {
+		const cases = [
+			['GET', '/api/devices'],
+			['PATCH', '/api/devices/dev-1'],
+			['POST', '/api/devices/dev-1/sign-out'],
+			['DELETE', '/api/devices/dev-1'],
+			['GET', '/api/stream?device=device-key-1234'],
+			['GET', '/api/time'],
+			['GET', '/api/playbacks'],
+			['POST', '/api/playbacks'],
+			['GET', '/api/playbacks/pb-1'],
+			['POST', '/api/playbacks/pb-1/intents'],
+			['POST', '/api/playbacks/pb-1/renderer']
+		] as const;
+		for (const [method, path] of cases) {
+			const { event } = harness.makeEvent(method, path, {
 				headers: {
 					cookie: harness.cookieHeader(viewerCookies),
 					'content-type': 'application/json'
@@ -903,7 +916,21 @@ describe('hooks chain - viewer API gate', () => {
 				body: method === 'GET' ? undefined : JSON.stringify({})
 			});
 			const response = await harness.callHandle(event);
-			expect(response.status, method).toBe(200);
+			expect(response.status, `${method} ${path}`).toBe(200);
+		}
+		// Wrong methods on the stream and clock stay admin-only.
+		for (const [method, path] of [
+			['POST', '/api/stream?device=device-key-1234'],
+			['POST', '/api/time']
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, `${method} ${path}`).toBe(403);
 		}
 		// But session writes outside the self-service path stay admin-only.
 		const adminPath = harness.makeEvent('POST', '/api/auth/admin/list-user-sessions', {
