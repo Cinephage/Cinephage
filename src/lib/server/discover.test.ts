@@ -85,7 +85,7 @@ describe('buildDiscoverQuery', () => {
 	it('asks for the dates of every country with a release status, as a card can show them', () => {
 		expect(queryFor('/discover/movie', { releaseStatus: 'digital' }).get('region')).toBe('');
 		// Otherwise the region is left to the global settings.
-		expect(queryFor('/discover/movie').has('region')).toBe(false);
+		expect(queryFor('/discover/movie', {}).has('region')).toBe(false);
 	});
 
 	it('applies the shared minimum vote count alongside a rating filter', () => {
