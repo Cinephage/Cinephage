@@ -752,6 +752,7 @@
 	"discover_filter_recordType": "Тип релиза",
 	"discover_filter_noMatches": "Ничего не найдено",
 	"discover_filter_originalLanguage": "Оригинальный язык",
+	"discover_filter_releaseStatus": "Статус выпуска",
 	"discover_filter_releaseYear": "Год выпуска",
 	"discover_filter_searchList": "Поиск…",
 	"discover_filter_sortBy": "Сортировать по",

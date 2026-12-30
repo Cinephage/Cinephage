@@ -115,6 +115,8 @@ export interface FacetDef {
 	control: FacetControl;
 	/** The kinds whose panel offers this facet. */
 	kinds: readonly KindId[];
+	/** Leaves out the "Movies only" / "TV only" hint on the All tab. */
+	hideKindHint?: boolean;
 	/** A value that is the facet's resting state and never counts as active. */
 	defaultValue?: string;
 	/** How a list facet combines its ids, and which readings it offers. */

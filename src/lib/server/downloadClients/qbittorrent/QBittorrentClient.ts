@@ -81,7 +81,10 @@ function parseAddResponse(response: string): QBittorrentAddResponse | null {
  * QBittorrent torrent info from /api/v2/torrents/info
  */
 interface QBittorrentTorrent {
+	/** qBittorrent's torrent ID: the truncated v2 hash for v2 and hybrid torrents, else the v1 hash */
 	hash: string;
+	/** Empty for v2-only torrents; omitted before qBittorrent 4.4 */
+	infohash_v1?: string;
 	name: string;
 	size: number;
 	progress: number;
@@ -467,8 +470,7 @@ export class QBittorrentClient implements IDownloadClient {
 	private async waitForTorrent(hash: string, maxAttempts = 10, delayMs = 100): Promise<boolean> {
 		for (let attempt = 0; attempt < maxAttempts; attempt++) {
 			try {
-				const torrent = await this.getDownload(hash);
-				if (torrent) {
+				if (await this.findTorrent(hash)) {
 					return true;
 				}
 			} catch {
@@ -493,7 +495,7 @@ export class QBittorrentClient implements IDownloadClient {
 
 	private async getTorrentFiles(hash: string): Promise<QBittorrentTorrentFile[]> {
 		return this.request<QBittorrentTorrentFile[]>(
-			`/api/v2/torrents/files?hash=${encodeURIComponent(hash)}`
+			`/api/v2/torrents/files?hash=${encodeURIComponent(await this.resolveTorrentId(hash))}`
 		);
 	}
 
@@ -503,7 +505,7 @@ export class QBittorrentClient implements IDownloadClient {
 		}
 
 		const formData = new URLSearchParams();
-		formData.append('hash', hash);
+		formData.append('hash', await this.resolveTorrentId(hash));
 		formData.append('id', fileIds.join('|'));
 		formData.append('priority', String(priority));
 
@@ -765,6 +767,8 @@ export class QBittorrentClient implements IDownloadClient {
 			'[QBittorrent] Add torrent response'
 		);
 
+		this.recentList = null;
+
 		// WebAPI v2.14.0+ returns structured counters and torrent IDs. Older
 		// versions return "Ok." on success, "Fails." on failure, or an empty
 		// response on success.
@@ -851,7 +855,7 @@ export class QBittorrentClient implements IDownloadClient {
 	 */
 	async setForceStart(hash: string, force: boolean): Promise<void> {
 		const formData = new URLSearchParams();
-		formData.append('hashes', hash);
+		formData.append('hashes', await this.resolveTorrentId(hash));
 		formData.append('value', force.toString());
 
 		await this.requestText('/api/v2/torrents/setForceStart', {
@@ -964,6 +968,8 @@ export class QBittorrentClient implements IDownloadClient {
 		t: QBittorrentTorrent,
 		globalPrefs: QBittorrentPreferences
 	): DownloadInfo {
+		const hash = (t.infohash_v1 || t.hash).toLowerCase();
+
 		const isPaused = this.isPausedAfterSeeding(t.state);
 		const isSeeding = this.isSeeding(t.state);
 		const hasReachedSeedLimit = this.hasReachedSeedLimit(t, globalPrefs);
@@ -978,9 +984,10 @@ export class QBittorrentClient implements IDownloadClient {
 		const canBeRemoved = isPaused && hasReachedSeedLimit;
 
 		return {
-			id: t.hash,
+			id: hash,
 			name: t.name,
-			hash: t.hash,
+			hash,
+			clientHash: t.hash.toLowerCase() === hash ? undefined : t.hash.toLowerCase(),
 			progress: t.progress,
 			status: mapTorrentStatus(t.state),
 			size: t.size,
@@ -1049,16 +1056,48 @@ export class QBittorrentClient implements IDownloadClient {
 	 * Get a single download by hash.
 	 */
 	async getDownload(hash: string): Promise<DownloadInfo | null> {
-		const [torrents, globalPrefs] = await Promise.all([
-			this.request<QBittorrentTorrent[]>(`/api/v2/torrents/info?hashes=${hash}`),
+		const [torrent, globalPrefs] = await Promise.all([
+			this.findTorrent(hash, this.LIST_REUSE_MS),
 			this.getGlobalPreferences()
 		]);
 
-		if (torrents.length === 0) {
-			return null;
-		}
+		return torrent ? this.mapTorrentToDownloadInfo(torrent, globalPrefs) : null;
+	}
 
-		return this.mapTorrentToDownloadInfo(torrents[0], globalPrefs);
+	// The monitor looks up every missing row on every poll; without reuse each
+	// lookup would fetch the full list again.
+	private readonly LIST_REUSE_MS = 2000;
+	private recentList: { torrents: QBittorrentTorrent[]; fetchedAt: number } | null = null;
+
+	/**
+	 * Find a torrent by its v1 hash or by qBittorrent's own ID.
+	 *
+	 * Indexers, magnets and .torrent parsing identify a hybrid (v1 + v2) torrent
+	 * by its v1 hash, so DownloadInfo carries that one. qBittorrent builds with
+	 * libtorrent 2 only accept the truncated v2 hash in requests, and a hybrid
+	 * magnet switches to it once its metadata arrives. The ID is therefore looked
+	 * up for each request rather than remembered.
+	 */
+	private async findTorrent(hash: string, listMaxAgeMs = 0): Promise<QBittorrentTorrent | null> {
+		const [match] = await this.request<QBittorrentTorrent[]>(
+			`/api/v2/torrents/info?hashes=${hash}`
+		);
+		if (match) return match;
+
+		if (!this.recentList || Date.now() - this.recentList.fetchedAt >= listMaxAgeMs) {
+			const torrents = await this.request<QBittorrentTorrent[]>('/api/v2/torrents/info');
+			this.recentList = { torrents, fetchedAt: Date.now() };
+		}
+		const wanted = hash.toLowerCase();
+		return this.recentList.torrents.find((t) => t.infohash_v1?.toLowerCase() === wanted) ?? null;
+	}
+
+	/**
+	 * The ID to send to qBittorrent. A failed lookup throws: qBittorrent answers
+	 * OK to actions on an unknown hash, so guessing would look like success.
+	 */
+	private async resolveTorrentId(hash: string): Promise<string> {
+		return (await this.findTorrent(hash))?.hash ?? hash;
 	}
 
 	/**
@@ -1066,7 +1105,7 @@ export class QBittorrentClient implements IDownloadClient {
 	 */
 	async removeDownload(hash: string, deleteFiles = false): Promise<void> {
 		const formData = new URLSearchParams();
-		formData.append('hashes', hash);
+		formData.append('hashes', await this.resolveTorrentId(hash));
 		formData.append('deleteFiles', deleteFiles.toString());
 
 		await this.requestText('/api/v2/torrents/delete', {
@@ -1074,6 +1113,7 @@ export class QBittorrentClient implements IDownloadClient {
 			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 			body: formData.toString()
 		});
+		this.recentList = null;
 	}
 
 	/**
@@ -1081,7 +1121,7 @@ export class QBittorrentClient implements IDownloadClient {
 	 */
 	async pauseDownload(hash: string): Promise<void> {
 		const formData = new URLSearchParams();
-		formData.append('hashes', hash);
+		formData.append('hashes', await this.resolveTorrentId(hash));
 
 		// API v2.0.2+ uses 'stop', older uses 'pause'
 		await this.requestText('/api/v2/torrents/stop', {
@@ -1103,7 +1143,7 @@ export class QBittorrentClient implements IDownloadClient {
 	 */
 	async resumeDownload(hash: string): Promise<void> {
 		const formData = new URLSearchParams();
-		formData.append('hashes', hash);
+		formData.append('hashes', await this.resolveTorrentId(hash));
 
 		// API v2.0.2+ uses 'start', older uses 'resume'
 		await this.requestText('/api/v2/torrents/start', {
@@ -1144,7 +1184,7 @@ export class QBittorrentClient implements IDownloadClient {
 
 			// Set the category
 			const formData = new URLSearchParams();
-			formData.append('hashes', hash);
+			formData.append('hashes', await this.resolveTorrentId(hash));
 			formData.append('category', importedCategory);
 
 			await this.requestText('/api/v2/torrents/setCategory', {
@@ -1186,7 +1226,7 @@ export class QBittorrentClient implements IDownloadClient {
 	): Promise<void> {
 		try {
 			const formData = new URLSearchParams();
-			formData.append('hashes', hash);
+			formData.append('hashes', await this.resolveTorrentId(hash));
 
 			if (config.ratioLimit !== undefined) {
 				// -2 = use global, -1 = unlimited, >0 = specific limit

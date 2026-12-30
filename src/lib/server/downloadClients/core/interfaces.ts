@@ -102,6 +102,8 @@ export interface DownloadInfo {
 	id: string;
 	name: string;
 	hash: string;
+	/** The client's own ID of the torrent, when that is not `hash` (hybrid torrents) */
+	clientHash?: string;
 	progress: number;
 	status:
 		| 'downloading'
