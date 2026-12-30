@@ -79,6 +79,10 @@ export class NzbStreamingHandler {
 				if (result.success && result.data) {
 					nzbContent = result.data;
 				}
+				// Fetching the same file past the indexer would break the limit as well.
+				if (result.dailyLimitReached) {
+					return { success: false, error: `Failed to fetch NZB: ${result.error}` };
+				}
 			} catch (fetchError) {
 				const message = fetchError instanceof Error ? fetchError.message : 'Unknown error';
 				return { success: false, error: `Error fetching NZB: ${message}` };

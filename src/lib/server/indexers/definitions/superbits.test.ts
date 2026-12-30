@@ -94,6 +94,8 @@ async function createIndexer(rows: ReturnType<typeof row>[] = []) {
 		cachedCategories: null,
 		additionalCategories: null,
 		rateLimitPerMinute: null,
+		dailyRequestLimit: null,
+		dailyGrabLimit: null,
 		createdAt: null,
 		updatedAt: null
 	};

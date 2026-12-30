@@ -42,6 +42,7 @@ const DEFAULT_INTERVALS = {
 	upgrade: 168, // Weekly
 	newEpisode: 1, // Hourly
 	cutoffUnmet: 24,
+	releaseFeedSync: 0.25, // 15 minutes (one request per indexer)
 	pendingRelease: 0.25, // Every 15 minutes
 	missingSubtitles: 6, // Every 6 hours
 	subtitleUpgrade: 24, // Daily
@@ -159,6 +160,7 @@ export interface MonitoringStatus {
 		upgrade: TaskStatus;
 		newEpisode: TaskStatus;
 		cutoffUnmet: TaskStatus;
+		releaseFeedSync: TaskStatus;
 		pendingRelease: TaskStatus;
 		missingSubtitles: TaskStatus;
 		subtitleUpgrade: TaskStatus;
@@ -249,6 +251,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'upgrade',
 			'newEpisode',
 			'cutoffUnmet',
+			'releaseFeedSync',
 			'pendingRelease',
 			'missingSubtitles',
 			'subtitleUpgrade',
@@ -611,6 +614,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const cutoffUnmetInterval =
 			(await taskSettingsService.getTaskInterval('cutoffUnmet')) ??
 			settings.cutoffUnmetSearchIntervalHours;
+		const releaseFeedSyncInterval =
+			(await taskSettingsService.getTaskInterval('releaseFeedSync')) ??
+			DEFAULT_INTERVALS.releaseFeedSync;
 		const pendingReleaseInterval =
 			(await taskSettingsService.getTaskInterval('pendingRelease')) ??
 			DEFAULT_INTERVALS.pendingRelease;
@@ -675,6 +681,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		this.taskIntervals.set('upgrade', Math.max(upgradeInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('newEpisode', Math.max(newEpisodeInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('cutoffUnmet', Math.max(cutoffUnmetInterval, MIN_INTERVAL_HOURS));
+		this.taskIntervals.set(
+			'releaseFeedSync',
+			Math.max(releaseFeedSyncInterval, MIN_INTERVAL_HOURS)
+		);
 		this.taskIntervals.set('pendingRelease', Math.max(pendingReleaseInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set(
 			'missingSubtitles',
@@ -1010,6 +1020,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					cooldownHours: settings.cutoffUnmetSearchIntervalHours
 				});
 			}
+			case 'releaseFeedSync': {
+				const { executeReleaseFeedSyncTask } = await import('./tasks/ReleaseFeedSyncTask.js');
+				return await executeReleaseFeedSyncTask(ctx);
+			}
 			case 'pendingRelease': {
 				const { executePendingReleaseTask } = await import('./tasks/PendingReleaseTask.js');
 				return await executePendingReleaseTask(ctx);
@@ -1112,6 +1126,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 
 	async runCutoffUnmetSearch(): Promise<TaskResult> {
 		return await this.executeTaskManually('cutoffUnmet');
+	}
+
+	async runReleaseFeedSync(): Promise<TaskResult> {
+		return await this.executeTaskManually('releaseFeedSync');
 	}
 
 	async runPendingReleaseProcessing(): Promise<TaskResult> {
@@ -1341,6 +1359,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				upgrade: await getTaskStatus('upgrade', settings.upgradeSearchIntervalHours),
 				newEpisode: await getTaskStatus('newEpisode', settings.newEpisodeCheckIntervalHours),
 				cutoffUnmet: await getTaskStatus('cutoffUnmet', settings.cutoffUnmetSearchIntervalHours),
+				releaseFeedSync: await getTaskStatus('releaseFeedSync', DEFAULT_INTERVALS.releaseFeedSync),
 				pendingRelease: await getTaskStatus('pendingRelease', DEFAULT_INTERVALS.pendingRelease),
 				missingSubtitles: await getTaskStatus(
 					'missingSubtitles',

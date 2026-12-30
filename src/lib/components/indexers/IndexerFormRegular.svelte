@@ -15,6 +15,9 @@
 		priority: number;
 		/** User override for max requests/minute sent to this indexer. Null = use definition/default. */
 		rateLimitPerMinute: number | null;
+		/** Most requests and grabs a day. Null = no limit. */
+		dailyRequestLimit: number | null;
+		dailyGrabLimit: number | null;
 		enabled: boolean;
 		settings: Record<string, string>;
 		hasSensitiveSettings?: Record<string, boolean>;
@@ -42,6 +45,8 @@
 		onUrlBlur: () => void;
 		onPriorityChange: (value: number) => void;
 		onRateLimitPerMinuteChange: (value: number | null) => void;
+		onDailyRequestLimitChange: (value: number | null) => void;
+		onDailyGrabLimitChange: (value: number | null) => void;
 		onEnabledChange: (value: boolean) => void;
 		onSettingsChange: (settings: Record<string, string>) => void;
 		onAutomaticSearchChange: (value: boolean) => void;
@@ -64,6 +69,8 @@
 		urlError,
 		priority,
 		rateLimitPerMinute,
+		dailyRequestLimit,
+		dailyGrabLimit,
 		enabled,
 		settings,
 		hasSensitiveSettings = {},
@@ -90,6 +97,8 @@
 		onUrlBlur,
 		onPriorityChange,
 		onRateLimitPerMinuteChange,
+		onDailyRequestLimitChange,
+		onDailyGrabLimitChange,
 		onEnabledChange,
 		onSettingsChange,
 		onAutomaticSearchChange,
@@ -283,6 +292,29 @@
 	});
 </script>
 
+{#snippet dailyLimit(
+	id: string,
+	label: string,
+	value: number | null,
+	onChange: (value: number | null) => void
+)}
+	<div class="form-control">
+		<label class="label py-1" for={id}>
+			<span class="label-text">{label}</span>
+			<span class="label-text-alt text-xs">{m.settings_indexers_dailyLimitHint()}</span>
+		</label>
+		<input
+			{id}
+			type="number"
+			class="input-bordered input input-sm"
+			value={value ?? ''}
+			oninput={(e) => onChange(parseInt(e.currentTarget.value) || null)}
+			min="1"
+			max="1000000"
+		/>
+	</div>
+{/snippet}
+
 <div class="space-y-4">
 	<!-- Connection Section -->
 	<SectionHeader title={m.common_connection()} />
@@ -405,6 +437,20 @@
 				placeholder={m.common_default()}
 			/>
 		</div>
+
+		<!-- Daily limits -->
+		{@render dailyLimit(
+			'regular-daily-requests',
+			m.settings_indexers_dailyRequestLimit(),
+			dailyRequestLimit,
+			onDailyRequestLimitChange
+		)}
+		{@render dailyLimit(
+			'regular-daily-grabs',
+			m.settings_indexers_dailyGrabLimit(),
+			dailyGrabLimit,
+			onDailyGrabLimitChange
+		)}
 	</div>
 
 	<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">

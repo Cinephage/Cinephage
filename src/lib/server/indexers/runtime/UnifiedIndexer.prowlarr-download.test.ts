@@ -51,6 +51,8 @@ function createIndexer(configuredUrl = baseUrl, aggregate = false): UnifiedIndex
 		cachedCategories: null,
 		additionalCategories: null,
 		rateLimitPerMinute: null,
+		dailyRequestLimit: null,
+		dailyGrabLimit: null,
 		createdAt: null,
 		updatedAt: null
 	};

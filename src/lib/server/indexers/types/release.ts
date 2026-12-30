@@ -285,6 +285,11 @@ export interface IndexerSearchResult {
 	indexerName: string;
 	/** Results from this indexer */
 	results: ReleaseResult[];
+	/**
+	 * Entries the answer held, also those no release could be read from. Only for
+	 * the newest releases, and only when the indexer tells.
+	 */
+	entries?: number;
 	/** Search duration in milliseconds */
 	searchTimeMs: number;
 	/** Error message if search failed */
@@ -302,7 +307,14 @@ export interface RejectedIndexer {
 	/** Indexer name */
 	indexerName: string;
 	/** Reason for rejection */
-	reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter' | 'protocol';
+	reason:
+		| 'searchType'
+		| 'searchSource'
+		| 'disabled'
+		| 'backoff'
+		| 'dailyLimit'
+		| 'indexerFilter'
+		| 'protocol';
 	/** Human-readable rejection message */
 	message: string;
 }

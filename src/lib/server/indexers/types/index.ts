@@ -171,6 +171,7 @@ export {
 	isTvSearch,
 	isMusicSearch,
 	isBookSearch,
+	isNewestReleasesRequest,
 	hasSearchableIds,
 	createTextOnlyCriteria,
 	createIdOnlyCriteria,

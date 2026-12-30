@@ -45,11 +45,24 @@ import { headersForHost, isOwnHost } from '../http/own-hosts.js';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
 import { SearchCapabilityChecker } from './SearchCapabilityChecker';
 import { getPersistentStatusTracker } from '../status';
-import { getHostRateLimiter, getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
+import {
+	claimDailyUsage,
+	DailyLimitReachedError,
+	getHostRateLimiter,
+	getRateLimitRegistry,
+	isDailyLimitReached,
+	waitForRequestSlot,
+	type DailyUsageKind
+} from '../ratelimit';
 import { DEFAULT_RATE_LIMIT, type RateLimitConfig } from '../ratelimit/types';
 import { INDEXER_USER_AGENT } from '../http/userAgent.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { IndexerHttp, createIndexerHttp } from '../http/IndexerHttp';
+import {
+	IndexerHttp,
+	RequestFailedError,
+	createIndexerHttp,
+	getRetryAfterMs
+} from '../http/IndexerHttp';
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
 import { DEFAULT_CAPABILITIES } from '../newznab/NewznabCapabilitiesProvider';
@@ -219,6 +232,7 @@ export class UnifiedIndexer implements IIndexer {
 			// default top-100 window when sorted by date (individual episodes are newer).
 			if (liveCapabilities.limits.max > 0) {
 				this.requestBuilder.setLimitOverride(liveCapabilities.limits.max);
+				this.capabilities.limitMax = liveCapabilities.limits.max;
 			}
 
 			// Search the server's own categories beside the standard list. Newznab only:
@@ -285,7 +299,8 @@ export class UnifiedIndexer implements IIndexer {
 				: definition.links.slice(1),
 			userAgent: INDEXER_USER_AGENT,
 			encoding: definition.encoding,
-			defaultTimeout: definition.requesttimeout
+			defaultTimeout: definition.requesttimeout,
+			dailyRequestLimit: record.dailyRequestLimit
 		});
 
 		// Create database executor for internal streaming indexers
@@ -433,6 +448,11 @@ export class UnifiedIndexer implements IIndexer {
 		return this.capabilityChecker.canSearch(criteria, this.capabilities, this.additionalCategories);
 	}
 
+	isDailyLimitReached(kind: DailyUsageKind): boolean {
+		const limit = kind === 'grabs' ? this.record.dailyGrabLimit : this.record.dailyRequestLimit;
+		return isDailyLimitReached(this.id, kind, limit);
+	}
+
 	/**
 	 * Perform a search - routes to HTTP or database based on indexer type
 	 */
@@ -447,7 +467,11 @@ export class UnifiedIndexer implements IIndexer {
 			return await this.executeHttpSearch(criteria, startTime);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			this.log.error({ error: message, criteria }, 'Search failed');
+			if (error instanceof DailyLimitReachedError) {
+				this.log.debug({ error: message }, 'Search stopped by the daily limit');
+			} else {
+				this.log.error({ error: message, criteria }, 'Search failed');
+			}
 			throw error;
 		}
 	}
@@ -517,6 +541,7 @@ export class UnifiedIndexer implements IIndexer {
 		const allResults: ReleaseResult[] = [];
 		let successfulRequests = 0;
 		const requestErrors: string[] = [];
+		let retryAfterMs: number | undefined;
 
 		for (const request of requests) {
 			if (criteria.signal?.aborted) {
@@ -528,7 +553,12 @@ export class UnifiedIndexer implements IIndexer {
 			this.log.debug({ url: request.url, method: request.method }, 'Executing search request');
 			try {
 				const requestStart = Date.now();
-				const results = await this.executeSearchRequest(request, criteria.signal);
+				const results = await this.executeSearchRequest(
+					request,
+					criteria.signal,
+					true,
+					criteria.onEntries
+				);
 				allResults.push(...results);
 				successfulRequests += 1;
 				allResults.push(
@@ -544,8 +574,14 @@ export class UnifiedIndexer implements IIndexer {
 					this.log.debug({ url: request.url, error: message }, 'Search request cancelled');
 					continue;
 				}
+				if (error instanceof DailyLimitReachedError) {
+					// Keep what came in before the limit was reached.
+					if (successfulRequests === 0) throw error;
+					break;
+				}
 				this.log.warn({ url: request.url, error: message }, 'Search request failed');
 				requestErrors.push(this.normalizeTestRequestError(message));
+				retryAfterMs = getRetryAfterMs(error) ?? retryAfterMs;
 			}
 		}
 
@@ -553,7 +589,10 @@ export class UnifiedIndexer implements IIndexer {
 		// indexer health as failed instead of treating this as a successful empty result.
 		if (successfulRequests === 0 && requestErrors.length > 0) {
 			const uniqueErrors = [...new Set(requestErrors.filter(Boolean))];
-			throw new Error(uniqueErrors.slice(0, 2).join('; ') || 'All search requests failed');
+			throw new RequestFailedError(
+				uniqueErrors.slice(0, 2).join('; ') || 'All search requests failed',
+				retryAfterMs
+			);
 		}
 
 		const duration = Date.now() - startTime;
@@ -692,7 +731,8 @@ export class UnifiedIndexer implements IIndexer {
 			searchPath: unknown;
 		},
 		signal?: AbortSignal,
-		retry = true
+		retry = true,
+		onEntries?: (count: number) => void
 	): Promise<ReleaseResult[]> {
 		this.http.setCookies(this.cookies);
 
@@ -770,7 +810,7 @@ export class UnifiedIndexer implements IIndexer {
 				throw new Error(retryApiError);
 			}
 
-			return this.parseResponse(retryResponse.body, request.searchPath);
+			return this.parseResponse(retryResponse.body, request.searchPath, onEntries);
 		}
 
 		// Refresh cookie expiration after successful request to keep session alive
@@ -789,7 +829,7 @@ export class UnifiedIndexer implements IIndexer {
 			}
 		}
 
-		return this.parseResponse(response.body, request.searchPath);
+		return this.parseResponse(response.body, request.searchPath, onEntries);
 	}
 
 	/**
@@ -804,7 +844,11 @@ export class UnifiedIndexer implements IIndexer {
 	/**
 	 * Parse a response into release results
 	 */
-	private parseResponse(content: string, searchPath: unknown): ReleaseResult[] {
+	private parseResponse(
+		content: string,
+		searchPath: unknown,
+		onEntries?: (count: number) => void
+	): ReleaseResult[] {
 		this.log.debug(
 			{
 				indexer: this.name,
@@ -837,6 +881,7 @@ export class UnifiedIndexer implements IIndexer {
 		if (parseResult.errors && parseResult.errors.length > 0) {
 			this.log.warn({ errors: parseResult.errors }, 'Parse had errors');
 		}
+		onEntries?.(parseResult.entries);
 
 		return parseResult.releases;
 	}
@@ -1150,6 +1195,12 @@ export class UnifiedIndexer implements IIndexer {
 			return 'Authentication failed';
 		}
 
+		// Also before it: the server answered, and this text is what makes the search
+		// pause the indexer until its limit resets instead of asking again in seconds.
+		if (/\bhttp 429\b/.test(lower)) {
+			return 'Too many requests (HTTP 429)';
+		}
+
 		if (
 			lower.includes('fetch failed') ||
 			lower.includes('all urls failed') ||
@@ -1226,6 +1277,28 @@ export class UnifiedIndexer implements IIndexer {
 	 * Download a torrent/NZB file from the indexer
 	 */
 	async downloadTorrent(
+		url: string,
+		options?: DownloadTorrentOptions
+	): Promise<IndexerDownloadResult> {
+		// These links hold all there is to know; the indexer is not asked.
+		if (url.startsWith('magnet:') || url.startsWith('stream://')) {
+			return this.fetchDownload(url, options);
+		}
+
+		let giveBack: () => void;
+		try {
+			giveBack = claimDailyUsage(this.id, 'grabs', this.record.dailyGrabLimit);
+		} catch (error) {
+			if (!(error instanceof DailyLimitReachedError)) throw error;
+			return { success: false, error: error.message, dailyLimitReached: true };
+		}
+
+		const result = await this.fetchDownload(url, options);
+		if (!result.success) giveBack();
+		return result;
+	}
+
+	private async fetchDownload(
 		url: string,
 		options?: DownloadTorrentOptions
 	): Promise<IndexerDownloadResult> {
