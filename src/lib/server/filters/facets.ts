@@ -8,6 +8,7 @@ import {
 	SORT_OPTIONS,
 	facetsFor
 } from '#lib/filters/defs.js';
+import { RELEASE_STATUSES } from '#lib/filters/release-status.js';
 import type { FacetGroupView, FacetOption, FacetSelection, FacetView } from '#lib/filters/types.js';
 import type { KindFilter } from '#lib/media-kinds/registry.js';
 
@@ -85,6 +86,11 @@ function optionsFor(facetId: string, kind: KindFilter, source: FacetOptionSource
 				id: preset.id,
 				label: message(preset.labelKey)
 			}));
+		case 'release_status':
+			return RELEASE_STATUSES.map((status) => ({
+				id: status.id,
+				label: message(status.labelKey)
+			}));
 		case 'music_record_type':
 			return MUSIC_RECORD_TYPES.map((type) => ({
 				id: type.id,
@@ -114,6 +120,7 @@ function placeholderFor(facetId: string): string | undefined {
 			return m.discover_filter_anyRating();
 		case 'seasonal':
 			return m.common_none();
+		case 'release_status':
 		case 'music_record_type':
 			return m.common_all();
 		default:
@@ -166,7 +173,7 @@ export function buildFacetGroups(
 					searchable: SEARCHABLE.has(def.id),
 					placeholder: placeholderFor(def.id),
 					ops: def.ops,
-					hint: hintFor(kind, def.kinds),
+					hint: def.hideKindHint ? undefined : hintFor(kind, def.kinds),
 					badgeKey: FACET_BADGES[def.id],
 					instanceDefault: instanceDefaults[def.id],
 					value:

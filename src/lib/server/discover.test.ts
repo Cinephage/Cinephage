@@ -72,6 +72,22 @@ describe('buildDiscoverQuery', () => {
 		expect(query.get('first_air_date.gte')).toBeNull();
 	});
 
+	it('sends a release status to the movie endpoint only', () => {
+		const movie = queryFor('/discover/movie', { releaseStatus: 'digital' });
+		expect(movie.get('with_release_type')).toBe('4');
+		expect(movie.get('release_date.lte')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+		const tv = queryFor('/discover/tv', { releaseStatus: 'digital' });
+		expect(tv.has('with_release_type')).toBe(false);
+		expect(tv.has('region')).toBe(false);
+	});
+
+	it('asks for the dates of every country with a release status, as a card can show them', () => {
+		expect(queryFor('/discover/movie', { releaseStatus: 'digital' }).get('region')).toBe('');
+		// Otherwise the region is left to the global settings.
+		expect(queryFor('/discover/movie', {}).has('region')).toBe(false);
+	});
+
 	it('applies the shared minimum vote count alongside a rating filter', () => {
 		const query = queryFor('/discover/tv', { minRating: '7' });
 		expect(query.get('vote_average.gte')).toBe('7');

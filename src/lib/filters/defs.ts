@@ -107,6 +107,20 @@ const CERTIFICATION: FacetDef = {
 	codec: scalarParam('certification')
 };
 
+/**
+ * The status shown on a movie card (digital, in theaters, ...). A movie has
+ * exactly one, so several of them can only mean "either".
+ */
+const RELEASE_STATUS: FacetDef = {
+	id: 'release_status',
+	group: 'release',
+	control: 'multi',
+	kinds: ['movie'],
+	hideKindHint: true,
+	ops: ANY_ONLY,
+	codec: idsParam('release_status', { ops: ANY_ONLY })
+};
+
 const YEAR: FacetDef = {
 	id: 'year',
 	group: 'release',
@@ -182,6 +196,7 @@ export const ALL_FACETS: readonly FacetDef[] = [
 	KEYWORDS,
 	LANGUAGE,
 	CERTIFICATION,
+	RELEASE_STATUS,
 	YEAR,
 	RATING,
 	PROVIDERS,
@@ -198,6 +213,7 @@ export const FACET_LABELS: Record<string, string> = {
 	keywords: 'discover_filter_keywords',
 	language: 'discover_filter_originalLanguage',
 	certification: 'discover_filter_contentRating',
+	release_status: 'discover_filter_releaseStatus',
 	year: 'discover_filter_releaseYear',
 	rating: 'discover_filter_minRating',
 	providers: 'discover_filter_watchProviders',
