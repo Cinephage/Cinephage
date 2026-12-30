@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { dnsLookup, undiciFetch, downloadNzb } = vi.hoisted(() => ({
@@ -69,6 +70,62 @@ describe('SABnzbd fetching an NZB itself', () => {
 			`${HYDRA}/get`,
 			`${HYDRA}/file.nzb`
 		]);
+	});
+
+	const at = (address: string) =>
+		dnsLookup.mockResolvedValue([{ address, family: address.includes(':') ? 6 : 4 }]);
+
+	it.each([
+		['a VPN such as Tailscale', 'http://nas.example.ts.net:5076', '100.101.102.103'],
+		['a local IPv6 address', 'http://nas.example:5076', 'fd12:3456::5'],
+		['this machine by its short name', 'http://media:5076', '127.0.1.1'],
+		['this machine by its full name', 'http://media.localdomain:5076', '127.0.1.1'],
+		['this machine by its own name', `http://${hostname().toLowerCase()}:5076`, '127.0.1.1']
+	])('fetches from a configured indexer on %s', async (_where, origin, address) => {
+		at(address);
+
+		expect(await add(`${origin}/get`, origin)).toBe('nzo');
+		await expect(add(`${origin}/get`)).rejects.toThrow('private IP');
+		await expect(add(`${origin}/get`, 'http://other:5076')).rejects.toThrow('private IP');
+		expect(undiciFetch).toHaveBeenCalledTimes(1);
+	});
+
+	it.each(['100.101.102.103', '[fd12:3456::5]'])(
+		'fetches from a configured indexer at %s, and from nothing else there',
+		async (host) => {
+			const plain = vi.fn(async (url: string) =>
+				url.endsWith('/get') ? new Response(NZB) : redirect(`http://${host}:8080/admin`)
+			);
+			vi.stubGlobal('fetch', plain);
+			const origin = `http://${host}:5076`;
+
+			expect(await add(`${origin}/get`, origin)).toBe('nzo');
+			await expect(add(`${origin}/away`, origin)).rejects.toThrow('Private/internal IP');
+			await expect(add(`${origin}/get`)).rejects.toThrow('Private/internal IP');
+			expect(plain).toHaveBeenCalledTimes(2);
+			vi.unstubAllGlobals();
+		}
+	);
+
+	it.each([
+		['this machine under a public name', '127.0.0.1'],
+		['this machine under a public name, over IPv6', '::1'],
+		['this machine under a public name, as Debian writes it', '127.0.1.1'],
+		['a link-local address', '169.254.169.254'],
+		['a link-local IPv6 address', 'fe80::1'],
+		['the metadata service of AWS', 'fd00:ec2::254'],
+		['the metadata service of AWS, written in full', 'fd00:0ec2:0:0:0:0:0:0254'],
+		['the metadata service of Alibaba Cloud', '100.100.100.200'],
+		['the address after the VPN range', '100.128.0.1', false]
+	])('decides on a configured indexer at %s', async (_where, address, refused = true) => {
+		const origin = 'http://indexer.example:5076';
+		at(address);
+
+		const result = add(`${origin}/get`, origin);
+
+		if (refused) await expect(result).rejects.toThrow('private IP');
+		else expect(await result).toBe('nzo');
+		expect(undiciFetch).toHaveBeenCalledTimes(refused ? 0 : 1);
 	});
 
 	it('does not let a third party lead back to that indexer', async () => {
