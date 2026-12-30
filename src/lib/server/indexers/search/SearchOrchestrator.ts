@@ -37,6 +37,7 @@ import {
 	type EpisodeFormat
 } from './SearchFormatProvider';
 import { getPersistentStatusTracker, type PersistentStatusTracker } from '../status';
+import { DailyLimitReachedError } from '../ratelimit/daily-usage';
 import { isQuotaExceededMessage } from '../status/types';
 import { getRateLimitRegistry, type RateLimitRegistry } from '../ratelimit';
 import { getHostRateLimiter, type HostRateLimiter } from '../ratelimit/HostRateLimiter';
@@ -69,6 +70,7 @@ import {
 import { resolveAudioPreferenceForItem } from '#lib/server/languages/audio-preference-resolver.js';
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import { CloudflareProtectedError } from '../http/CloudflareDetection';
+import { getRetryAfterMs, RequestFailedError } from '../http/IndexerHttp';
 import {
 	releaseEnricher,
 	type EnrichmentOptions,
@@ -115,7 +117,26 @@ export interface SearchOrchestratorOptions {
 	 * allowedIndexerIds). Empty/null means all indexers.
 	 */
 	allowedIndexerIds?: string[] | null;
+	/**
+	 * Releases that were already fetched, to run `searchEnhanced` on. No indexer is
+	 * asked and no cache is used; candidates from an indexer this search may not
+	 * use are left out, and everything after the fetch is the same as for a search.
+	 */
+	candidates?: ReleaseResult[];
 }
+
+/** Which page of the newest releases to fetch, and from which indexers. */
+export interface NewestReleasesOptions {
+	/** Only these indexers (default: every suitable one) */
+	indexerIds?: string[];
+	/** Number of releases to skip (default: 0) */
+	offset?: number;
+	/** Timeout per indexer in ms (default: as for a search) */
+	timeout?: number;
+}
+
+/** Releases to ask an indexer for per page, unless it allows fewer. */
+const NEWEST_RELEASES_PAGE_SIZE = 100;
 
 /** Enhanced search result with enriched releases */
 export interface FilterBreakdown {
@@ -175,19 +196,20 @@ class FoundReleases {
 type ResolvedSearchOptions = Required<
 	Omit<
 		SearchOrchestratorOptions,
-		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds'
+		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds' | 'candidates'
 	>
 > & {
 	enrichment?: EnrichmentOptions;
 	searchSource?: 'interactive' | 'automatic';
 	protocolFilter?: string[];
 	allowedIndexerIds?: string[] | null;
+	candidates?: ReleaseResult[];
 };
 
 const DEFAULT_OPTIONS: Required<
 	Omit<
 		SearchOrchestratorOptions,
-		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds'
+		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds' | 'candidates'
 	>
 > = {
 	respectEnabled: true,
@@ -487,6 +509,11 @@ export class SearchOrchestrator {
 	): Promise<EnhancedSearchResult> {
 		const startTime = Date.now();
 		const opts = { ...DEFAULT_OPTIONS, ...options };
+		if (opts.candidates) {
+			// Nothing is asked of the indexers, so their back-off does not matter.
+			opts.useCache = false;
+			opts.respectBackoff = false;
+		}
 		const indexerResults: IndexerSearchResult[] = [];
 		const criteriaWithSource = opts.searchSource
 			? { ...criteria, searchSource: opts.searchSource }
@@ -542,7 +569,10 @@ export class SearchOrchestrator {
 			}
 		}
 
-		if (!fromCache) {
+		if (opts.candidates) {
+			const eligibleIds = new Set(eligibleIndexers.map((indexer) => indexer.id));
+			allReleases = opts.candidates.filter((release) => eligibleIds.has(release.indexerId));
+		} else if (!fromCache) {
 			if (eligibleIndexers.length === 0) {
 				logger.warn(
 					{
@@ -815,6 +845,51 @@ export class SearchOrchestrator {
 	}
 
 	/**
+	 * Fetch one page of the newest releases of every suitable indexer: enabled for
+	 * automatic search, based on a definition that answers such a request, and not
+	 * restricted to other categories than films and TV. Each indexer is asked like in
+	 * a search (rate limit, back-off, status), but never through a cache. A result
+	 * with an `error` is a failed page, and an indexer in back-off has none.
+	 */
+	async fetchNewestReleases(
+		indexers: IIndexer[],
+		options: NewestReleasesOptions = {}
+	): Promise<IndexerSearchResult[]> {
+		const criteria: SearchCriteria = {
+			searchType: 'basic',
+			query: '',
+			newest: true,
+			searchSource: 'automatic',
+			indexerIds: options.indexerIds,
+			offset: options.offset
+		};
+		const timeout = options.timeout ?? DEFAULT_OPTIONS.timeout;
+
+		const { eligible } = this.filterIndexers(indexers, criteria, {
+			...DEFAULT_OPTIONS,
+			searchSource: 'automatic'
+		});
+		const features = await getFeaturesByIndexerId(eligible.map((indexer) => indexer.id));
+		const suitable = eligible.filter(
+			(indexer) =>
+				indexer.protocol !== 'streaming' &&
+				features.get(indexer.id)?.newestReleases === true &&
+				(restrictionAllowsSearchType(indexer.additionalCategories, 'movie') ||
+					restrictionAllowsSearchType(indexer.additionalCategories, 'tv'))
+		);
+
+		return Promise.all(
+			suitable.map(async (indexer) => {
+				const limit = Math.min(NEWEST_RELEASES_PAGE_SIZE, indexer.capabilities.limitMax);
+				let entries: number | undefined;
+				const onEntries = (count: number) => (entries = (entries ?? 0) + count);
+				const page = { ...criteria, limit, onEntries };
+				return { ...(await this.searchIndexer(indexer, page, timeout, false)), entries };
+			})
+		);
+	}
+
+	/**
 	 * Extra cache-key components for anything that changes which indexers were
 	 * queried. Raw indexer results are cached, so a broader scope's results must
 	 * never be served for a narrower one.
@@ -922,6 +997,23 @@ export class SearchOrchestrator {
 					);
 					continue;
 				}
+			}
+
+			// Check the user's daily limits. An automatic search also skips an indexer
+			// that has no grab left: it could not use what it finds there.
+			const reachedLimit = indexer.isDailyLimitReached?.('requests')
+				? 'request'
+				: options.searchSource === 'automatic' && indexer.isDailyLimitReached?.('grabs')
+					? 'grab'
+					: null;
+			if (reachedLimit) {
+				rejected.push({
+					indexerId: indexer.id,
+					indexerName: indexer.name,
+					reason: 'dailyLimit',
+					message: `Daily ${reachedLimit} limit reached`
+				});
+				continue;
 			}
 
 			// Check specific indexer filter
@@ -1034,6 +1126,7 @@ export class SearchOrchestrator {
 					rejectedBySearchSource: rejectedByReason.searchSource,
 					rejectedByDisabled: rejectedByReason.disabled,
 					rejectedByBackoff: rejectedByReason.backoff,
+					rejectedByDailyLimit: rejectedByReason.dailyLimit,
 					rejectedByFilter: rejectedByReason.indexerFilter,
 					rejectedByProtocol: rejectedByReason.protocol,
 					eligibleIndexers: eligible.map((i) => i.name)
@@ -1198,6 +1291,17 @@ export class SearchOrchestrator {
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 
+			// The user's own limit ran out during the search: not a fault of the indexer.
+			if (error instanceof DailyLimitReachedError) {
+				return {
+					indexerId: indexer.id,
+					indexerName: indexer.name,
+					results: [],
+					searchTimeMs: Date.now() - startTime,
+					error: message
+				};
+			}
+
 			// Handle Cloudflare protection specifically
 			if (error instanceof CloudflareProtectedError) {
 				logger.warn(
@@ -1236,7 +1340,7 @@ export class SearchOrchestrator {
 			// authoritative, not flaky - disable it until the quota is expected to
 			// reset rather than treating it like an ordinary transient failure.
 			if (isQuotaExceededMessage(message)) {
-				await this.statusTracker.recordQuotaExceeded(indexer.id, message);
+				await this.statusTracker.recordQuotaExceeded(indexer.id, message, getRetryAfterMs(error));
 				return {
 					indexerId: indexer.id,
 					indexerName: indexer.name,
@@ -1533,6 +1637,7 @@ export class SearchOrchestrator {
 		const seenGuids = new Set<string>();
 		let successfulVariants = 0;
 		const variantErrors: string[] = [];
+		let retryAfterMs: number | undefined;
 		const BATCH_SIZE = 3;
 		// Usenet indexers count every request against a daily limit, and the first
 		// variant is nearly always the one that finds something: it goes alone there.
@@ -1588,6 +1693,7 @@ export class SearchOrchestrator {
 					const message =
 						result.reason instanceof Error ? result.reason.message : String(result.reason);
 					variantErrors.push(message);
+					retryAfterMs = getRetryAfterMs(result.reason) ?? retryAfterMs;
 					logger.debug(
 						{
 							indexer: indexer.name,
@@ -1603,7 +1709,10 @@ export class SearchOrchestrator {
 
 		if (variantCriteria.length > 0 && successfulVariants === 0 && variantErrors.length > 0) {
 			const uniqueErrors = [...new Set(variantErrors.filter(Boolean))];
-			throw new Error(uniqueErrors.slice(0, 2).join('; ') || 'All text search attempts failed');
+			throw new RequestFailedError(
+				uniqueErrors.slice(0, 2).join('; ') || 'All text search attempts failed',
+				retryAfterMs
+			);
 		}
 
 		if (allReleases.length > 0) {

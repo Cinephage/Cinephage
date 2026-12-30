@@ -22,6 +22,42 @@ vi.mock('#lib/logging/index.js', () => ({
 
 const { taskSettingsService: service } = await import('./TaskSettingsService.js');
 
+describe('TaskSettingsService - a task that is off by default', () => {
+	const enabledInDb = (id: string) =>
+		testDb.db.select().from(taskSettings).where(eq(taskSettings.id, id)).get()?.enabled;
+
+	beforeEach(() => {
+		testDb.db.delete(taskSettings).run();
+	});
+
+	it('is off before anything is stored, and stored as off', async () => {
+		expect(await service.isTaskEnabled('releaseFeedSync')).toBe(false);
+
+		await service.initializeDefaults();
+
+		expect(enabledInDb('releaseFeedSync')).toBe(false);
+		expect(await service.isTaskEnabled('releaseFeedSync')).toBe(false);
+	});
+
+	it('stays on once it was switched on', async () => {
+		await service.setTaskEnabled('releaseFeedSync', true);
+
+		await service.initializeDefaults();
+
+		expect(await service.isTaskEnabled('releaseFeedSync')).toBe(true);
+	});
+
+	it('leaves the other tasks on', async () => {
+		expect(await service.isTaskEnabled('missing')).toBe(true);
+		expect(await service.isTaskEnabled('no-such-task')).toBe(true);
+
+		await service.initializeDefaults();
+
+		expect(enabledInDb('missing')).toBe(true);
+		expect(enabledInDb('cutoffUnmet')).toBe(true);
+	});
+});
+
 describe('TaskSettingsService.setTaskInterval - registry is the authoritative minimum', () => {
 	beforeEach(() => {
 		testDb.db.delete(taskSettings).run();

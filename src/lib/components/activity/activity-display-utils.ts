@@ -209,7 +209,8 @@ const MEDIA_TASK_TYPES = new Set([
 	'upgrade',
 	'cutoffUnmet',
 	'cutoff_unmet',
-	'new_episode'
+	'new_episode',
+	'releaseFeedSync'
 ]);
 
 interface ActivityCategoryTag {

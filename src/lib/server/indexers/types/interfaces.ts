@@ -52,6 +52,9 @@ export interface IIndexer {
 	 */
 	readonly additionalCategories: number[];
 
+	/** Whether the user's daily limit for requests or grabs is used up. */
+	isDailyLimitReached?(kind: 'requests' | 'grabs'): boolean;
+
 	/**
 	 * Perform a search
 	 * @param criteria - Search criteria
@@ -137,6 +140,8 @@ export interface IndexerDownloadResult {
 	infoHash?: string;
 	/** Error message if download failed */
 	error?: string;
+	/** The user's daily grab limit is used up: do not fetch the file another way */
+	dailyLimitReached?: boolean;
 	/** Response time in milliseconds */
 	responseTimeMs?: number;
 }

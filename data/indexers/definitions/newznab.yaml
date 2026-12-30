@@ -8,6 +8,10 @@ encoding: UTF-8
 protocol: usenet
 requestdelay: 0.2
 
+# A search without a term answers with the newest releases (the release feed).
+features:
+  newestReleases: true
+
 links:
   - http://localhost/api
 
@@ -126,6 +130,8 @@ search:
         t: search
         cat: '{{ join .Categories "," }}'
         q: '{{ .Keywords }}'
+        # Without a title (the newest releases) the IDs are what names a release.
+        extended: '{{ if .Keywords }}{{ else }}1{{ end }}'
         apikey: '{{ .Config.apikey }}'
         limit: '100'
 

@@ -80,6 +80,8 @@ export class YamlIndexerFactory implements IIndexerFactory {
 			alternateUrls: config.alternateUrls ?? null,
 			priority: config.priority ?? 25,
 			rateLimitPerMinute: config.rateLimitPerMinute ?? null,
+			dailyRequestLimit: config.dailyRequestLimit ?? null,
+			dailyGrabLimit: config.dailyGrabLimit ?? null,
 			enableAutomaticSearch: config.enableAutomaticSearch,
 			enableInteractiveSearch: config.enableInteractiveSearch,
 			settings: cleanSettings,

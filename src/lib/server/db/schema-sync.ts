@@ -319,8 +319,10 @@ import {
  *   Radarr/Sonarr API client asked for.
  * Version 242: nntp_servers.allow_invalid_certs - skip TLS certificate verification for a
  *   self-signed news server (off by default).
+ * Version 243: indexers.daily_request_limit / daily_grab_limit - the user's daily limits of an
+ *   indexer - and what was used of them on indexer_status (usage_day, requests_today, grabs_today).
  */
-export const CURRENT_SCHEMA_VERSION = 242;
+export const CURRENT_SCHEMA_VERSION = 243;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
