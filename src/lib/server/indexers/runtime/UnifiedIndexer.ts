@@ -442,14 +442,14 @@ export class UnifiedIndexer implements IIndexer {
 		return this.capabilityChecker.canSearch(criteria, this.capabilities, this.additionalCategories);
 	}
 
-	/**
-	 * Perform a search - routes to HTTP or database based on indexer type
-	 */
 	isDailyLimitReached(kind: DailyUsageKind): boolean {
 		const limit = kind === 'grabs' ? this.record.dailyGrabLimit : this.record.dailyRequestLimit;
 		return isDailyLimitReached(this.id, kind, limit);
 	}
 
+	/**
+	 * Perform a search - routes to HTTP or database based on indexer type
+	 */
 	async search(criteria: SearchCriteria): Promise<ReleaseResult[]> {
 		const startTime = Date.now();
 
