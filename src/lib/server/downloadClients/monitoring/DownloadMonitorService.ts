@@ -1785,7 +1785,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 			try {
 				// Check if the download still exists and can be removed
-				const downloadHash = item.infoHash || item.downloadId;
+				const storedHash = item.infoHash || item.downloadId;
+				let downloadHash = storedHash;
 				const download = await clientInstance.getDownload(downloadHash);
 
 				if (!download) {
@@ -1804,18 +1805,36 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					continue;
 				}
 
+				// Imported rows aren't polled, so one stored under a hybrid torrent's v2
+				// ID takes the reported hash here. Otherwise orphan cleanup, which runs
+				// next, would treat the torrent as untracked and remove it.
+				if (
+					item.protocol === 'torrent' &&
+					download.hash.toLowerCase() !== downloadHash.toLowerCase()
+				) {
+					downloadHash = download.hash;
+					await db
+						.update(downloadQueue)
+						.set({ downloadId: downloadHash, infoHash: downloadHash })
+						.where(eq(downloadQueue.id, item.id));
+				}
+
 				// Another live row can share this hash: a season pack re-grabbed for
 				// episodes the first import did not deliver (#663). Removing the
 				// torrent because the older row met its seed goal would delete the
-				// files the newer row is still downloading.
+				// files the newer row is still downloading. That row can still have the
+				// other hash of a hybrid torrent, so every known one is looked for.
+				const hashes = [storedHash, download.hash, download.clientHash].filter(
+					(hash) => hash !== undefined
+				);
 				const liveRowsForHash = await db
 					.select({ id: downloadQueue.id })
 					.from(downloadQueue)
 					.where(
 						and(
 							or(
-								eq(downloadQueue.infoHash, downloadHash),
-								eq(downloadQueue.downloadId, downloadHash)
+								inArray(downloadQueue.infoHash, hashes),
+								inArray(downloadQueue.downloadId, hashes)
 							),
 							notInArray(downloadQueue.status, ['removed', 'failed', ...POST_IMPORT_STATUSES])
 						)
@@ -2081,7 +2100,13 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		if (!queueItem.downloadId) return null;
 		try {
 			const download = await instance.getDownload(queueItem.downloadId);
-			return download ? { download, matchedBy: 'downloadId' } : null;
+			if (!download) return null;
+			// qBittorrent answers to a hybrid torrent's v2 ID but reports its v1 hash.
+			// Calling that an infoHash match makes the row take the reported hash.
+			const reportsOtherHash =
+				queueItem.protocol === 'torrent' &&
+				download.hash.toLowerCase() !== queueItem.downloadId.toLowerCase();
+			return { download, matchedBy: reportsOtherHash ? 'infoHash' : 'downloadId' };
 		} catch (error) {
 			logger.debug(
 				{

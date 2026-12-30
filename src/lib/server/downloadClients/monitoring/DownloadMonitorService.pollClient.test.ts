@@ -162,6 +162,20 @@ describe('pollClient - a row is only missing when the client says so', () => {
 		expect(after.errorMessage).toBeNull();
 	});
 
+	it('moves the row to the hash the client reports when it answers to another ID', async () => {
+		// A hybrid torrent queued under qBittorrent's v2 ID is reported by its v1 hash.
+		const v1 = 'ed0d0ec4884f2cf3e39d46349ca686b91dc4d3ee';
+		const v2Id = 'e847b9c4d488846abdd8a78ce819f3e3a0aca9ca';
+		const row = await insertQueueRow({ protocol: 'torrent', downloadId: v2Id, infoHash: v2Id });
+		const found = makeDownload({ hash: v1 });
+		const { raw } = makeInstance([found], { [v2Id]: found });
+
+		await poll(makeClient({ implementation: 'qbittorrent' }), raw, [row]);
+
+		const after = await getRow(row.id);
+		expect(after).toMatchObject({ status: 'downloading', downloadId: v1, infoHash: v1 });
+	});
+
 	it('lets the row enter recovery when the id lookup also comes back empty', async () => {
 		const row = await insertQueueRow();
 		const { raw } = makeInstance([], { [row.downloadId]: null });
