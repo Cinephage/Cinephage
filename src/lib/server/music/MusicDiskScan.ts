@@ -20,6 +20,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, trackFiles, tracks, unmatchedFiles } from '#lib/server/db/schema.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { isCopyInProgress } from '#lib/server/downloadClients/import/FileTransfer.js';
 import {
 	collectAudioFiles,
 	groupAudioFiles,
@@ -92,8 +93,9 @@ function trackedPaths(rootFolderId: string): Set<string> {
 	);
 }
 
-/** Drop music rows whose file has since gone or been renamed. */
-function dropMissingRows(rootFolderId: string): void {
+/** Drop music rows whose file has since gone or been renamed, or is now tracked. */
+function dropStaleRows(rootFolderId: string): void {
+	const tracked = trackedPaths(rootFolderId);
 	const rows = db
 		.select({ id: unmatchedFiles.id, path: unmatchedFiles.path })
 		.from(unmatchedFiles)
@@ -102,7 +104,7 @@ function dropMissingRows(rootFolderId: string): void {
 		)
 		.all();
 	for (const row of rows) {
-		if (!existsSync(row.path)) {
+		if (tracked.has(row.path) || !existsSync(row.path)) {
 			db.delete(unmatchedFiles).where(eq(unmatchedFiles.id, row.id)).run();
 		}
 	}
@@ -146,6 +148,10 @@ async function relinkReleasedFiles(rootFolderId: string): Promise<void> {
 /** A folder's files that a scan may still act on: not released, not yet tracked. */
 function pendingFiles(group: AudioAlbumFolder, tracked: Set<string>): AudioAlbumFolder {
 	return { ...group, files: group.files.filter((file) => !tracked.has(file.absolutePath)) };
+}
+
+function isBeingCopied(group: AudioAlbumFolder): boolean {
+	return group.files.some((file) => isCopyInProgress(file.absolutePath));
 }
 
 /**
@@ -245,11 +251,12 @@ async function adoptFolder(
  * Write (or refresh) the Unmatched rows for an album folder a scan could not
  * identify: one per file, like episodes, so a person can send a single track
  * somewhere else. The candidates are per album, so they are looked up once.
+ * False when an import recorded every file during that lookup.
  */
 async function recordUnmatchedMusicFolder(
 	group: AudioAlbumFolder,
 	options: MusicScanOptions
-): Promise<void> {
+): Promise<boolean> {
 	// The same candidates a manual search would return, minus bare artists:
 	// a single file can only be linked to an album.
 	const suggestedMatches = (await buildMusicMatches(group.artist, group.album))
@@ -270,13 +277,15 @@ async function recordUnmatchedMusicFolder(
 	};
 	// Older scans wrote one row for the whole folder.
 	db.delete(unmatchedFiles).where(eq(unmatchedFiles.path, group.folder)).run();
-	for (const file of group.files) {
+	const { files } = pendingFiles(group, trackedPaths(options.rootFolderId));
+	for (const file of files) {
 		const row = { ...values, size: file.sizeBytes };
 		db.insert(unmatchedFiles)
 			.values({ ...row, path: file.absolutePath })
 			.onConflictDoUpdate({ target: unmatchedFiles.path, set: row })
 			.run();
 	}
+	return files.length > 0;
 }
 
 class UnmatchedAlbumError extends Error {}
@@ -394,11 +403,22 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 	summary.filesRemoved = reconciled.files;
 	summary.albumsCleared = reconciled.albums;
 
-	dropMissingRows(options.rootFolderId);
+	dropStaleRows(options.rootFolderId);
 	await relinkReleasedFiles(options.rootFolderId);
 	const groups = groupAudioFiles(files);
 	summary.folders = groups.length;
 	const tracked = trackedPaths(options.rootFolderId);
+
+	const skip = (group: AudioAlbumFolder, reason: string) => {
+		summary.skipped += 1;
+		summary.results.push({
+			folder: group.folder,
+			album: group.album,
+			artist: group.artist,
+			status: 'skipped',
+			reason
+		});
+	};
 
 	for (const group of groups) {
 		if (options.isAborted?.()) break;
@@ -411,18 +431,21 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 
 		const pending = pendingFiles(group, tracked);
 		if (pending.files.length === 0) {
-			summary.skipped += 1;
-			summary.results.push({
-				folder: group.folder,
-				album: group.album,
-				artist: group.artist,
-				status: 'skipped',
-				reason: 'already in the library'
-			});
+			skip(group, 'already in the library');
+			continue;
+		}
+
+		// The import records the whole album when its last file is copied.
+		if (isBeingCopied(group)) {
+			skip(group, 'being imported');
 			continue;
 		}
 
 		if (!group.album) {
+			if (!(await recordUnmatchedMusicFolder(pending, options))) {
+				skip(group, 'already in the library');
+				continue;
+			}
 			summary.unmatched += 1;
 			summary.results.push({
 				folder: group.folder,
@@ -431,7 +454,6 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 				status: 'unmatched',
 				reason: 'no album tag and the folder name has no album title'
 			});
-			await recordUnmatchedMusicFolder(pending, options);
 			// One audit line per unmatched folder: this is the only record of
 			// what a scan could not identify, and it must be actionable.
 			logger.warn(
@@ -460,14 +482,7 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 			);
 		} catch (error) {
 			if (error instanceof DuplicateAlbumError) {
-				summary.skipped += 1;
-				summary.results.push({
-					folder: group.folder,
-					album: group.album,
-					artist: group.artist,
-					status: 'skipped',
-					reason: error.message
-				});
+				skip(group, error.message);
 				logger.warn(
 					{ folder: group.folder, reason: error.message },
 					'[MusicDiskScan] duplicate album folder skipped'
@@ -476,6 +491,10 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 			}
 
 			if (error instanceof UnmatchedAlbumError) {
+				if (!(await recordUnmatchedMusicFolder(pending, options))) {
+					skip(group, 'already in the library');
+					continue;
+				}
 				summary.unmatched += 1;
 				summary.results.push({
 					folder: group.folder,
@@ -484,7 +503,6 @@ export async function scanMusicRootFolder(options: MusicScanOptions): Promise<Mu
 					status: 'unmatched',
 					reason: error.message
 				});
-				await recordUnmatchedMusicFolder(pending, options);
 				logger.warn(
 					{ folder: group.folder, album: group.album, artist: group.artist, reason: error.message },
 					'[MusicDiskScan] album not identified'
@@ -528,6 +546,7 @@ export async function retryUnmatchedMusicFile(
 	if (!group) return { reason: 'no audio file found' };
 	const pending = pendingFiles(group, trackedPaths(options.rootFolderId));
 	if (pending.files[0]?.absolutePath !== filePath) return { reason: 'handled with its album' };
+	if (isBeingCopied(group)) return { reason: 'being imported' };
 
 	const scan = { ...options, rootPath: folder };
 	if (!group.album) {

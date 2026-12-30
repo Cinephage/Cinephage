@@ -52,10 +52,15 @@ const copiesInProgress = new Set<string>();
  * permission handling is owned by applyFilePermissions where requested.
  */
 async function copyFileNoChmod(source: string, dest: string): Promise<void> {
+	await trackCopy(dest, () => pipeline(createReadStream(source), createWriteStream(dest)));
+}
+
+/** Run `copy`, with `dest` listed as unfinished until it settles. */
+export async function trackCopy<T>(dest: string, copy: () => Promise<T>): Promise<T> {
 	const destination = resolve(dest);
 	copiesInProgress.add(destination);
 	try {
-		await pipeline(createReadStream(source), createWriteStream(dest));
+		return await copy();
 	} finally {
 		copiesInProgress.delete(destination);
 	}
