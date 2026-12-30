@@ -1143,6 +1143,12 @@ export class UnifiedIndexer implements IIndexer {
 			return 'Authentication failed: invalid API key';
 		}
 
+		// Before the network check: a refused request is wrapped in "All URLs failed",
+		// although the server answered. Cloudflare blocks are also 403s.
+		if (!lower.includes('cloudflare') && /\bhttp 40[13]\b/.test(lower)) {
+			return 'Authentication failed';
+		}
+
 		if (
 			lower.includes('fetch failed') ||
 			lower.includes('all urls failed') ||
