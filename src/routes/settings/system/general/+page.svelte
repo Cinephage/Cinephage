@@ -16,6 +16,7 @@
 		updateExternalUrl,
 		updateArrCompatEnabled
 	} from '#lib/api/settings.js';
+	import ArrApiKey from './ArrApiKey.svelte';
 	import InstallCountSection from './InstallCountSection.svelte';
 
 	let { data }: { data: LayoutData } = $props();
@@ -571,6 +572,8 @@
 					</button>
 				</div>
 			</div>
+
+			<ArrApiKey apiKey={data.arrApiKey} />
 		</div>
 	</SettingsSection>
 

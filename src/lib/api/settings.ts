@@ -927,6 +927,14 @@ export async function createApiKeys() {
 	return apiPost<ApiKeysCreateResponse>('/api/settings/system/api-keys');
 }
 
+/** The key that only works on the Radarr/Sonarr-compatible addresses. */
+export async function createArrApiKey() {
+	return apiPost<{ data: { arrKey: { id: string; key: string } | null } }>(
+		'/api/settings/system/api-keys',
+		{ type: 'arr' }
+	);
+}
+
 export async function regenerateApiKey(keyId: string) {
 	return apiPost<ApiKeyRegenerateResponse>(`/api/settings/system/api-keys/${keyId}/regenerate`);
 }
