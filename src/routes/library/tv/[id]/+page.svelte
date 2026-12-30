@@ -1061,14 +1061,18 @@
 		autoSearchingEpisodes.add(episode.id);
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'episode',
-					episodeId: episode.id
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'episode',
+						episodeId: episode.id
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1103,14 +1107,18 @@
 		autoSearchingSeasons.add(season.id);
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'season',
-					seasonNumber: season.seasonNumber
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'season',
+						seasonNumber: season.seasonNumber
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1147,11 +1155,15 @@
 		missingSearchResult = null;
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ type: 'missing' })
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ type: 'missing' })
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const issue = getPrimaryAutoSearchIssue(searchProgress.results);
@@ -1204,14 +1216,18 @@
 		}
 
 		try {
-			await searchProgress.startSearch(withBase(`/api/library/series/${series.id}/auto-search`), {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					type: 'bulk',
-					episodeIds
-				})
-			});
+			await searchProgress.startSearch(
+				withBase(`/api/library/series/${series.id}/auto-search`),
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						type: 'bulk',
+						episodeIds
+					})
+				},
+				{ waitWhileBusy: true }
+			);
 
 			if (searchProgress.results) {
 				const results = searchProgress.results.results as
