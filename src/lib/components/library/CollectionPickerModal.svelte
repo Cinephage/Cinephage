@@ -199,13 +199,13 @@
 				{/if}
 
 				<!-- Search input -->
-				<div class="form-control relative">
+				<div class="group form-control relative">
 					<Search
-						class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60"
+						class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 					/>
 					{#if searching}
 						<RefreshCw
-							class="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
+							class="pointer-events-none absolute top-1/2 right-3 z-1 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
 						/>
 					{/if}
 					<input

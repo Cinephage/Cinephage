@@ -82,12 +82,12 @@
 		/>
 		{#if searching}
 			<Loader2
-				class="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
+				class="pointer-events-none absolute top-1/2 right-3 z-1 h-4 w-4 -translate-y-1/2 animate-spin text-base-content/60"
 			/>
 		{:else if query}
 			<button
 				type="button"
-				class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
+				class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
 				onclick={clearQuery}
 				aria-label={m.action_clear()}
 			>

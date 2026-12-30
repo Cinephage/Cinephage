@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronRight, Search } from '@lucide/svelte';
+	import { ChevronRight, Search, X } from '@lucide/svelte';
 	import type { AdminGroup } from '#lib/components/settings/admin-ia.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -30,17 +30,28 @@
 	);
 </script>
 
-<div class="mb-5 max-w-2xl">
-	<label class="input w-full">
-		<Search class="h-4 w-4 text-base-content/60" />
-		<input
-			type="search"
-			class="grow"
-			placeholder={m.settings_ia_searchPlaceholder()}
-			bind:value={query}
-			autocomplete="off"
-		/>
-	</label>
+<div class="group relative mb-5 max-w-2xl">
+	<Search
+		class="pointer-events-none absolute top-1/2 left-3.5 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
+	/>
+	<input
+		type="text"
+		class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-md placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+		placeholder={m.settings_ia_searchPlaceholder()}
+		aria-label={m.settings_ia_searchPlaceholder()}
+		bind:value={query}
+		autocomplete="off"
+	/>
+	{#if query}
+		<button
+			type="button"
+			class="absolute top-1/2 right-2 z-1 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-base-content/60 transition-colors hover:bg-base-300 hover:text-base-content"
+			onclick={() => (query = '')}
+			aria-label={m.discover_clearSearch()}
+		>
+			<X class="h-3.5 w-3.5" />
+		</button>
+	{/if}
 </div>
 
 {#if matchCount === 0}

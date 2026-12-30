@@ -115,8 +115,10 @@
 	<!-- Header with search and filters -->
 	<div class="flex flex-wrap items-center gap-3">
 		<!-- Search -->
-		<div class="relative flex-1">
-			<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/60" />
+		<div class="group relative flex-1">
+			<Search
+				class="absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
+			/>
 			<input
 				type="text"
 				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
