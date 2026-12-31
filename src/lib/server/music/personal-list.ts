@@ -97,6 +97,24 @@ export interface PersonalListSources {
 	 * candidate survived (Labs returns an empty list for some seeds).
 	 */
 	fallbackSongs: FallbackArtistSongs[];
+	/**
+	 * Unowned albums by the closest similar artists, fetched only when the
+	 * seed artists have fewer unowned studio albums than the album limit asks
+	 * for. Ranked below a seed artist's own albums, like the neighbour songs.
+	 */
+	similarArtistCatalogs?: SimilarArtistCatalog[];
+}
+
+export interface SimilarArtistCatalog {
+	artistMbid: string;
+	artistName: string;
+	/** The seed artist whose Labs similar-artists list attached them. */
+	seedArtistName: string;
+	/** 1-based rank in that seed's list. */
+	rank: number;
+	/** Seed affinity * similarity * rank decay * 0.85, 0..1. */
+	affinity: number;
+	groups: MusicReleaseGroup[];
 }
 
 export interface FallbackArtistSongs {
@@ -234,18 +252,29 @@ function clampIntOption(value: unknown, min: number, max: number, fallback: numb
 export function personalLimitsFor(options: PersonalListOptions = {}): PersonalLimits {
 	const songs = clampIntOption(options.songLimit, 0, 200, DEFAULT_PERSONAL_LIMITS.songs);
 	const albums = clampIntOption(options.albumLimit, 0, 200, DEFAULT_PERSONAL_LIMITS.albums);
+	// Bigger sections need more seeds to fill from: a handful of seed tracks or
+	// seed artists can only ever surface a handful of songs and albums, however
+	// high the per-refresh limits are set. Both stay capped so a request cannot
+	// snowball into dozens of MusicBrainz lookups.
+	const seedTracks = Math.min(
+		12,
+		Math.max(DEFAULT_PERSONAL_LIMITS.seedTracks, Math.ceil(songs / 10))
+	);
+	const seedArtists = Math.min(
+		12,
+		Math.max(DEFAULT_PERSONAL_LIMITS.seedArtists, Math.ceil(albums / 4))
+	);
 	return {
 		...DEFAULT_PERSONAL_LIMITS,
 		songs,
 		albums,
+		seedTracks,
+		seedArtists,
 		metadataPerSeed: Math.max(
 			DEFAULT_PERSONAL_LIMITS.metadataPerSeed,
-			Math.ceil((songs * 1.4) / DEFAULT_PERSONAL_LIMITS.seedTracks) + 2
+			Math.ceil((songs * 1.4) / seedTracks) + 2
 		),
-		albumsPerSeed: Math.max(
-			DEFAULT_PERSONAL_LIMITS.albumsPerSeed,
-			Math.ceil(albums / DEFAULT_PERSONAL_LIMITS.seedArtists)
-		),
+		albumsPerSeed: Math.max(DEFAULT_PERSONAL_LIMITS.albumsPerSeed, Math.ceil(albums / seedArtists)),
 		songAlbums: Math.max(DEFAULT_PERSONAL_LIMITS.songAlbums, Math.min(songs, 24))
 	};
 }
@@ -338,6 +367,53 @@ export function selectSongs(
 				a.recordingMbid.localeCompare(b.recordingMbid)
 		)
 		.slice(0, limits.songs);
+}
+
+interface RankedSimilarArtist {
+	mbid: string;
+	name: string;
+	seedName: string;
+	rank: number;
+	affinity: number;
+}
+
+/**
+ * The user's closest similar artists, deduped across seeds and minus what they
+ * already own. affinity = seed affinity * similarity * rank decay * 0.85, so a
+ * neighbour never outranks the artist the user actually plays.
+ */
+function rankedSimilarArtists(
+	seeds: PersonalSeedArtist[],
+	sources: PersonalListSources
+): RankedSimilarArtist[] {
+	const seedMbids = new Set(seeds.map((seed) => seed.mbid));
+	const pool = new Map<string, RankedSimilarArtist>();
+	for (const seed of seeds) {
+		const list = sources.similarArtists.get(seed.mbid) ?? [];
+		if (list.length === 0) continue;
+		const maxScore = Math.max(...list.map((entry) => entry.score), 0) || 1;
+		list.forEach((entry, index) => {
+			if (seedMbids.has(entry.mbid)) return;
+			if (sources.owned.artistMbids.has(entry.mbid)) return;
+			if (sources.owned.artistNames.has(fold(entry.name))) return;
+			const affinity = round3(
+				seed.affinity * clamp01(entry.score / maxScore) * (1 / Math.sqrt(index + 1)) * 0.85
+			);
+			const existing = pool.get(entry.mbid);
+			if (!existing || affinity > existing.affinity) {
+				pool.set(entry.mbid, {
+					mbid: entry.mbid,
+					name: entry.name,
+					seedName: seed.name,
+					rank: index + 1,
+					affinity
+				});
+			}
+		});
+	}
+	return [...pool.values()].sort(
+		(a, b) => b.affinity - a.affinity || a.name.localeCompare(b.name) || a.mbid.localeCompare(b.mbid)
+	);
 }
 
 /**
@@ -449,9 +525,16 @@ export function selectAlbums(
 			.filter((group) => Boolean(group.mbid) && isStudioRelease(group))
 			.filter((group) => !sources.owned.albumMbids.has(group.mbid))
 	}));
+	const similarCatalogs = (sources.similarArtistCatalogs ?? []).map((similar) => ({
+		similar,
+		groups: similar.groups
+			.filter((group) => Boolean(group.mbid) && isStudioRelease(group))
+			.filter((group) => !sources.owned.albumMbids.has(group.mbid))
+	}));
 	const maxPopularity = Math.max(
 		0,
-		...seedCatalogs.flatMap(({ groups }) => groups.map((group) => popularityOf(group.mbid)))
+		...seedCatalogs.flatMap(({ groups }) => groups.map((group) => popularityOf(group.mbid))),
+		...similarCatalogs.flatMap(({ groups }) => groups.map((group) => popularityOf(group.mbid)))
 	);
 
 	for (const { seed, groups } of seedCatalogs) {
@@ -471,6 +554,37 @@ export function selectAlbums(
 					listens > 0
 						? `By ${seed.name}, whom you played ${seed.creditedSessions}x (${listens.toLocaleString('en-US')} listens on ListenBrainz)`
 						: `By ${seed.name}, whom you played ${seed.creditedSessions}x`,
+				coverUrl: releaseGroupCoverUrl(group.mbid, 250)
+			};
+		});
+		candidates.sort(
+			(a, b) => b.score - a.score || (b.year ?? 0) - (a.year ?? 0) || a.title.localeCompare(b.title)
+		);
+		for (const candidate of candidates.slice(0, limits.albumsPerSeed)) {
+			const existing = pool.get(candidate.releaseGroupMbid);
+			if (!existing || candidate.score > existing.score) {
+				pool.set(candidate.releaseGroupMbid, candidate);
+			}
+		}
+	}
+
+	for (const { similar, groups } of similarCatalogs) {
+		const candidates: PersonalAlbumCandidate[] = groups.map((group) => {
+			const listens = popularityOf(group.mbid);
+			const popularity =
+				maxPopularity > 0 && listens > 0 ? Math.log1p(listens) / Math.log1p(maxPopularity) : 0;
+			const score = round3(0.85 * (0.55 * similar.affinity + 0.45 * popularity));
+			return {
+				releaseGroupMbid: group.mbid,
+				title: group.title,
+				artistName: group.artist?.name ?? similar.artistName,
+				year: group.year ?? null,
+				primaryType: group.primaryType ?? null,
+				score,
+				reason:
+					listens > 0
+						? `By ${similar.artistName}, similar to ${similar.seedArtistName} (#${similar.rank} on ListenBrainz; ${listens.toLocaleString('en-US')} listens)`
+						: `By ${similar.artistName}, similar to ${similar.seedArtistName} (#${similar.rank} on ListenBrainz)`,
 				coverUrl: releaseGroupCoverUrl(group.mbid, 250)
 			};
 		});
@@ -647,6 +761,46 @@ export async function getPersonalListPreview(
 		sources.artistCatalogs.set(seed.mbid, groups);
 	}
 
+	const rankedNeighbours = rankedSimilarArtists(seeds, sources);
+	const unownedSeedAlbums = [...sources.artistCatalogs.values()]
+		.flat()
+		.filter((group) => Boolean(group.mbid) && isStudioRelease(group))
+		.filter((group) => !owned.albumMbids.has(group.mbid)).length;
+	if (limits.albums > 0 && unownedSeedAlbums < limits.albums) {
+		const neighbourAlbumArtists = rankedNeighbours.slice(
+			0,
+			Math.min(8, Math.max(2, Math.ceil(limits.albums / 3)))
+		);
+		const similarCatalogs: SimilarArtistCatalog[] = [];
+		for (const similar of neighbourAlbumArtists) {
+			let groups = readArtist(similar.mbid)?.releaseGroups ?? [];
+			if (groups.length === 0) {
+				try {
+					const page = await musicBrainz.getArtistReleaseGroups(
+						similar.mbid,
+						{ mbid: similar.mbid, name: similar.name },
+						{ limit: 100 }
+					);
+					groups = page.releaseGroups;
+				} catch {
+					base.notes.push(`MusicBrainz catalogue did not answer for ${similar.name}`);
+					groups = [];
+				}
+			}
+			if (groups.length > 0) {
+				similarCatalogs.push({
+					artistMbid: similar.mbid,
+					artistName: similar.name,
+					seedArtistName: similar.seedName,
+					rank: similar.rank,
+					affinity: similar.affinity,
+					groups
+				});
+			}
+		}
+		if (similarCatalogs.length > 0) sources.similarArtistCatalogs = similarCatalogs;
+	}
+
 	const recordingsToLookUp: string[] = [];
 	const seenRecordings = new Set<string>();
 	for (const seed of seedTracks) {
@@ -676,8 +830,10 @@ export async function getPersonalListPreview(
 
 	const releaseGroupIds = [
 		...new Set(
-			[...sources.artistCatalogs.values()]
-				.flat()
+			[
+				...[...sources.artistCatalogs.values()].flat(),
+				...(sources.similarArtistCatalogs ?? []).flatMap((catalog) => catalog.groups)
+			]
 				.filter((group) => Boolean(group.mbid) && isStudioRelease(group))
 				.filter((group) => !owned.albumMbids.has(group.mbid))
 				.map((group) => group.mbid)
@@ -697,36 +853,13 @@ export async function getPersonalListPreview(
 	// artists). When nothing survived, fall back to recordings by the closest
 	// similar artists - still songs and still seeded by what the user played.
 	if (limits.songs > 0 && sections.songs.length === 0) {
-		const seedMbids = new Set(seeds.map((seed) => seed.mbid));
-		const similarPool = new Map<
-			string,
-			{ mbid: string; name: string; affinity: number; seedName: string; rank: number }
-		>();
-		for (const seed of seeds) {
-			const list = sources.similarArtists.get(seed.mbid) ?? [];
-			if (list.length === 0) continue;
-			const maxScore = Math.max(...list.map((entry) => entry.score), 0) || 1;
-			list.forEach((entry, index) => {
-				if (seedMbids.has(entry.mbid)) return;
-				if (owned.artistMbids.has(entry.mbid)) return;
-				if (owned.artistNames.has(fold(entry.name))) return;
-				const affinity =
-					seed.affinity * clamp01(entry.score / maxScore) * (1 / Math.sqrt(index + 1)) * 0.85;
-				const existing = similarPool.get(entry.mbid);
-				if (!existing || affinity > existing.affinity) {
-					similarPool.set(entry.mbid, {
-						mbid: entry.mbid,
-						name: entry.name,
-						affinity: round3(affinity),
-						seedName: seed.name,
-						rank: index + 1
-					});
-				}
-			});
-		}
-		const topSimilar = [...similarPool.values()]
-			.sort((a, b) => b.affinity - a.affinity || a.name.localeCompare(b.name))
-			.slice(0, 2);
+		// Labs similar-recordings answers empty for some seeds (older or niche
+		// artists). When nothing survived, fall back to recordings by the
+		// closest similar artists - still songs and still seeded by what the
+		// user played. More seeded songs earn more neighbours.
+		const fallbackArtists = Math.min(8, Math.max(2, Math.ceil(limits.songs / 5)));
+		const perArtist = Math.min(8, Math.max(4, Math.ceil(limits.songs / fallbackArtists)));
+		const topSimilar = rankedNeighbours.slice(0, fallbackArtists);
 
 		const fallback: FallbackArtistSongs[] = [];
 		for (const similar of topSimilar) {
@@ -734,7 +867,7 @@ export async function getPersonalListPreview(
 				const hits = await musicBrainz.searchRecordings({
 					artist: similar.name,
 					artistMbid: similar.mbid,
-					limit: 8
+					limit: perArtist
 				});
 				const recordings: FallbackArtistSongs['recordings'] = [];
 				for (const hit of hits) {
@@ -756,7 +889,7 @@ export async function getPersonalListPreview(
 						releaseName: group.title,
 						year: group.year ?? null
 					});
-					if (recordings.length >= 4) break;
+					if (recordings.length >= perArtist) break;
 				}
 				if (recordings.length > 0) {
 					fallback.push({

@@ -4,7 +4,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 	db: {}
 }));
 
-const { assemblePersonalList, DEFAULT_PERSONAL_LIMITS, trackKey } =
+const { assemblePersonalList, DEFAULT_PERSONAL_LIMITS, personalLimitsFor, trackKey } =
 	await import('./personal-list.js');
 type PersonalListSources = import('./personal-list.js').PersonalListSources;
 type OwnedCatalog = import('./personal-list.js').OwnedCatalog;
@@ -87,6 +87,26 @@ function sources(partial: Partial<PersonalListSources> = {}): PersonalListSource
 }
 
 const limits = { ...DEFAULT_PERSONAL_LIMITS, songs: 5, artists: 5, albums: 5 };
+
+describe('personalLimitsFor', () => {
+	it('keeps the default seed counts for the default section sizes', () => {
+		const defaults = personalLimitsFor();
+		expect(defaults.seedArtists).toBe(3);
+		expect(defaults.seedTracks).toBe(3);
+	});
+
+	it('scales seed tracks and seed artists with the requested section sizes', () => {
+		const scaled = personalLimitsFor({ songLimit: 50, albumLimit: 25 });
+		expect(scaled.seedTracks).toBe(5);
+		expect(scaled.seedArtists).toBe(7);
+	});
+
+	it('caps the seed counts so one request cannot snowball', () => {
+		const capped = personalLimitsFor({ songLimit: 200, albumLimit: 200 });
+		expect(capped.seedTracks).toBe(12);
+		expect(capped.seedArtists).toBe(12);
+	});
+});
 
 describe('assemblePersonalList - songs', () => {
 	const baseProfile = profile(
@@ -574,6 +594,50 @@ describe('assemblePersonalList - albums', () => {
 		expect(sections.albums.map((album) => album.title)).not.toContain('Owned Album');
 		expect(byId.get('rg-1')?.coverUrl).toContain('rg-1');
 		expect(byId.get('rg-1')?.reason).toContain('Daft Punk');
+	});
+
+	it('adds unowned albums by similar artists, ranked below the seed own albums', () => {
+		const src = sources({
+			similarArtistCatalogs: [
+				{
+					artistMbid: 'sim-1',
+					artistName: 'Kavinsky',
+					seedArtistName: 'Daft Punk',
+					rank: 1,
+					affinity: 0.7,
+					groups: [
+						{
+							mbid: 'rg-sim-1',
+							title: 'OutRun',
+							primaryType: 'Album',
+							secondaryTypes: [],
+							year: 2013,
+							artist: { mbid: 'sim-1', name: 'Kavinsky' }
+						},
+						{
+							mbid: 'rg-sim-owned',
+							title: 'Owned Similar',
+							primaryType: 'Album',
+							secondaryTypes: [],
+							year: 2014,
+							artist: { mbid: 'sim-1', name: 'Kavinsky' }
+						}
+					]
+				}
+			],
+			releaseGroupPopularity: new Map([
+				['rg-sim-1', { listenCount: 100, userCount: 1 }],
+				['rg-sim-owned', { listenCount: 500, userCount: 1 }]
+			]),
+			owned: owned({ albumMbids: new Set(['rg-sim-owned']) })
+		});
+		const sections = assemblePersonalList(baseProfile, src, limits);
+		const album = sections.albums.find((entry) => entry.releaseGroupMbid === 'rg-sim-1');
+		expect(album).toBeDefined();
+		expect(album?.artistName).toBe('Kavinsky');
+		expect(album?.score).toBeCloseTo(0.85 * (0.55 * 0.7 + 0.45 * 1), 3);
+		expect(album?.reason).toContain('similar to Daft Punk (#1 on ListenBrainz');
+		expect(sections.albums.map((entry) => entry.releaseGroupMbid)).not.toContain('rg-sim-owned');
 	});
 
 	it('caps albums per seed artist and the section', () => {
