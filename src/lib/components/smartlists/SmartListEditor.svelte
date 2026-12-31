@@ -14,6 +14,7 @@
 	import FilterBuilder from './FilterBuilder.svelte';
 	import PreviewPanel from './PreviewPanel.svelte';
 	import SettingsPanel from './SettingsPanel.svelte';
+	import AutomationPanel from './AutomationPanel.svelte';
 	import ExternalSourceConfig from './ExternalSourceConfig.svelte';
 	import MusicSourceConfig from './MusicSourceConfig.svelte';
 	import ListeningTuning from './ListeningTuning.svelte';
@@ -110,6 +111,8 @@
 	let musicRecentShare = $state(50);
 	let musicSongLimit = $state(12);
 	let musicAlbumLimit = $state(8);
+	/** Music auto-add: a picked song adds as one wanted track or its whole album. */
+	let musicAutoAddScope = $state<'track' | 'album'>('track');
 
 	// Preset configuration
 	let presetId = $state<string | undefined>(undefined);
@@ -159,6 +162,7 @@
 			musicRecentShare = list.externalSourceConfig?.recentShare ?? 50;
 			musicSongLimit = list.externalSourceConfig?.songLimit ?? 12;
 			musicAlbumLimit = list.externalSourceConfig?.albumLimit ?? 8;
+			musicAutoAddScope = list.externalSourceConfig?.autoAddScope === 'album' ? 'album' : 'track';
 			presetId = list.presetId ?? undefined;
 			presetProvider = list.presetProvider ?? undefined;
 			presetSettings = (list.presetSettings as Record<string, unknown>) ?? Object.create(null);
@@ -555,7 +559,8 @@
 							artistLimit: musicArtistLimit,
 							recentShare: musicRecentShare,
 							songLimit: musicSongLimit,
-							albumLimit: musicAlbumLimit
+							albumLimit: musicAlbumLimit,
+							autoAddScope: musicAutoAddScope
 						}
 					: isCsvImport
 						? { csvImport: externalSourceConfig.csvImport }
@@ -815,23 +820,30 @@
 				/>
 			{/if}
 
+			<!-- Automation: visible beside the source so auto-add and search are set while building the list -->
+			<AutomationPanel
+				{mediaType}
+				songScope={mediaType === 'music' && listSourceType === 'user-listening'}
+				bind:autoAddBehavior
+				bind:autoAddLimit
+				bind:rootFolderId
+				bind:scoringProfileId
+				bind:autoAddMonitored
+				bind:autoAddScope={musicAutoAddScope}
+				{rootFolders}
+				{scoringProfiles}
+			/>
+
 			<!-- Settings -->
 			<SettingsPanel
 				bind:sortBy
 				bind:itemLimit
 				bind:excludeInLibrary
 				bind:refreshIntervalHours
-				bind:autoAddBehavior
-				bind:rootFolderId
-				bind:scoringProfileId
-				bind:autoAddMonitored
-				bind:autoAddLimit
 				bind:enabled
 				bind:open={listSettingsOpen}
 				onToggle={handleListSettingsToggle}
 				{mediaType}
-				{rootFolders}
-				{scoringProfiles}
 				{listSourceType}
 			/>
 		</div>

@@ -3157,6 +3157,8 @@ export const smartLists = sqliteTable(
 				songLimit?: number;
 				/** Listening lists: max albums offered by a refresh. */
 				albumLimit?: number;
+				/** Music auto-add: a picked song adds as one wanted track or its whole album. */
+				autoAddScope?: 'track' | 'album';
 				/** CSV import: the titles resolved from an uploaded Letterboxd/IMDb export. */
 				csvImport?: CsvImportSnapshot;
 			}>()

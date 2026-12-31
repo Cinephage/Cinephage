@@ -414,6 +414,7 @@
 			recentShare?: number;
 			songLimit?: number;
 			albumLimit?: number;
+			autoAddScope?: 'track' | 'album';
 		}
 	);
 	const recentShare = $derived(listeningConfig.recentShare ?? 50);
@@ -1148,6 +1149,16 @@
 						? m.smartlists_controls_addOn({ count: data.list.autoAddLimit ?? 10 })
 						: m.smartlists_settings_autoSearchDisabled()}
 				</dd>
+				{#if data.list.mediaType === 'music' &&
+					data.list.listSourceType === 'user-listening' &&
+					data.list.autoAddBehavior !== 'disabled'}
+					<dt class="text-base-content/60">{m.smartlists_automation_songScopeShort()}</dt>
+					<dd>
+						{listeningConfig.autoAddScope === 'album'
+							? m.smartlists_automation_songScopeAlbum()
+							: m.smartlists_automation_songScopeTrack()}
+					</dd>
+				{/if}
 				<dt class="text-base-content/60">{m.smartlists_panel_owner()}</dt>
 				<dd>{data.ownerName ?? m.smartlists_panel_serverOwner()}</dd>
 			</dl>

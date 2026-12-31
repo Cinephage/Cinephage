@@ -75,6 +75,8 @@ type SmartListExternalSourceConfig = {
 	releaseTypes?: string[];
 	lookbackDays?: number;
 	artistLimit?: number;
+	/** Music auto-add: a picked song adds as one wanted track or its whole album. */
+	autoAddScope?: 'track' | 'album';
 	/** CSV import: titles resolved from an uploaded Letterboxd/IMDb export. */
 	csvImport?: CsvImportSnapshot;
 };

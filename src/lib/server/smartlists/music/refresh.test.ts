@@ -280,7 +280,11 @@ describe('refreshMusicList (playlist)', () => {
 		// because addMusicItem is mocked here.
 		expect(mocks.addItem).toHaveBeenCalledTimes(1);
 		expect(mocks.addItem.mock.calls[0][1].mbid).toBe('rg-random');
-		expect(mocks.addItem.mock.calls[0][2]).toMatchObject({ auto: true, search: false });
+		expect(mocks.addItem.mock.calls[0][2]).toMatchObject({
+			auto: true,
+			search: false,
+			scope: 'track'
+		});
 	});
 
 	it('respects the list auto-add cap per refresh', async () => {
@@ -301,6 +305,27 @@ describe('refreshMusicList (playlist)', () => {
 		expect(itemsFor(list.id)).toHaveLength(2);
 		expect(mocks.addItem).toHaveBeenCalledTimes(1);
 		expect(mocks.addItem.mock.calls[0][1].mbid).toBe('rg-discovery');
+	});
+
+	it('passes the music auto-add scope from the list config to addMusicItem', async () => {
+		const folder = testDb.db
+			.insert(schema.rootFolders)
+			.values({ name: 'Music', path: '/music', mediaType: 'music' })
+			.returning()
+			.all()[0];
+		const list = createPlaylistList({
+			autoAddBehavior: 'add_only',
+			rootFolderId: folder.id,
+			autoAddMonitored: true,
+			externalSourceConfig: {
+				url: 'https://open.spotify.com/playlist/abc',
+				trackLimit: 50,
+				autoAddScope: 'album'
+			}
+		});
+		await refreshMusicList(list, 'manual');
+
+		expect(mocks.addItem.mock.calls[0][2]).toMatchObject({ auto: true, scope: 'album' });
 	});
 
 	it('refuses a second refresh of the same list while one is running', async () => {

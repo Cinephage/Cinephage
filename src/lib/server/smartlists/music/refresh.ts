@@ -322,10 +322,12 @@ async function autoAddItems(list: SmartListRecord): Promise<number> {
 		.limit(autoAddLimitFor(list))
 		.all();
 
+	const scope = musicListConfig(list).autoAddScope;
 	let added = 0;
 	for (const item of eligible) {
 		const result = await addMusicItem(list, item, {
 			auto: true,
+			scope,
 			search: list.autoAddBehavior === 'add_and_search' && (list.autoAddMonitored ?? true)
 		});
 		if (result.success) added += 1;

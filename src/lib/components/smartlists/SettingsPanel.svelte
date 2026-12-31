@@ -1,29 +1,15 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
-	import { Settings, Zap } from '@lucide/svelte';
-	import type { RootFolderBasic as RootFolder } from '#lib/types/downloadClient.js';
-
-	interface ScoringProfile {
-		id: string;
-		name: string;
-		mediaKind?: string | null;
-	}
+	import { Settings } from '@lucide/svelte';
 
 	interface Props {
 		sortBy: string;
 		itemLimit: number;
 		excludeInLibrary: boolean;
 		refreshIntervalHours: number;
-		autoAddBehavior: 'disabled' | 'add_only' | 'add_and_search';
-		rootFolderId: string;
-		scoringProfileId: string;
-		autoAddMonitored: boolean;
-		autoAddLimit?: number;
 		enabled?: boolean;
 		mediaType: SmartListMediaType;
-		rootFolders: RootFolder[];
-		scoringProfiles: ScoringProfile[];
 		listSourceType?:
 			| 'tmdb-discover'
 			| 'external-json'
@@ -39,31 +25,12 @@
 		itemLimit = $bindable(),
 		excludeInLibrary = $bindable(),
 		refreshIntervalHours = $bindable(),
-		autoAddBehavior = $bindable(),
-		rootFolderId = $bindable(),
-		scoringProfileId = $bindable(),
-		autoAddMonitored = $bindable(),
-		autoAddLimit = $bindable(10),
 		enabled = $bindable(true),
 		mediaType,
-		rootFolders,
-		scoringProfiles,
 		listSourceType = 'tmdb-discover',
 		open = $bindable(false),
 		onToggle
 	}: Props = $props();
-
-	const availableRootFolders = $derived(
-		rootFolders.filter((folder) => folder.mediaType === mediaType && !folder.readOnly)
-	);
-
-	// Video profiles and music profiles live in the same table but score
-	// different things; only the matching kind is offered.
-	const availableProfiles = $derived(
-		scoringProfiles.filter((profile) =>
-			mediaType === 'music' ? profile.mediaKind === 'music' : profile.mediaKind !== 'music'
-		)
-	);
 
 	const sortOptions = [
 		{ value: 'popularity.desc', label: m.smartlists_settings_sortMostPopular() },
@@ -184,109 +151,6 @@
 				</label>
 			{/if}
 
-			<!-- Auto Search Section -->
-			<div class="divider my-1 text-xs text-base-content/60">
-				<div class="flex items-center gap-1">
-					<Zap class="h-3 w-3" />
-					{m.smartlists_settings_autoSearch()}
-				</div>
-			</div>
-
-			<div class="form-control">
-				<label class="label py-1" for="autoAdd">
-					<span class="label-text text-xs font-medium text-base-content/60">
-						{m.smartlists_settings_autoSearch()}
-					</span>
-				</label>
-				<select
-					id="autoAdd"
-					bind:value={autoAddBehavior}
-					class="select-bordered select w-full select-sm"
-				>
-					<option value="disabled">{m.smartlists_settings_autoSearchDisabled()}</option>
-					<option value="add_only">{m.smartlists_settings_autoSearchAddOnly()}</option>
-					<option value="add_and_search">{m.smartlists_settings_autoSearchAddAndSearch()}</option>
-				</select>
-			</div>
-
-			{#if autoAddBehavior !== 'disabled'}
-				<div class="space-y-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
-					<div class="form-control">
-						<label class="label py-1" for="autoAddLimit">
-							<span class="label-text text-xs font-medium text-base-content/60">
-								{m.smartlists_settings_autoAddLimit()}
-							</span>
-						</label>
-						<input
-							id="autoAddLimit"
-							type="number"
-							bind:value={autoAddLimit}
-							min="1"
-							max="500"
-							class="input-bordered input w-full input-sm"
-						/>
-						<p class="mt-1 text-xs text-base-content/60">
-							{m.smartlists_settings_autoAddLimitHint()}
-						</p>
-					</div>
-					<div class="form-control">
-						<label class="label py-1" for="rootFolder">
-							<span class="label-text text-xs font-medium text-base-content/60">
-								{m.smartlists_settings_rootFolder()}
-							</span>
-						</label>
-						<select
-							id="rootFolder"
-							bind:value={rootFolderId}
-							class="select-bordered select w-full select-sm"
-						>
-							<option value="">{m.smartlists_settings_selectFolder()}</option>
-							{#each availableRootFolders as folder (folder.id)}
-								<option value={folder.id}>{folder.path}</option>
-							{/each}
-						</select>
-						{#if availableRootFolders.length === 0}
-							<p class="mt-1 text-xs text-warning">
-								{m.smartlists_settings_noWritableRootFolders({
-									mediaType:
-										mediaType === 'movie'
-											? m.common_movie()
-											: mediaType === 'music'
-												? m.nav_music()
-												: m.settings_general_tv()
-								})}
-							</p>
-						{/if}
-					</div>
-
-					<div class="form-control">
-						<label class="label py-1" for="scoringProfile">
-							<span class="label-text text-xs font-medium text-base-content/60">
-								{m.smartlists_settings_scoringProfile()}
-							</span>
-						</label>
-						<select
-							id="scoringProfile"
-							bind:value={scoringProfileId}
-							class="select-bordered select w-full select-sm"
-						>
-							<option value="">{m.smartlists_settings_default()}</option>
-							{#each availableProfiles as profile (profile.id)}
-								<option value={profile.id}>{profile.name}</option>
-							{/each}
-						</select>
-					</div>
-
-					<label class="flex cursor-pointer items-center gap-3">
-						<input
-							type="checkbox"
-							bind:checked={autoAddMonitored}
-							class="checkbox checkbox-sm checkbox-primary"
-						/>
-						<span class="label-text">{m.smartlists_settings_monitorAdded()}</span>
-					</label>
-				</div>
-			{/if}
 		</div>
 	</div>
 </div>

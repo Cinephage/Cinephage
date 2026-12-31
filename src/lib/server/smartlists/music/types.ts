@@ -29,6 +29,8 @@ export interface MusicListConfig {
 	songLimit: number;
 	/** Listening: max album candidates offered by a refresh (0 turns the lane off). */
 	albumLimit: number;
+	/** Auto-add: a picked song adds as one wanted track (default) or its whole album. */
+	autoAddScope: 'track' | 'album';
 }
 
 export interface MusicListCandidate {
@@ -68,6 +70,7 @@ export function musicListConfig(list: SmartListRecord): MusicListConfig {
 		recentShare?: number;
 		songLimit?: number;
 		albumLimit?: number;
+		autoAddScope?: string;
 	};
 
 	const source: MusicListSource =
@@ -91,7 +94,8 @@ export function musicListConfig(list: SmartListRecord): MusicListConfig {
 		artistLimit: clampInt(config.artistLimit, 1, 100, 30),
 		recentShare: clampInt(config.recentShare, 0, 100, 50),
 		songLimit: clampInt(config.songLimit, 0, 200, 12),
-		albumLimit: clampInt(config.albumLimit, 0, 200, 8)
+		albumLimit: clampInt(config.albumLimit, 0, 200, 8),
+		autoAddScope: config.autoAddScope === 'album' ? 'album' : 'track'
 	};
 }
 

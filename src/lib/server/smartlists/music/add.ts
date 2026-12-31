@@ -24,6 +24,8 @@ export interface AddMusicItemOptions {
 	auto?: boolean;
 	/** Run the indexer search after the album (or the one song) is stored. */
 	search?: boolean;
+	/** Song items: want only the picked track (default) or store its whole album. */
+	scope?: 'track' | 'album';
 }
 
 /**
@@ -99,7 +101,9 @@ export async function addMusicItem(
 	if (item.inLibrary) return { success: false, error: 'Item already in library' };
 	if (!item.mbid) return { success: false, error: 'Item has no MusicBrainz id' };
 	const isSong = item.musicItemKind === 'song';
-	if (isSong && !item.releaseGroupMbid) {
+	// A picked song is one wanted track unless the list's automation asks for the album.
+	const wantOneTrack = isSong && options.scope !== 'album';
+	if (wantOneTrack && !item.releaseGroupMbid) {
 		return { success: false, error: 'Song item has no release-group id' };
 	}
 	if (!list.rootFolderId) {
@@ -117,11 +121,11 @@ export async function addMusicItem(
 			rootFolderId: list.rootFolderId,
 			monitored,
 			qualityProfileId,
-			...(isSong ? { onlyTracks: [item.title] } : {}),
-			search: (options.search ?? false) && !isSong
+			...(wantOneTrack ? { onlyTracks: [item.title] } : {}),
+			search: (options.search ?? false) && !wantOneTrack
 		});
 
-		if (options.search && isSong && monitored) {
+		if (options.search && wantOneTrack && monitored) {
 			try {
 				await searchAndGrabWantedTrack(albumId, item.title);
 			} catch (error) {

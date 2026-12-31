@@ -37,7 +37,7 @@ vi.mock('#lib/server/music/musicbrainz.js', () => ({
 	}
 }));
 
-const { addMusicWithScope } = await import('./add.js');
+const { addMusicItem, addMusicWithScope } = await import('./add.js');
 
 const LIST = {
 	id: 'list-1',
@@ -340,5 +340,40 @@ describe('addMusicWithScope: artist discography', () => {
 		const none = await addMusicWithScope(LIST, item(), 'artist');
 		expect(none.failed).toBe(1);
 		expect(none.albumsFound).toBe(0);
+	});
+});
+
+describe('addMusicItem: auto-add scope for a picked song', () => {
+	it('wants only the picked track by default', async () => {
+		await seedItems([
+			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1' }
+		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+
+		const result = await addMusicItem(LIST, item(), { auto: true });
+
+		expect(result.success).toBe(true);
+		expect(mocks.addAlbum.mock.calls[0][0]).toMatchObject({
+			mbid: 'rg-1',
+			onlyTracks: ['Aerodynamic']
+		});
+		const row = await itemRow('song-1');
+		expect(row.wasAutoAdded).toBe(true);
+		expect(row.autoAddedAt).toBeTruthy();
+	});
+
+	it('stores the whole album when scope is album', async () => {
+		await seedItems([
+			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1' }
+		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+
+		const result = await addMusicItem(LIST, item(), { auto: true, scope: 'album' });
+
+		expect(result.success).toBe(true);
+		const call = mocks.addAlbum.mock.calls[0][0];
+		expect(call.mbid).toBe('rg-1');
+		expect(call.onlyTracks).toBeUndefined();
+		expect((await itemRow('song-1')).albumId).toBe('album-1');
 	});
 });

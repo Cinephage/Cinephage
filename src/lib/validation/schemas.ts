@@ -2868,6 +2868,7 @@ export const smartListCreateSchema = z.object({
 			recentShare: z.number().int().min(0).max(100).optional(),
 			songLimit: z.number().int().min(0).max(200).optional(),
 			albumLimit: z.number().int().min(0).max(200).optional(),
+			autoAddScope: z.enum(['track', 'album']).optional(),
 			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
