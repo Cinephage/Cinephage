@@ -68,20 +68,20 @@ export const FETCH_TEMP_DIR_PATTERN = /^camoucat-[A-Za-z0-9]{6}$/;
 const SYSTEM_TEMP_MIN_AGE_MS = 15 * 60_000;
 
 /**
- * The fetch child holds the whole release zip (~1.3GB) in memory while it
- * extracts, plus the inflated entry being written. Below this, starting the
- * fetch risks the OOM killer taking the whole service down.
+ * The fetch child holds the whole release zip (1.6 GiB) in memory while it
+ * extracts, plus the inflated entry being written: 2.1 GiB at its peak. Below
+ * this, starting the fetch risks the OOM killer taking the whole service down.
  */
-export const MIN_FETCH_MEMORY_BYTES = 2 * 1024 ** 3;
+export const MIN_FETCH_MEMORY_BYTES = 2.5 * 1024 ** 3;
 
-/** Room in the temp dir for the release zip (1.2 GiB). */
-export const MIN_FETCH_DISK_BYTES = 1.5 * 1024 ** 3;
+/** Room in the temp dir for the release zip (1.6 GiB). */
+export const MIN_FETCH_DISK_BYTES = 2 * 1024 ** 3;
 
 /**
  * Room in the install dir for the extracted browser and its GeoIP
- * data (2.8 GiB). The zip is only deleted afterwards, so one disk has to hold both.
+ * data (3.1 GiB). The zip is only deleted afterwards, so one disk has to hold both.
  */
-export const MIN_INSTALL_DISK_BYTES = 3 * 1024 ** 3;
+export const MIN_INSTALL_DISK_BYTES = 3.5 * 1024 ** 3;
 
 /** After this many fetches that died with the process, stop auto-fetching... */
 export const MAX_CRASHED_ATTEMPTS = 2;
