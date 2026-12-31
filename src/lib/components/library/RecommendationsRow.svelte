@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import SectionRow from '#lib/components/discover/SectionRow.svelte';
+	import { posterAtRest } from '#lib/components/scene/poster-transition.js';
 	import { getTmdb } from '#lib/api/discover.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { TmdbMediaItem } from '#lib/types/tmdb.js';
@@ -16,7 +17,8 @@
 	$effect(() => {
 		const requested = endpoint;
 		getTmdb(requested)
-			.then((data) => {
+			.then(async (data) => {
+				await posterAtRest();
 				loaded = { endpoint: requested, items: (data.results ?? []) as TmdbMediaItem[] };
 			})
 			// The row is an extra: without TMDB the page does without it.

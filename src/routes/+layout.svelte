@@ -645,6 +645,14 @@
 
 	onNavigate(posterTransition);
 
+	// The router goes through all these links again after every navigation, in the
+	// middle of the poster animation. Beside the page they are all on screen from the
+	// start, so once is enough. In the drawer of a phone they only count when it opens.
+	let preloadSidebarCode = $state(true);
+	onNavigate(() => {
+		if (matchMedia('(width >= 64rem)').matches) preloadSidebarCode = false;
+	});
+
 	// An installed app has no browser bar: its status bar follows the header.
 	let headerColor = $state('');
 	$effect(() => {
@@ -778,7 +786,7 @@
 			     first click on a section only waits for its data (which hover
 			     already preloads, see app.html), not for its JavaScript too. -->
 			<aside
-				data-sveltekit-preload-code="viewport"
+				data-sveltekit-preload-code={preloadSidebarCode ? 'viewport' : undefined}
 				data-dismiss-passthrough
 				class={[
 					`relative z-40 flex h-dvh flex-col overflow-x-visible bg-base-200 transition-[width] duration-300 ease-in-out ${layoutState.isSidebarExpanded ? 'w-64' : 'w-20'}`,

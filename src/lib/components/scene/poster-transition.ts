@@ -6,6 +6,14 @@ const TITLE_POSTER = '[data-title-poster]';
 /** The page a title was opened from, to shrink its poster back on the way out. */
 let openedFrom: string | null = null;
 
+let atRest: Promise<void> = Promise.resolve();
+
+/**
+ * Settles when no poster is moving. What loads later and is not needed at once can
+ * wait for it: building it during the animation costs the animation its frames.
+ */
+export const posterAtRest = (): Promise<void> => atRest;
+
 /** The same picture has the same key at every size TMDB serves. */
 export function pictureKey(src: string): string {
 	const path = src.replace(/^[a-z]+:\/\/[^/]+/i, '').replace(/[?#].*$/, '');
@@ -90,7 +98,7 @@ export function posterTransition(navigation: OnNavigate): Promise<void> | void {
 			]);
 		});
 		transition.ready.catch(() => {});
-		void transition.finished
+		atRest = transition.finished
 			.catch(() => {})
 			.finally(() => {
 				oldFrame.style.viewTransitionName = '';
