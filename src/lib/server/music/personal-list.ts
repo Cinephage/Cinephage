@@ -37,18 +37,9 @@ import {
 	type ReleaseGroupPopularity
 } from './listenbrainz.js';
 import { readArtist } from './catalog-cache.js';
+import { EXCLUDED_SECONDARY_TYPES, isStudioRelease } from './release-kinds.js';
 import { musicBrainz } from './musicbrainz.js';
 import type { MusicReleaseGroup } from './types.js';
-
-/** Secondary types that are not studio releases for this purpose. */
-const EXCLUDED_SECONDARY_TYPES = new Set([
-	'Compilation',
-	'Live',
-	'Remix',
-	'Demo',
-	'Interview',
-	'Soundtrack'
-]);
 
 export interface PersonalLimits {
 	seedArtists: number;
@@ -147,6 +138,8 @@ export interface PersonalSongCandidate {
 	recordingMbid: string;
 	title: string;
 	artistName: string;
+	/** MusicBrainz artist id when known; null for ListenBrainz-only neighbours. */
+	artistMbid?: string | null;
 	releaseGroupMbid: string;
 	releaseName: string | null;
 	year: number | null;
@@ -166,6 +159,7 @@ export interface PersonalAlbumCandidate {
 	releaseGroupMbid: string;
 	title: string;
 	artistName: string;
+	artistMbid?: string | null;
 	year: number | null;
 	primaryType: string | null;
 	score: number;
@@ -225,12 +219,6 @@ function round3(value: number): number {
 function clamp01(value: number): number {
 	if (!Number.isFinite(value)) return 0;
 	return Math.min(1, Math.max(0, value));
-}
-
-function isStudioRelease(group: MusicReleaseGroup): boolean {
-	const type = group.primaryType ?? 'Album';
-	if (type !== 'Album' && type !== 'EP') return false;
-	return !(group.secondaryTypes ?? []).some((entry) => EXCLUDED_SECONDARY_TYPES.has(entry));
 }
 
 export interface PersonalListOptions {
@@ -347,6 +335,7 @@ export function selectSongs(
 				recordingMbid: neighbour.recordingMbid,
 				title: neighbour.title,
 				artistName: neighbour.artistName,
+				artistMbid: null,
 				releaseGroupMbid: release.releaseGroupMbid,
 				releaseName: release.releaseName ?? neighbour.releaseName,
 				year: release.year,
@@ -436,6 +425,7 @@ function fallbackArtistSongs(
 				recordingMbid: recording.recordingMbid,
 				title: recording.title,
 				artistName: fallback.artistName,
+				artistMbid: fallback.artistMbid,
 				releaseGroupMbid: recording.releaseGroupMbid,
 				releaseName: recording.releaseName,
 				year: recording.year,
@@ -547,6 +537,7 @@ export function selectAlbums(
 				releaseGroupMbid: group.mbid,
 				title: group.title,
 				artistName: group.artist?.name ?? seed.name,
+				artistMbid: seed.mbid,
 				year: group.year ?? null,
 				primaryType: group.primaryType ?? null,
 				score,
@@ -578,6 +569,7 @@ export function selectAlbums(
 				releaseGroupMbid: group.mbid,
 				title: group.title,
 				artistName: group.artist?.name ?? similar.artistName,
+				artistMbid: similar.artistMbid,
 				year: group.year ?? null,
 				primaryType: group.primaryType ?? null,
 				score,
@@ -607,6 +599,7 @@ export function selectAlbums(
 			releaseGroupMbid: song.releaseGroupMbid,
 			title: song.releaseName ?? song.title,
 			artistName: song.artistName,
+			artistMbid: song.artistMbid ?? null,
 			year: song.year,
 			primaryType: null,
 			score: song.score,

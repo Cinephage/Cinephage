@@ -2901,10 +2901,15 @@ export const smartListExternalPreviewSchema = z.object({
 	itemLimit: z.number().int().min(1).max(1000).default(100)
 });
 
+/** Music manual adds only: one wanted track, the whole album, or the artist's discography. */
+export const musicAddScopeSchema = z.enum(['track', 'album', 'artist']);
+export type MusicAddScope = z.infer<typeof musicAddScopeSchema>;
+
 export const smartListItemsActionSchema = z.object({
 	action: z.enum(['exclude', 'include', 'addToLibrary']),
 	itemIds: z.array(z.string()).optional(),
-	tmdbIds: z.array(z.number()).optional()
+	tmdbIds: z.array(z.number()).optional(),
+	scope: musicAddScopeSchema.optional()
 });
 
 // ============================================================================

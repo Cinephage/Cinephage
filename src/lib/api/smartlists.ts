@@ -130,7 +130,9 @@ export interface SmartListItemsActionResponse {
 	added?: number;
 	failed?: number;
 	alreadyInLibrary?: number;
-	errors?: Array<{ tmdbId: number; title: string; error: string }>;
+	/** Studio albums and EPs an artist-scoped music add considered. */
+	albumsFound?: number;
+	errors?: Array<{ tmdbId?: number | null; title?: string; mbid?: string; error: string }>;
 }
 
 /** A configurable setting exposed by a curated external-list preset. */

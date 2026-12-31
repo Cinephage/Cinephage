@@ -25,7 +25,9 @@
 		Star,
 		CalendarDays,
 		Library,
-		Music
+		Music,
+		Disc3,
+		ChevronDown
 	} from '@lucide/svelte';
 	import {
 		POSTER_CORNER,
@@ -37,6 +39,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { refreshSmartList, addSmartListItems } from '#lib/api/index.js';
 	import { imageError } from '#lib/actions/image-error.js';
+	import SmartListAddDialog from '#lib/components/smartlists/SmartListAddDialog.svelte';
+	import type { MusicAddScope } from '#lib/validation/schemas.js';
 	import {
 		formatSmartListRefresh,
 		smartListDisplayName,
@@ -56,6 +60,8 @@
 	let activeMobileActionCardId = $state<string | null>(null);
 	let itemDetailOpen = $state(false);
 	let selectedItem = $state<(typeof data.items)[number] | null>(null);
+	let addChoiceItem = $state<(typeof data.items)[number] | null>(null);
+	let addScopeBusy = $state<MusicAddScope | null>(null);
 	/** Cover URLs that 404: fall back to the media icon instead of a broken image. */
 	let failedArt = $state<Set<string>>(new Set());
 
@@ -71,7 +77,9 @@
 		added: number;
 		failed: number;
 		alreadyInLibrary: number;
-		errors?: Array<{ tmdbId: number | null; title: string; error: string }>;
+		/** Studio albums and EPs an artist-scoped music add considered. */
+		albumsFound?: number;
+		errors?: Array<{ tmdbId?: number | null; title?: string; mbid?: string; error: string }>;
 		error?: string;
 	};
 
@@ -178,6 +186,73 @@
 		} finally {
 			addingIds.delete(key);
 			addingIds = addingIds;
+			activeMobileActionCardId = null;
+		}
+	}
+
+	/** Pick how much of a music item to add (one track, its album, or the artist). */
+	function openAddChoice(item: (typeof data.items)[number]) {
+		addChoiceItem = item;
+	}
+
+	/**
+	 * Add one music item at the chosen scope. A discography can add many albums
+	 * in one call, so the result reports albums rather than list items.
+	 */
+	async function addMusicWithScope(item: (typeof data.items)[number], scope: MusicAddScope) {
+		const key = item.id;
+		addingIds.add(key);
+		addingIds = addingIds;
+		addScopeBusy = scope;
+		try {
+			const result = (await addSmartListItems(data.list.id, {
+				action: 'addToLibrary',
+				itemIds: [item.id],
+				scope
+			})) as unknown as AddToLibraryResponse | null;
+
+			if (!result) {
+				throw new Error(m.smartlists_detail_invalidAddResponse());
+			}
+			if (result.failed > 0 && result.added === 0 && result.alreadyInLibrary === 0) {
+				throw new Error(result.errors?.[0]?.error ?? m.smartlists_detail_failedToAddToLibrary());
+			}
+
+			const artist = item.artistName ?? item.title;
+			if (scope === 'artist') {
+				if (result.added > 0) {
+					const description =
+						result.failed > 0
+							? m.smartlists_add_discographyFailed({ failed: result.failed })
+							: result.alreadyInLibrary > 0
+								? m.smartlists_add_discographySkipped({ count: result.alreadyInLibrary })
+								: '';
+					const message =
+						result.added === 1
+							? m.smartlists_add_discographyDoneOne({ artist })
+							: m.smartlists_add_discographyDone({ added: result.added, artist });
+					if (description) toasts.success(message, { description });
+					else toasts.success(message);
+				} else {
+					toasts.success(m.smartlists_add_discographyNothing({ artist }));
+				}
+			} else if (scope === 'album' && item.musicItemKind === 'song') {
+				toasts.success(m.smartlists_add_albumDone());
+			} else {
+				toasts.success(m.smartlists_detail_addedToLibrary({ title: item.title }));
+			}
+
+			addChoiceItem = null;
+			closeItemDetails();
+			await refreshAll();
+		} catch (error) {
+			const message =
+				error instanceof Error ? error.message : m.smartlists_detail_failedToAddToLibrary();
+			toasts.error(m.smartlists_detail_failedToAddToLibrary(), { description: message });
+		} finally {
+			addingIds.delete(key);
+			addingIds = addingIds;
+			addScopeBusy = null;
 			activeMobileActionCardId = null;
 		}
 	}
@@ -482,7 +557,55 @@
 							{m.smartlists_detail_includeButton()}
 						</button>
 					{:else}
-						{#if !selectedItem.inLibrary}
+						{#if selectedItem.mediaType === 'music'}
+							{#if selectedItem.musicItemKind === 'song'}
+								<button
+									type="button"
+									class="btn btn-primary btn-sm"
+									onclick={() => addMusicWithScope(selectedItem!, 'track')}
+									disabled={addingIds.has(selectedItem!.id)}
+								>
+									{#if addingIds.has(selectedItem!.id) && addScopeBusy === 'track'}
+										<Loader2 class="h-4 w-4 animate-spin" />
+									{:else}
+										<Music class="h-4 w-4" />
+									{/if}
+									{m.smartlists_add_scopeTrackLabel()}
+								</button>
+							{/if}
+							{#if !selectedItem.inLibrary}
+								<button
+									type="button"
+									class="btn btn-primary btn-sm"
+									onclick={() => addMusicWithScope(selectedItem!, 'album')}
+									disabled={addingIds.has(selectedItem!.id)}
+								>
+									{#if addingIds.has(selectedItem!.id) && addScopeBusy === 'album'}
+										<Loader2 class="h-4 w-4 animate-spin" />
+									{:else}
+										<Disc3 class="h-4 w-4" />
+									{/if}
+									{selectedItem.primaryType === 'EP'
+										? m.smartlists_add_scopeEpLabel()
+										: m.smartlists_add_scopeAlbumLabel()}
+								</button>
+							{/if}
+							{#if selectedItem.artistMbid || selectedItem.releaseGroupMbid || selectedItem.mbid}
+								<button
+									type="button"
+									class="btn btn-outline btn-sm"
+									onclick={() => addMusicWithScope(selectedItem!, 'artist')}
+									disabled={addingIds.has(selectedItem!.id)}
+								>
+									{#if addingIds.has(selectedItem!.id) && addScopeBusy === 'artist'}
+										<Loader2 class="h-4 w-4 animate-spin" />
+									{:else}
+										<Library class="h-4 w-4" />
+									{/if}
+									{m.smartlists_add_scopeArtistLabel()}
+								</button>
+							{/if}
+						{:else if !selectedItem.inLibrary}
 							<button
 								type="button"
 								class="btn btn-primary btn-sm"
@@ -515,6 +638,18 @@
 			</div>
 		{/if}
 	</ModalWrapper>
+
+	<SmartListAddDialog
+		open={addChoiceItem !== null}
+		item={addChoiceItem}
+		busyScope={addScopeBusy}
+		onSelect={(scope) => {
+			if (addChoiceItem) void addMusicWithScope(addChoiceItem, scope);
+		}}
+		onClose={() => {
+			if (addScopeBusy === null) addChoiceItem = null;
+		}}
+	/>
 
 	<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
 		<div class="min-w-0">
@@ -949,7 +1084,8 @@
 								<button
 									type="button"
 									class="btn w-full gap-1 btn-outline btn-xs"
-									onclick={() => addToLibrary(item)}
+									onclick={() =>
+										item.mediaType === 'music' ? openAddChoice(item) : addToLibrary(item)}
 									disabled={addingIds.has(item.id)}
 								>
 									{#if addingIds.has(item.id)}
@@ -958,6 +1094,9 @@
 										<Plus class="h-3 w-3" />
 									{/if}
 									{m.smartlists_detail_addToLibrary()}
+									{#if item.mediaType === 'music'}
+										<ChevronDown class="h-3 w-3 opacity-70" />
+									{/if}
 								</button>
 							{/if}
 						</div>

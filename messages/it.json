@@ -7236,5 +7236,19 @@
 	"smartlists_history_empty": "No refreshes recorded yet.",
 	"smartlists_ownerListeningList": "{name}'s listening",
 	"likes_like": "Like",
-	"likes_unlike": "Unlike"
+	"likes_unlike": "Unlike",
+	"smartlists_add_scopeTrackLabel": "Just this track",
+	"smartlists_add_scopeTrackHint": "Only {title}; the rest of the album stays unmonitored",
+	"smartlists_add_scopeAlbumLabel": "Whole album",
+	"smartlists_add_scopeAlbumHint": "Every track on the release",
+	"smartlists_add_scopeArtistLabel": "Artist discography",
+	"smartlists_add_scopeArtistHint": "All albums and EPs by {artist}",
+	"smartlists_add_artistMissing": "No MusicBrainz artist id on this item",
+	"smartlists_add_albumDone": "Whole album added to library",
+	"smartlists_add_discographyDone": "Added {added} albums by {artist}",
+	"smartlists_add_discographyNothing": "Every album by {artist} is already in library",
+	"smartlists_add_discographySkipped": "{count} already in library",
+	"smartlists_add_discographyFailed": "{failed} could not be added",
+	"smartlists_add_scopeEpLabel": "Whole EP",
+	"smartlists_add_discographyDoneOne": "Added 1 album by {artist}"
 }

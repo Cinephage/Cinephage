@@ -56,7 +56,8 @@ import type { CsvImportSnapshot } from './import/types.js';
 import { externalIdResolver } from './ExternalIdResolver.js';
 import { presetService } from './presets/PresetService.js';
 import type { ExternalListItem } from './providers/types.js';
-import { addMusicItem } from './music/add.js';
+import type { MusicAddScope } from '#lib/validation/schemas.js';
+import { addMusicItem, addMusicWithScope, type MusicScopeAddResult } from './music/add.js';
 import { refreshMusicList } from './music/refresh.js';
 import { autoAddLimitFor } from './auto-add-limit.js';
 import { musicSourceConfigError } from './music/types.js';
@@ -1219,6 +1220,36 @@ export class SmartListService {
 			const errorMessage = error instanceof Error ? error.message : String(error);
 			return { success: false, error: errorMessage };
 		}
+	}
+
+	/**
+	 * Add one music item at the scope the user picked: its track, its album, or
+	 * every studio album and EP of its artist. Unlike auto-add this also serves
+	 * an item already flagged in library (discography can still fill the gaps).
+	 */
+	async addMusicItemScoped(
+		smartListId: string,
+		itemId: string,
+		scope: MusicAddScope
+	): Promise<MusicScopeAddResult> {
+		const empty = (error: string): MusicScopeAddResult => ({
+			scope,
+			albumsFound: 0,
+			added: 0,
+			alreadyInLibrary: 0,
+			failed: 1,
+			errors: [{ error }]
+		});
+		const item = await db.query.smartListItems.findFirst({
+			where: and(eq(smartListItems.id, itemId), eq(smartListItems.smartListId, smartListId))
+		});
+		if (!item) return empty('Item not found');
+		if (item.mediaType !== 'music') return empty('Not a music item');
+		const list = await this.getSmartList(smartListId);
+		if (!list) return empty('Smart list not found');
+		const result = await addMusicWithScope(list, item, scope);
+		if (result.added > 0) await this.refreshItemsInLibraryCount(smartListId);
+		return result;
 	}
 
 	async bulkAddToLibrary(smartListId: string, itemIds: string[]): Promise<BulkAddResult> {

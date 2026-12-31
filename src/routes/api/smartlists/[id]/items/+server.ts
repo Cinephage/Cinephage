@@ -108,6 +108,30 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 			return Response.json({ success: true, included: data.tmdbIds.length });
 		}
 
+		if (data.action === 'addToLibrary' && data.itemIds && data.itemIds.length > 0 && data.scope) {
+			if (list.mediaType !== 'music') {
+				return Response.json({ error: 'Scoped adds are music only' }, { status: 400 });
+			}
+			const totals = {
+				success: true,
+				added: 0,
+				alreadyInLibrary: 0,
+				failed: 0,
+				albumsFound: 0,
+				errors: [] as Array<{ title?: string; mbid?: string; error: string }>
+			};
+			for (const itemId of data.itemIds) {
+				const result = await service.addMusicItemScoped(params.id, itemId, data.scope);
+				totals.added += result.added;
+				totals.alreadyInLibrary += result.alreadyInLibrary;
+				totals.failed += result.failed;
+				totals.albumsFound += result.albumsFound;
+				totals.errors.push(...result.errors);
+			}
+			totals.success = totals.failed === 0;
+			return Response.json(totals);
+		}
+
 		if (data.action === 'addToLibrary' && data.itemIds && data.itemIds.length > 0) {
 			const result = await service.bulkAddToLibrary(params.id, data.itemIds);
 			return Response.json(result);
