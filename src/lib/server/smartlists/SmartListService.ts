@@ -139,6 +139,7 @@ export class SmartListService {
 				autoAddBehavior: input.autoAddBehavior ?? 'disabled',
 				rootFolderId: input.rootFolderId,
 				autoAddMonitored: input.autoAddMonitored ?? true,
+				autoAddLimit: input.autoAddLimit ?? 10,
 				minimumAvailability: input.minimumAvailability ?? 'released',
 				wantsSubtitles: input.wantsSubtitles ?? true,
 				languageProfileId: input.languageProfileId,
@@ -186,6 +187,7 @@ export class SmartListService {
 		if (input.autoAddBehavior !== undefined) updates.autoAddBehavior = input.autoAddBehavior;
 		if (input.rootFolderId !== undefined) updates.rootFolderId = input.rootFolderId;
 		if (input.autoAddMonitored !== undefined) updates.autoAddMonitored = input.autoAddMonitored;
+		if (input.autoAddLimit !== undefined) updates.autoAddLimit = input.autoAddLimit;
 		if (input.minimumAvailability !== undefined)
 			updates.minimumAvailability = input.minimumAvailability;
 		if (input.wantsSubtitles !== undefined) updates.wantsSubtitles = input.wantsSubtitles;
@@ -323,7 +325,7 @@ export class SmartListService {
 			userId,
 			filters: {},
 			listSourceType: 'user-listening',
-			itemLimit: 30,
+			itemLimit: 200,
 			refreshIntervalHours: 24,
 			rootFolderId: target.rootFolderId ?? undefined,
 			autoAddBehavior: 'disabled'

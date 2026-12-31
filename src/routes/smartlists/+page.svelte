@@ -369,7 +369,7 @@
 						>
 							<RefreshCw class="h-4 w-4 {refreshingIds.has(list.id) ? 'animate-spin' : ''}" />
 						</button>
-						{#if data.isAdmin}
+						{#if data.isAdmin || list.listSourceType === 'user-listening'}
 							<a
 								class="btn btn-square btn-ghost btn-sm"
 								href={resolvePath(`/smartlists/${list.id}/edit`)}
@@ -378,6 +378,8 @@
 							>
 								<Edit class="h-4 w-4" />
 							</a>
+						{/if}
+						{#if data.isAdmin}
 							<button
 								class="btn btn-square btn-ghost text-error btn-sm"
 								onclick={() => openDeleteModal(list)}

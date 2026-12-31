@@ -326,8 +326,9 @@ import {
  *   session is only a credential; devices are the list the profile page shows.
  * Version 246: smart_lists.user_id (per-user listening list owner) and smart_list_items
  *   music_item_kind / release_group_mbid (one wanted song inside a release group).
+ * Version 247: smart_lists.auto_add_limit - how many items one refresh may auto-add.
  */
-export const CURRENT_SCHEMA_VERSION = 246;
+export const CURRENT_SCHEMA_VERSION = 247;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1320,6 +1321,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"auto_add_behavior" text DEFAULT 'disabled' CHECK ("auto_add_behavior" IN ('disabled', 'add_only', 'add_and_search')),
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"auto_add_monitored" integer DEFAULT true,
+		"auto_add_limit" integer DEFAULT 10 NOT NULL,
 		"minimum_availability" text DEFAULT 'released',
 		"wants_subtitles" integer DEFAULT true,
 		"language_profile_id" text,

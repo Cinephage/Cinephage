@@ -7,6 +7,7 @@
 
 import type { RequestHandler } from './$types';
 import { getSmartListService } from '#lib/server/smartlists/index.js';
+import type { UpdateSmartListInput } from '#lib/server/smartlists/types.js';
 import { db } from '#lib/server/db/index.js';
 import { rootFolders } from '#lib/server/db/schema.js';
 import { isAppError } from '#lib/errors/index.js';
@@ -70,6 +71,7 @@ const updateSchema = z.object({
 	autoAddBehavior: z.enum(['disabled', 'add_only', 'add_and_search']).optional(),
 	rootFolderId: z.string().optional().nullable(),
 	autoAddMonitored: z.boolean().optional(),
+	autoAddLimit: z.number().int().min(1).max(500).optional(),
 	minimumAvailability: z.string().optional(),
 	wantsSubtitles: z.boolean().optional(),
 	languageProfileId: z.string().optional().nullable(),
@@ -96,6 +98,9 @@ const updateSchema = z.object({
 			releaseTypes: z.array(z.string()).optional(),
 			lookbackDays: z.number().int().min(1).max(365).optional(),
 			artistLimit: z.number().int().min(1).max(100).optional(),
+			recentShare: z.number().int().min(0).max(100).optional(),
+			songLimit: z.number().int().min(0).max(200).optional(),
+			albumLimit: z.number().int().min(0).max(200).optional(),
 			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
@@ -118,7 +123,7 @@ export const GET: RequestHandler = async ({ params }) => {
 };
 
 /** Change a smart list. */
-export const PUT: RequestHandler = async ({ params, request }) => {
+export const PUT: RequestHandler = async ({ params, request, locals }) => {
 	try {
 		const body = await request.json();
 		const data = updateSchema.parse(body);
@@ -144,11 +149,46 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 			return Response.json({ error: 'Smart list not found' }, { status: 404 });
 		}
 
+		let effectiveData = normalizedData as UpdateSmartListInput;
+		if (locals.user?.role !== 'admin') {
+			const owner = locals.user;
+			if (!owner || existing.listSourceType !== 'user-listening' || existing.userId !== owner.id) {
+				return Response.json({ error: 'Smart list not found' }, { status: 404 });
+			}
+			// The owner tunes their listening list: weights, counts, auto-add and
+			// quality profile. Media type, source and ownership stay fixed.
+			let externalSourceConfig: UpdateSmartListInput['externalSourceConfig'];
+			if (data.externalSourceConfig) {
+				const merged: Record<string, unknown> = {
+					...((existing.externalSourceConfig ?? {}) as Record<string, unknown>)
+				};
+				if (data.externalSourceConfig.recentShare !== undefined)
+					merged.recentShare = data.externalSourceConfig.recentShare;
+				if (data.externalSourceConfig.songLimit !== undefined)
+					merged.songLimit = data.externalSourceConfig.songLimit;
+				if (data.externalSourceConfig.albumLimit !== undefined)
+					merged.albumLimit = data.externalSourceConfig.albumLimit;
+				externalSourceConfig = merged as UpdateSmartListInput['externalSourceConfig'];
+			}
+			effectiveData = {
+				name: data.name,
+				description: normalizedData.description,
+				itemLimit: data.itemLimit,
+				refreshIntervalHours: data.refreshIntervalHours,
+				scoringProfileId: data.scoringProfileId,
+				autoAddBehavior: data.autoAddBehavior,
+				rootFolderId: normalizedData.rootFolderId,
+				autoAddMonitored: data.autoAddMonitored,
+				autoAddLimit: data.autoAddLimit,
+				externalSourceConfig
+			};
+		}
+
 		const effectiveAutoAddBehavior =
-			normalizedData.autoAddBehavior ?? existing.autoAddBehavior ?? 'disabled';
+			effectiveData.autoAddBehavior ?? existing.autoAddBehavior ?? 'disabled';
 		const effectiveRootFolderId =
-			normalizedData.rootFolderId !== undefined
-				? (normalizedData.rootFolderId ?? '').trim()
+			effectiveData.rootFolderId !== undefined
+				? (effectiveData.rootFolderId ?? '').trim()
 				: (existing.rootFolderId ?? '').trim();
 		const effectiveMediaType =
 			existing.mediaType === 'movie' ? 'movie' : existing.mediaType === 'music' ? 'music' : 'tv';
@@ -196,7 +236,7 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 			}
 		}
 
-		const list = await service.updateSmartList(params.id, normalizedData);
+		const list = await service.updateSmartList(params.id, effectiveData);
 
 		if (!list) {
 			return Response.json({ error: 'Smart list not found' }, { status: 404 });

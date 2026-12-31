@@ -18,7 +18,8 @@ vi.mock('#lib/server/db/index.js', () => ({
 	}
 }));
 
-const { affinityOf, buildListeningProfile, creditPlay } = await import('./listening-profile.js');
+const { affinityOf, buildListeningProfile, creditPlay, tuneProfileRecency } =
+	await import('./listening-profile.js');
 
 const USER = 'user-a';
 
@@ -250,5 +251,109 @@ describe('buildListeningProfile', () => {
 		const profile = buildListeningProfile(USER);
 		expect(profile.artists).toHaveLength(2);
 		expect(profile.coldStart).toBe(true);
+	});
+});
+
+describe('tuneProfileRecency', () => {
+	const NOW = new Date('2026-06-01T00:00:00.000Z');
+	const OLD = '2026-01-01T00:00:00.000Z';
+	const FRESH = '2026-05-31T00:00:00.000Z';
+	const daysAgo = (iso: string) => (NOW.getTime() - new Date(iso).getTime()) / 86_400_000;
+	const profile = {
+		userId: 'u',
+		generatedAt: NOW.toISOString(),
+		totalRows: 2,
+		creditedRows: 2,
+		ignoredRows: 0,
+		creditedSessions: 9,
+		artists: [
+			{
+				artistId: 'artist-old',
+				name: 'Old Heavy',
+				mbid: 'mbid-old',
+				genres: [],
+				creditedSessions: 6,
+				completedTracks: 2,
+				lastPlayedAt: OLD,
+				affinity: 1
+			},
+			{
+				artistId: 'artist-new',
+				name: 'New Light',
+				mbid: 'mbid-new',
+				genres: [],
+				creditedSessions: 3,
+				completedTracks: 1,
+				lastPlayedAt: FRESH,
+				affinity: 0.7
+			}
+		],
+		tracks: [
+			{
+				trackId: 'track-old',
+				title: 'Old Track',
+				artistId: 'artist-old',
+				artistName: 'Old Heavy',
+				artistMbid: 'mbid-old',
+				albumId: 'album-old',
+				albumTitle: 'Old Album',
+				recordingMbid: 'rec-old',
+				durationSec: 200,
+				creditedSessions: 6,
+				playCount: 6,
+				completed: true,
+				confidence: 'high' as const,
+				lastPlayedAt: OLD
+			},
+			{
+				trackId: 'track-new',
+				title: 'New Track',
+				artistId: 'artist-new',
+				artistName: 'New Light',
+				artistMbid: 'mbid-new',
+				albumId: 'album-new',
+				albumTitle: 'New Album',
+				recordingMbid: 'rec-new',
+				durationSec: 200,
+				creditedSessions: 3,
+				playCount: 3,
+				completed: true,
+				confidence: 'high' as const,
+				lastPlayedAt: FRESH
+			}
+		],
+		genres: [],
+		genreCoverage: 0,
+		coldStart: false
+	};
+
+	it('returns the same profile at 0 (pure all-time)', () => {
+		expect(tuneProfileRecency(profile, 0, NOW)).toBe(profile);
+	});
+
+	it('re-ranks toward recent plays at 100 with a 30 day half-life', () => {
+		const tuned = tuneProfileRecency(profile, 100, NOW);
+
+		expect(tuned.artists.map((artist) => artist.name)).toEqual(['New Light', 'Old Heavy']);
+		expect(tuned.artists[0].weight).toBeCloseTo(3 * Math.pow(0.5, daysAgo(FRESH) / 30), 2);
+		expect(tuned.artists[1].weight).toBeCloseTo(6 * Math.pow(0.5, daysAgo(OLD) / 30), 2);
+		// Raw counts survive for display and reasons.
+		expect(tuned.artists[1].creditedSessions).toBe(6);
+		expect(tuned.artists[0].affinity).toBe(1);
+		expect(tuned.tracks.map((track) => track.title)).toEqual(['New Track', 'Old Track']);
+	});
+
+	it('mixes all-time and recent evenly at 50', () => {
+		const tuned = tuneProfileRecency(profile, 50, NOW);
+
+		expect(tuned.artists[0].name).toBe('Old Heavy');
+		expect(tuned.artists[0].weight).toBeCloseTo(
+			6 * (0.5 + 0.5 * Math.pow(0.5, daysAgo(OLD) / 30)),
+			2
+		);
+		expect(tuned.artists[1].weight).toBeCloseTo(
+			3 * (0.5 + 0.5 * Math.pow(0.5, daysAgo(FRESH) / 30)),
+			2
+		);
 	});
 });

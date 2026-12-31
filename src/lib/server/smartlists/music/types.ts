@@ -23,6 +23,12 @@ export interface MusicListConfig {
 	releaseTypes: string[];
 	lookbackDays: number;
 	artistLimit: number;
+	/** Listening: how much recent plays count against all-time (0-100). */
+	recentShare: number;
+	/** Listening: max song candidates offered by a refresh (0 turns the lane off). */
+	songLimit: number;
+	/** Listening: max album candidates offered by a refresh (0 turns the lane off). */
+	albumLimit: number;
 }
 
 export interface MusicListCandidate {
@@ -59,6 +65,9 @@ export function musicListConfig(list: SmartListRecord): MusicListConfig {
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		recentShare?: number;
+		songLimit?: number;
+		albumLimit?: number;
 	};
 
 	const source: MusicListSource =
@@ -79,7 +88,10 @@ export function musicListConfig(list: SmartListRecord): MusicListConfig {
 				? config.releaseTypes.filter((type): type is string => typeof type === 'string')
 				: ['Album', 'EP'],
 		lookbackDays: clampInt(config.lookbackDays, 1, 365, 30),
-		artistLimit: clampInt(config.artistLimit, 1, 100, 30)
+		artistLimit: clampInt(config.artistLimit, 1, 100, 30),
+		recentShare: clampInt(config.recentShare, 0, 100, 50),
+		songLimit: clampInt(config.songLimit, 0, 200, 12),
+		albumLimit: clampInt(config.albumLimit, 0, 200, 8)
 	};
 }
 

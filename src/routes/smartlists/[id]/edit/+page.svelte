@@ -14,4 +14,5 @@
 	list={data.list}
 	rootFolders={data.rootFolders}
 	scoringProfiles={data.scoringProfiles}
+	restricted={!data.isAdmin}
 />

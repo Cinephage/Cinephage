@@ -404,6 +404,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (/^\/api\/smartlists\/[^/]+\/refresh$/.test(path)) {
 					return method === 'POST';
 				}
+				// The owner tunes their own listening list; the route restricts
+				// which fields a non-admin may change and checks ownership.
+				if (/^\/api\/smartlists\/[^/]+$/.test(path)) {
+					return method === 'PUT';
+				}
 				if (path === '/api/music/progress') {
 					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
 				}

@@ -19,6 +19,7 @@
 		rootFolderId: string;
 		scoringProfileId: string;
 		autoAddMonitored: boolean;
+		autoAddLimit?: number;
 		mediaType: SmartListMediaType;
 		rootFolders: RootFolder[];
 		scoringProfiles: ScoringProfile[];
@@ -41,6 +42,7 @@
 		rootFolderId = $bindable(),
 		scoringProfileId = $bindable(),
 		autoAddMonitored = $bindable(),
+		autoAddLimit = $bindable(10),
 		mediaType,
 		rootFolders,
 		scoringProfiles,
@@ -192,6 +194,24 @@
 
 			{#if autoAddBehavior !== 'disabled'}
 				<div class="space-y-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
+					<div class="form-control">
+						<label class="label py-1" for="autoAddLimit">
+							<span class="label-text text-xs font-medium text-base-content/60">
+								{m.smartlists_settings_autoAddLimit()}
+							</span>
+						</label>
+						<input
+							id="autoAddLimit"
+							type="number"
+							bind:value={autoAddLimit}
+							min="1"
+							max="500"
+							class="input-bordered input w-full input-sm"
+						/>
+						<p class="mt-1 text-xs text-base-content/60">
+							{m.smartlists_settings_autoAddLimitHint()}
+						</p>
+					</div>
 					<div class="form-control">
 						<label class="label py-1" for="rootFolder">
 							<span class="label-text text-xs font-medium text-base-content/60">

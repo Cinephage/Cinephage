@@ -33,8 +33,10 @@ const logger = createChildLogger({
 
 /** Albums per refresh is bounded; a list is a shelf, not the whole catalogue. */
 const MAX_ALBUMS = 200;
-/** Auto-add stays gentle per refresh, the same ceiling the video lists use. */
+/** Auto-add's old fixed ceiling, still the column default. */
 const MAX_AUTO_ADD = 10;
+/** Upper bound for a list's own auto-add cap. */
+const MAX_AUTO_ADD_CAP = 500;
 
 /**
  * One refresh per list at a time. The create flow starts a background refresh
@@ -136,9 +138,16 @@ async function resolveNewReleaseCandidates(config: MusicListConfig): Promise<Mus
  * A song's list identity is its recording id and it carries the release group
  * alongside; an album's identity is its release group.
  */
-async function resolveListeningCandidates(list: SmartListRecord): Promise<MusicListCandidate[]> {
+async function resolveListeningCandidates(
+	list: SmartListRecord,
+	config: MusicListConfig
+): Promise<MusicListCandidate[]> {
 	if (!list.userId) throw new Error('A listening list needs an owner');
-	const preview = await getPersonalListPreview(list.userId);
+	const preview = await getPersonalListPreview(list.userId, {
+		recentShare: config.recentShare,
+		songLimit: config.songLimit,
+		albumLimit: config.albumLimit
+	});
 	if (preview.coldStart) return [];
 
 	const songs: MusicListCandidate[] = preview.songs.map((song) => ({
@@ -298,6 +307,13 @@ async function upsertCandidates(
 	return { itemsNew, itemsRemoved };
 }
 
+/** How many items this refresh may auto-add: the list's own cap, clamped. */
+function autoAddLimitOf(list: SmartListRecord): number {
+	const limit = list.autoAddLimit ?? MAX_AUTO_ADD;
+	if (!Number.isFinite(limit)) return MAX_AUTO_ADD;
+	return Math.min(Math.max(Math.round(limit), 1), MAX_AUTO_ADD_CAP);
+}
+
 async function autoAddItems(list: SmartListRecord): Promise<number> {
 	if (list.autoAddBehavior === 'disabled' || !list.rootFolderId) return 0;
 
@@ -313,7 +329,7 @@ async function autoAddItems(list: SmartListRecord): Promise<number> {
 			)
 		)
 		.orderBy(asc(smartListItems.position))
-		.limit(MAX_AUTO_ADD)
+		.limit(autoAddLimitOf(list))
 		.all();
 
 	let added = 0;
@@ -356,7 +372,7 @@ async function runMusicListRefresh(
 			config.source === 'playlist'
 				? await resolvePlaylistCandidates(config)
 				: config.source === 'user-listening'
-					? { candidates: await resolveListeningCandidates(list), failed: 0 }
+					? { candidates: await resolveListeningCandidates(list, config), failed: 0 }
 					: { candidates: await resolveNewReleaseCandidates(config), failed: 0 };
 		const candidates = resolved.candidates.slice(0, Math.min(list.itemLimit ?? 100, MAX_ALBUMS));
 

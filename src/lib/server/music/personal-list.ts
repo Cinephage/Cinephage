@@ -23,6 +23,7 @@ import { foldedTitleWords } from '#lib/utils/title-words.js';
 import {
 	affinityOf,
 	buildListeningProfile,
+	tuneProfileRecency,
 	type ListeningArtist,
 	type ListeningProfile,
 	type ListeningTrack,
@@ -214,11 +215,51 @@ function isStudioRelease(group: MusicReleaseGroup): boolean {
 	return !(group.secondaryTypes ?? []).some((entry) => EXCLUDED_SECONDARY_TYPES.has(entry));
 }
 
+export interface PersonalListOptions {
+	/** 0 = all-time plays, 100 = recent plays only (30-day half-life). Default 50. */
+	recentShare?: number;
+	/** Max songs offered by a refresh; 0 turns songs off. Default 12. */
+	songLimit?: number;
+	/** Max albums offered by a refresh; 0 turns albums off. Default 8. */
+	albumLimit?: number;
+}
+
+function clampIntOption(value: unknown, min: number, max: number, fallback: number): number {
+	const parsed = typeof value === 'number' ? value : Number(value);
+	if (!Number.isFinite(parsed)) return fallback;
+	return Math.min(Math.max(Math.round(parsed), min), max);
+}
+
+/** Sizing that follows the per-list song/album caps so the pool can fill them. */
+export function personalLimitsFor(options: PersonalListOptions = {}): PersonalLimits {
+	const songs = clampIntOption(options.songLimit, 0, 200, DEFAULT_PERSONAL_LIMITS.songs);
+	const albums = clampIntOption(options.albumLimit, 0, 200, DEFAULT_PERSONAL_LIMITS.albums);
+	return {
+		...DEFAULT_PERSONAL_LIMITS,
+		songs,
+		albums,
+		metadataPerSeed: Math.max(
+			DEFAULT_PERSONAL_LIMITS.metadataPerSeed,
+			Math.ceil((songs * 1.4) / DEFAULT_PERSONAL_LIMITS.seedTracks) + 2
+		),
+		albumsPerSeed: Math.max(
+			DEFAULT_PERSONAL_LIMITS.albumsPerSeed,
+			Math.ceil(albums / DEFAULT_PERSONAL_LIMITS.seedArtists)
+		),
+		songAlbums: Math.max(DEFAULT_PERSONAL_LIMITS.songAlbums, Math.min(songs, 24))
+	};
+}
+
+/** Scoring credit: recency-tuned weight when present, otherwise the raw credit. */
+function weightOf(entry: { creditedSessions: number; weight?: number }): number {
+	return entry.weight ?? entry.creditedSessions;
+}
+
 function seedArtistsOf(profile: ListeningProfile, limit: number): PersonalSeedArtist[] {
-	const topCredited = profile.artists[0]?.creditedSessions ?? 0;
+	const topWeight = weightOf(profile.artists[0] ?? { creditedSessions: 0 });
 	return profile.artists
 		.filter((artist): artist is ListeningArtist & { mbid: string } => Boolean(artist.mbid))
-		.filter((artist) => artist.creditedSessions >= 1)
+		.filter((artist) => weightOf(artist) > 0)
 		.slice(0, limit)
 		.map((artist) => ({
 			artistId: artist.artistId,
@@ -226,7 +267,7 @@ function seedArtistsOf(profile: ListeningProfile, limit: number): PersonalSeedAr
 			mbid: artist.mbid,
 			creditedSessions: artist.creditedSessions,
 			completedTracks: artist.completedTracks,
-			affinity: round3(affinityOf(artist.creditedSessions, topCredited))
+			affinity: round3(affinityOf(weightOf(artist), topWeight))
 		}));
 }
 
@@ -238,6 +279,7 @@ function seedTracksOf(
 		.filter((track): track is ListeningTrack & { recordingMbid: string } =>
 			Boolean(track.recordingMbid)
 		)
+		.filter((track) => weightOf(track) > 0)
 		.slice(0, limit);
 }
 
@@ -254,14 +296,14 @@ export function selectSongs(
 	limits: PersonalLimits
 ): PersonalSongCandidate[] {
 	const seeds = seedTracksOf(profile, limits.seedTracks);
-	const topCredited = seeds[0]?.creditedSessions ?? 0;
+	const topCredited = seeds[0] ? weightOf(seeds[0]) : 0;
 	const pool = new Map<string, PersonalSongCandidate>();
 
 	for (const seed of seeds) {
 		const list = sources.similarRecordings.get(seed.recordingMbid) ?? null;
 		if (!list || list.length === 0) continue;
 		const maxScore = Math.max(...list.map((row) => row.score), 0) || 1;
-		const seedAffinity = affinityOf(seed.creditedSessions, topCredited);
+		const seedAffinity = affinityOf(weightOf(seed), topCredited);
 		list.forEach((neighbour, index) => {
 			if (sources.owned.recordingMbids.has(neighbour.recordingMbid)) return;
 			if (sources.owned.trackKeys.has(trackKey(neighbour.title, neighbour.artistName))) return;
@@ -547,15 +589,18 @@ export function loadOwnedCatalog(): OwnedCatalog {
  */
 export async function getPersonalListPreview(
 	userId: string,
-	limits: PersonalLimits = DEFAULT_PERSONAL_LIMITS
+	options: PersonalListOptions = {}
 ): Promise<PersonalListPreview> {
-	const profile = buildListeningProfile(userId);
+	const limits = personalLimitsFor(options);
+	const rawProfile = buildListeningProfile(userId);
+	const recentShare = clampIntOption(options.recentShare, 0, 100, 50);
+	const profile = tuneProfileRecency(rawProfile, recentShare);
 	const base = {
 		generatedAt: new Date().toISOString(),
-		stats: previewStats(profile),
+		stats: previewStats(rawProfile),
 		notes: [] as string[]
 	};
-	if (profile.coldStart) {
+	if (rawProfile.coldStart) {
 		return {
 			...base,
 			coldStart: true,
@@ -567,7 +612,7 @@ export async function getPersonalListPreview(
 	}
 
 	const seeds = seedArtistsOf(profile, limits.seedArtists);
-	const seedTracks = seedTracksOf(profile, limits.seedTracks);
+	const seedTracks = limits.songs > 0 ? seedTracksOf(profile, limits.seedTracks) : [];
 	const owned = loadOwnedCatalog();
 	const sources: PersonalListSources = {
 		owned,
@@ -622,7 +667,7 @@ export async function getPersonalListPreview(
 	}
 
 	if (recordingsToLookUp.length > 0) {
-		const releases = await listenBrainz.recordingReleases(recordingsToLookUp.slice(0, 120));
+		const releases = await listenBrainz.recordingReleases(recordingsToLookUp.slice(0, 240));
 		if (releases.size === 0) {
 			base.notes.push('ListenBrainz returned no releases for the candidate recordings');
 		}
@@ -637,7 +682,7 @@ export async function getPersonalListPreview(
 				.filter((group) => !owned.albumMbids.has(group.mbid))
 				.map((group) => group.mbid)
 		)
-	].slice(0, 150);
+	].slice(0, 300);
 	if (releaseGroupIds.length > 0) {
 		const popularity = await listenBrainz.releaseGroupPopularity(releaseGroupIds);
 		if (popularity.size === 0) {
@@ -651,7 +696,7 @@ export async function getPersonalListPreview(
 	// Labs similar-recordings answers empty for some seeds (older or niche
 	// artists). When nothing survived, fall back to recordings by the closest
 	// similar artists - still songs and still seeded by what the user played.
-	if (sections.songs.length === 0) {
+	if (limits.songs > 0 && sections.songs.length === 0) {
 		const seedMbids = new Set(seeds.map((seed) => seed.mbid));
 		const similarPool = new Map<
 			string,

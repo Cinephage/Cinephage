@@ -3109,6 +3109,8 @@ export const smartLists = sqliteTable(
 		}),
 		// Monitored state for auto-added items
 		autoAddMonitored: integer('auto_add_monitored', { mode: 'boolean' }).default(true),
+		// How many items one refresh may auto-add (the per-list cap).
+		autoAddLimit: integer('auto_add_limit').default(10).notNull(),
 		// Minimum availability for auto-added movies
 		minimumAvailability: text('minimum_availability').default('released'),
 		// Whether to want subtitles for auto-added items
@@ -3149,6 +3151,12 @@ export const smartLists = sqliteTable(
 				lookbackDays?: number;
 				/** Music new releases: how many monitored artists to browse per refresh. */
 				artistLimit?: number;
+				/** Listening lists: how much recent plays count against all-time (0-100). */
+				recentShare?: number;
+				/** Listening lists: max songs offered by a refresh. */
+				songLimit?: number;
+				/** Listening lists: max albums offered by a refresh. */
+				albumLimit?: number;
 				/** CSV import: the titles resolved from an uploaded Letterboxd/IMDb export. */
 				csvImport?: CsvImportSnapshot;
 			}>()

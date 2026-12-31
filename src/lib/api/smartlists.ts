@@ -48,6 +48,9 @@ export interface SmartListExternalSourceConfig {
 	headers?: Record<string, string>;
 	listId?: string;
 	username?: string;
+	recentShare?: number;
+	songLimit?: number;
+	albumLimit?: number;
 	csvImport?: CsvImportSnapshot;
 }
 
@@ -71,6 +74,7 @@ export interface SmartListSummary {
 	autoAddBehavior: 'disabled' | 'add_only' | 'add_and_search' | null;
 	rootFolderId: string | null;
 	autoAddMonitored: boolean | null;
+	autoAddLimit: number;
 	minimumAvailability: string | null;
 	wantsSubtitles: boolean | null;
 	languageProfileId: string | null;

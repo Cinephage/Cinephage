@@ -16,6 +16,7 @@
 	import SettingsPanel from './SettingsPanel.svelte';
 	import ExternalSourceConfig from './ExternalSourceConfig.svelte';
 	import MusicSourceConfig from './MusicSourceConfig.svelte';
+	import ListeningTuning from './ListeningTuning.svelte';
 	import {
 		getSmartListPreview,
 		getExternalListPreview,
@@ -44,9 +45,11 @@
 		list?: SmartListRecord | null;
 		rootFolders: RootFolder[];
 		scoringProfiles: ScoringProfile[];
+		/** Owner mode: only the tuning controls their listening list exposes. */
+		restricted?: boolean;
 	}
 
-	let { list = null, rootFolders, scoringProfiles }: Props = $props();
+	let { list = null, rootFolders, scoringProfiles, restricted = false }: Props = $props();
 
 	// Form state
 	let saving = $state(false);
@@ -82,6 +85,9 @@
 	let musicReleaseTypes = $state<string[]>(['Album', 'EP']);
 	let musicLookbackDays = $state(30);
 	let musicArtistLimit = $state(30);
+	let musicRecentShare = $state(50);
+	let musicSongLimit = $state(12);
+	let musicAlbumLimit = $state(8);
 
 	// Preset configuration
 	let presetId = $state<string | undefined>(undefined);
@@ -110,6 +116,7 @@
 	let rootFolderId = $state('');
 	let scoringProfileId = $state('');
 	let autoAddMonitored = $state(true);
+	let autoAddLimit = $state(10);
 
 	// Sync form state when list prop changes
 	$effect(() => {
@@ -124,6 +131,9 @@
 			musicReleaseTypes = list.externalSourceConfig?.releaseTypes ?? ['Album', 'EP'];
 			musicLookbackDays = list.externalSourceConfig?.lookbackDays ?? 30;
 			musicArtistLimit = list.externalSourceConfig?.artistLimit ?? 30;
+			musicRecentShare = list.externalSourceConfig?.recentShare ?? 50;
+			musicSongLimit = list.externalSourceConfig?.songLimit ?? 12;
+			musicAlbumLimit = list.externalSourceConfig?.albumLimit ?? 8;
 			presetId = list.presetId ?? undefined;
 			presetProvider = list.presetProvider ?? undefined;
 			presetSettings = (list.presetSettings as Record<string, unknown>) ?? Object.create(null);
@@ -137,6 +147,7 @@
 			rootFolderId = list.rootFolderId ?? '';
 			scoringProfileId = list.scoringProfileId ?? '';
 			autoAddMonitored = list.autoAddMonitored ?? true;
+			autoAddLimit = list.autoAddLimit ?? 10;
 		}
 	});
 
@@ -171,6 +182,8 @@
 		};
 
 		updateMobileState();
+		// Owner mode exists to tune these settings, so show them straight away.
+		if (restricted) listSettingsOpen = true;
 
 		if (typeof mediaQuery.addEventListener === 'function') {
 			mediaQuery.addEventListener('change', updateMobileState);
@@ -500,7 +513,10 @@
 							trackLimit: musicTrackLimit,
 							releaseTypes: musicReleaseTypes,
 							lookbackDays: musicLookbackDays,
-							artistLimit: musicArtistLimit
+							artistLimit: musicArtistLimit,
+							recentShare: musicRecentShare,
+							songLimit: musicSongLimit,
+							albumLimit: musicAlbumLimit
 						}
 					: isCsvImport
 						? { csvImport: externalSourceConfig.csvImport }
@@ -525,7 +541,8 @@
 				autoAddBehavior,
 				rootFolderId: rootFolderId || undefined,
 				scoringProfileId: scoringProfileId || undefined,
-				autoAddMonitored
+				autoAddMonitored,
+				autoAddLimit
 			};
 
 			const result = list
@@ -560,6 +577,12 @@
 			{m.smartlists_editor_backToSmartLists()}
 		</button>
 	</div>
+
+	{#if restricted}
+		<div class="mb-4 alert py-2 text-sm">
+			{m.smartlists_editor_listeningRestrictedHint()}
+		</div>
+	{/if}
 
 	<div class="mb-6 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
 		<div class="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
@@ -676,14 +699,25 @@
 
 			<!-- Source Configuration -->
 			{#if mediaType === 'music'}
-				<MusicSourceConfig
-					bind:sourceType={listSourceType}
-					bind:url={musicPlaylistUrl}
-					bind:trackLimit={musicTrackLimit}
-					bind:releaseTypes={musicReleaseTypes}
-					bind:lookbackDays={musicLookbackDays}
-					bind:artistLimit={musicArtistLimit}
-				/>
+				{#if restricted}
+					<ListeningTuning
+						bind:recentShare={musicRecentShare}
+						bind:songLimit={musicSongLimit}
+						bind:albumLimit={musicAlbumLimit}
+					/>
+				{:else}
+					<MusicSourceConfig
+						bind:sourceType={listSourceType}
+						bind:url={musicPlaylistUrl}
+						bind:trackLimit={musicTrackLimit}
+						bind:releaseTypes={musicReleaseTypes}
+						bind:lookbackDays={musicLookbackDays}
+						bind:artistLimit={musicArtistLimit}
+						bind:recentShare={musicRecentShare}
+						bind:songLimit={musicSongLimit}
+						bind:albumLimit={musicAlbumLimit}
+					/>
+				{/if}
 			{:else}
 				<ExternalSourceConfig
 					bind:sourceType={listSourceType}
@@ -723,6 +757,7 @@
 				bind:rootFolderId
 				bind:scoringProfileId
 				bind:autoAddMonitored
+				bind:autoAddLimit
 				bind:open={listSettingsOpen}
 				onToggle={handleListSettingsToggle}
 				{mediaType}

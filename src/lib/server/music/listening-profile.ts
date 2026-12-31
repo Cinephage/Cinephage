@@ -79,6 +79,8 @@ export interface ListeningArtist {
 	completedTracks: number;
 	lastPlayedAt: string | null;
 	affinity: number;
+	/** Set by a recency-tuned profile; scoring reads this instead of creditedSessions. */
+	weight?: number;
 }
 
 export interface ListeningTrack {
@@ -96,6 +98,8 @@ export interface ListeningTrack {
 	completed: boolean;
 	confidence: PlayConfidence;
 	lastPlayedAt: string;
+	/** Set by a recency-tuned profile; scoring reads this instead of creditedSessions. */
+	weight?: number;
 }
 
 export interface ListeningGenre {
@@ -284,4 +288,67 @@ export function buildListeningProfile(userId: string): ListeningProfile {
 		genreCoverage: creditedSessions > 0 ? round3(coveredSessions / creditedSessions) : 0,
 		coldStart: !topArtists.some((artist) => artist.mbid && artist.creditedSessions >= 1)
 	};
+}
+
+/** Days after which a recent play's contribution halves in a tuned profile. */
+export const RECENT_HALF_LIFE_DAYS = 30;
+
+function recencyFactor(lastPlayedAt: string | null | undefined, nowMs: number): number {
+	if (!lastPlayedAt) return 0;
+	const at = new Date(lastPlayedAt).getTime();
+	if (!Number.isFinite(at)) return 0;
+	const days = Math.max(0, (nowMs - at) / 86_400_000);
+	return Math.pow(0.5, days / RECENT_HALF_LIFE_DAYS);
+}
+
+/**
+ * Re-rank a profile by a recency weight.
+ *
+ * `recentShare` 0 means all-time plays count exactly as in `buildListeningProfile`
+ * (the profile is returned untouched); 100 scales each credited session by how
+ * recently the track/artist was last played (30-day half-life). The raw
+ * `creditedSessions` stay on every entry for display and reasons; scoring in
+ * the personal list reads `weight`.
+ */
+export function tuneProfileRecency(
+	profile: ListeningProfile,
+	recentShare: number,
+	now: Date | string = new Date()
+): ListeningProfile {
+	const share = Math.min(100, Math.max(0, Number.isFinite(recentShare) ? recentShare : 0)) / 100;
+	if (share === 0) return profile;
+	const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+	const keep = 1 - share;
+	const tune = (entry: { creditedSessions: number; lastPlayedAt: string | null }): number =>
+		round3(entry.creditedSessions * (keep + share * recencyFactor(entry.lastPlayedAt, nowMs)));
+
+	const artists = profile.artists
+		.map((artist) => ({ ...artist, weight: tune(artist) }))
+		.sort(
+			(a, b) =>
+				(b.weight ?? 0) - (a.weight ?? 0) ||
+				b.creditedSessions - a.creditedSessions ||
+				b.completedTracks - a.completedTracks ||
+				a.name.localeCompare(b.name) ||
+				a.artistId.localeCompare(b.artistId)
+		);
+	const topWeight = artists[0]?.weight ?? 0;
+	const tunedArtists = artists.map((artist) => ({
+		...artist,
+		affinity: round3(affinityOf(artist.weight ?? 0, topWeight))
+	}));
+
+	const tracks = profile.tracks
+		.map((track) => ({ ...track, weight: tune(track) }))
+		.sort(
+			(a, b) =>
+				(b.weight ?? 0) - (a.weight ?? 0) ||
+				b.creditedSessions - a.creditedSessions ||
+				Number(b.completed) - Number(a.completed) ||
+				b.lastPlayedAt.localeCompare(a.lastPlayedAt) ||
+				a.title.localeCompare(b.title) ||
+				a.trackId.localeCompare(b.trackId)
+		);
+
+	return { ...profile, artists: tunedArtists, tracks };
 }

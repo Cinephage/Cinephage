@@ -61,6 +61,8 @@ export interface CreateSmartListInput {
 	autoAddBehavior?: AutoAddBehavior;
 	rootFolderId?: string;
 	autoAddMonitored?: boolean;
+	/** Max items one refresh may auto-add. Defaults to 10. */
+	autoAddLimit?: number;
 	minimumAvailability?: string;
 	wantsSubtitles?: boolean;
 	languageProfileId?: string;
@@ -76,6 +78,9 @@ export interface CreateSmartListInput {
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		recentShare?: number;
+		songLimit?: number;
+		albumLimit?: number;
 		csvImport?: CsvImportSnapshot;
 	};
 	presetId?: string;
@@ -96,6 +101,7 @@ export interface UpdateSmartListInput {
 	autoAddBehavior?: AutoAddBehavior;
 	rootFolderId?: string | null;
 	autoAddMonitored?: boolean;
+	autoAddLimit?: number;
 	minimumAvailability?: string;
 	wantsSubtitles?: boolean;
 	languageProfileId?: string | null;
@@ -111,6 +117,9 @@ export interface UpdateSmartListInput {
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		recentShare?: number;
+		songLimit?: number;
+		albumLimit?: number;
 		csvImport?: CsvImportSnapshot;
 	};
 	/** `null` clears the preset (e.g. switching to a custom URL); omitted keeps it. */

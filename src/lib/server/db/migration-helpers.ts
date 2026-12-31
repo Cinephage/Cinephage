@@ -833,7 +833,8 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'smart_lists', column: 'user_id' },
 		{ table: 'smart_list_items', column: 'music_item_kind' },
 		{ table: 'smart_list_items', column: 'release_group_mbid' }
-	]
+	],
+	247: [{ table: 'smart_lists', column: 'auto_add_limit' }]
 };
 
 /**

@@ -2836,6 +2836,7 @@ export const smartListCreateSchema = z.object({
 	autoAddBehavior: z.enum(['disabled', 'add_only', 'add_and_search']).optional(),
 	rootFolderId: z.string().optional(),
 	autoAddMonitored: z.boolean().optional(),
+	autoAddLimit: z.number().int().min(1).max(500).optional(),
 	minimumAvailability: z.string().optional(),
 	wantsSubtitles: z.boolean().optional(),
 	languageProfileId: z.string().optional(),
@@ -2862,6 +2863,9 @@ export const smartListCreateSchema = z.object({
 			releaseTypes: z.array(z.string()).optional(),
 			lookbackDays: z.number().int().min(1).max(365).optional(),
 			artistLimit: z.number().int().min(1).max(100).optional(),
+			recentShare: z.number().int().min(0).max(100).optional(),
+			songLimit: z.number().int().min(0).max(200).optional(),
+			albumLimit: z.number().int().min(0).max(200).optional(),
 			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),

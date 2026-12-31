@@ -283,6 +283,26 @@ describe('refreshMusicList (playlist)', () => {
 		expect(mocks.addItem.mock.calls[0][2]).toMatchObject({ auto: true, search: false });
 	});
 
+	it('respects the list auto-add cap per refresh', async () => {
+		const folder = testDb.db
+			.insert(schema.rootFolders)
+			.values({ name: 'Music', path: '/music', mediaType: 'music' })
+			.returning()
+			.all()[0];
+		const list = createPlaylistList({
+			autoAddBehavior: 'add_only',
+			rootFolderId: folder.id,
+			autoAddMonitored: true,
+			autoAddLimit: 1
+		});
+
+		await refreshMusicList(list, 'manual');
+
+		expect(itemsFor(list.id)).toHaveLength(2);
+		expect(mocks.addItem).toHaveBeenCalledTimes(1);
+		expect(mocks.addItem.mock.calls[0][1].mbid).toBe('rg-discovery');
+	});
+
 	it('refuses a second refresh of the same list while one is running', async () => {
 		const list = createPlaylistList();
 		let release!: () => void;
@@ -403,7 +423,7 @@ describe('refreshMusicList (user listening)', () => {
 				mediaType: 'music',
 				listSourceType: 'user-listening',
 				userId: 'user-1',
-				externalSourceConfig: {},
+				externalSourceConfig: { recentShare: 80, songLimit: 5, albumLimit: 4 },
 				filters: {},
 				sortBy: 'popularity.desc',
 				itemLimit: 30,
@@ -478,7 +498,11 @@ describe('refreshMusicList (user listening)', () => {
 		const result = await refreshMusicList(list, 'manual');
 
 		expect(result.status).toBe('success');
-		expect(mocks.personalPreview).toHaveBeenCalledWith('user-1');
+		expect(mocks.personalPreview).toHaveBeenCalledWith('user-1', {
+			recentShare: 80,
+			songLimit: 5,
+			albumLimit: 4
+		});
 		const rows = itemsFor(list.id);
 		// The song's release group (rg-discovery) is dropped from the albums so
 		// one release is not listed twice; albums come before songs.
@@ -510,6 +534,7 @@ describe('refreshMusicList (user listening)', () => {
 				mediaType: 'music',
 				listSourceType: 'user-listening',
 				userId: 'user-1',
+				externalSourceConfig: {},
 				filters: {},
 				sortBy: 'popularity.desc',
 				itemLimit: 30,

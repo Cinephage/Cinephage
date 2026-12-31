@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ListMusic, Music, Radio, Sparkles } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import ListeningTuning from './ListeningTuning.svelte';
 
 	interface Props {
 		/** The editor's music source vocabulary. */
@@ -15,6 +16,9 @@
 		releaseTypes: string[];
 		lookbackDays: number;
 		artistLimit: number;
+		recentShare?: number;
+		songLimit?: number;
+		albumLimit?: number;
 	}
 
 	let {
@@ -23,7 +27,10 @@
 		trackLimit = $bindable(50),
 		releaseTypes = $bindable(['Album', 'EP']),
 		lookbackDays = $bindable(30),
-		artistLimit = $bindable(30)
+		artistLimit = $bindable(30),
+		recentShare = $bindable(50),
+		songLimit = $bindable(12),
+		albumLimit = $bindable(8)
 	}: Props = $props();
 
 	const RELEASE_TYPES = ['Album', 'EP', 'Single', 'Other'];
@@ -117,7 +124,10 @@
 			</div>
 		</div>
 	{:else if musicSource === 'user-listening'}
-		<p class="text-xs text-base-content/60">{m.smartlists_music_listeningHint()}</p>
+		<div class="space-y-3">
+			<p class="text-xs text-base-content/60">{m.smartlists_music_listeningHint()}</p>
+			<ListeningTuning bind:recentShare bind:songLimit bind:albumLimit />
+		</div>
 	{:else}
 		<div class="space-y-3">
 			<div class="form-control">
