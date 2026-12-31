@@ -112,6 +112,41 @@ describe('buildQueue - never emits null for int fields real clients expect non-n
 	});
 });
 
+describe('buildQueue - what a client shows as a download in progress', () => {
+	const add = (downloadId: string, values: Partial<typeof downloadQueue.$inferInsert>) =>
+		testDb.db
+			.insert(downloadQueue)
+			.values({ downloadClientId: CLIENT_ID, downloadId, title: downloadId, ...values })
+			.run();
+	const list = async (appName: 'Radarr' | 'Sonarr') =>
+		(
+			await buildQueue(appName, {
+				page: 1,
+				pageSize: 10,
+				sortKey: null,
+				sortDirection: 'default'
+			})
+		).records;
+
+	it.each([
+		['Radarr', { movieId: MOVIE_ID }],
+		['Sonarr', { seriesId: SERIES_ID }]
+	] as const)('%s: a torrent that seeds on after its import is over', async (appName, media) => {
+		add('to-import', { ...media, status: 'seeding' });
+		add('seeds-on', { ...media, status: 'seeding-imported' });
+		expect((await list(appName)).map((record) => record.downloadId)).toEqual(['to-import']);
+	});
+
+	it('names an expected end only when there is one', async () => {
+		add('known', { movieId: MOVIE_ID, status: 'downloading', eta: 60 });
+		add('unknown', { movieId: MOVIE_ID, status: 'stalled', eta: null });
+		const [known, unknown] = await list('Radarr');
+		expect(Date.parse(known.estimatedCompletionTime as string)).toBeGreaterThan(Date.now());
+		expect(unknown).not.toHaveProperty('estimatedCompletionTime');
+		expect(unknown.status).toBe('warning');
+	});
+});
+
 describe('buildQueueDetails of a series', () => {
 	function addDownload(values: Partial<typeof downloadQueue.$inferInsert>) {
 		testDb.db
