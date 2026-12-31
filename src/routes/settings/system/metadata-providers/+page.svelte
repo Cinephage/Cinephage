@@ -286,6 +286,29 @@
 		{/if}
 	</SettingsSection>
 
+	<SettingsSection title={m.metadata_anime_title()} description={m.metadata_anime_desc()}>
+		<div class="flex items-center gap-3">
+			{#if data.metadataProviders?.animeEnrichmentEnabled}
+				<div class="badge gap-1 badge-success">
+					<CheckCircle class="h-3 w-3" />
+					{m.common_enabled()}
+				</div>
+			{:else}
+				<div class="badge gap-1 badge-warning">
+					<AlertCircle class="h-3 w-3" />
+					{m.common_disabled()}
+				</div>
+			{/if}
+			<button onclick={openEnrichmentModal} class="btn gap-1 btn-sm">
+				{m.action_configure()}
+				<ChevronRight class="h-4 w-4" />
+			</button>
+		</div>
+		<p class="text-sm text-base-content/70">
+			{m.metadata_anime_note()}
+		</p>
+	</SettingsSection>
+
 	<SettingsSection
 		startsSecondColumn
 		title={m.settings_integrations_omdbTitle()}
@@ -330,29 +353,6 @@
 	</SettingsSection>
 
 	<TraktSettings clientId={data.trakt.clientId} hasClientSecret={data.trakt.hasClientSecret} />
-
-	<SettingsSection title={m.metadata_anime_title()} description={m.metadata_anime_desc()}>
-		<div class="flex items-center gap-3">
-			{#if data.metadataProviders?.animeEnrichmentEnabled}
-				<div class="badge gap-1 badge-success">
-					<CheckCircle class="h-3 w-3" />
-					{m.common_enabled()}
-				</div>
-			{:else}
-				<div class="badge gap-1 badge-warning">
-					<AlertCircle class="h-3 w-3" />
-					{m.common_disabled()}
-				</div>
-			{/if}
-			<button onclick={openEnrichmentModal} class="btn gap-1 btn-sm">
-				{m.action_configure()}
-				<ChevronRight class="h-4 w-4" />
-			</button>
-		</div>
-		<p class="text-sm text-base-content/70">
-			{m.metadata_anime_note()}
-		</p>
-	</SettingsSection>
 </SettingsPage>
 
 <!-- TMDB API Key Modal -->
