@@ -395,6 +395,10 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				) {
 					return method === 'GET' || method === 'HEAD';
 				}
+				// A signed-in user's own list preview; adding remains admin-only.
+				if (path === '/api/music/your-list') {
+					return method === 'GET' || method === 'HEAD';
+				}
 				if (path === '/api/music/progress') {
 					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
 				}
