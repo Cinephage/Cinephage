@@ -7234,5 +7234,7 @@
 	"smartlists_history_running": "Running",
 	"smartlists_history_note": "A refresh never adds or deletes anything in your library by itself (unless auto-add is on).",
 	"smartlists_history_empty": "No refreshes recorded yet.",
-	"smartlists_ownerListeningList": "{name}'s listening"
+	"smartlists_ownerListeningList": "{name}'s listening",
+	"likes_like": "Like",
+	"likes_unlike": "Unlike"
 }

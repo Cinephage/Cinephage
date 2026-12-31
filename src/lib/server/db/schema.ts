@@ -5911,3 +5911,33 @@ export const musicPlaylistItems = sqliteTable(
 
 export type MusicPlaylistRecord = typeof musicPlaylists.$inferSelect;
 export type MusicPlaylistItemRecord = typeof musicPlaylistItems.$inferSelect;
+
+/**
+ * A like is the one explicit, user-typed signal about a catalogue item: what
+ * the account said it loves. `media_kind` + `media_id` is the item's native
+ * identity ('music-track' -> tracks.id today; 'movie' / 'series' -> TMDB id as
+ * text when those surfaces grow a heart), so one table and one toggle serve
+ * every media kind and smart-list scoring has one place to ask.
+ */
+export const mediaLikes = sqliteTable(
+	'media_likes',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		mediaKind: text('media_kind').notNull(),
+		mediaId: text('media_id').notNull(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_media_likes_user_media').on(table.userId, table.mediaKind, table.mediaId),
+		index('idx_media_likes_user_kind').on(table.userId, table.mediaKind)
+	]
+);
+
+export type MediaLikeRecord = typeof mediaLikes.$inferSelect;

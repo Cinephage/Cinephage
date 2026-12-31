@@ -17,6 +17,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, artists, musicPlayState, tracks } from '#lib/server/db/schema.js';
+import { likedMediaIds } from '#lib/server/likes.js';
 
 /** A track counts as finished at 95 percent of its duration. */
 export const MUSIC_CREDITED_RATIO = 0.95;
@@ -25,6 +26,9 @@ const CREDIT_BAR_MS = 240_000;
 const MAX_ARTISTS = 100;
 const MAX_TRACKS = 100;
 const MAX_GENRES = 12;
+
+/** A like doubles that track's weight in a smart list's seed ranking. */
+export const LIKED_WEIGHT_BOOST = 2;
 
 export type PlayConfidence = 'high' | 'medium' | 'low';
 
@@ -79,6 +83,8 @@ export interface ListeningArtist {
 	completedTracks: number;
 	lastPlayedAt: string | null;
 	affinity: number;
+	/** Credited sessions on this artist's tracks the account liked; lifts its weight. */
+	likedSessions?: number;
 	/** Set by a recency-tuned profile; scoring reads this instead of creditedSessions. */
 	weight?: number;
 }
@@ -98,6 +104,8 @@ export interface ListeningTrack {
 	completed: boolean;
 	confidence: PlayConfidence;
 	lastPlayedAt: string;
+	/** Set when the account liked this track; doubles its smart-list weight. */
+	liked?: boolean;
 	/** Set by a recency-tuned profile; scoring reads this instead of creditedSessions. */
 	weight?: number;
 }
@@ -166,6 +174,7 @@ export function buildListeningProfile(userId: string): ListeningProfile {
 		.where(eq(musicPlayState.userId, userId))
 		.all();
 
+	const likedTrackIds = likedMediaIds(userId, 'music-track');
 	const trackRows: ListeningTrack[] = [];
 	const artistMap = new Map<
 		string,
@@ -177,6 +186,7 @@ export function buildListeningProfile(userId: string): ListeningProfile {
 			creditedSessions: number;
 			completedTracks: number;
 			lastPlayedAt: string | null;
+			likedSessions: number;
 		}
 	>();
 
@@ -199,6 +209,7 @@ export function buildListeningProfile(userId: string): ListeningProfile {
 		creditedRows += 1;
 		creditedSessions += credit.creditedSessions;
 
+		const liked = likedTrackIds.has(row.trackId);
 		trackRows.push({
 			trackId: row.trackId,
 			title: row.trackTitle,
@@ -213,7 +224,8 @@ export function buildListeningProfile(userId: string): ListeningProfile {
 			playCount: row.playCount,
 			completed: credit.full,
 			confidence: credit.confidence,
-			lastPlayedAt: row.lastPlayedAt
+			lastPlayedAt: row.lastPlayedAt,
+			...(liked ? { liked: true } : {})
 		});
 
 		const artistGenres = genreList(row.artistGenres);
@@ -224,9 +236,11 @@ export function buildListeningProfile(userId: string): ListeningProfile {
 			genres: artistGenres,
 			creditedSessions: 0,
 			completedTracks: 0,
-			lastPlayedAt: null
+			lastPlayedAt: null,
+			likedSessions: 0
 		};
 		artist.creditedSessions += credit.creditedSessions;
+		if (liked) artist.likedSessions += credit.creditedSessions;
 		if (credit.full) artist.completedTracks += 1;
 		if (credit.latestCredit && (!artist.lastPlayedAt || row.lastPlayedAt > artist.lastPlayedAt)) {
 			artist.lastPlayedAt = row.lastPlayedAt;
@@ -316,11 +330,25 @@ export function tuneProfileRecency(
 	now: Date | string = new Date()
 ): ListeningProfile {
 	const share = Math.min(100, Math.max(0, Number.isFinite(recentShare) ? recentShare : 0)) / 100;
-	if (share === 0) return profile;
+	const hasLikeSignals =
+		profile.tracks.some((track) => track.liked) ||
+		profile.artists.some((artist) => (artist.likedSessions ?? 0) > 0);
+	if (share === 0 && !hasLikeSignals) return profile;
 	const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
 	const keep = 1 - share;
-	const tune = (entry: { creditedSessions: number; lastPlayedAt: string | null }): number =>
-		round3(entry.creditedSessions * (keep + share * recencyFactor(entry.lastPlayedAt, nowMs)));
+	const tune = (entry: {
+		creditedSessions: number;
+		lastPlayedAt: string | null;
+		liked?: boolean;
+		likedSessions?: number;
+	}): number => {
+		// A like is an explicit signal on top of the play counts: the track's own
+		// weight doubles, and an artist gets the same extra credit for its liked tracks.
+		const credits = entry.liked
+			? entry.creditedSessions * LIKED_WEIGHT_BOOST
+			: entry.creditedSessions + (entry.likedSessions ?? 0) * (LIKED_WEIGHT_BOOST - 1);
+		return round3(credits * (keep + share * recencyFactor(entry.lastPlayedAt, nowMs)));
+	};
 
 	const artists = profile.artists
 		.map((artist) => ({ ...artist, weight: tune(artist) }))

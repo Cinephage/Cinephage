@@ -327,8 +327,9 @@ import {
  * Version 246: smart_lists.user_id (per-user listening list owner) and smart_list_items
  *   music_item_kind / release_group_mbid (one wanted song inside a release group).
  * Version 247: smart_lists.auto_add_limit - how many items one refresh may auto-add.
+ * Version 248: media_likes table - one row per (user, media kind, media id) the account liked.
  */
-export const CURRENT_SCHEMA_VERSION = 247;
+export const CURRENT_SCHEMA_VERSION = 248;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -2284,6 +2285,14 @@ const TABLE_DEFINITIONS: string[] = [
 		PRIMARY KEY ("user_id", "track_id")
 	)`,
 
+	`CREATE TABLE IF NOT EXISTS "media_likes" (
+		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"media_kind" text NOT NULL,
+		"media_id" text NOT NULL,
+		"created_at" text NOT NULL
+	)`,
+
 	`CREATE TABLE IF NOT EXISTS "music_playlists" (
 		"id" text PRIMARY KEY NOT NULL,
 		"owner_user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
@@ -2542,6 +2551,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_music_catalog_albums_artist" ON "music_catalog_albums" ("artist_mbid")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_play_state_user_last" ON "music_play_state" ("user_id", "last_played_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_play_state_user_track" ON "music_play_state" ("user_id", "track_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_likes_user_media" ON "media_likes" ("user_id", "media_kind", "media_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_likes_user_kind" ON "media_likes" ("user_id", "media_kind")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_playlists_owner_updated" ON "music_playlists" ("owner_user_id", "updated_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_playlist_items_track" ON "music_playlist_items" ("track_id")`
 ];

@@ -245,6 +245,7 @@ import { migration_v244 } from './244-indexer-release-feed.js';
 import { migration_v245 } from './245-devices.js';
 import { migration_v246 } from './246-smart-list-listening.js';
 import { migration_v247 } from './247-smart-list-auto-add-limit.js';
+import { migration_v248 } from './248-media-likes.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -490,5 +491,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v244,
 	migration_v245,
 	migration_v246,
-	migration_v247
+	migration_v247,
+	migration_v248
 ];

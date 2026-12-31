@@ -246,6 +246,25 @@ describe('buildListeningProfile', () => {
 		expect(electronic?.share).toBeCloseTo(7 / 9, 3);
 	});
 
+	it('marks liked tracks and counts their credited sessions on the artist', () => {
+		testDb.db
+			.insert(schema.mediaLikes)
+			.values({
+				id: 'like-one',
+				userId: USER,
+				mediaKind: 'music-track',
+				mediaId: 'track-one',
+				createdAt: '2026-12-30T00:00:00.000Z'
+			})
+			.run();
+		const profile = buildListeningProfile(USER);
+		expect(profile.tracks.find((entry) => entry.trackId === 'track-one')?.liked).toBe(true);
+		expect(profile.tracks.find((entry) => entry.trackId === 'track-neige')?.liked).toBeUndefined();
+		// 5 of Daft Punk's 7 credited sessions sit on the liked track.
+		expect(profile.artists.find((entry) => entry.name === 'Daft Punk')?.likedSessions).toBe(5);
+		expect(profile.artists.find((entry) => entry.name === 'Adamo')?.likedSessions).toBe(0);
+	});
+
 	it('reports a cold start when no credited artist has an MBID', () => {
 		testDb.db.update(schema.artists).set({ mbid: null }).run();
 		const profile = buildListeningProfile(USER);
@@ -341,6 +360,28 @@ describe('tuneProfileRecency', () => {
 		expect(tuned.artists[1].creditedSessions).toBe(6);
 		expect(tuned.artists[0].affinity).toBe(1);
 		expect(tuned.tracks.map((track) => track.title)).toEqual(['New Track', 'Old Track']);
+	});
+
+	it('doubles a liked track weight and lifts its artist by the liked sessions', () => {
+		const likedProfile = {
+			...profile,
+			artists: [
+				{ ...profile.artists[0], likedSessions: 0 },
+				{ ...profile.artists[1], likedSessions: 3 }
+			],
+			tracks: [{ ...profile.tracks[0] }, { ...profile.tracks[1], liked: true }]
+		};
+		const tuned = tuneProfileRecency(likedProfile, 50, NOW);
+		const newTrack = tuned.tracks.find((track) => track.title === 'New Track');
+		const newArtist = tuned.artists.find((artist) => artist.name === 'New Light');
+		expect(newTrack?.weight).toBeCloseTo(6 * (0.5 + 0.5 * Math.pow(0.5, daysAgo(FRESH) / 30)), 2);
+		expect(newArtist?.weight).toBeCloseTo(6 * (0.5 + 0.5 * Math.pow(0.5, daysAgo(FRESH) / 30)), 2);
+
+		// A like still counts at 0 (all-time), so the profile is tuned, not returned as-is.
+		const allTime = tuneProfileRecency(likedProfile, 0, NOW);
+		expect(allTime).not.toBe(likedProfile);
+		expect(allTime.tracks.find((track) => track.title === 'New Track')?.weight).toBeCloseTo(6, 2);
+		expect(allTime.artists.find((artist) => artist.name === 'New Light')?.weight).toBeCloseTo(6, 2);
 	});
 
 	it('mixes all-time and recent evenly at 50', () => {
