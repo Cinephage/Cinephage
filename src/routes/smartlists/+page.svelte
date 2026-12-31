@@ -325,6 +325,11 @@
 								{m.smartlists_source_listening()}
 							</div>
 						{/if}
+						{#if data.isAdmin && list.ownerName}
+							<div class="badge badge-outline badge-sm">
+								{m.smartlists_ownerFor({ name: list.ownerName })}
+							</div>
+						{/if}
 					</div>
 					<p class="line-clamp-2 text-sm text-base-content/70 sm:col-start-1 xl:col-start-auto">
 						{getDisplayDescription(list)}
@@ -369,7 +374,7 @@
 						>
 							<RefreshCw class="h-4 w-4 {refreshingIds.has(list.id) ? 'animate-spin' : ''}" />
 						</button>
-						{#if data.isAdmin || list.listSourceType === 'user-listening'}
+						{#if data.isAdmin || Boolean(list.userId)}
 							<a
 								class="btn btn-square btn-ghost btn-sm"
 								href={resolvePath(`/smartlists/${list.id}/edit`)}

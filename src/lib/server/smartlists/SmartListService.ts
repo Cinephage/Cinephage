@@ -11,6 +11,7 @@ import {
 	smartLists,
 	smartListItems,
 	smartListRefreshHistory,
+	user,
 	movies,
 	series,
 	seasons,
@@ -57,6 +58,7 @@ import { presetService } from './presets/PresetService.js';
 import type { ExternalListItem } from './providers/types.js';
 import { addMusicItem } from './music/add.js';
 import { refreshMusicList } from './music/refresh.js';
+import { autoAddLimitFor } from './auto-add-limit.js';
 import { musicSourceConfigError } from './music/types.js';
 import { resolveMusicLibraryTarget } from '#lib/server/music/addAlbum.js';
 
@@ -102,6 +104,11 @@ export class SmartListService {
 
 		const listSourceType =
 			input.listSourceType ?? (input.mediaType === 'music' ? 'playlist' : 'tmdb-discover');
+		const ownerId = input.userId?.trim() || null;
+		if (listSourceType === 'user-listening' && !ownerId) {
+			throw new ValidationError('A listening list needs an owner');
+		}
+		if (ownerId) await this.assertUserExists(ownerId);
 		const externalSourceConfig = this.resolveExternalSourceConfig({
 			listSourceType,
 			presetId: input.presetId,
@@ -128,7 +135,7 @@ export class SmartListService {
 				name: input.name,
 				description: input.description,
 				mediaType: input.mediaType,
-				userId: input.userId ?? null,
+				userId: ownerId,
 				filters: input.filters,
 				sortBy: input.sortBy ?? 'popularity.desc',
 				itemLimit: input.itemLimit ?? 100,
@@ -176,6 +183,17 @@ export class SmartListService {
 
 		if (input.name !== undefined) updates.name = input.name;
 		if (input.description !== undefined) updates.description = input.description;
+		if (input.userId !== undefined) {
+			const ownerId = input.userId?.trim() || null;
+			if (ownerId) await this.assertUserExists(ownerId);
+			updates.userId = ownerId;
+		}
+		const effectiveSource = input.listSourceType ?? existing.listSourceType;
+		const effectiveOwnerId =
+			input.userId !== undefined ? input.userId?.trim() || null : existing.userId;
+		if (effectiveSource === 'user-listening' && !effectiveOwnerId) {
+			throw new ValidationError('A listening list needs an owner');
+		}
 		if (input.filters !== undefined) updates.filters = input.filters;
 		if (input.sortBy !== undefined) updates.sortBy = input.sortBy;
 		if (input.itemLimit !== undefined) updates.itemLimit = input.itemLimit;
@@ -337,6 +355,12 @@ export class SmartListService {
 			where: eq(smartLists.enabled, true),
 			orderBy: [desc(smartLists.createdAt)]
 		});
+	}
+
+	/** The list owner (or admin-chosen owner) must be a real account. */
+	private async assertUserExists(userId: string): Promise<void> {
+		const row = await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).get();
+		if (!row) throw new ValidationError('Owner account not found');
 	}
 
 	private resolveExternalSourceConfig(params: {
@@ -1524,6 +1548,8 @@ export class SmartListService {
 			return { added: 0 };
 		}
 
+		const autoAddCap = autoAddLimitFor(list);
+
 		// Get items not in library, ordered by position (highest ranked first)
 		const itemsToAdd = await db.query.smartListItems.findMany({
 			where: and(
@@ -1532,7 +1558,7 @@ export class SmartListService {
 				lt(smartListItems.position, 9999) // exclude removed items
 			),
 			orderBy: asc(smartListItems.position),
-			limit: 10 // Add max 10 items per refresh to avoid overwhelming the system
+			limit: autoAddCap
 		});
 
 		if (itemsToAdd.length === 0) {

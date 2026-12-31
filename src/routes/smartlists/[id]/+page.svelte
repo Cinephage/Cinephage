@@ -575,7 +575,7 @@
 					{m.smartlists_detail_refreshButton()}
 				{/if}
 			</button>
-			{#if data.isAdmin || data.list.listSourceType === 'user-listening'}
+			{#if data.isAdmin || Boolean(data.list.userId)}
 				<button class="btn btn-outline btn-sm" onclick={navigateToEdit}>
 					<Edit class="h-4 w-4" />
 					{m.smartlists_detail_editButton()}

@@ -7164,5 +7164,12 @@
 	"smartlists_detail_listeningCold": "No credited plays yet. Play a few songs in the player, then refresh.",
 	"smartlists_listeningSummary": "Built from {plays} credited plays",
 	"smartlists_listeningArtists": "Top artists: {names}",
-	"smartlists_listeningGenres": "Top genres: {names}"
+	"smartlists_listeningGenres": "Top genres: {names}",
+	"smartlists_editor_owner": "Owner",
+	"smartlists_editor_ownerHint": "The owner sees this list in Smart Lists and can tune it. A listening list uses that account's play history.",
+	"smartlists_editor_ownerNone": "Shared (admin managed)",
+	"smartlists_editor_ownerRequired": "Choose an owner for a listening list",
+	"smartlists_settings_autoRefresh": "Refresh automatically",
+	"smartlists_settings_autoRefreshHint": "When off, the list only updates when someone presses Refresh now.",
+	"smartlists_ownerFor": "For {name}"
 }

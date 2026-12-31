@@ -10,4 +10,9 @@
 	<title>{m.smartlists_new_pageTitle()}</title>
 </svelte:head>
 
-<SmartListEditor rootFolders={data.rootFolders} scoringProfiles={data.scoringProfiles} />
+<SmartListEditor
+	rootFolders={data.rootFolders}
+	scoringProfiles={data.scoringProfiles}
+	users={data.users}
+	currentUserId={data.currentUserId}
+/>

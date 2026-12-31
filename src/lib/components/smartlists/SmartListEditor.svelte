@@ -41,15 +41,31 @@
 		inLibrary?: boolean;
 	}
 
+	interface OwnerOption {
+		id: string;
+		name: string;
+		email: string;
+	}
+
 	interface Props {
 		list?: SmartListRecord | null;
 		rootFolders: RootFolder[];
 		scoringProfiles: ScoringProfile[];
-		/** Owner mode: only the tuning controls their listening list exposes. */
+		/** Admin-only: accounts a list can be assigned to. Empty for an owner. */
+		users?: OwnerOption[];
+		currentUserId?: string;
+		/** Owner mode: only the tuning controls their list exposes. */
 		restricted?: boolean;
 	}
 
-	let { list = null, rootFolders, scoringProfiles, restricted = false }: Props = $props();
+	let {
+		list = null,
+		rootFolders,
+		scoringProfiles,
+		users = [],
+		currentUserId = '',
+		restricted = false
+	}: Props = $props();
 
 	// Form state
 	let saving = $state(false);
@@ -57,6 +73,8 @@
 	// Basic info
 	let name = $state('');
 	let description = $state('');
+	/** Admin-chosen owner; empty = shared (admin managed) except listening lists. */
+	let ownerUserId = $state('');
 	let mediaType = $state<SmartListMediaType>('movie');
 	const maxDescriptionLength = 100;
 	const descriptionTooLong = $derived(description.length > maxDescriptionLength);
@@ -117,12 +135,15 @@
 	let scoringProfileId = $state('');
 	let autoAddMonitored = $state(true);
 	let autoAddLimit = $state(10);
+	/** Whether the scheduled smart-list task refreshes this list. */
+	let enabled = $state(true);
 
 	// Sync form state when list prop changes
 	$effect(() => {
 		if (list) {
 			name = list.name ?? '';
 			description = list.description ?? '';
+			ownerUserId = list.userId ?? '';
 			mediaType = (list.mediaType as SmartListMediaType) ?? 'movie';
 			listSourceType = (list.listSourceType as typeof listSourceType) ?? 'tmdb-discover';
 			externalSourceConfig = list.externalSourceConfig ?? {};
@@ -148,6 +169,14 @@
 			scoringProfileId = list.scoringProfileId ?? '';
 			autoAddMonitored = list.autoAddMonitored ?? true;
 			autoAddLimit = list.autoAddLimit ?? 10;
+			enabled = list.enabled ?? true;
+		}
+	});
+
+	// A listening list runs on its owner's plays, so pick someone by default.
+	$effect(() => {
+		if (!restricted && listSourceType === 'user-listening' && !ownerUserId && currentUserId) {
+			ownerUserId = currentUserId;
 		}
 	});
 
@@ -196,7 +225,7 @@
 
 	// Fetch preview with debounce
 	async function fetchPreview() {
-		if (mediaType === 'music') return;
+		if (mediaType === 'music' || restricted) return;
 		previewLoading = true;
 		previewError = null;
 		previewItems = [];
@@ -223,7 +252,7 @@
 
 	// Fetch external list preview
 	async function fetchExternalPreview() {
-		if (mediaType === 'music') return;
+		if (mediaType === 'music' || restricted) return;
 		previewLoading = true;
 		previewError = null;
 		previewItems = [];
@@ -489,6 +518,12 @@
 			});
 			return;
 		}
+		if (!restricted && listSourceType === 'user-listening' && !ownerUserId) {
+			toasts.error(m.smartlists_editor_saveFailed(), {
+				description: m.smartlists_editor_ownerRequired()
+			});
+			return;
+		}
 
 		const autoAddValidationError = validateAutoAddBeforeSave();
 		if (autoAddValidationError) {
@@ -524,6 +559,8 @@
 			const body = {
 				name,
 				description: normalizedDescription || undefined,
+				// Only an admin chooses the owner; owners cannot hand a list on.
+				userId: restricted ? undefined : ownerUserId || null,
 				mediaType,
 				listSourceType,
 				externalSourceConfig: musicConfig,
@@ -538,6 +575,7 @@
 				itemLimit,
 				excludeInLibrary,
 				refreshIntervalHours,
+				enabled,
 				autoAddBehavior,
 				rootFolderId: rootFolderId || undefined,
 				scoringProfileId: scoringProfileId || undefined,
@@ -676,7 +714,7 @@
 	<!-- Main content - side by side -->
 	<div class="flex flex-col items-start gap-6 lg:flex-row">
 		<!-- Left Panel: Filters -->
-		<div class="w-full space-y-4 lg:w-2/5">
+		<div class="w-full space-y-4 {restricted ? 'max-w-3xl' : 'lg:w-2/5'}">
 			<!-- Description -->
 			<div class="form-control">
 				<textarea
@@ -697,14 +735,40 @@
 				</div>
 			</div>
 
+			<!-- Owner (admin only): hands the list to an account or leaves it shared -->
+			{#if !restricted && users.length > 0}
+				<div class="form-control">
+					<label class="label py-1" for="ownerUserId">
+						<span class="label-text text-xs font-medium text-base-content/60">
+							{m.smartlists_editor_owner()}
+						</span>
+					</label>
+					<select
+						id="ownerUserId"
+						bind:value={ownerUserId}
+						class="select-bordered select w-full select-sm"
+					>
+						<option value="">{m.smartlists_editor_ownerNone()}</option>
+						{#each users as owner (owner.id)}
+							<option value={owner.id}>
+								{owner.email ? `${owner.name} (${owner.email})` : owner.name}
+							</option>
+						{/each}
+					</select>
+					<p class="mt-1 text-xs text-base-content/60">{m.smartlists_editor_ownerHint()}</p>
+				</div>
+			{/if}
+
 			<!-- Source Configuration -->
 			{#if mediaType === 'music'}
 				{#if restricted}
-					<ListeningTuning
-						bind:recentShare={musicRecentShare}
-						bind:songLimit={musicSongLimit}
-						bind:albumLimit={musicAlbumLimit}
-					/>
+					{#if listSourceType === 'user-listening'}
+						<ListeningTuning
+							bind:recentShare={musicRecentShare}
+							bind:songLimit={musicSongLimit}
+							bind:albumLimit={musicAlbumLimit}
+						/>
+					{/if}
 				{:else}
 					<MusicSourceConfig
 						bind:sourceType={listSourceType}
@@ -718,7 +782,7 @@
 						bind:albumLimit={musicAlbumLimit}
 					/>
 				{/if}
-			{:else}
+			{:else if !restricted}
 				<ExternalSourceConfig
 					bind:sourceType={listSourceType}
 					bind:presetId
@@ -736,8 +800,8 @@
 				/>
 			{/if}
 
-			<!-- Filters (only for TMDB Discover) -->
-			{#if listSourceType === 'tmdb-discover'}
+			<!-- Filters (only for TMDB Discover, admins only) -->
+			{#if !restricted && listSourceType === 'tmdb-discover'}
 				<FilterBuilder
 					{mediaType}
 					bind:filters
@@ -758,6 +822,7 @@
 				bind:scoringProfileId
 				bind:autoAddMonitored
 				bind:autoAddLimit
+				bind:enabled
 				bind:open={listSettingsOpen}
 				onToggle={handleListSettingsToggle}
 				{mediaType}
@@ -767,63 +832,65 @@
 			/>
 		</div>
 
-		<!-- Right Panel: Preview -->
-		<div class="w-full lg:w-3/5">
-			{#if mediaType === 'music'}
-				<div class="rounded-lg border border-dashed border-base-300 bg-base-200/30 p-6">
-					<div class="mb-2 flex items-center gap-2 font-medium">
-						<Music class="h-5 w-5 text-accent" />
-						{m.smartlists_music_fillsOnSaveTitle()}
+		<!-- Right Panel: Preview (admin only) -->
+		{#if !restricted}
+			<div class="w-full lg:w-3/5">
+				{#if mediaType === 'music'}
+					<div class="rounded-lg border border-dashed border-base-300 bg-base-200/30 p-6">
+						<div class="mb-2 flex items-center gap-2 font-medium">
+							<Music class="h-5 w-5 text-accent" />
+							{m.smartlists_music_fillsOnSaveTitle()}
+						</div>
+						<p class="text-sm text-base-content/70">
+							{m.smartlists_music_fillsOnSaveBody()}
+						</p>
 					</div>
-					<p class="text-sm text-base-content/70">
-						{m.smartlists_music_fillsOnSaveBody()}
-					</p>
-				</div>
-			{:else}
-				<PreviewPanel
-					items={previewItems}
-					loading={previewLoading}
-					error={previewError}
-					page={previewPage}
-					totalResults={previewTotalResults}
-					totalPages={previewTotalPages}
-					{mediaType}
-					itemLimit={effectivePreviewItemLimit}
-					unfilteredTotal={previewUnfilteredTotal}
-					onPageChange={handlePageChange}
-					onRetry={refreshPreview}
-					debugData={{
-						timestamp: new Date().toISOString(),
-						listType: listSourceType,
-						configuration: {
-							mediaType,
-							filters: filters as Record<string, unknown>,
-							sortBy,
-							itemLimit: effectivePreviewItemLimit,
-							excludeInLibrary,
-							listSourceType,
-							presetId,
-							presetProvider,
-							externalSourceConfig
-						},
-						pagination: {
-							page: previewPage,
-							totalPages: previewTotalPages,
-							totalResults: previewTotalResults,
-							unfilteredTotal: previewUnfilteredTotal
-						},
-						items: previewItems,
-						failedItems: previewDebugData?.failedItems,
-						metadata: previewDebugData
-							? {
-									resolvedCount: previewDebugData.resolvedCount,
-									failedCount: previewDebugData.failedCount,
-									duplicatesRemoved: previewDebugData.duplicatesRemoved
-								}
-							: undefined
-					}}
-				/>
-			{/if}
-		</div>
+				{:else}
+					<PreviewPanel
+						items={previewItems}
+						loading={previewLoading}
+						error={previewError}
+						page={previewPage}
+						totalResults={previewTotalResults}
+						totalPages={previewTotalPages}
+						{mediaType}
+						itemLimit={effectivePreviewItemLimit}
+						unfilteredTotal={previewUnfilteredTotal}
+						onPageChange={handlePageChange}
+						onRetry={refreshPreview}
+						debugData={{
+							timestamp: new Date().toISOString(),
+							listType: listSourceType,
+							configuration: {
+								mediaType,
+								filters: filters as Record<string, unknown>,
+								sortBy,
+								itemLimit: effectivePreviewItemLimit,
+								excludeInLibrary,
+								listSourceType,
+								presetId,
+								presetProvider,
+								externalSourceConfig
+							},
+							pagination: {
+								page: previewPage,
+								totalPages: previewTotalPages,
+								totalResults: previewTotalResults,
+								unfilteredTotal: previewUnfilteredTotal
+							},
+							items: previewItems,
+							failedItems: previewDebugData?.failedItems,
+							metadata: previewDebugData
+								? {
+										resolvedCount: previewDebugData.resolvedCount,
+										failedCount: previewDebugData.failedCount,
+										duplicatesRemoved: previewDebugData.duplicatesRemoved
+									}
+								: undefined
+						}}
+					/>
+				{/if}
+			</div>
+		{/if}
 	</div>
 </div>

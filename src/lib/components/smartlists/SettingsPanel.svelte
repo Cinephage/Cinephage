@@ -20,6 +20,7 @@
 		scoringProfileId: string;
 		autoAddMonitored: boolean;
 		autoAddLimit?: number;
+		enabled?: boolean;
 		mediaType: SmartListMediaType;
 		rootFolders: RootFolder[];
 		scoringProfiles: ScoringProfile[];
@@ -43,6 +44,7 @@
 		scoringProfileId = $bindable(),
 		autoAddMonitored = $bindable(),
 		autoAddLimit = $bindable(10),
+		enabled = $bindable(true),
 		mediaType,
 		rootFolders,
 		scoringProfiles,
@@ -154,6 +156,21 @@
 					{/each}
 				</select>
 			</div>
+
+			<label class="flex cursor-pointer items-start gap-3 rounded-lg border border-base-300 p-3">
+				<input
+					id="autoRefresh"
+					type="checkbox"
+					bind:checked={enabled}
+					class="checkbox mt-0.5 checkbox-sm checkbox-primary"
+				/>
+				<span class="label-text flex flex-col gap-0.5">
+					<span>{m.smartlists_settings_autoRefresh()}</span>
+					<span class="text-xs text-base-content/60">
+						{m.smartlists_settings_autoRefreshHint()}
+					</span>
+				</span>
+			</label>
 
 			<!-- Exclude in Library (a TMDB discover filter; music items are marked instead) -->
 			{#if mediaType !== 'music'}

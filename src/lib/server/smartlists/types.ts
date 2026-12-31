@@ -91,6 +91,8 @@ export interface CreateSmartListInput {
 export interface UpdateSmartListInput {
 	name?: string;
 	description?: string | null;
+	/** Admin only: who owns the list (null = shared, no owner). */
+	userId?: string | null;
 	filters?: SmartListFilters;
 	sortBy?: SmartListSortBy;
 	itemLimit?: number;

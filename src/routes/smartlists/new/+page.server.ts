@@ -6,14 +6,18 @@ import type { PageServerLoad } from './$types';
 import { requireAdminPage } from '#lib/server/auth/authorization.js';
 import { db } from '#lib/server/db/index.js';
 import { rootFolders, scoringProfiles } from '#lib/server/db/schema.js';
+import { listSmartListOwners } from '#lib/server/smartlists/owners.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	requireAdminPage(locals);
 	const folders = await db.select().from(rootFolders);
 	const profiles = await db.select().from(scoringProfiles);
+	const owners = await listSmartListOwners();
 
 	return {
 		rootFolders: folders,
-		scoringProfiles: profiles
+		scoringProfiles: profiles,
+		users: owners,
+		currentUserId: locals.user?.id ?? ''
 	};
 };

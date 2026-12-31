@@ -17,6 +17,7 @@ import { resolveSource } from '#lib/server/music/playlists/sources/index.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
 import { getPersonalListPreview } from '#lib/server/music/personal-list.js';
 import type { RefreshResult } from '../types.js';
+import { autoAddLimitFor } from '../auto-add-limit.js';
 import { addMusicItem } from './add.js';
 import {
 	musicListConfig,
@@ -33,10 +34,6 @@ const logger = createChildLogger({
 
 /** Albums per refresh is bounded; a list is a shelf, not the whole catalogue. */
 const MAX_ALBUMS = 200;
-/** Auto-add's old fixed ceiling, still the column default. */
-const MAX_AUTO_ADD = 10;
-/** Upper bound for a list's own auto-add cap. */
-const MAX_AUTO_ADD_CAP = 500;
 
 /**
  * One refresh per list at a time. The create flow starts a background refresh
@@ -307,13 +304,6 @@ async function upsertCandidates(
 	return { itemsNew, itemsRemoved };
 }
 
-/** How many items this refresh may auto-add: the list's own cap, clamped. */
-function autoAddLimitOf(list: SmartListRecord): number {
-	const limit = list.autoAddLimit ?? MAX_AUTO_ADD;
-	if (!Number.isFinite(limit)) return MAX_AUTO_ADD;
-	return Math.min(Math.max(Math.round(limit), 1), MAX_AUTO_ADD_CAP);
-}
-
 async function autoAddItems(list: SmartListRecord): Promise<number> {
 	if (list.autoAddBehavior === 'disabled' || !list.rootFolderId) return 0;
 
@@ -329,7 +319,7 @@ async function autoAddItems(list: SmartListRecord): Promise<number> {
 			)
 		)
 		.orderBy(asc(smartListItems.position))
-		.limit(autoAddLimitOf(list))
+		.limit(autoAddLimitFor(list))
 		.all();
 
 	let added = 0;

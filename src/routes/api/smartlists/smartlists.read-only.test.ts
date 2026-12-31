@@ -166,3 +166,116 @@ describe('PUT /api/smartlists/[id] preset clearing', () => {
 		);
 	});
 });
+
+describe('Smart list ownership', () => {
+	const baseList = {
+		id: 'list-1',
+		mediaType: 'music',
+		listSourceType: 'musicbrainz-new-releases',
+		userId: 'test-user-user',
+		autoAddBehavior: 'disabled',
+		rootFolderId: null,
+		externalSourceConfig: { trackLimit: 50 }
+	};
+
+	it('lets an owner tune their list but drops protected fields', async () => {
+		mocks.getSmartList.mockResolvedValueOnce(baseList);
+		mocks.updateSmartList.mockResolvedValueOnce({ id: 'list-1' });
+
+		const { status } = await api.put(
+			PUT,
+			{
+				name: 'Renamed',
+				mediaType: 'movie',
+				listSourceType: 'playlist',
+				userId: 'someone-else',
+				filters: { withGenres: [1] },
+				sortBy: 'title.asc',
+				presetId: 'evil',
+				externalSourceConfig: { url: 'https://evil.example', recentShare: 80, songLimit: 5 },
+				autoAddLimit: 7,
+				enabled: false,
+				itemLimit: 150,
+				refreshIntervalHours: 12
+			},
+			{ params: { id: 'list-1' }, auth: 'user' }
+		);
+
+		expect(status).toBe(200);
+		const [, update] = mocks.updateSmartList.mock.calls.at(-1) ?? [];
+		expect(update).toMatchObject({
+			name: 'Renamed',
+			itemLimit: 150,
+			refreshIntervalHours: 12,
+			autoAddLimit: 7,
+			enabled: false,
+			externalSourceConfig: { trackLimit: 50, recentShare: 80, songLimit: 5 }
+		});
+		expect(update.mediaType).toBeUndefined();
+		expect(update.listSourceType).toBeUndefined();
+		expect(update.userId).toBeUndefined();
+		expect(update.filters).toBeUndefined();
+		expect(update.presetId).toBeUndefined();
+		expect(update.externalSourceConfig.url).toBeUndefined();
+	});
+
+	it('treats another owner’s list as not found', async () => {
+		mocks.getSmartList.mockResolvedValueOnce({ ...baseList, userId: 'someone-else' });
+
+		const { status } = await api.put(
+			PUT,
+			{ name: 'Hijacked' },
+			{ params: { id: 'list-1' }, auth: 'user' }
+		);
+
+		expect(status).toBe(404);
+		expect(mocks.updateSmartList).not.toHaveBeenCalled();
+	});
+
+	it('lets an admin assign an owner and refuses to orphan a listening list', async () => {
+		mocks.getSmartList.mockResolvedValueOnce({ ...baseList, userId: null });
+		mocks.updateSmartList.mockResolvedValueOnce({ id: 'list-1' });
+
+		const assign = await api.put(
+			PUT,
+			{ userId: 'new-owner' },
+			{ params: { id: 'list-1' }, auth: 'admin' }
+		);
+		expect(assign.status).toBe(200);
+		expect(mocks.updateSmartList).toHaveBeenCalledWith(
+			'list-1',
+			expect.objectContaining({ userId: 'new-owner' })
+		);
+
+		mocks.updateSmartList.mockClear();
+		mocks.getSmartList.mockResolvedValueOnce({
+			...baseList,
+			listSourceType: 'user-listening',
+			userId: null
+		});
+		const orphan = await api.put(
+			PUT,
+			{ name: 'No owner' },
+			{ params: { id: 'list-1' }, auth: 'admin' }
+		);
+		expect(orphan.status).toBe(400);
+		expect(orphan.data).toMatchObject({ error: expect.stringMatching(/owner/i) });
+		expect(mocks.updateSmartList).not.toHaveBeenCalled();
+	});
+
+	it('passes the owner chosen by an admin through list creation', async () => {
+		mocks.createSmartList.mockResolvedValueOnce({ id: 'list-2', name: 'For someone' });
+
+		const { status } = await api.post(POST, {
+			name: 'For someone',
+			mediaType: 'movie',
+			filters: {},
+			userId: 'owner-2'
+		});
+
+		expect(status).toBe(201);
+		expect(mocks.createSmartList).toHaveBeenCalledWith(
+			expect.objectContaining({ userId: 'owner-2', name: 'For someone' })
+		);
+	});
+});

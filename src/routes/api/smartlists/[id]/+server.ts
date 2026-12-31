@@ -18,6 +18,8 @@ import { eq } from 'drizzle-orm';
 const updateSchema = z.object({
 	name: z.string().min(1).max(100).optional(),
 	description: z.string().max(101).optional().nullable(),
+	/** Admin only: set the list's owner, or null for shared. */
+	userId: z.string().trim().min(1).nullable().optional(),
 	filters: z
 		.object({
 			withGenres: z.array(z.number()).optional(),
@@ -152,11 +154,12 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
 		let effectiveData = normalizedData as UpdateSmartListInput;
 		if (locals.user?.role !== 'admin') {
 			const owner = locals.user;
-			if (!owner || existing.listSourceType !== 'user-listening' || existing.userId !== owner.id) {
+			if (!owner || existing.userId !== owner.id) {
 				return Response.json({ error: 'Smart list not found' }, { status: 404 });
 			}
-			// The owner tunes their listening list: weights, counts, auto-add and
-			// quality profile. Media type, source and ownership stay fixed.
+			// The owner tunes a list assigned to them: weights, counts, auto-add,
+			// auto-refresh and quality profile. Media type, source, owner,
+			// filters and presets stay admin-managed.
 			let externalSourceConfig: UpdateSmartListInput['externalSourceConfig'];
 			if (data.externalSourceConfig) {
 				const merged: Record<string, unknown> = {
@@ -180,8 +183,16 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
 				rootFolderId: normalizedData.rootFolderId,
 				autoAddMonitored: data.autoAddMonitored,
 				autoAddLimit: data.autoAddLimit,
+				enabled: data.enabled,
 				externalSourceConfig
 			};
+		}
+
+		const effectiveSource = effectiveData.listSourceType ?? existing.listSourceType;
+		const effectiveOwnerId =
+			effectiveData.userId !== undefined ? effectiveData.userId : existing.userId;
+		if (effectiveSource === 'user-listening' && !effectiveOwnerId) {
+			return Response.json({ error: 'A listening list needs an owner' }, { status: 400 });
 		}
 
 		const effectiveAutoAddBehavior =

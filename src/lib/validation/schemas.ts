@@ -2825,6 +2825,8 @@ export const smartListCreateSchema = z.object({
 	name: z.string().min(1).max(100),
 	description: z.string().max(101).optional(),
 	mediaType: z.enum(['movie', 'tv', 'music']),
+	/** Admin-chosen owner; null or omitted leaves the list shared. */
+	userId: z.string().trim().min(1).nullable().optional(),
 	// TMDB lists carry filters; a music list stores an empty object.
 	filters: smartListFiltersSchema.optional().default({}),
 	sortBy: smartListSortBySchema,
