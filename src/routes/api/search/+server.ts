@@ -9,7 +9,7 @@ import { searchQuerySchema } from '#lib/validation/schemas.js';
 import { extractSearchYear } from '#lib/utils/search-query.js';
 import { qualityFilter, type EnrichmentOptions } from '#lib/server/quality/index.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { redactUrl } from '#lib/server/utils/urlSecurity.js';
+import { redactSearchRelease } from '#lib/server/indexers/searchResultLinks.js';
 import { db } from '#lib/server/db/index.js';
 import { movies, series, settings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -36,26 +36,6 @@ const INTERACTIVE_SEARCH_TIMEOUT_MS = (() => {
 	const parsed = raw ? parseInt(raw, 10) : NaN;
 	return parsed > 0 ? parsed : 45_000;
 })();
-
-/**
- * Redact sensitive URLs from release objects before returning in API responses.
- * This prevents API keys from being exposed to clients.
- *
- * `guid` is included because ResponseParser falls back to the download URL
- * when a definition has no guid mapping - for a key-bearing download URL that
- * made the credential part of an unredacted field. `magnetUrl` can carry
- * tracker passkeys inside its `tr=` parameters.
- */
-function redactReleaseUrls<
-	T extends { downloadUrl?: string | null; guid?: string | null; magnetUrl?: string | null }
->(releases: T[]): T[] {
-	return releases.map((release) => ({
-		...release,
-		downloadUrl: release.downloadUrl ? redactUrl(release.downloadUrl) : null,
-		guid: release.guid ? redactUrl(release.guid) : null,
-		magnetUrl: release.magnetUrl ? redactUrl(release.magnetUrl) : null
-	}));
-}
 
 /**
  * GET /api/search?q=query&searchType=movie&imdbId=tt1234567&categories=2000
@@ -365,7 +345,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		});
 
 		return Response.json({
-			releases: redactReleaseUrls(searchResult.releases),
+			releases: searchResult.releases.map(redactSearchRelease),
 			meta: {
 				totalResults: searchResult.totalResults,
 				afterDedup: searchResult.afterDedup,
@@ -427,7 +407,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	});
 
 	return Response.json({
-		releases: redactReleaseUrls(searchResult.releases),
+		releases: searchResult.releases.map(redactSearchRelease),
 		meta: {
 			totalResults: searchResult.totalResults,
 			searchTimeMs: searchResult.searchTimeMs,

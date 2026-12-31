@@ -72,7 +72,8 @@
 
 			const maybeError = 'error' in entry ? entry.error : undefined;
 			const maybePath = 'path' in entry ? entry.path : undefined;
-			const error = typeof maybeError === 'string' ? maybeError : 'Unknown error';
+			const error =
+				typeof maybeError === 'string' ? maybeError : m.activity_importJobsCardUnknownError();
 			const path = typeof maybePath === 'string' ? maybePath : undefined;
 			items.push({ error, path });
 		}
@@ -132,19 +133,19 @@
 					</thead>
 					<tbody>
 						{#each history as entry (entry.id)}
-							{@const summary = getSummarySource(entry.results)}
-							{@const itemsProcessed = asNumber(summary?.itemsProcessed)}
-							{@const itemsGrabbed = asNumber(summary?.itemsGrabbed)}
-							{@const updatedFiles = asNumber(summary?.updatedFiles ?? summary?.updated)}
-							{@const filesScanned = asNumber(summary?.filesScanned)}
-							{@const filesAdded = asNumber(summary?.filesAdded)}
-							{@const filesUpdated = asNumber(summary?.filesUpdated)}
-							{@const filesRemoved = asNumber(summary?.filesRemoved)}
-							{@const unmatchedFiles = asNumber(summary?.unmatchedFiles)}
-							{@const probeFallbackUsed = asNumber(summary?.probeFallbackUsed)}
-							{@const errorCount = getErrorCount(summary)}
-							{@const resultErrorItems = getResultErrorItems(summary)}
-							{@const showResultErrors = !!expandedResultErrors[entry.id]}
+							{const summary = $derived(getSummarySource(entry.results))}
+							{const itemsProcessed = $derived(asNumber(summary?.itemsProcessed))}
+							{const itemsGrabbed = $derived(asNumber(summary?.itemsGrabbed))}
+							{const updatedFiles = $derived(asNumber(summary?.updatedFiles ?? summary?.updated))}
+							{const filesScanned = $derived(asNumber(summary?.filesScanned))}
+							{const filesAdded = $derived(asNumber(summary?.filesAdded))}
+							{const filesUpdated = $derived(asNumber(summary?.filesUpdated))}
+							{const filesRemoved = $derived(asNumber(summary?.filesRemoved))}
+							{const unmatchedFiles = $derived(asNumber(summary?.unmatchedFiles))}
+							{const probeFallbackUsed = $derived(asNumber(summary?.probeFallbackUsed))}
+							{const errorCount = $derived(getErrorCount(summary))}
+							{const resultErrorItems = $derived(getResultErrorItems(summary))}
+							{const showResultErrors = $derived(!!expandedResultErrors[entry.id])}
 							<tr>
 								<td>
 									<span class="badge badge-sm {getStatusColor(entry.status)}">
@@ -207,7 +208,7 @@
 											{/if}
 										</div>
 									{:else}
-										<span class="text-base-content/40">-</span>
+										<span class="text-base-content/60">-</span>
 									{/if}
 								</td>
 							</tr>

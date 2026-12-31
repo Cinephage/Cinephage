@@ -186,6 +186,24 @@ export class SelectorEngine {
 	}
 
 	/**
+	 * Select the value of every element a selector matches, in document order.
+	 * selectHtml reads the first match only.
+	 */
+	selectHtmlValues(
+		$: CheerioAPI,
+		element: Cheerio<AnyNode>,
+		selector: SelectorBlock | FieldDefinition
+	): string[] {
+		const block: SelectorBlock = typeof selector === 'string' ? { selector } : selector;
+		if (!block.selector) return [];
+
+		const expanded = this.templateEngine?.expand(block.selector) ?? block.selector;
+		return this.selectHtmlAll($, element, normalizeXmlAttrSelector(expanded))
+			.map((match) => this.selectHtml($, match, { ...block, selector: undefined }, false).value)
+			.filter((value): value is string => value !== null);
+	}
+
+	/**
 	 * Select all matching elements from HTML.
 	 */
 	selectHtmlAll($: CheerioAPI, element: Cheerio<AnyNode>, selector: string): Cheerio<Element>[] {

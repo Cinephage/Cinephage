@@ -2,7 +2,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { Plus, X, ArrowUp, ArrowDown, Flag, Info } from '@lucide/svelte';
 	import { getResponseErrorMessage } from '#lib/utils/http.js';
-	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+	import { localLanguageOptions } from '#lib/utils/language-names.js';
 	import { requirementKey } from '#lib/shared/language-profile.js';
 	import type {
 		LanguageProfileV2,
@@ -27,7 +27,7 @@
 		updatedAt?: string;
 	}
 
-	const LANGUAGES = ALL_LANGUAGE_OPTIONS;
+	const LANGUAGES = localLanguageOptions();
 
 	const VARIANT_OPTIONS: ReadonlyArray<SubtitleVariant> = ['regular', 'forced', 'both'];
 
@@ -243,7 +243,7 @@
 				<label class="label py-1" for="profileName">
 					<span class="label-text">{m.settings_languages_profiles_profileName()}</span>
 					<span
-						class="label-text-alt font-mono {nameTooLong ? 'text-error' : 'text-base-content/50'}"
+						class="label-text-alt font-mono {nameTooLong ? 'text-error' : 'text-base-content/60'}"
 					>
 						{formName.length}/{MAX_NAME_LENGTH}
 					</span>
@@ -277,8 +277,8 @@
 
 			<ul class="flex flex-col gap-1.5">
 				{#each formSubtitles as requirement, i (i)}
-					{@const isCutoff = formCutoffRank === i}
-					{@const isDuplicate = duplicateRequirementIndexes.has(i)}
+					{const isCutoff = $derived(formCutoffRank === i)}
+					{const isDuplicate = $derived(duplicateRequirementIndexes.has(i))}
 					<li
 						class="flex flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-1.5
 							{isCutoff
@@ -287,7 +287,7 @@
 								? 'bg-error/5 ring-1 ring-error/50'
 								: 'bg-base-200/50'}"
 					>
-						<span class="w-4 shrink-0 text-center font-mono text-xs text-base-content/50">
+						<span class="w-4 shrink-0 text-center font-mono text-xs text-base-content/60">
 							{i + 1}
 						</span>
 						<select
@@ -464,12 +464,12 @@
 						{/if}
 					</button>
 				</div>
-				<p class="text-xs text-base-content/50">
+				<p class="text-xs text-base-content/60">
 					{m.settings_languages_profiles_audioLanguagesHint()}
 				</p>
 				{#each formAudioLanguages as code, i (i)}
 					<div class="flex flex-wrap items-center gap-1.5 rounded-lg bg-base-200/50 px-2.5 py-1.5">
-						<span class="w-4 shrink-0 text-center font-mono text-xs text-base-content/50">
+						<span class="w-4 shrink-0 text-center font-mono text-xs text-base-content/60">
 							{i + 1}
 						</span>
 						<select
@@ -522,7 +522,7 @@
 							class="tooltip tooltip-left"
 							data-tip={m.settings_languages_profiles_minimumScoreHelp()}
 						>
-							<Info class="h-3 w-3 text-base-content/50" />
+							<Info class="h-3 w-3 text-base-content/60" />
 						</span>
 					</span>
 					<span class="flex items-center gap-1.5 text-xs text-base-content/60">

@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexerRecord } from '#lib/server/db/schema.js';
 import { yamlDefinitionSchema } from '../schema/yamlDefinition';
+import { clearLookupAnswersForTests } from '#lib/server/http/ssrf-protection.js';
 import { UnifiedIndexer } from './UnifiedIndexer';
 
 const { dnsLookup, undiciFetch } = vi.hoisted(() => ({
@@ -45,11 +46,14 @@ function createIndexer(configuredUrl = baseUrl, aggregate = false): UnifiedIndex
 		priority: 25,
 		enableAutomaticSearch: true,
 		enableInteractiveSearch: true,
+		enableReleaseFeed: true,
 		settings: null,
 		protocolSettings: null,
 		cachedCategories: null,
 		additionalCategories: null,
 		rateLimitPerMinute: null,
+		dailyRequestLimit: null,
+		dailyGrabLimit: null,
 		createdAt: null,
 		updatedAt: null
 	};
@@ -58,6 +62,7 @@ function createIndexer(configuredUrl = baseUrl, aggregate = false): UnifiedIndex
 
 describe('Prowlarr download URL policy', () => {
 	beforeEach(() => {
+		clearLookupAnswersForTests();
 		undiciFetch.mockReset();
 		dnsLookup
 			.mockReset()
@@ -143,4 +148,57 @@ describe('Prowlarr download URL policy', () => {
 			expect(undiciFetch).not.toHaveBeenCalled();
 		}
 	);
+});
+
+describe('downloads from an indexer on this machine', () => {
+	const plainFetch = vi.fn<(url: string) => Promise<Response>>();
+	const link = 'download?link=fixture&apikey=fixture-key';
+
+	beforeEach(() => {
+		undiciFetch.mockReset();
+		plainFetch.mockReset().mockImplementation(async () => new Response('fixture NZB'));
+		vi.stubGlobal('fetch', plainFetch);
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	it.each(['http://localhost:9696', 'http://127.0.0.1:9696', 'http://[::1]:9696'])(
+		'are fetched from %s',
+		async (local) => {
+			const result = await createIndexer(`${local}/6`).downloadTorrent(`${local}/6/${link}`);
+
+			expect(result).toMatchObject({ success: true, data: Buffer.from('fixture NZB') });
+		}
+	);
+
+	it.each([
+		`http://127.0.0.1:8080/6/${link}`,
+		`http://localhost:9696/6/${link}`,
+		`http://127.0.0.1:9696/9/${link}`,
+		'http://127.0.0.1:9696/6/api?link=fixture'
+	])('are not fetched from %s, which is not the configured address', async (url) => {
+		const result = await createIndexer('http://127.0.0.1:9696/6').downloadTorrent(url);
+
+		expect(result).toMatchObject({ success: false });
+		expect(plainFetch).not.toHaveBeenCalled();
+	});
+
+	it('are not fetched for an indexer that is elsewhere', async () => {
+		const result = await createIndexer().downloadTorrent(`http://127.0.0.1:9696/6/${link}`);
+
+		expect(result).toMatchObject({ success: false });
+		expect(plainFetch).not.toHaveBeenCalled();
+	});
+
+	it('do not follow a redirect to another service of this machine', async () => {
+		plainFetch.mockResolvedValueOnce(
+			new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:8080/admin' } })
+		);
+
+		const result = await createIndexer('http://127.0.0.1:9696/6').downloadTorrent(
+			`http://127.0.0.1:9696/6/${link}`
+		);
+
+		expect(result).toMatchObject({ success: false, error: 'Private/internal IP address' });
+		expect(plainFetch).toHaveBeenCalledTimes(1);
+	});
 });

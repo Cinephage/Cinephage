@@ -2,7 +2,7 @@
  * Rate limiting module exports.
  */
 
-export { type RateLimitConfig, DEFAULT_RATE_LIMIT, fromYamlRateLimit } from './types';
+export { type RateLimitConfig, DEFAULT_RATE_LIMIT } from './types';
 
 export { RateLimiter } from './RateLimiter';
 
@@ -15,3 +15,10 @@ export {
 export { HostRateLimiter, getHostRateLimiter, resetHostRateLimiter } from './HostRateLimiter';
 
 export { waitForRequestSlot } from './request-slot';
+export {
+	claimDailyUsage,
+	getDailyUsage,
+	isDailyLimitReached,
+	DailyLimitReachedError,
+	type DailyUsageKind
+} from './daily-usage';

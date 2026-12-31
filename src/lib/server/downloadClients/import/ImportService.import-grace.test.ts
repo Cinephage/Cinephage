@@ -47,6 +47,7 @@ vi.mock('../DownloadClientManager', () => ({
 }));
 
 const { ImportService } = await import('./ImportService');
+const { workerManager } = await import('#lib/server/workers/index.js');
 const { setFileManagementSettings, invalidateFileManagementCache } =
 	await import('#lib/server/settings/file-management.js');
 
@@ -81,6 +82,16 @@ async function runImport(id: string) {
 	)._processImport(id, 'test-correlation');
 }
 
+/** How the worker of the import ended, and what it logged as an error. */
+async function workerOutcome() {
+	const [worker] = workerManager.list('import');
+	await vi.waitFor(() => expect(worker.isActive).toBe(false));
+	return {
+		status: worker.status,
+		errors: worker.logs.filter(({ level }) => level === 'error').map(({ message }) => message)
+	};
+}
+
 describe('import grace period (#668)', () => {
 	let downloadPath: string;
 
@@ -99,6 +110,7 @@ describe('import grace period (#668)', () => {
 			useSsl: false
 		});
 		ImportService.resetInstance();
+		workerManager.clearCompleted();
 	});
 
 	afterEach(async () => {
@@ -143,6 +155,24 @@ describe('import grace period (#668)', () => {
 		expect(row?.status).toBe('completed');
 		// Nothing failed: a report line per poll would say otherwise.
 		expect(testDb.db.select().from(importFailures).all()).toEqual([]);
+	});
+
+	it('does not log the wait as a failure', async () => {
+		await runImport(await makeQueueItem(minutesAgo(1)));
+
+		expect(await workerOutcome()).toEqual({ status: 'completed', errors: [] });
+	});
+
+	it('logs a failure once the grace window has passed', async () => {
+		await runImport(await makeQueueItem(minutesAgo(120)));
+
+		expect(await workerOutcome()).toEqual({
+			status: 'failed',
+			errors: [
+				'Import failed: No video files found in download',
+				'Worker failed: No video files found in download'
+			]
+		});
 	});
 
 	it('fails once the grace window has passed', async () => {

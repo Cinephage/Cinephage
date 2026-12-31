@@ -306,8 +306,26 @@ import {
  * Version 218: music_catalog_artists / music_catalog_albums - compressed local copy
  *   of MusicBrainz for library artists.
  * Version 219: artists.link_state - why an artist has no MusicBrainz id.
+ * Version 236: grab_reason on download_queue, download_history and pending_releases - why a
+ *   release was grabbed - and download_history.is_upgrade.
+ * Version 237: user_hidden_libraries - the libraries an admin hides from an account.
+ * Version 238: scoring_profiles.accepted_format_ids - formats whose score came with an app
+ *   update an admin accepted.
+ * Version 239: music listening - track_files loudness columns (integrated_lufs,
+ *   true_peak_dbfs, loudness_range_lu, analyzed_at), music_lyrics, music_play_state,
+ *   music_playlists, music_playlist_items.
+ * Version 240: download_history.imported_files - source and library path of every imported file.
+ * Version 241: seasons.monitored_by_episode - the season is only on for single episodes a
+ *   Radarr/Sonarr API client asked for.
+ * Version 242: nntp_servers.allow_invalid_certs - skip TLS certificate verification for a
+ *   self-signed news server (off by default).
+ * Version 243: indexers.daily_request_limit / daily_grab_limit - the user's daily limits of an
+ *   indexer - and what was used of them on indexer_status (usage_day, requests_today, grabs_today).
+ * Version 244: indexers.enable_release_feed - whether the release feed sync asks the indexer.
+ * Version 245: devices table (user-visible device identity) and session.deviceId - the auth
+ *   session is only a credential; devices are the list the profile page shows.
  */
-export const CURRENT_SCHEMA_VERSION = 235;
+export const CURRENT_SCHEMA_VERSION = 245;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -376,6 +394,18 @@ const TABLE_DEFINITIONS: string[] = [
 	// Better Auth expects camelCase column names
 	...BETTER_AUTH_TABLE_DEFINITIONS.map(({ sql }) => sql),
 
+	`CREATE TABLE IF NOT EXISTS "devices" (
+		"id" text PRIMARY KEY NOT NULL,
+		"userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"deviceKey" text NOT NULL,
+		"name" text NOT NULL,
+		"type" text NOT NULL DEFAULT 'web',
+		"platform" text,
+		"appVersion" text,
+		"createdAt" text NOT NULL,
+		"lastSeenAt" text NOT NULL
+	)`,
+
 	`CREATE TABLE IF NOT EXISTS "settings" (
 		"key" text PRIMARY KEY NOT NULL,
 		"value" text NOT NULL
@@ -422,6 +452,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"music_min_size_mb" real,
 		"music_max_size_mb" real,
 		"music_upgrade_until" integer,
+		"accepted_format_ids" text,
 		"created_at" text,
 		"updated_at" text
 	)`,
@@ -1025,7 +1056,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"is_automatic" integer DEFAULT false,
 		"is_upgrade" integer DEFAULT false,
 		"import_failed" integer NOT NULL DEFAULT 0,
-		"swarm_health" text
+		"swarm_health" text,
+		"grab_reason" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "download_queue_tombstones" (
@@ -1127,7 +1159,9 @@ const TABLE_DEFINITIONS: string[] = [
 		"grabbed_at" text,
 		"completed_at" text,
 		"imported_at" text,
-		"created_at" text
+		"created_at" text,
+		"is_upgrade" integer DEFAULT 0,
+		"grab_reason" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "blocklist" (
@@ -1178,7 +1212,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"added_at" text,
 		"process_at" text NOT NULL,
 		"status" text DEFAULT 'pending' NOT NULL,
-		"superseded_by" text
+		"superseded_by" text,
+		"grab_reason" text
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "monitoring_history" (
@@ -1373,6 +1408,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"host" text NOT NULL,
 		"port" integer NOT NULL DEFAULT 563,
 		"use_ssl" integer DEFAULT true,
+		"allow_invalid_certs" integer NOT NULL DEFAULT false,
 		"username" text,
 		"password" text,
 		"max_connections" integer DEFAULT 10,
@@ -1872,6 +1908,12 @@ const TABLE_DEFINITIONS: string[] = [
 		"updated_at" text NOT NULL
 	)`,
 
+	`CREATE TABLE IF NOT EXISTS "user_hidden_libraries" (
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"library_id" text NOT NULL REFERENCES "libraries"("id") ON DELETE CASCADE,
+		PRIMARY KEY ("user_id", "library_id")
+	)`,
+
 	`CREATE TABLE IF NOT EXISTS "user_request_settings" (
 		"user_id" text PRIMARY KEY NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
 		"requests_disabled" integer NOT NULL DEFAULT 0,
@@ -2124,7 +2166,11 @@ const TABLE_DEFINITIONS: string[] = [
 		"sample_rate_hz" integer,
 		"channels" integer,
 		"duration" integer,
-		"added" text
+		"added" text,
+		"integrated_lufs" real,
+		"true_peak_dbfs" real,
+		"loudness_range_lu" real,
+		"analyzed_at" integer
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "music_import_jobs" (
@@ -2206,6 +2252,56 @@ const TABLE_DEFINITIONS: string[] = [
 		"artist_mbid" text NOT NULL,
 		"payload" blob NOT NULL,
 		"fetched_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_lyrics" (
+		"track_id" text PRIMARY KEY NOT NULL REFERENCES "tracks"("id") ON DELETE CASCADE,
+		"source" text NOT NULL,
+		"plain" text,
+		"synced" text,
+		"instrumental" integer NOT NULL DEFAULT 0,
+		"fetched_at" integer NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_play_state" (
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"track_id" text NOT NULL REFERENCES "tracks"("id") ON DELETE CASCADE,
+		"position_ms" integer NOT NULL DEFAULT 0,
+		"duration_ms" integer NOT NULL DEFAULT 0,
+		"completed" integer NOT NULL DEFAULT 0,
+		"play_count" integer NOT NULL DEFAULT 0,
+		"first_played_at" text,
+		"last_played_at" text NOT NULL,
+		"client_session_id" text,
+		"report_seq" integer NOT NULL DEFAULT 0,
+		PRIMARY KEY ("user_id", "track_id")
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_playlists" (
+		"id" text PRIMARY KEY NOT NULL,
+		"owner_user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"name" text NOT NULL,
+		"description" text,
+		"rule_json" text,
+		"refresh_cadence" text,
+		"last_refreshed_at" integer,
+		"next_refresh_at" integer,
+		"visibility" text NOT NULL DEFAULT 'private' CHECK ("visibility" IN ('private', 'household', 'public_link')),
+		"cover_album_id" text,
+		"created_at" text NOT NULL,
+		"updated_at" text NOT NULL
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS "music_playlist_items" (
+		"playlist_id" text NOT NULL REFERENCES "music_playlists"("id") ON DELETE CASCADE,
+		"position" integer NOT NULL,
+		"track_id" text NOT NULL REFERENCES "tracks"("id") ON DELETE CASCADE,
+		"added_by" text,
+		"added_at" text NOT NULL,
+		"locked" integer NOT NULL DEFAULT 0,
+		"explanation" text,
+		"source" text,
+		PRIMARY KEY ("playlist_id", "position")
 	)`
 ];
 
@@ -2431,10 +2527,48 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_status" ON "media_reports" ("status", "created_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_reports_reporter" ON "media_reports" ("reported_by", "status")`,
 	`CREATE INDEX IF NOT EXISTS "idx_playback_progress_user_updated" ON "playback_progress" ("user_id", "updated_at")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_devices_user_device" ON "devices" ("userId", "deviceKey")`,
+	`CREATE INDEX IF NOT EXISTS "idx_devices_user" ON "devices" ("userId")`,
 	`CREATE INDEX IF NOT EXISTS "idx_media_segments_file" ON "media_segments" ("kind", "file_id")`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_segments_unique" ON "media_segments" ("kind", "file_id", "type", "start_sec")`,
-	`CREATE INDEX IF NOT EXISTS "idx_music_catalog_albums_artist" ON "music_catalog_albums" ("artist_mbid")`
+	`CREATE INDEX IF NOT EXISTS "idx_music_catalog_albums_artist" ON "music_catalog_albums" ("artist_mbid")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_play_state_user_last" ON "music_play_state" ("user_id", "last_played_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_play_state_user_track" ON "music_play_state" ("user_id", "track_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_playlists_owner_updated" ON "music_playlists" ("owner_user_id", "updated_at")`,
+	`CREATE INDEX IF NOT EXISTS "idx_music_playlist_items_track" ON "music_playlist_items" ("track_id")`
 ];
+
+function ensureTablesAndIndexes(sqlite: Database.Database): void {
+	logger.info('[SchemaSync] Ensuring all tables exist...');
+	for (const tableDef of TABLE_DEFINITIONS) {
+		try {
+			sqlite.prepare(tableDef).run();
+		} catch (error) {
+			logger.error(
+				{
+					error: error instanceof Error ? error.message : String(error),
+					sql: tableDef.substring(0, 100) + '...'
+				},
+				'[SchemaSync] Failed to create table'
+			);
+			throw error;
+		}
+	}
+
+	logger.info('[SchemaSync] Creating indexes...');
+	for (const indexDef of INDEX_DEFINITIONS) {
+		try {
+			sqlite.prepare(indexDef).run();
+		} catch (error) {
+			logger.warn(
+				{
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'[SchemaSync] Index creation warning'
+			);
+		}
+	}
+}
 
 /**
  * All migrations with metadata for tracking.
@@ -2473,37 +2607,8 @@ export function syncSchema(sqlite: Database.Database): void {
 		cleanupLiveTvTables(sqlite);
 	}
 
-	// 4. Create all tables (IF NOT EXISTS)
-	logger.info('[SchemaSync] Ensuring all tables exist...');
-	for (const tableDef of TABLE_DEFINITIONS) {
-		try {
-			sqlite.prepare(tableDef).run();
-		} catch (error) {
-			logger.error(
-				{
-					error: error instanceof Error ? error.message : String(error),
-					sql: tableDef.substring(0, 100) + '...'
-				},
-				'[SchemaSync] Failed to create table'
-			);
-			throw error;
-		}
-	}
-
-	// 5. Create all indexes
-	logger.info('[SchemaSync] Creating indexes...');
-	for (const indexDef of INDEX_DEFINITIONS) {
-		try {
-			sqlite.prepare(indexDef).run();
-		} catch (error) {
-			logger.warn(
-				{
-					error: error instanceof Error ? error.message : String(error)
-				},
-				'[SchemaSync] Index creation warning'
-			);
-		}
-	}
+	// 4-5. Create all tables and indexes (IF NOT EXISTS)
+	ensureTablesAndIndexes(sqlite);
 
 	// 6. Get applied migrations and find pending ones
 	const applied = getAppliedMigrations(sqlite);
@@ -2526,6 +2631,10 @@ export function syncSchema(sqlite: Database.Database): void {
 		for (const migration of pending) {
 			applyMigration(sqlite, migration);
 		}
+
+		// On a new install every old migration runs against the current tables, and
+		// some of them drop tables that still exist today (v50 drops the portal ones).
+		ensureTablesAndIndexes(sqlite);
 	}
 
 	// 8. Ensure Better Auth indexes exist after any auth schema repair

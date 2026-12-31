@@ -4,6 +4,7 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { addToBlocklistSchema, updateBlocklistExpirySchema } from '#lib/validation/schemas.js';
 import { z } from 'zod';
 
+/** The releases that must not be downloaded again, filtered and paged. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -38,6 +39,7 @@ const deleteSchema = z.object({
 	action: z.enum(['purgeExpired']).optional()
 });
 
+/** Remove entries from the blocklist, or all expired ones with `action: "purgeExpired"`. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -67,6 +69,7 @@ export const DELETE: RequestHandler = async (event) => {
 	return Response.json({ error: 'No action specified' }, { status: 400 });
 };
 
+/** Add a release to the blocklist. */
 export const POST: RequestHandler = async ({ request }) => {
 	const body = await request.json();
 	const parsed = addToBlocklistSchema.safeParse(body);
@@ -107,6 +110,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	return Response.json({ success: true, id });
 };
 
+/** Change when a blocklist entry expires. */
 export const PUT: RequestHandler = async ({ request }) => {
 	const body = await request.json();
 	const parsed = updateBlocklistExpirySchema.safeParse(body);

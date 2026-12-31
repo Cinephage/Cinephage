@@ -22,7 +22,8 @@ export type ResolvedIndexerFeatures = Required<IndexerFeatures>;
 
 export const NO_INDEXER_FEATURES: ResolvedIndexerFeatures = {
 	livingSeasonPacks: false,
-	forumDownloadLinks: false
+	forumDownloadLinks: false,
+	newestReleases: false
 };
 
 /** Resolve the flags of a loaded definition; anything undeclared is off. */
@@ -34,7 +35,8 @@ export function resolveFeatures(
 
 	return {
 		livingSeasonPacks: declared.livingSeasonPacks === true,
-		forumDownloadLinks: declared.forumDownloadLinks === true
+		forumDownloadLinks: declared.forumDownloadLinks === true,
+		newestReleases: declared.newestReleases === true
 	};
 }
 

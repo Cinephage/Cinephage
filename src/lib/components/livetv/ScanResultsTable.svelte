@@ -235,25 +235,25 @@
 	<!-- Filter Tabs -->
 	<div class="mb-4 flex gap-2">
 		<button
-			class="btn btn-sm {statusFilter === 'pending' ? 'btn-primary' : 'btn-ghost'}"
+			class="btn btn-sm {statusFilter === 'pending' ? 'btn-selected' : 'btn-ghost'}"
 			onclick={() => (statusFilter = 'pending')}
 		>
 			{m.livetv_scanResults_pendingTab({ count: pendingResults.length })}
 		</button>
 		<button
-			class="btn btn-sm {statusFilter === 'approved' ? 'btn-primary' : 'btn-ghost'}"
+			class="btn btn-sm {statusFilter === 'approved' ? 'btn-selected' : 'btn-ghost'}"
 			onclick={() => (statusFilter = 'approved')}
 		>
 			{m.livetv_scanResults_approvedTab()}
 		</button>
 		<button
-			class="btn btn-sm {statusFilter === 'ignored' ? 'btn-primary' : 'btn-ghost'}"
+			class="btn btn-sm {statusFilter === 'ignored' ? 'btn-selected' : 'btn-ghost'}"
 			onclick={() => (statusFilter = 'ignored')}
 		>
 			{m.livetv_scanResults_ignoredTab()}
 		</button>
 		<button
-			class="btn btn-sm {statusFilter === 'all' ? 'btn-primary' : 'btn-ghost'}"
+			class="btn btn-sm {statusFilter === 'all' ? 'btn-selected' : 'btn-ghost'}"
 			onclick={() => (statusFilter = 'all')}
 		>
 			{m.livetv_scanResults_allTab()}
@@ -363,9 +363,9 @@
 				</thead>
 				<tbody>
 					{#each filteredResults as result (result.id)}
-						{@const expiryStatus = getExpiryStatus(result.expiresAt)}
-						{@const accountStatus = getAccountStatusBadge(result.accountStatus)}
-						{@const resultStatus = getResultStatusBadge(result.status)}
+						{const expiryStatus = $derived(getExpiryStatus(result.expiresAt))}
+						{const accountStatus = $derived(getAccountStatusBadge(result.accountStatus))}
+						{const resultStatus = $derived(getResultStatusBadge(result.status))}
 						<tr class="hover">
 							{#if statusFilter === 'pending'}
 								<td>
@@ -393,7 +393,7 @@
 										{/if}
 									</div>
 								{:else}
-									<span class="text-base-content/50">-</span>
+									<span class="text-base-content/60">-</span>
 								{/if}
 							</td>
 							<td>
@@ -403,12 +403,12 @@
 											{expiryStatus.text}
 										</span>
 									</div>
-									<div class="mt-1 flex items-center gap-1 text-xs text-base-content/50">
+									<div class="mt-1 flex items-center gap-1 text-xs text-base-content/60">
 										<Calendar class="h-3 w-3" />
 										{formatDisplayDate(result.expiresAt)}
 									</div>
 								{:else}
-									<span class="text-base-content/50">-</span>
+									<span class="text-base-content/60">-</span>
 								{/if}
 							</td>
 							<td>
@@ -416,7 +416,7 @@
 									{accountStatus.text}
 								</span>
 								{#if result.playbackLimit}
-									<div class="mt-1 text-xs text-base-content/50">
+									<div class="mt-1 text-xs text-base-content/60">
 										{m.livetv_scanResults_streamsCount({ count: result.playbackLimit })}
 									</div>
 								{/if}

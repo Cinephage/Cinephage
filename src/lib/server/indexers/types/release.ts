@@ -271,29 +271,6 @@ export function isSeasonPack(release: EnhancedReleaseResult): boolean {
 	return release.parsed?.episode?.isSeasonPack ?? release.episodeMatch?.isSeasonPack ?? false;
 }
 
-/**
- * Check if a release contains a specific season.
- * Works with both single-season and multi-season packs.
- */
-export function releaseContainsSeason(
-	release: EnhancedReleaseResult,
-	targetSeason: number
-): boolean {
-	const info = getEpisodeInfo(release);
-	if (!info) return false;
-
-	// Complete series always contains any season
-	if (info.isCompleteSeries) return true;
-
-	// Check multi-season array first
-	if (info.seasons?.length) {
-		return info.seasons.includes(targetSeason);
-	}
-
-	// Single season match
-	return info.season === targetSeason;
-}
-
 // =============================================================================
 // SEARCH RESULT AGGREGATION
 // =============================================================================
@@ -308,6 +285,11 @@ export interface IndexerSearchResult {
 	indexerName: string;
 	/** Results from this indexer */
 	results: ReleaseResult[];
+	/**
+	 * Entries the answer held, also those no release could be read from. Only for
+	 * the newest releases, and only when the indexer tells.
+	 */
+	entries?: number;
 	/** Search duration in milliseconds */
 	searchTimeMs: number;
 	/** Error message if search failed */
@@ -325,7 +307,14 @@ export interface RejectedIndexer {
 	/** Indexer name */
 	indexerName: string;
 	/** Reason for rejection */
-	reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter' | 'protocol';
+	reason:
+		| 'searchType'
+		| 'searchSource'
+		| 'disabled'
+		| 'backoff'
+		| 'dailyLimit'
+		| 'indexerFilter'
+		| 'protocol';
 	/** Human-readable rejection message */
 	message: string;
 }
@@ -380,50 +369,6 @@ export interface ReleaseInfo {
 }
 
 /**
- * Extract minimal info from a release
- */
-export function toReleaseInfo(release: ReleaseResult): ReleaseInfo {
-	return {
-		guid: release.guid,
-		title: release.title,
-		indexerId: release.indexerId,
-		size: release.size,
-		seeders: release.torrent?.seeders ?? release.seeders,
-		publishDate: release.publishDate,
-		infoHash: release.torrent?.infoHash ?? release.infoHash
-	};
-}
-
-/**
- * Check if a release has usable download info
- */
-export function hasDownloadInfo(release: ReleaseResult): boolean {
-	return !!(
-		release.downloadUrl ||
-		release.torrent?.magnetUrl ||
-		release.magnetUrl ||
-		release.torrent?.infoHash ||
-		release.infoHash
-	);
-}
-
-/**
- * Get the best download URL for a release
- */
-export function getBestDownloadUrl(release: ReleaseResult): string | undefined {
-	// For torrents, prefer magnet (no tracking, works offline)
-	if (release.protocol === 'torrent') {
-		const magnetUrl = release.torrent?.magnetUrl ?? release.magnetUrl;
-		if (magnetUrl) return magnetUrl;
-	}
-
-	// Fall back to download URL
-	if (release.downloadUrl) return release.downloadUrl;
-
-	return undefined;
-}
-
-/**
  * Format file size for display
  */
 export function formatSize(bytes: number): string {
@@ -459,34 +404,4 @@ export function parseSize(sizeStr: string): number {
 	};
 
 	return Math.round(value * (multipliers[unit] || 1));
-}
-
-/**
- * Normalize a release result to use new structured fields
- */
-export function normalizeReleaseResult(release: ReleaseResult): ReleaseResult {
-	// If already normalized, return as-is
-	if (release.torrent || release.usenet || release.streaming) {
-		return release;
-	}
-
-	const normalized = { ...release };
-
-	// Move legacy fields to protocol-specific objects
-	if (release.protocol === 'torrent') {
-		normalized.torrent = {
-			seeders: release.seeders ?? 0,
-			leechers: release.leechers ?? 0,
-			grabs: release.grabs,
-			infoHash: release.infoHash,
-			magnetUrl: release.magnetUrl
-		};
-	} else if (release.protocol === 'usenet') {
-		normalized.usenet = {
-			poster: release.poster,
-			group: release.group
-		};
-	}
-
-	return normalized;
 }

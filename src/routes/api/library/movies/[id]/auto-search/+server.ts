@@ -126,6 +126,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 						year: movie.year ?? undefined,
 						scoringProfileId: movie.scoringProfileId ?? undefined,
 						bypassMonitoring: true,
+						grabReason: 'manual',
 						onProgress
 					});
 

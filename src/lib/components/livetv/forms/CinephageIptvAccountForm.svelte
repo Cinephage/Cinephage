@@ -61,12 +61,12 @@
 			const result = await getCinephageIptvCountries();
 
 			if (!result.success) {
-				throw new Error(result.error || 'Failed to load countries');
+				throw new Error(result.error || m.livetv_iptv_countriesFailed());
 			}
 
 			countries = result.countries;
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load countries';
+			error = e instanceof Error ? e.message : m.livetv_iptv_countriesFailed();
 		} finally {
 			loading = false;
 		}
@@ -93,7 +93,7 @@
 	<div class="form-control">
 		<label class="label py-1" for="cinephage-name">
 			<span class="label-text">
-				Account Name
+				{m.livetv_account_name()}
 				<span class="text-error">* </span>
 			</span>
 		</label>
@@ -103,19 +103,19 @@
 			class="input-bordered input input-sm"
 			value={name}
 			oninput={(e) => onNameChange(e.currentTarget.value)}
-			placeholder="e.g. US & Canada Free IPTV"
+			placeholder={m.livetv_iptv_namePlaceholder()}
 		/>
 	</div>
 
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
 		<!-- Left: Country selection -->
 		<div class="space-y-4">
-			<SectionHeader title="Countries" />
+			<SectionHeader title={m.livetv_iptvOrg_countriesLabel()} />
 
 			{#if loading}
 				<div class="flex items-center gap-2 text-base-content/60">
 					<Loader2 class="h-4 w-4 animate-spin" />
-					<span class="text-sm">Loading countries...</span>
+					<span class="text-sm">{m.livetv_iptvOrg_loadingCountries()}</span>
 				</div>
 			{:else if error}
 				<div class="alert-sm alert alert-error">
@@ -126,9 +126,11 @@
 					<label class="label py-1" for="country-select">
 						<span class="label-text flex items-center gap-2">
 							<Globe class="h-4 w-4" />
-							Select Countries
+							{m.livetv_iptv_selectCountries()}
 							<span class="text-error">* </span>
-							<span class="text-xs text-base-content/60">({countries.length} available)</span>
+							<span class="text-xs text-base-content/60">
+								{m.livetv_iptv_available({ count: countries.length })}
+							</span>
 						</span>
 					</label>
 
@@ -142,7 +144,7 @@
 										class="ml-1 hover:text-error"
 										onclick={() => removeCountry(country.code)}
 										type="button"
-										aria-label="Remove {country.name}"
+										aria-label="{m.action_remove()} {country.name}"
 									>
 										<X class="h-3 w-3" />
 									</button>
@@ -150,23 +152,25 @@
 							{/each}
 							{#if selectedCountryObjects.length > 1}
 								<button class="btn btn-ghost btn-xs" onclick={clearAll} type="button">
-									Clear All
+									{m.activity_activeFilters_clearAll()}
 								</button>
 							{/if}
 						</div>
 					{/if}
 
-					<div class="relative mb-2">
-						<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/50" />
+					<div class="group relative mb-2">
+						<Search
+							class="absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
+						/>
 						<input
 							type="text"
 							class="input-bordered input w-full pl-9 input-sm"
-							placeholder="Search countries..."
+							placeholder={m.livetv_form_m3u_freeIptvPlaceholder()}
 							bind:value={searchQuery}
 						/>
 						{#if searchQuery}
 							<button
-								class="absolute top-1/2 right-2 -translate-y-1/2 text-base-content/50 hover:text-base-content"
+								class="absolute top-1/2 right-2 z-1 -translate-y-1/2 text-base-content/60 hover:text-base-content"
 								onclick={() => (searchQuery = '')}
 								type="button"
 							>
@@ -192,11 +196,14 @@
 					<div class="label py-1">
 						<span class="label-text-alt text-xs">
 							{#if searchQuery}
-								{filteredCountries.length} of {countries.length} countries
+								{m.livetv_iptv_countriesShown({
+									count: filteredCountries.length,
+									total: countries.length
+								})}
 							{:else if selectedCountries.length === 0}
-								Ctrl/Cmd+click to select multiple countries
+								{m.livetv_iptv_multiHint()}
 							{:else}
-								{selectedCountries.length} country(s) selected
+								{m.livetv_iptv_countriesSelected({ count: selectedCountries.length })}
 							{/if}
 						</span>
 					</div>
@@ -206,7 +213,7 @@
 
 		<!-- Right: Settings -->
 		<div class="space-y-4">
-			<SectionHeader title="Settings" />
+			<SectionHeader title={m.common_settings()} />
 
 			<div class="form-control">
 				<label class="label py-1" for="iptv-stream-limit">

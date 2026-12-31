@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import ArrImportPage from '../../../routes/settings/system/arr-import/+page.svelte';
+import ArrImportPage from './ArrImportSettings.svelte';
 import type { ArrImportPreview, ArrImportStatus } from '#lib/shared/arr-import.js';
 
 const api = vi.hoisted(() => ({
@@ -140,5 +140,27 @@ describe('Radarr and Sonarr import page', () => {
 		expect(await screen.findByText('1 of 2 titles')).toBeTruthy();
 		await waitFor(() => expect(screen.getByText(/Lost Show/)).toBeTruthy(), { timeout: 4000 });
 		expect(screen.queryByText('1 of 2 titles')).toBeNull();
+	});
+
+	it('says how many episodes the app does not have', async () => {
+		const report = {
+			formats: 0,
+			profiles: 0,
+			clients: 0,
+			folders: 0,
+			titles: 1,
+			existingTitles: 0,
+			problems: []
+		};
+		api.getArrImportStatus.mockResolvedValue(
+			status({ app: 'sonarr', report: { ...report, unknownEpisodes: 3 } })
+		);
+		render(ArrImportPage);
+
+		expect(
+			await screen.findByText(
+				/3 episodes are not monitored because Sonarr has none with their numbers/
+			)
+		).toBeTruthy();
 	});
 });

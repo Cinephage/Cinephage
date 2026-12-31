@@ -171,7 +171,7 @@
 		try {
 			await updateMetadataProviderSettings({ animeEnrichmentEnabled });
 			await refreshAll();
-			toasts.success('Anime enrichment settings saved');
+			toasts.success(m.metadata_anime_saved());
 			closeEnrichmentModal();
 		} catch (error) {
 			enrichmentError =
@@ -220,7 +220,7 @@
 					{m.settings_integrations_notConfigured()}
 				</div>
 			{/if}
-			<button onclick={openTmdbModal} class="btn gap-1 btn-primary btn-sm">
+			<button onclick={openTmdbModal} class="btn gap-1 btn-sm">
 				{data.tmdb.hasApiKey ? m.action_update() : m.action_configure()}
 				<ChevronRight class="h-4 w-4" />
 			</button>
@@ -261,7 +261,7 @@
 					{m.settings_integrations_notConfigured()}
 				</div>
 			{/if}
-			<button onclick={openTvdbModal} class="btn gap-1 btn-primary btn-sm">
+			<button onclick={openTvdbModal} class="btn gap-1 btn-sm">
 				{data.tvdb.hasApiKey ? m.action_update() : m.action_configure()}
 				<ChevronRight class="h-4 w-4" />
 			</button>
@@ -286,7 +286,31 @@
 		{/if}
 	</SettingsSection>
 
+	<SettingsSection title={m.metadata_anime_title()} description={m.metadata_anime_desc()}>
+		<div class="flex items-center gap-3">
+			{#if data.metadataProviders?.animeEnrichmentEnabled}
+				<div class="badge gap-1 badge-success">
+					<CheckCircle class="h-3 w-3" />
+					{m.common_enabled()}
+				</div>
+			{:else}
+				<div class="badge gap-1 badge-warning">
+					<AlertCircle class="h-3 w-3" />
+					{m.common_disabled()}
+				</div>
+			{/if}
+			<button onclick={openEnrichmentModal} class="btn gap-1 btn-sm">
+				{m.action_configure()}
+				<ChevronRight class="h-4 w-4" />
+			</button>
+		</div>
+		<p class="text-sm text-base-content/70">
+			{m.metadata_anime_note()}
+		</p>
+	</SettingsSection>
+
 	<SettingsSection
+		startsSecondColumn
 		title={m.settings_integrations_omdbTitle()}
 		description={m.settings_integrations_omdbDescription()}
 	>
@@ -302,7 +326,7 @@
 					{m.settings_integrations_notConfigured()}
 				</div>
 			{/if}
-			<button onclick={openOmdbModal} class="btn gap-1 btn-primary btn-sm">
+			<button onclick={openOmdbModal} class="btn gap-1 btn-sm">
 				{data.omdb.hasApiKey ? m.action_update() : m.action_configure()}
 				<ChevronRight class="h-4 w-4" />
 			</button>
@@ -329,33 +353,6 @@
 	</SettingsSection>
 
 	<TraktSettings clientId={data.trakt.clientId} hasClientSecret={data.trakt.hasClientSecret} />
-
-	<SettingsSection
-		title="Anime Metadata Enrichment"
-		description="When enabled, AniList and MyAnimeList (via Jikan) automatically enrich anime titles with alternate titles and adult classification. No account or API key required."
-	>
-		<div class="flex items-center gap-3">
-			{#if data.metadataProviders?.animeEnrichmentEnabled}
-				<div class="badge gap-1 badge-success">
-					<CheckCircle class="h-3 w-3" />
-					Enabled
-				</div>
-			{:else}
-				<div class="badge gap-1 badge-warning">
-					<AlertCircle class="h-3 w-3" />
-					Disabled
-				</div>
-			{/if}
-			<button onclick={openEnrichmentModal} class="btn gap-1 btn-primary btn-sm">
-				Configure
-				<ChevronRight class="h-4 w-4" />
-			</button>
-		</div>
-		<p class="text-sm text-base-content/70">
-			Enrichment data is supplementary only - TMDB remains the canonical source for title, overview,
-			and display metadata.
-		</p>
-	</SettingsSection>
 </SettingsPage>
 
 <!-- TMDB API Key Modal -->
@@ -492,7 +489,7 @@
 
 <!-- Anime Enrichment Toggle Modal -->
 <ModalWrapper open={enrichmentModalOpen} onClose={closeEnrichmentModal} maxWidth="md">
-	<ModalHeader title="Anime Metadata Enrichment" onClose={closeEnrichmentModal} />
+	<ModalHeader title={m.metadata_anime_title()} onClose={closeEnrichmentModal} />
 	<form
 		onsubmit={async (event) => {
 			event.preventDefault();
@@ -501,9 +498,7 @@
 	>
 		<div class="space-y-4 p-4">
 			<p class="text-sm text-base-content/70">
-				When enabled, Cinephage automatically queries AniList and MyAnimeList (via Jikan) for anime
-				titles during metadata refresh. This supplies alternate and romaji titles for better indexer
-				search coverage, and the adult classification used for XXX category searches.
+				{m.metadata_anime_modal()}
 			</p>
 			<label class="label cursor-pointer justify-start gap-3">
 				<input
@@ -511,7 +506,7 @@
 					class="checkbox checkbox-primary"
 					bind:checked={animeEnrichmentEnabled}
 				/>
-				<span class="label-text">Enable anime metadata enrichment</span>
+				<span class="label-text">{m.metadata_anime_enable()}</span>
 			</label>
 			{#if enrichmentError}
 				<div class="alert alert-error"><span>{enrichmentError}</span></div>

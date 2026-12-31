@@ -12,7 +12,7 @@ vi.mock('./scorer.js', () => ({
 		audioCodec: 'unknown',
 		audioChannels: 'unknown',
 		hasAtmos: false,
-		languages: [],
+		languages: name.includes('German') ? ['multi', 'orig', 'de'] : [],
 		isRemux: false,
 		isRepack: false,
 		isProper: false,
@@ -73,5 +73,37 @@ describe('buildExistingAttrs HDR handling (#640)', () => {
 
 		expect(attrs?.hdrFormats).toEqual([]);
 		expect(attrs?.hdr).toBeNull();
+	});
+});
+
+describe('buildExistingAttrs for a file with a disproved audio claim', () => {
+	const mislabelled = {
+		sceneName: 'Test.Movie.2026.German.DL.1080p.WEB.h264-GRP',
+		relativePath: 'Test Movie (2026).mkv',
+		quality: { resolution: '1080p' }
+	};
+
+	it('reads the languages from the title when nothing disproves it', () => {
+		expect(buildExistingAttrs(mislabelled)?.languages).toEqual(['multi', 'orig', 'de']);
+	});
+
+	it('replaces the languages of the title with the probed ones', () => {
+		const attrs = buildExistingAttrs({ ...mislabelled, probedAudioLanguages: ['eng', 'eng'] });
+		expect(attrs?.languages).toEqual(['orig', 'en']);
+		expect(attrs?.resolution).toBe('1080p');
+	});
+
+	it('keeps multi for a file with several languages', () => {
+		const attrs = buildExistingAttrs({ ...mislabelled, probedAudioLanguages: ['eng', 'fre'] });
+		expect(attrs?.languages).toEqual(['multi', 'orig', 'en', 'fr']);
+	});
+
+	it('applies without stored quality, where the title used to be scored as it is', () => {
+		const file = { ...mislabelled, quality: null };
+		expect(buildExistingAttrs(file)).toBeUndefined();
+		expect(buildExistingAttrs({ ...file, probedAudioLanguages: ['eng'] })?.languages).toEqual([
+			'orig',
+			'en'
+		]);
 	});
 });

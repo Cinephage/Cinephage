@@ -7,14 +7,39 @@
 		XCircle,
 		TimerOff,
 		Ban,
-		PackageCheck
+		PackageCheck,
+		Download,
+		CircleDashed
 	} from '@lucide/svelte';
-	import type { RequestStatus } from '#lib/api/requests.js';
+	import type { RequestDerivedStatus, RequestStatus } from '#lib/api/requests.js';
 
-	let { status, size = 'sm' }: { status: RequestStatus; size?: 'xs' | 'sm' } = $props();
+	interface Props {
+		status: RequestStatus;
+		/** Takes the place of the stored status when set. */
+		derivedStatus?: RequestDerivedStatus | null;
+		/** Percent, shown with the downloading state. */
+		progress?: number | null;
+		size?: 'xs' | 'sm';
+	}
+
+	let { status, derivedStatus = null, progress = null, size = 'sm' }: Props = $props();
 
 	const config = $derived.by(() => {
-		switch (status) {
+		switch (derivedStatus ?? status) {
+			case 'downloading':
+				return {
+					icon: Download,
+					label: progress
+						? m.requests_status_downloadingProgress({ progress })
+						: m.requests_status_downloading(),
+					cls: 'bg-primary/15 text-base-content border-primary/50'
+				};
+			case 'partially_available':
+				return {
+					icon: CircleDashed,
+					label: m.requests_status_partially_available(),
+					cls: 'bg-success/10 text-success border-success/25'
+				};
 			case 'pending':
 				return {
 					icon: Clock,
@@ -43,19 +68,19 @@
 				return {
 					icon: Ban,
 					label: m.requests_status_declined(),
-					cls: 'bg-base-content/5 text-base-content/50 border-base-content/15'
+					cls: 'bg-base-content/5 text-base-content/60 border-base-content/15'
 				};
 			case 'expired':
 				return {
 					icon: TimerOff,
 					label: m.requests_status_expired(),
-					cls: 'bg-base-content/5 text-base-content/50 border-base-content/15'
+					cls: 'bg-base-content/5 text-base-content/60 border-base-content/15'
 				};
 			case 'cancelled':
 				return {
 					icon: Ban,
 					label: m.requests_status_cancelled(),
-					cls: 'bg-base-content/5 text-base-content/50 border-base-content/15'
+					cls: 'bg-base-content/5 text-base-content/60 border-base-content/15'
 				};
 			case 'fulfilled':
 				return {
@@ -70,7 +95,7 @@
 </script>
 
 <span
-	class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium {config.cls} {size ===
+	class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium whitespace-nowrap {config.cls} {size ===
 	'xs'
 		? 'text-xs'
 		: 'text-sm'}"

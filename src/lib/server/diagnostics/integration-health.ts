@@ -68,8 +68,8 @@ const SETTINGS_HREF: Record<IntegrationKind, string> = {
 	'media-server': '/settings/integrations/media-browsers',
 	notification: '/settings/integrations/notifications',
 	'usenet-server': '/settings/integrations/nntp-servers',
-	'subtitle-provider': '/settings/integrations/subtitle-providers',
-	'livetv-account': '/livetv/accounts'
+	'subtitle-provider': '/settings/library/languages?tab=providers',
+	'livetv-account': '/settings/integrations/livetv?tab=accounts'
 };
 
 export function isIntegrationKind(value: string): value is IntegrationKind {
@@ -525,7 +525,8 @@ export async function testIntegration(
 				server.port,
 				server.useSsl ?? true,
 				server.username,
-				server.password
+				server.password,
+				{ allowInvalidCerts: server.allowInvalidCerts ?? false }
 			);
 			await service.updateTestResult(
 				server.id,

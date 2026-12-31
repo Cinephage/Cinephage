@@ -1,7 +1,10 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
+	import { tmdbPicture } from '#lib/components/scene/film-color.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { PageData } from './$types';
+	import { page } from '$app/state';
 	import type { PersonCastCredit, PersonCrewCredit } from '#lib/types/tmdb.js';
 	import PersonHero from '#lib/components/tmdb/PersonHero.svelte';
 	import FilmographyCard from '#lib/components/tmdb/FilmographyCard.svelte';
@@ -92,8 +95,10 @@
 			tvTotal = credits.tv?.total_results ?? 0;
 			crewTotal = credits.crew?.total_results ?? 0;
 
-			// Auto-select first non-empty tab
-			if (movieCredits.length > 0) {
+			// The tab a link asked for, else the first one with credits
+			if (page.url.searchParams.get('tab') === 'crew' && crewCredits.length > 0) {
+				activeTab = 'crew';
+			} else if (movieCredits.length > 0) {
 				activeTab = 'movies';
 			} else if (tvCredits.length > 0) {
 				activeTab = 'tv';
@@ -151,13 +156,19 @@
 			loadingMore = false;
 		}
 	}
+
+	const photo = $derived(
+		data.person.profile_path ? tmdbPicture(data.person.profile_path, 'w342') : null
+	);
 </script>
 
 <svelte:head>
 	<title>{m.discover_person_pageTitle({ name: data.person.name })}</title>
 </svelte:head>
 
-<div class="flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
+<TitleScene covers={[photo]} />
+
+<div class="relative flex w-full flex-col gap-12 px-4 pb-20 lg:px-8">
 	<!-- Hero Section -->
 	<div class="flex flex-col gap-3">
 		<div class="flex items-center justify-between">
@@ -200,8 +211,7 @@
 					<button
 						type="button"
 						role="tab"
-						class="tab gap-2"
-						class:tab-active={activeTab === 'movies'}
+						class={['tab gap-2', { 'tab-active': activeTab === 'movies' }]}
 						onclick={() => {
 							activeTab = 'movies';
 						}}
@@ -215,8 +225,7 @@
 					<button
 						type="button"
 						role="tab"
-						class="tab gap-2"
-						class:tab-active={activeTab === 'tv'}
+						class={['tab gap-2', { 'tab-active': activeTab === 'tv' }]}
 						onclick={() => {
 							activeTab = 'tv';
 						}}
@@ -230,8 +239,7 @@
 					<button
 						type="button"
 						role="tab"
-						class="tab gap-2"
-						class:tab-active={activeTab === 'crew'}
+						class={['tab gap-2', { 'tab-active': activeTab === 'crew' }]}
 						onclick={() => {
 							activeTab = 'crew';
 						}}
@@ -246,13 +254,13 @@
 
 		<!-- Grid -->
 		{#if loading}
-			<div class="grid grid-cols-3 gap-3 sm:gap-4 lg:grid-cols-9">
+			<div class="grid grid-cols-3 gap-3 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 				{#each Array(14) as _, i (i)}
 					<div class="aspect-2/3 animate-pulse rounded-lg bg-base-300"></div>
 				{/each}
 			</div>
 		{:else if activeCredits.length > 0}
-			<div class="grid grid-cols-3 gap-3 sm:gap-4 lg:grid-cols-9">
+			<div class="grid grid-cols-3 gap-3 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 				{#each activeCredits as credit (credit.id)}
 					<FilmographyCard {credit} showRole={activeTab === 'crew'} />
 				{/each}
@@ -263,7 +271,7 @@
 				{#if loadingMore}
 					<span class="loading loading-md loading-spinner text-primary"></span>
 				{:else if !hasMore}
-					<span class="text-sm text-base-content/50">
+					<span class="text-sm text-base-content/60">
 						{m.discover_person_showingAll({
 							count: activeCredits.length,
 							type:
@@ -277,7 +285,7 @@
 				{/if}
 			</div>
 		{:else}
-			<div class="flex items-center justify-center py-12 text-base-content/50">
+			<div class="flex items-center justify-center py-12 text-base-content/60">
 				{activeTab === 'movies'
 					? m.discover_person_noMoviesFound()
 					: activeTab === 'tv'

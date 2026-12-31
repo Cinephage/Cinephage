@@ -42,7 +42,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	try {
 		// SSRF protection (with DNS resolution)
-		const safetyCheck = await resolveAndValidateUrl(decodedUrl);
+		const safetyCheck = await resolveAndValidateUrl(decodedUrl, { pinnedFetch: true });
 		if (!safetyCheck.safe) {
 			logger.warn(
 				{
@@ -52,10 +52,10 @@ export const GET: RequestHandler = async ({ url }) => {
 				},
 				'Blocked unsafe subtitle URL'
 			);
-			return new Response(
-				JSON.stringify({ error: 'URL not allowed', reason: safetyCheck.reason }),
-				{ status: 403, headers: { 'Content-Type': 'application/json' } }
-			);
+			return new Response(JSON.stringify({ error: 'URL not allowed' }), {
+				status: 403,
+				headers: { 'Content-Type': 'application/json' }
+			});
 		}
 
 		const headers: HeadersInit = {
@@ -98,15 +98,18 @@ export const GET: RequestHandler = async ({ url }) => {
 				const location = response.headers.get('location');
 				if (location) {
 					const redirectUrl = new URL(location, currentUrl).toString();
-					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
+						pinnedFetch: true
+					});
 					if (!redirectSafetyCheck.safe) {
-						return new Response(
-							JSON.stringify({
-								error: 'Redirect target not allowed',
-								reason: redirectSafetyCheck.reason
-							}),
-							{ status: 403, headers: { 'Content-Type': 'application/json' } }
+						logger.warn(
+							{ url: redirectUrl, reason: redirectSafetyCheck.reason, ...streamLog },
+							'Blocked unsafe subtitle redirect'
 						);
+						return new Response(JSON.stringify({ error: 'Redirect target not allowed' }), {
+							status: 403,
+							headers: { 'Content-Type': 'application/json' }
+						});
 					}
 					currentUrl = redirectUrl;
 					redirectCount++;
@@ -192,7 +195,7 @@ export const GET: RequestHandler = async ({ url }) => {
 				{ url: decodedUrl, reason: message, ...streamLog },
 				'Blocked unsafe subtitle URL'
 			);
-			return new Response(JSON.stringify({ error: 'URL not allowed', reason: message }), {
+			return new Response(JSON.stringify({ error: 'URL not allowed' }), {
 				status: 403,
 				headers: { 'Content-Type': 'application/json' }
 			});
@@ -206,7 +209,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		}
 
 		logger.error({ err: error, ...{ url: decodedUrl, ...streamLog } }, 'Subtitle proxy error');
-		return new Response(JSON.stringify({ error: 'Subtitle proxy error', details: message }), {
+		return new Response(JSON.stringify({ error: 'Subtitle proxy error' }), {
 			status: 500,
 			headers: { 'Content-Type': 'application/json' }
 		});

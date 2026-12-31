@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Loader2, XCircle } from '@lucide/svelte';
+	import { Loader2, TriangleAlert, XCircle } from '@lucide/svelte';
 	import { TestResult } from '#lib/components/ui/modal/index.js';
+	import { describeTestWarnings } from '#lib/downloadClients/testWarnings.js';
 	import type { ConnectionTestResult } from '#lib/types/downloadClient.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -30,11 +31,22 @@
 		onDelete
 	}: Props = $props();
 
+	const warnings = $derived(describeTestWarnings(testResult?.details));
 	const successDetails = $derived(
 		testResult?.greeting
-			? `Server greeting: ${testResult.greeting}`
+			? m.nntp_greeting({ greeting: testResult.greeting })
 			: testResult?.details
-				? `Version: ${testResult.details.version} (API ${testResult.details.apiVersion})${testResult.details.savePath ? ` | Save Path: ${testResult.details.savePath}` : ''}`
+				? [
+						m.downloadClients_testVersion({
+							version: testResult.details.version ?? '',
+							api: testResult.details.apiVersion ?? ''
+						}),
+						testResult.details.savePath
+							? m.downloadClients_testSavePath({ path: testResult.details.savePath })
+							: null
+					]
+						.filter(Boolean)
+						.join(' | ')
 				: undefined
 	);
 </script>
@@ -50,6 +62,17 @@
 {/if}
 
 <TestResult result={testResult} {successDetails} />
+
+{#if warnings.length > 0}
+	<div class="mt-3 alert alert-warning" role="alert">
+		<TriangleAlert class="h-5 w-5 shrink-0" />
+		<div class="min-w-0 space-y-1 text-sm wrap-anywhere">
+			{#each warnings as line (line)}
+				<p>{line}</p>
+			{/each}
+		</div>
+	</div>
+{/if}
 
 <div class="modal-action">
 	{#if mode === 'edit' && onDelete}

@@ -111,7 +111,9 @@
 				{#if selectedResult.poster_path}
 					<TmdbImage
 						path={selectedResult.poster_path}
-						alt={selectedResult.title ?? selectedResult.name ?? 'Poster'}
+						alt={selectedResult.title ??
+							selectedResult.name ??
+							m.library_libraryMediaTable_posterColumn()}
 						size="w92"
 						class="h-full w-full object-cover"
 					/>
@@ -126,7 +128,7 @@
 				{/if}
 			</div>
 			<div class="min-w-0 flex-1">
-				<p class="text-sm text-base-content/50">
+				<p class="text-sm text-base-content/60">
 					{currentTitle}{currentYear ? ` (${currentYear})` : ''}
 				</p>
 				<p class="font-semibold">
@@ -138,7 +140,7 @@
 			</div>
 		</div>
 
-		<div class="mt-4 flex gap-2 rounded-lg bg-warning/10 p-4 text-sm text-warning-content">
+		<div class="mt-4 flex gap-2 rounded-lg bg-warning/10 p-4 text-sm text-base-content">
 			<AlertTriangle class="h-5 w-5 shrink-0 text-warning" />
 			<p>
 				{mediaType === 'movie'
@@ -177,10 +179,7 @@
 
 		<MatchSearchField
 			bind:value={searchQuery}
-			placeholder={m.library_matchFile_searchPlaceholder({
-				type:
-					mediaType === 'movie' ? m.common_movies().toLowerCase() : m.common_tvShows().toLowerCase()
-			})}
+			placeholder={m.library_matchFile_searchPlaceholder()}
 			searching={search.searching}
 			onEnter={() => search.run()}
 			class="mt-4"
@@ -196,7 +195,7 @@
 				/>
 			</div>
 		{:else if searchQuery && !search.searching}
-			<div class="mt-4 py-8 text-center text-base-content/50">
+			<div class="mt-4 py-8 text-center text-base-content/60">
 				<p>{m.common_noResults()}</p>
 			</div>
 		{/if}

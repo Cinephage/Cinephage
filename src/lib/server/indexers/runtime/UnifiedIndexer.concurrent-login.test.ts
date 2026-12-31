@@ -72,11 +72,14 @@ function createIndexer(): InstanceType<typeof UnifiedIndexer> {
 		priority: 25,
 		enableAutomaticSearch: true,
 		enableInteractiveSearch: true,
+		enableReleaseFeed: true,
 		settings: { username: 'user', password: 'pass' },
 		protocolSettings: null,
 		cachedCategories: null,
 		additionalCategories: null,
 		rateLimitPerMinute: null,
+		dailyRequestLimit: null,
+		dailyGrabLimit: null,
 		createdAt: null,
 		updatedAt: null
 	};
@@ -126,6 +129,16 @@ describe('concurrent login', () => {
 
 	it('does not log in again once the shared login has succeeded', async () => {
 		loginMock.mockResolvedValue({ success: true, cookies: { bb_session: 'session' } });
+
+		const indexer = createIndexer();
+		await ensureLoggedIn(indexer);
+		await ensureLoggedIn(indexer);
+
+		expect(loginMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('checks an API key once when the site sets no cookie', async () => {
+		loginMock.mockResolvedValue({ success: true, cookies: {} });
 
 		const indexer = createIndexer();
 		await ensureLoggedIn(indexer);

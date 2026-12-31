@@ -12,7 +12,7 @@ import type {
 } from '../schema/yamlDefinition';
 import { resolveCategoryId } from '../schema/yamlDefinition';
 import type { ReleaseResult, Category, IndexerProtocol } from '../types';
-import { parseSize } from '../types';
+import { getCategoryContentType, parseSize } from '../types';
 import { TemplateEngine } from '../engine/TemplateEngine';
 import { FilterEngine } from '../engine/FilterEngine';
 import { SelectorEngine, type JsonValue } from '../engine/SelectorEngine';
@@ -24,6 +24,8 @@ import { extractInfoHash } from '#lib/server/downloadClients/utils/hashUtils.js'
 
 export interface ParseResult {
 	releases: ReleaseResult[];
+	/** Rows the answer held, also those no release could be read from. */
+	entries: number;
 	errors: string[];
 }
 
@@ -67,6 +69,7 @@ export class ResponseParser {
 	): ParseResult {
 		const errors: string[] = [];
 		const releases: ReleaseResult[] = [];
+		const answer = { entries: 0 };
 
 		// Determine response type
 		const responseType = this.getResponseType(searchPath, content);
@@ -82,15 +85,15 @@ export class ResponseParser {
 					throw new Error('Indexer returned an empty response body');
 				}
 				const parsed = this.selectorEngine.parseJson(content);
-				const results = this.parseJsonResponse(parsed, context);
+				const results = this.parseJsonResponse(parsed, context, answer);
 				releases.push(...results);
 			} else if (responseType === 'xml') {
 				const $ = this.selectorEngine.parseXml(content);
-				const results = this.parseHtmlResponse($, context);
+				const results = this.parseHtmlResponse($, context, answer, true);
 				releases.push(...results);
 			} else {
 				const $ = this.selectorEngine.parseHtml(content);
-				const results = this.parseHtmlResponse($, context);
+				const results = this.parseHtmlResponse($, context, answer);
 				releases.push(...results);
 			}
 		} catch (error) {
@@ -121,6 +124,7 @@ export class ResponseParser {
 
 		return {
 			releases,
+			entries: answer.entries,
 			errors
 		};
 	}
@@ -150,13 +154,18 @@ export class ResponseParser {
 	/**
 	 * Parse JSON response.
 	 */
-	private parseJsonResponse(json: JsonValue, context: ParseContext): ReleaseResult[] {
+	private parseJsonResponse(
+		json: JsonValue,
+		context: ParseContext,
+		answer: { entries: number }
+	): ReleaseResult[] {
 		const search = this.definition.search;
 		const releases: ReleaseResult[] = [];
 
 		if (!search.rows?.selector) {
 			// No row selector, treat entire response as array
 			if (Array.isArray(json)) {
+				answer.entries = json.length;
 				for (const item of json) {
 					const release = this.extractReleaseFromJson(item, null, context);
 					if (release) releases.push(release);
@@ -172,6 +181,7 @@ export class ResponseParser {
 		// Skip rows if 'after' is specified
 		const skipCount = search.rows.after ?? 0;
 		let filteredRows = rows.slice(skipCount);
+		answer.entries = filteredRows.length;
 
 		// Apply row-level filters if specified (e.g., rowandmatch)
 		const rowFilters = search.rows?.filters;
@@ -366,7 +376,12 @@ export class ResponseParser {
 	/**
 	 * Parse HTML/XML response.
 	 */
-	private parseHtmlResponse($: CheerioAPI, context: ParseContext): ReleaseResult[] {
+	private parseHtmlResponse(
+		$: CheerioAPI,
+		context: ParseContext,
+		answer: { entries: number },
+		isXml = false
+	): ReleaseResult[] {
 		const search = this.definition.search;
 		const releases: ReleaseResult[] = [];
 
@@ -384,6 +399,7 @@ export class ResponseParser {
 		// Skip rows if 'after' is specified
 		const skipCount = search.rows.after ?? 0;
 		let filteredRows = rows.slice(skipCount);
+		answer.entries = filteredRows.length;
 
 		// Apply row-level filters if specified (e.g., rowandmatch)
 		const rowFilters = search.rows?.filters;
@@ -423,7 +439,7 @@ export class ResponseParser {
 					}
 				}
 
-				const release = this.extractReleaseFromHtml($, row, context, currentDate, rowIndex);
+				const release = this.extractReleaseFromHtml($, row, context, currentDate, rowIndex, isXml);
 				if (release) releases.push(release);
 			} catch (error) {
 				logger.warn(
@@ -446,7 +462,8 @@ export class ResponseParser {
 		row: Cheerio<Element>,
 		context: ParseContext,
 		stickyDate: string | null,
-		rowIndex?: number
+		rowIndex?: number,
+		isXml = false
 	): ReleaseResult | null {
 		const search = this.definition.search;
 		const fields = search.fields;
@@ -509,6 +526,13 @@ export class ResponseParser {
 		}
 
 		const release = this.buildReleaseResult(values, context);
+
+		// A feed item names its parent category and its sub-category in elements of
+		// their own; the loop above read the first of them.
+		if (isXml && release && fields.category) {
+			const typed = this.readTypedCategories($, row, fields.category, context);
+			if (typed.length > 0) release.categories = typed;
+		}
 
 		if (this.shouldTraceTracker(context) && (rowIndex ?? 99) < 3 && !release) {
 			logger.info(
@@ -839,6 +863,44 @@ export class ResponseParser {
 		}
 
 		return categories;
+	}
+
+	/**
+	 * Read every category element of a row and return the ids that name a content
+	 * type (1000 to 7999), in document order. "Other", ids a server defines itself
+	 * and free text are left out: the category filter of the search takes every id
+	 * from 8000 up for "Other", which fits any search, so one of them beside a TV
+	 * category would let the release into a movie search.
+	 */
+	private readTypedCategories(
+		$: CheerioAPI,
+		row: Cheerio<Element>,
+		field: FieldDefinition,
+		context: ParseContext
+	): Category[] {
+		try {
+			const ids = this.selectorEngine
+				.selectHtmlValues($, row, field)
+				.flatMap((value) => value.split(','))
+				.flatMap((part) => {
+					const id = part.trim();
+					const mapped = this.findAllCategoryMappings(id);
+					if (mapped.length > 0) return mapped;
+					return /^\d+$/.test(id) ? [Number(id) as Category] : [];
+				});
+			return [...new Set(ids)].filter((id) => getCategoryContentType(id) !== 'other');
+		} catch (error) {
+			// What the field loop read stands: a selector that cannot be evaluated
+			// must not cost the release.
+			logger.debug(
+				{
+					indexer: context.indexerName,
+					error: error instanceof Error ? error.message : String(error)
+				},
+				'[ResponseParser] Reading all categories failed'
+			);
+			return [];
+		}
 	}
 
 	/**

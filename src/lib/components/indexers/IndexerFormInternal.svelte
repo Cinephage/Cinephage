@@ -40,15 +40,15 @@
 
 <div class="space-y-4">
 	<!-- Connection Section -->
-	<SectionHeader title="Connection" />
+	<SectionHeader title={m.common_connection()} />
 
 	<div class="space-y-3">
 		<!-- External URL for streaming access -->
 		{#if isStreaming}
 			<div class="form-control">
 				<label class="label py-1" for="internal-url">
-					<span class="label-text">External URL</span>
-					<span class="label-text-alt text-xs">Required for streaming</span>
+					<span class="label-text">{m.settings_indexers_externalUrl()}</span>
+					<span class="label-text-alt text-xs">{m.settings_indexers_externalUrlRequired()}</span>
 				</label>
 				<input
 					id="internal-url"
@@ -66,7 +66,7 @@
 				{:else}
 					<p class="label py-0">
 						<span class="label-text-alt text-xs">
-							The external URL where Jellyfin/Kodi can reach this server
+							{m.settings_indexers_externalUrlHint()}
 						</span>
 					</p>
 				{/if}
@@ -76,8 +76,8 @@
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 			<div class="form-control">
 				<label class="label py-1" for="internal-priority">
-					<span class="label-text">Priority</span>
-					<span class="label-text-alt text-xs">1-100, lower = higher</span>
+					<span class="label-text">{m.common_priority()}</span>
+					<span class="label-text-alt text-xs">{m.settings_indexers_priorityHint()}</span>
 				</label>
 				<input
 					id="internal-priority"
@@ -99,7 +99,7 @@
 			<!-- Status -->
 			<div class="form-control">
 				<label class="label py-1" for="internal-enabled">
-					<span class="label-text">Status</span>
+					<span class="label-text">{m.common_status()}</span>
 				</label>
 				<label class="flex cursor-pointer items-center gap-2 py-2">
 					<input
@@ -109,7 +109,7 @@
 						checked={enabled}
 						onchange={(e) => onEnabledChange(e.currentTarget.checked)}
 					/>
-					<span class="text-sm">{enabled ? 'Enabled' : 'Disabled'}</span>
+					<span class="text-sm">{enabled ? m.common_enabled() : m.common_disabled()}</span>
 				</label>
 			</div>
 
@@ -132,7 +132,7 @@
 	{#if isStreaming}
 		<div class="rounded-lg bg-info/10 p-4">
 			<p class="text-sm text-base-content/70">
-				Streaming provides instant playback via .strm files without needing a torrent client.
+				{m.settings_indexers_streamingInfo()}
 			</p>
 		</div>
 	{/if}

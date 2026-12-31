@@ -11,7 +11,9 @@
 	const DISCORD_URL = 'https://discord.gg/scGCBTSWEt';
 
 	let { data } = $props();
-	import { createApiKeys } from '#lib/api/index.js';
+	import { createApiKeys, updateUserLanguage } from '#lib/api/index.js';
+	import { LanguageSelector } from '#lib/components/ui/index.js';
+	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 	import {
 		isHardReservedUsername,
 		USERNAME_MAX_LENGTH,
@@ -113,6 +115,10 @@
 		}
 
 		isLoading = true;
+		// Remembered before there is an account: a signed-in browser without a
+		// language gets the default one of the account.
+		const locale = getLocale();
+		setLocale(locale, { reload: false });
 
 		try {
 			// Better Auth username plugin uses signUp.email endpoint with username field
@@ -138,14 +144,18 @@
 				});
 			}
 
+			// The language picked before the account existed belongs to it now.
+			// A failure only leaves the choice to this browser.
+			await updateUserLanguage(locale).catch(() => {});
+
 			// Mark setup as complete
 			currentStep = 3;
 
-			// Redirect to dashboard after 2 seconds. refreshAll re-runs the root
+			// Go on to the assistant after 2 seconds. refreshAll re-runs the root
 			// layout load, which still holds the signed-out shell (no user, so
 			// the viewer menu) from when this page was rendered - same as login.
 			setTimeout(() => {
-				goto(resolvePath('/'), { refreshAll: true });
+				goto(resolvePath('/setup/assistant'), { refreshAll: true });
 			}, 2000);
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.login_unexpectedError();
@@ -162,6 +172,10 @@
 <div class="flex min-h-screen items-center justify-center bg-base-200 p-4">
 	<div class="card w-full max-w-lg bg-base-100 shadow-xl">
 		<div class="card-body">
+			<!-- Changing the language reloads the page: only offered while there is nothing to lose. -->
+			{#if currentStep === 1}
+				<LanguageSelector persist={false} showLabel class="absolute dropdown-end top-4 right-4" />
+			{/if}
 			<div class="mb-2 text-center">
 				<img
 					src={withBase('/logo.png')}
@@ -220,8 +234,7 @@
 							<input
 								id="setup-username"
 								type="text"
-								class="input-bordered input w-full"
-								class:input-error={usernameError}
+								class={['input-bordered input w-full', { 'input-error': usernameError }]}
 								placeholder={m.setup_usernamePlaceholder()}
 								bind:value={username}
 								oninput={validateUsername}
@@ -271,8 +284,7 @@
 							<input
 								id="setup-email"
 								type="email"
-								class="input-bordered input w-full"
-								class:input-error={emailError}
+								class={['input-bordered input w-full', { 'input-error': emailError }]}
 								placeholder={m.setup_emailPlaceholder()}
 								bind:value={email}
 								oninput={validateEmail}
@@ -308,23 +320,23 @@
 
 							<!-- Password requirements -->
 							<div class="mt-2 space-y-1 text-xs">
-								<div class={passwordErrors.length ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.length ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.length ? '✓' : '○'}
 									{m.setup_passwordReqLength()}
 								</div>
-								<div class={passwordErrors.uppercase ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.uppercase ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.uppercase ? '✓' : '○'}
 									{m.setup_passwordReqUppercase()}
 								</div>
-								<div class={passwordErrors.lowercase ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.lowercase ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.lowercase ? '✓' : '○'}
 									{m.setup_passwordReqLowercase()}
 								</div>
-								<div class={passwordErrors.number ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.number ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.number ? '✓' : '○'}
 									{m.setup_passwordReqNumber()}
 								</div>
-								<div class={passwordErrors.special ? 'text-success' : 'text-base-content/50'}>
+								<div class={passwordErrors.special ? 'text-success' : 'text-base-content/60'}>
 									{passwordErrors.special ? '✓' : '○'}
 									{m.setup_passwordReqSpecial()}
 								</div>
@@ -339,8 +351,7 @@
 							<input
 								id="setup-confirm-password"
 								type="password"
-								class="input-bordered input w-full"
-								class:input-error={confirmError}
+								class={['input-bordered input w-full', { 'input-error': confirmError }]}
 								placeholder="••••••••"
 								bind:value={confirmPassword}
 								oninput={validateConfirm}
@@ -388,14 +399,14 @@
 					</div>
 					<h2 class="text-3xl font-bold">{m.setup_completeTitle()}</h2>
 					<p class="text-base-content/70">{m.setup_completeMessage()}</p>
-					<p class="text-sm text-base-content/50">{m.setup_redirecting()}</p>
+					<p class="text-sm text-base-content/60">{m.setup_redirecting()}</p>
 					<div class="mt-4 h-2 w-full rounded-full bg-base-200">
 						<div class="h-2 w-full animate-pulse rounded-full bg-success"></div>
 					</div>
 				</div>
 			{/if}
 
-			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/40">
+			<div class="mt-6 flex items-center justify-center gap-4 text-xs text-base-content/60">
 				<span>{ensureVersionPrefix(data.version)}</span>
 				<a
 					href={DISCORD_URL}

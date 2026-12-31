@@ -18,6 +18,7 @@ import {
 	subtitles,
 	subtitleHistory,
 	subtitleBlacklist,
+	subtitleSearchState,
 	movies,
 	episodes,
 	series,
@@ -420,6 +421,25 @@ export class SubtitleDownloadService {
 				.run();
 
 			tx.delete(subtitles).where(eq(subtitles.id, subtitleId)).run();
+
+			// A deleted subtitle makes its requirement missing again. Start its
+			// backoff fresh, otherwise an item that once failed for weeks stays
+			// on the weekly retry window and the gap is not refilled for days.
+			const owner = subtitle[0].movieId
+				? { type: 'movie' as const, id: subtitle[0].movieId }
+				: subtitle[0].episodeId
+					? { type: 'episode' as const, id: subtitle[0].episodeId }
+					: null;
+			if (owner) {
+				tx.delete(subtitleSearchState)
+					.where(
+						and(
+							eq(subtitleSearchState.ownerType, owner.type),
+							eq(subtitleSearchState.ownerId, owner.id)
+						)
+					)
+					.run();
+			}
 		});
 
 		const safeFullPath = fullPath

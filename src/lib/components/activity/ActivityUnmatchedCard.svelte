@@ -477,9 +477,11 @@
 			if (result.skipped.length > 0) {
 				const reasons = [...new Set(result.skipped.map((s) => s.reason))];
 				const hint = reasons.includes('no_default_root_folder')
-					? ' - set a default root folder for this media type in Settings > Libraries, or use Import'
-					: ' - use the Import Wizard instead';
-				toasts.warning(`${result.skipped.length} skipped: ${reasons.join(', ')}${hint}`);
+					? m.activity_unmatched_hintRootFolder()
+					: m.activity_unmatched_hintWizard();
+				toasts.warning(
+					`${m.activity_unmatched_enrollSkipped({ count: result.skipped.length, reasons: reasons.join(', ') })}${hint}`
+				);
 			}
 			for (const item of itemsToConfirm) selected.delete(item.hash);
 			await load(true);
@@ -570,19 +572,19 @@
 </script>
 
 <div class="space-y-4">
-	<div class="rounded-lg border border-base-content/12 bg-base-100 p-4 shadow-sm">
+	<div>
 		<div class="flex flex-wrap items-center gap-2">
 			<div class="form-control min-w-50 flex-1 sm:max-w-64">
 				<div class="group relative">
 					<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 						<Search
-							class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+							class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 						/>
 					</div>
 					<input
 						type="text"
 						placeholder={m.activity_unmatched_searchPlaceholder()}
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-9 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						value={search}
 						oninput={(e) => onSearchInput(e.currentTarget.value)}
 					/>
@@ -591,7 +593,7 @@
 			<span class="hidden h-4 w-px bg-base-content/15 sm:block"></span>
 			<div class="join">
 				<button
-					class="btn join-item btn-sm {mediaType === 'all' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {mediaType === 'all' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => {
 						mediaType = 'all';
 						onFiltersChange({ ...filters, mediaType: 'all' });
@@ -601,7 +603,7 @@
 					{m.common_all()}
 				</button>
 				<button
-					class="btn join-item btn-sm {mediaType === 'movie' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {mediaType === 'movie' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => {
 						mediaType = 'movie';
 						onFiltersChange({ ...filters, mediaType: 'movie' });
@@ -611,7 +613,7 @@
 					{m.common_movies()}
 				</button>
 				<button
-					class="btn join-item btn-sm {mediaType === 'tv' ? 'btn-primary' : 'btn-ghost'}"
+					class="btn join-item btn-sm {mediaType === 'tv' ? 'btn-selected' : 'btn-ghost'}"
 					onclick={() => {
 						mediaType = 'tv';
 						onFiltersChange({ ...filters, mediaType: 'tv' });
@@ -641,9 +643,9 @@
 			<button
 				class="btn ml-auto gap-1.5 btn-ghost btn-sm"
 				onclick={() => (moreFiltersExpanded = !moreFiltersExpanded)}
-				aria-label={moreFiltersExpanded ? 'Collapse filters' : 'Expand filters'}
+				aria-label={moreFiltersExpanded ? m.common_collapseFilters() : m.common_expandFilters()}
 			>
-				<Filter class="h-4 w-4 text-base-content/50" />
+				<Filter class="h-4 w-4 text-base-content/60" />
 				{#if moreFiltersExpanded}
 					<span>{m.activity_filters_lessFilters()}</span>
 					<ChevronUp class="h-4 w-4" />
@@ -731,7 +733,7 @@
 							value={startDate || ''}
 							onchange={(e) => updateStartDate(e.currentTarget.value)}
 						/>
-						<span class="text-base-content/50">{m.activity_activeFilters_toSeparator()}</span>
+						<span class="text-base-content/60">{m.activity_activeFilters_toSeparator()}</span>
 						<input
 							type="date"
 							class="input-bordered input input-sm"
@@ -757,7 +759,7 @@
 				onClearAll={clearAllUnmatchedFilters}
 			/>
 			<div class="flex flex-wrap items-center gap-2">
-				<span class="text-sm font-bold tracking-wide text-base-content/70">
+				<span class="text-sm font-semibold text-base-content/70">
 					{m.activity_queue_bulkActionsHeading()}
 				</span>
 				<div class="divider m-0 hidden divider-horizontal h-6 sm:flex"></div>
@@ -781,7 +783,7 @@
 							class="btn gap-1.5 btn-outline btn-sm"
 							disabled={confirming}
 							onclick={() => confirmSuggestions(selectedSuggestable)}
-							title="Accept each selected download's suggested match now - skips the import wizard, works even while still downloading."
+							title={m.activity_unmatched_confirmHint()}
 						>
 							<Link2 class="h-3.5 w-3.5" />
 							{m.activity_unmatched_confirmSuggested({ count: selectedSuggestable.length })}
@@ -791,7 +793,7 @@
 						<button
 							class="btn gap-1.5 btn-primary btn-sm"
 							onclick={openWizardSelected}
-							title="Open the import wizard for each selected download to review or change its match"
+							title={m.activity_unmatched_wizardHint()}
 						>
 							<Download class="h-3.5 w-3.5" />
 							{m.activity_unmatched_importSelected({ count: selectedImportable.length })}
@@ -835,7 +837,7 @@
 				{search ? m.activity_unmatched_noFilterResults() : m.activity_unmatched_empty()}
 			</p>
 			{#if !search}
-				<p class="mt-1 text-sm text-base-content/40">{m.activity_table_noActivityHint()}</p>
+				<p class="mt-1 text-sm text-base-content/60">{m.activity_table_noActivityHint()}</p>
 			{/if}
 		</div>
 	{:else}
@@ -844,12 +846,12 @@
 		</div>
 
 		{#snippet sortIcon(field: 'status' | 'name' | 'size' | 'match' | 'time')}
-			{@const Icon = getSortIcon(field)}
+			{const Icon = $derived(getSortIcon(field))}
 			<Icon class="h-3 w-3 opacity-50" />
 		{/snippet}
 
 		{#snippet statusCell(item: UnmatchedDownloadItem)}
-			{@const StatusIcon = statusIcon(item.status)}
+			{const StatusIcon = $derived(statusIcon(item.status))}
 			<span class="badge gap-1 whitespace-nowrap {statusBadge(item.status)}">
 				<StatusIcon
 					class="h-3 w-3 {item.status === 'downloading' || item.status === 'postprocessing'
@@ -864,11 +866,11 @@
 			</span>
 		{/snippet}
 
-		<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+		<div class="overflow-x-auto">
 			<table class="table w-full table-sm">
 				<thead>
 					<tr
-						class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold tracking-widest text-base-content/50 uppercase"
+						class="border-b border-base-content/10 bg-base-200 text-[11px] font-semibold text-base-content/60"
 					>
 						<th class="w-10 px-2">
 							<label
@@ -960,7 +962,7 @@
 							<td class="px-2">
 								<div class="flex items-center gap-1">
 									<ChevronRight
-										class="h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {expandedHash ===
+										class="h-3.5 w-3.5 shrink-0 text-base-content/60 transition-transform {expandedHash ===
 										item.hash
 											? 'rotate-90'
 											: ''}"
@@ -981,7 +983,7 @@
 										{/each}
 									</div>
 								{:else}
-									<span class="text-base-content/40">-</span>
+									<span class="text-base-content/60">-</span>
 								{/if}
 							</td>
 							<td class="hidden text-sm lg:table-cell">{item.releaseGroup || '-'}</td>
@@ -990,7 +992,7 @@
 							</td>
 							<td class="hidden text-sm whitespace-nowrap lg:table-cell">
 								{item.clientName}
-								<span class="text-base-content/40">({protocolLabels[item.protocol]})</span>
+								<span class="text-base-content/60">({protocolLabels[item.protocol]})</span>
 							</td>
 							<td class="hidden lg:table-cell">
 								{#if item.attachable}
@@ -999,16 +1001,16 @@
 									<span class="text-sm">
 										{item.suggestion.title}{#if item.suggestion.year}
 											({item.suggestion.year}){/if}
-										<span class="text-base-content/50">
+										<span class="text-base-content/60">
 											· {Math.round(item.suggestion.confidence * 100)}%
 										</span>
 									</span>
 								{:else}
-									<span class="text-base-content/40">{m.activity_unmatched_noMatch()}</span>
+									<span class="text-base-content/60">{m.activity_unmatched_noMatch()}</span>
 								{/if}
 							</td>
 							<td class="px-2">
-								<div class="text-xs text-base-content/50" title={item.date}>
+								<div class="text-xs text-base-content/60" title={item.date}>
 									{item.date ? formatRelativeTime(item.date) : '-'}
 								</div>
 							</td>
@@ -1016,12 +1018,10 @@
 						{#if expandedHash === item.hash}
 							<tr>
 								<td colspan={10} class="border-b border-base-content/10 p-0">
-									<div class="border-l-4 border-l-primary bg-base-200 py-3 pr-6 pl-10">
+									<div class="bg-base-200 py-3 pr-6 pl-10">
 										<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
 											<div class="flex flex-wrap items-center gap-1.5 text-sm">
-												<span
-													class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-												>
+												<span class="mr-1 text-[10px] font-bold text-base-content/60">
 													{idLabel(item.protocol)}
 												</span>
 												<span class="rounded bg-base-100 px-2 py-1 font-mono text-xs">
@@ -1030,9 +1030,7 @@
 											</div>
 											{#if item.category}
 												<div class="text-sm">
-													<span
-														class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<span class="mr-1 text-[10px] font-bold text-base-content/60">
 														{m.activity_unmatched_detailCategory()}
 													</span>
 													<span class="rounded bg-base-100 px-2 py-1">{item.category}</span>
@@ -1040,9 +1038,7 @@
 											{/if}
 											{#if item.date}
 												<div class="text-sm">
-													<span
-														class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-													>
+													<span class="mr-1 text-[10px] font-bold text-base-content/60">
 														{m.common_added()}
 													</span>
 													<span class="rounded bg-base-100 px-2 py-1" title={item.date}>
@@ -1100,7 +1096,7 @@
 										<div
 											class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 										>
-											<span class="mr-2 font-semibold text-base-content/50">
+											<span class="mr-2 font-semibold text-base-content/60">
 												{m.activity_unmatched_detailRelease()}
 											</span>
 											<span class="text-base-content/80">{item.name}</span>
@@ -1115,7 +1111,7 @@
 												<div
 													class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 												>
-													<span class="font-medium text-base-content/55">
+													<span class="font-medium text-base-content/60">
 														{m.activity_table_quality()}
 													</span>
 													<div class="flex flex-wrap justify-end gap-1">
@@ -1128,7 +1124,7 @@
 											<div
 												class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 											>
-												<span class="font-medium text-base-content/55">
+												<span class="font-medium text-base-content/60">
 													{m.activity_table_group()}
 												</span>
 												<span class="text-base-content/70">{item.releaseGroup || '-'}</span>
@@ -1136,16 +1132,16 @@
 											<div
 												class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 											>
-												<span class="font-medium text-base-content/55">{m.common_size()}</span>
+												<span class="font-medium text-base-content/60">{m.common_size()}</span>
 												<span class="font-semibold">{formatBytes(item.size)}</span>
 											</div>
 											<div class="flex items-center justify-between px-3 py-2 text-sm">
-												<span class="font-medium text-base-content/55">
+												<span class="font-medium text-base-content/60">
 													{m.activity_unmatched_colClient()}
 												</span>
 												<span class="text-base-content/70">
 													{item.clientName}
-													<span class="text-base-content/40">
+													<span class="text-base-content/60">
 														({protocolLabels[item.protocol]})
 													</span>
 												</span>
@@ -1156,7 +1152,7 @@
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 											>
-												<span class="mr-2 font-semibold text-base-content/50">
+												<span class="mr-2 font-semibold text-base-content/60">
 													{m.activity_unmatched_detailSavePath()}
 												</span>
 												<span class="text-base-content/80">{item.savePath}</span>
@@ -1167,7 +1163,7 @@
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 text-sm"
 											>
-												<span class="mr-2 font-semibold text-base-content/50">
+												<span class="mr-2 font-semibold text-base-content/60">
 													{m.activity_unmatched_detailLibraryMatch()}
 												</span>
 												<span class="text-base-content/80">
@@ -1180,7 +1176,7 @@
 											<div
 												class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 text-sm"
 											>
-												<span class="mr-2 font-semibold text-base-content/50">
+												<span class="mr-2 font-semibold text-base-content/60">
 													{m.activity_unmatched_detailSuggestedMatch()}
 												</span>
 												<span class="text-base-content/80">

@@ -16,7 +16,8 @@
 		updateExternalUrl,
 		updateArrCompatEnabled
 	} from '#lib/api/settings.js';
-	import MailServerSection from './MailServerSection.svelte';
+	import ArrApiKey from './ArrApiKey.svelte';
+	import InstallCountSection from './InstallCountSection.svelte';
 
 	let { data }: { data: LayoutData } = $props();
 
@@ -250,7 +251,7 @@
 		{/if}
 
 		<!-- Main API Key -->
-		<div class="rounded-lg bg-base-100 p-4">
+		<div class="settings-item">
 			<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-2">
 					<Key class="h-5 w-5" />
@@ -306,7 +307,7 @@
 						: m.common_na()}
 				</span>
 				<button
-					class="btn gap-2 btn-sm btn-warning"
+					class="btn gap-2 btn-sm"
 					onclick={() => promptRegenerate('main')}
 					disabled={regeneratingMain || regeneratingStreaming}
 				>
@@ -322,7 +323,7 @@
 		</div>
 
 		<!-- Media Streaming API Key -->
-		<div class="rounded-lg bg-base-100 p-4">
+		<div class="settings-item">
 			<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-2">
 					<Server class="h-5 w-5" />
@@ -413,7 +414,7 @@
 						: m.common_na()}
 				</span>
 				<button
-					class="btn gap-2 btn-sm btn-warning"
+					class="btn gap-2 btn-sm"
 					onclick={() => promptRegenerate('streaming')}
 					disabled={regeneratingMain || regeneratingStreaming}
 				>
@@ -434,7 +435,7 @@
 		title={m.settings_system_externalUrl()}
 		description={m.settings_system_externalUrlDescription()}
 	>
-		<div class="rounded-lg bg-base-100 p-4">
+		<div class="settings-item">
 			<p class="text-sm text-base-content/70">
 				{m.settings_system_publicUrlHint()}
 			</p>
@@ -491,12 +492,6 @@
 		</div>
 	</SettingsSection>
 
-	<MailServerSection
-		mailServer={data.mailServer}
-		resetLinkReady={data.resetLinkReady}
-		adminEmail={data.adminEmail}
-	/>
-
 	<!-- Radarr/Sonarr Compatibility Section -->
 	<SettingsSection
 		title={m.settings_system_arrCompat()}
@@ -514,7 +509,7 @@
 			/>
 		{/snippet}
 
-		<div class="rounded-lg bg-base-100 p-4">
+		<div class="settings-item">
 			<p class="text-sm text-base-content/70">
 				{m.settings_system_arrCompatHint()}
 			</p>
@@ -577,8 +572,14 @@
 					</button>
 				</div>
 			</div>
+
+			<ArrApiKey apiKey={data.arrApiKey} />
 		</div>
 	</SettingsSection>
+
+	{#if data.installCount}
+		<InstallCountSection status={data.installCount} />
+	{/if}
 </SettingsPage>
 
 <!-- Regenerate API Key Confirmation -->

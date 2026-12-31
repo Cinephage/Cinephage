@@ -15,6 +15,7 @@ export interface NntpServerConfig {
 	host: string;
 	port: number;
 	useSsl: boolean;
+	allowInvalidCerts?: boolean;
 	username?: string;
 	password?: string;
 	maxConnections: number;

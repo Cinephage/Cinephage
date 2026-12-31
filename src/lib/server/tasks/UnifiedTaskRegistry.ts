@@ -96,6 +96,17 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'releaseFeedSync',
+		name: 'Release Feed Sync',
+		description: 'Check the newest releases of the indexers for missing content and upgrades',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/release-feed',
+		intervalKey: 'release_feed_sync_interval_hours',
+		defaultIntervalHours: 0.25, // 15 minutes
+		minIntervalHours: 0.25,
+		intervalEditable: true
+	},
+	{
 		id: 'pendingRelease',
 		name: 'Pending Release Processing',
 		description: 'Process releases waiting in the delay profile queue',
@@ -188,6 +199,18 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		intervalEditable: true
 	},
 	{
+		id: 'music-loudness',
+		name: 'Analyze Music Loudness',
+		description:
+			'Run one EBU R128 pass over new local track files, so playback can level tracks (ReplayGain, -18 LUFS) and show codec, rate and gain. Analyses files only; never changes audio.',
+		category: 'scheduled',
+		runEndpoint: '/api/monitoring/search/music-loudness',
+		intervalKey: 'music_loudness_interval_hours',
+		defaultIntervalHours: 24,
+		minIntervalHours: 1,
+		intervalEditable: true
+	},
+	{
 		id: 'historyCleanup',
 		name: 'History Cleanup',
 		description: 'Automatically purge old history entries based on the retention period setting',
@@ -249,7 +272,7 @@ const SCHEDULED_TASKS: UnifiedTaskDefinition[] = [
 		id: 'metadata-refresh',
 		name: 'Metadata Refresh',
 		description:
-			'Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, air dates, and other metadata that may be missing or outdated.',
+			'Refresh metadata for all movies and series from TMDB. Updates titles, overviews, posters, air dates, and other metadata that may be missing or outdated, and adds new seasons and episodes of continuing series.',
 		category: 'scheduled',
 		runEndpoint: '/api/monitoring/search/metadata-refresh',
 		intervalKey: 'metadata_refresh_interval_hours',

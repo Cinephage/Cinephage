@@ -85,21 +85,3 @@ function base32ToHex(base32: string): string {
 
 	return hex.toLowerCase();
 }
-
-/**
- * Check if two hashes match (case-insensitive)
- *
- * @param hash1 First hash
- * @param hash2 Second hash
- * @returns True if hashes match
- */
-export function hashesMatch(hash1?: string | null, hash2?: string | null): boolean {
-	if (!hash1 || !hash2) return false;
-
-	const normalized1 = normalizeInfoHash(hash1);
-	const normalized2 = normalizeInfoHash(hash2);
-
-	if (!normalized1 || !normalized2) return false;
-
-	return normalized1 === normalized2;
-}

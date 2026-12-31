@@ -17,7 +17,7 @@ import {
 	renameHistory,
 	renamingFailures
 } from '#lib/server/db/schema.js';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { extname, join, dirname, basename, resolve } from 'path';
 import { createChildLogger, getRequestId } from '#lib/logging/index.js';
 import { refreshEpisodeCounts } from '#lib/server/library/episode-counts.js';
@@ -25,8 +25,10 @@ import { randomUUID } from 'node:crypto';
 
 import { NamingService, type MediaNamingInfo } from './NamingService';
 import { namingSettingsService } from './NamingSettingsService';
+import { keepVersionSuffix } from './version-file-name.js';
 import { seasonYearFromEpisodes, yearOfDate } from './season-year.js';
 import { libraryOperationLock } from '../library-operation-lock.js';
+import { tmdb } from '#lib/server/tmdb.js';
 import { diskScanService } from '../disk-scan.js';
 import { moveFile, fileExists } from '#lib/server/downloadClients/import/FileTransfer.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -41,11 +43,12 @@ import {
 import { syncSubtitleRowsForRenames } from '#lib/server/subtitles/subtitle-rename-sync.js';
 import { isSubtitleExtension } from '#lib/server/subtitles/subtitle-content.js';
 import { nfoPathFor } from '#lib/server/library/sidecar/NfoGenerator.js';
+import { createEventLoopPacer } from '#lib/server/utils/event-loop.js';
 
 const logger = createChildLogger({ logDomain: 'scans' as const });
 
-// Yield to the event loop every N files during preview computation so other
-// requests are not starved while processing large libraries.
+// Files per progress event of a whole-library preview. How often the preview
+// yields to the event loop is a matter of time, not of files: see event-loop.ts.
 const PREVIEW_BATCH_SIZE = 500;
 
 export type { RenameStreamEvent } from '#lib/library/naming/types.js';
@@ -88,6 +91,7 @@ import type {
 	RenamePreviewResult,
 	RenameExecuteResult
 } from '#lib/library/naming/types.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 /**
  * Create an empty preview result
@@ -241,6 +245,7 @@ export class RenamePreviewService {
 		}
 
 		const result = emptyPreviewResult();
+		const pacer = createEventLoopPacer();
 		let processed = 0;
 		const batchWillChange: RenamePreviewItem[] = [];
 		const batchAlreadyCorrect: RenamePreviewItem[] = [];
@@ -293,10 +298,8 @@ export class RenamePreviewService {
 					result.totalWillChange++;
 					if (emit) batchWillChange.push(item);
 				}
-				if (++processed % PREVIEW_BATCH_SIZE === 0) {
-					flushBatch();
-					await yieldToEventLoop();
-				}
+				if (++processed % PREVIEW_BATCH_SIZE === 0) flushBatch();
+				await pacer.yieldIfDue();
 			}
 		}
 
@@ -375,31 +378,24 @@ export class RenamePreviewService {
 
 	/**
 	 * Preview renames for all episode files.
-	 * Batches DB queries to avoid N+1 per-series lookups on large libraries.
+	 * Each series is read when it is due: all files and episodes at once are one
+	 * uninterruptible block that grows with the library. The result is consistent
+	 * per series, not across series that change while the preview runs.
 	 */
 	async previewAllEpisodes(
 		emit?: (event: RenameStreamEvent) => void
 	): Promise<RenamePreviewResult> {
-		const allSeries = db.select().from(series).all();
+		const seriesIds = db
+			.select({ id: series.id })
+			.from(series)
+			.orderBy(sql`rowid`)
+			.all();
 		const allRootFolders = db.select().from(rootFolders).all();
-		const allFiles = db.select().from(episodeFiles).all();
-		const allEpisodes = db.select().from(episodes).all();
 
 		const rootFolderById = new Map(allRootFolders.map((rf) => [rf.id, rf]));
-		const filesBySeriesId = new Map<string, (typeof episodeFiles.$inferSelect)[]>();
-		for (const file of allFiles) {
-			const list = filesBySeriesId.get(file.seriesId) || [];
-			list.push(file);
-			filesBySeriesId.set(file.seriesId, list);
-		}
-		const episodesBySeriesId = new Map<string, (typeof episodes.$inferSelect)[]>();
-		for (const ep of allEpisodes) {
-			const list = episodesBySeriesId.get(ep.seriesId) || [];
-			list.push(ep);
-			episodesBySeriesId.set(ep.seriesId, list);
-		}
 
 		const result = emptyPreviewResult();
+		const pacer = createEventLoopPacer();
 		let processed = 0;
 		const batchWillChange: RenamePreviewItem[] = [];
 		const batchAlreadyCorrect: RenamePreviewItem[] = [];
@@ -417,12 +413,25 @@ export class RenamePreviewService {
 			batchErrors.length = 0;
 		};
 
-		for (const show of allSeries) {
+		for (const { id } of seriesIds) {
+			// Here rather than after the files: a series without any costs time too.
+			await pacer.yieldIfDue();
+
+			// These three reads belong together: no await in between.
+			const show = db.select().from(series).where(eq(series.id, id)).get();
+			if (!show) continue; // deleted since the preview started
+			// Insertion order, as in a scan of the whole table.
+			const files = db
+				.select()
+				.from(episodeFiles)
+				.where(eq(episodeFiles.seriesId, id))
+				.orderBy(sql`rowid`)
+				.all();
+			const seriesEpisodes = db.select().from(episodes).where(eq(episodes.seriesId, id)).all();
+
 			const rootFolder = show.rootFolderId ? rootFolderById.get(show.rootFolderId) : undefined;
 			const rootFolderPath = rootFolder?.path ?? '';
 			const rootFolderReadOnly = rootFolder?.readOnly ?? false;
-			const files = filesBySeriesId.get(show.id) ?? [];
-			const seriesEpisodes = episodesBySeriesId.get(show.id) ?? [];
 			const episodeMap = new Map(seriesEpisodes.map((ep) => [ep.id, ep]));
 			const absoluteEpisodeMap = this.buildAbsoluteEpisodeFallbackMap(seriesEpisodes);
 			const seasonYears = await this.loadSeasonYears(show.id);
@@ -459,10 +468,8 @@ export class RenamePreviewService {
 					result.totalWillChange++;
 					if (emit) batchWillChange.push(item);
 				}
-				if (++processed % PREVIEW_BATCH_SIZE === 0) {
-					flushBatch();
-					await yieldToEventLoop();
-				}
+				if (++processed % PREVIEW_BATCH_SIZE === 0) flushBatch();
+				await pacer.yieldIfDue();
 			}
 		}
 
@@ -557,6 +564,20 @@ export class RenamePreviewService {
 	}
 
 	/**
+	 * False only when TMDB says the movie is in no collection: many are not, and
+	 * a refresh cannot fetch what does not exist. Without an answer the warning
+	 * stays, as a rename may move the movie out of a collection folder.
+	 */
+	private async mayBelongToCollection(tmdbId: number): Promise<boolean> {
+		try {
+			const details = await tmdb.getMovie(tmdbId);
+			return !details || !!details.belongs_to_collection;
+		} catch {
+			return true;
+		}
+	}
+
+	/**
 	 * Preview renames for a single movie
 	 */
 	async previewMovie(movieId: string): Promise<RenamePreviewResult> {
@@ -587,7 +608,7 @@ export class RenamePreviewService {
 		// will show the movie moving OUT of its collection folder.
 		const namingConfig = namingSettingsService.getConfigSync();
 		if (namingConfig.movieFolderFormat?.includes('{Collection}') && !movie.collectionName) {
-			result.missingCollectionData = true;
+			result.missingCollectionData = await this.mayBelongToCollection(movie.tmdbId);
 		}
 
 		const files = db.select().from(movieFiles).where(eq(movieFiles.movieId, movieId)).all();
@@ -1204,9 +1225,7 @@ export class RenamePreviewService {
 			// touches the root folder itself. tryRemoveEmptyDir is a no-op on
 			// non-empty directories, so siblings in the same bucket are safe.
 			const oldParent = dirname(actualOldFolder);
-			const resolvedRoot = resolve(rootFolderPath);
-			const resolvedOldParent = resolve(oldParent);
-			if (resolvedOldParent !== resolvedRoot && resolvedOldParent.startsWith(resolvedRoot + '/')) {
+			if (relativeWithin(rootFolderPath, oldParent) !== null) {
 				await this.tryRemoveEmptyDir(oldParent);
 			}
 
@@ -2299,7 +2318,11 @@ export class RenamePreviewService {
 
 			// Generate new filename and folder name
 			const newFolderName = this.namingService.generateMovieFolderName(namingInfo);
-			const newFileName = this.namingService.generateMovieFileName(namingInfo);
+			const newFileName = keepVersionSuffix(
+				file.relativePath,
+				this.namingService.generateMovieFileName(namingInfo),
+				file.quality?.resolution
+			);
 
 			// Full paths - join root folder path with movie folder and file path
 			const currentFolderPath = join(rootFolderPath, movie.path);

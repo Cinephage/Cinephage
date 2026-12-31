@@ -67,7 +67,13 @@ export const indexerFeaturesSchema = z.object({
 	 * normalise those paths and fetch the details page first, because the bare
 	 * download link is transient.
 	 */
-	forumDownloadLinks: z.boolean().optional()
+	forumDownloadLinks: z.boolean().optional(),
+	/**
+	 * A search without any term answers with the newest releases, newest first,
+	 * and `limit`/`offset` page through them (the Newznab API's `t=search`).
+	 * Undeclared, an empty search is never sent.
+	 */
+	newestReleases: z.boolean().optional()
 });
 
 export type IndexerFeatures = z.infer<typeof indexerFeaturesSchema>;
@@ -129,8 +135,6 @@ export const torrentProtocolConfigSchema = z.object({
 	internalPatterns: z.array(z.string()).optional()
 });
 
-export type TorrentProtocolConfig = z.infer<typeof torrentProtocolConfigSchema>;
-
 /**
  * Usenet protocol-specific configuration
  */
@@ -148,8 +152,6 @@ export const usenetProtocolConfigSchema = z.object({
 		)
 		.optional()
 });
-
-export type UsenetProtocolConfig = z.infer<typeof usenetProtocolConfigSchema>;
 
 /**
  * Streaming protocol-specific configuration
@@ -175,8 +177,6 @@ export const streamingProtocolConfigSchema = z.object({
 		.optional()
 });
 
-export type StreamingProtocolConfig = z.infer<typeof streamingProtocolConfigSchema>;
-
 /**
  * Combined protocol configuration - only one should be present based on protocol type
  */
@@ -185,8 +185,6 @@ export const protocolConfigSchema = z.object({
 	usenet: usenetProtocolConfigSchema.optional(),
 	streaming: streamingProtocolConfigSchema.optional()
 });
-
-export type ProtocolConfig = z.infer<typeof protocolConfigSchema>;
 
 // ============================================================================
 // Capabilities Block
@@ -237,8 +235,6 @@ export const capabilitiesBlockSchema = z.object({
 	searchFormats: searchFormatsSchema
 });
 
-export type CapabilitiesBlock = z.infer<typeof capabilitiesBlockSchema>;
-
 // ============================================================================
 // Captcha Block
 // ============================================================================
@@ -248,8 +244,6 @@ export const captchaBlockSchema = z.object({
 	selector: z.string().optional(),
 	input: z.string().optional()
 });
-
-export type CaptchaBlock = z.infer<typeof captchaBlockSchema>;
 
 // ============================================================================
 // Error Block
@@ -261,8 +255,6 @@ export const errorBlockSchema = z.object({
 	message: selectorBlockSchema.optional()
 });
 
-export type ErrorBlock = z.infer<typeof errorBlockSchema>;
-
 // ============================================================================
 // Page Test Block
 // ============================================================================
@@ -271,8 +263,6 @@ export const pageTestBlockSchema = z.object({
 	path: z.string().optional(),
 	selector: z.string().optional()
 });
-
-export type PageTestBlock = z.infer<typeof pageTestBlockSchema>;
 
 // ============================================================================
 // Login Block
@@ -294,8 +284,6 @@ export const apiKeyAuthSchema = z.object({
 	source: z.string().optional()
 });
 
-export type ApiKeyAuth = z.infer<typeof apiKeyAuthSchema>;
-
 /**
  * Passkey authentication configuration (URL-embedded keys)
  */
@@ -303,8 +291,6 @@ export const passkeyAuthSchema = z.object({
 	// URL template containing the passkey (e.g., '/torrents/rss/{{ .Config.passkey }}')
 	urlTemplate: z.string().optional()
 });
-
-export type PasskeyAuth = z.infer<typeof passkeyAuthSchema>;
 
 /**
  * Basic HTTP authentication configuration
@@ -315,8 +301,6 @@ export const basicAuthSchema = z.object({
 	// Password source template
 	password: z.string().optional()
 });
-
-export type BasicAuth = z.infer<typeof basicAuthSchema>;
 
 export const loginBlockSchema = z.object({
 	path: z.string().optional(),
@@ -351,8 +335,6 @@ export const ratioBlockSchema = selectorBlockSchema.extend({
 	path: z.string().optional()
 });
 
-export type RatioBlock = z.infer<typeof ratioBlockSchema>;
-
 // ============================================================================
 // Request Block
 // ============================================================================
@@ -367,8 +349,6 @@ export const requestBlockSchema = z.object({
 	queryseparator: z.string().optional()
 });
 
-export type RequestBlock = z.infer<typeof requestBlockSchema>;
-
 // ============================================================================
 // Response Block
 // ============================================================================
@@ -378,8 +358,6 @@ export const responseBlockSchema = z.object({
 	noResultsMessage: z.string().optional()
 });
 
-export type ResponseBlock = z.infer<typeof responseBlockSchema>;
-
 // ============================================================================
 // Search Path Block
 // ============================================================================
@@ -388,6 +366,9 @@ export const searchPathBlockSchema = requestBlockSchema.extend({
 	categories: z.array(z.string()).optional(),
 	inheritinputs: z.boolean().optional(),
 	followredirect: z.boolean().optional(),
+	// Most result pages to request (GET paths with a `limit` input). The next page is
+	// asked for with `offset`, and only after a full page. One page when not set.
+	pages: z.number().int().positive().optional(),
 	response: responseBlockSchema.optional()
 });
 
@@ -405,8 +386,6 @@ export const rowsBlockSchema = selectorBlockSchema.extend({
 	multiple: z.union([z.boolean(), z.string()]).optional(),
 	missingAttributeEqualsNoResults: z.boolean().optional()
 });
-
-export type RowsBlock = z.infer<typeof rowsBlockSchema>;
 
 // ============================================================================
 // Field Definition
@@ -452,8 +431,6 @@ export const queryJoinSchema = z.object({
 	type: z.enum(['inner', 'left', 'right']).optional().default('inner')
 });
 
-export type QueryJoin = z.infer<typeof queryJoinSchema>;
-
 /**
  * Output field mapping for database results
  */
@@ -475,8 +452,6 @@ export const outputMappingSchema = z.object({
 	// Streaming-specific: provider ID
 	provider: z.string().optional()
 });
-
-export type OutputMapping = z.infer<typeof outputMappingSchema>;
 
 /**
  * Database query definition for internal indexers (streaming)
@@ -536,8 +511,6 @@ export const selectorFieldSchema = z.object({
 	filters: z.array(filterBlockSchema).optional()
 });
 
-export type SelectorField = z.infer<typeof selectorFieldSchema>;
-
 // ============================================================================
 // Before Block
 // ============================================================================
@@ -545,8 +518,6 @@ export type SelectorField = z.infer<typeof selectorFieldSchema>;
 export const beforeBlockSchema = requestBlockSchema.extend({
 	pathselector: selectorFieldSchema.optional()
 });
-
-export type BeforeBlock = z.infer<typeof beforeBlockSchema>;
 
 // ============================================================================
 // Infohash Block
@@ -558,8 +529,6 @@ export const infohashBlockSchema = z.object({
 	usebeforeresponse: z.boolean().optional()
 });
 
-export type InfohashBlock = z.infer<typeof infohashBlockSchema>;
-
 // ============================================================================
 // Download Variable (for extracting dynamic values from details page)
 // ============================================================================
@@ -567,8 +536,6 @@ export type InfohashBlock = z.infer<typeof infohashBlockSchema>;
 export const downloadVariableSchema = selectorFieldSchema.extend({
 	name: z.string()
 });
-
-export type DownloadVariable = z.infer<typeof downloadVariableSchema>;
 
 // ============================================================================
 // Download Block
@@ -652,10 +619,6 @@ export type YamlDefinition = z.infer<typeof yamlDefinitionSchema>;
 
 export type SafeParseResult =
 	{ success: true; data: YamlDefinition } | { success: false; error: z.ZodError };
-
-export function validateYamlDefinition(data: unknown): YamlDefinition {
-	return yamlDefinitionSchema.parse(data);
-}
 
 export function safeValidateYamlDefinition(data: unknown): SafeParseResult {
 	return yamlDefinitionSchema.safeParse(data);
@@ -762,10 +725,6 @@ export const NEWZNAB_CATEGORIES: Record<string, { id: number; name: string }> = 
 	'Other/Misc': { id: 8010, name: 'Other/Misc' },
 	'Other/Hashed': { id: 8020, name: 'Other/Hashed' }
 };
-
-export function getCategoryByName(name: string): { id: number; name: string } | null {
-	return NEWZNAB_CATEGORIES[name] ?? null;
-}
 
 export function getCategoryById(id: number): { id: number; name: string } | null {
 	for (const cat of Object.values(NEWZNAB_CATEGORIES)) {

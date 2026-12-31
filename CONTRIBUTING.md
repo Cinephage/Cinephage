@@ -94,6 +94,29 @@ npm run test                # Run all tests
 npm run test:unit -- --watch # Run tests in watch mode
 ```
 
+#### Browser tests
+
+A few tests drive the built app in a real browser: first run, sign-in, a request
+and its approval, and playback of a file from the library. They start their own
+server on an empty database, with no internet access, so they need no API key and
+never touch your data.
+
+```bash
+npx playwright install chromium --only-shell  # Once, downloads the browser
+npm run build
+npm run test:browser
+```
+
+CI also runs them in Firefox and in WebKit, the engine of Safari. To do the same,
+one browser at a time:
+
+```bash
+npx playwright install firefox webkit  # Once
+npx playwright test --project=firefox  # Or webkit
+```
+
+The WebKit build for Windows plays no media, so the video test is skipped there.
+
 ### Type Checking
 
 ```bash
@@ -121,6 +144,19 @@ npm run build       # Build for production
 5. Ensure type checking passes: `npm run check`
 6. Run formatting: `npm run format`
 7. Submit a pull request targeting `dev` with a clear description
+
+## Using AI Agents
+
+You can use an AI agent (Claude Code, Codex, Cursor, Copilot...) to contribute. [AGENTS.md](AGENTS.md) holds the rules it must follow, and most agents read it on their own. If yours does not, ask it to read the file first.
+
+You remain the author of the pull request:
+
+- Read the whole diff before you open it, and be ready to explain it
+- Try the change yourself, and say what you could not test
+- Name the AI tool in the description
+- Answer the review yourself; do not paste your agent's replies unread
+
+Pull requests that ignore these rules may be closed without a review.
 
 ## Commit Messages
 

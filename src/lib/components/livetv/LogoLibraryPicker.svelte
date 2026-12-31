@@ -147,10 +147,10 @@
 				hasMore = false;
 				if (body?.code === 'NOT_DOWNLOADED') {
 					libraryReady = false;
-					error = 'Download logos from the Live TV channels page to browse the logo library.';
+					error = m.livetv_logos_downloadHint();
 				} else {
 					libraryReady = null;
-					error = body?.error || 'Failed to load logos';
+					error = body?.error || m.errors_loadLogos();
 				}
 				return;
 			}
@@ -165,7 +165,7 @@
 
 			libraryReady = null;
 			items = [];
-			error = 'Failed to load logos';
+			error = m.errors_loadLogos();
 		} finally {
 			if (currentRequestId === requestId) {
 				loading = false;
@@ -188,9 +188,9 @@
 		class="absolute inset-x-0 z-50 mt-2 rounded-xl border border-base-content/10 bg-base-100 p-3 shadow-xl"
 	>
 		<div class="mb-3 flex items-center gap-2">
-			<div class="relative flex-1">
+			<div class="group relative flex-1">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+					class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 				<input
 					type="text"
@@ -241,7 +241,7 @@
 							/>
 							<div class="min-w-0 flex-1">
 								<div class="truncate text-sm font-medium">{logoItem.name}</div>
-								<div class="truncate text-xs text-base-content/50">
+								<div class="truncate text-xs text-base-content/60">
 									{logoItem.country}
 								</div>
 							</div>
@@ -257,14 +257,18 @@
 		</div>
 
 		<div class="mt-3 flex items-center justify-between gap-2">
-			<p class="text-xs text-base-content/50">
+			<p class="text-xs text-base-content/60">
 				{m.livetv_channelEditModal_pasteOrPickLogo()}
 			</p>
 			<div class="flex items-center gap-2">
 				{#if hasCustomLogo}
-					<button type="button" class="btn btn-ghost btn-xs" onclick={onClear}> Clear </button>
+					<button type="button" class="btn btn-ghost btn-xs" onclick={onClear}>
+						{m.action_clear()}
+					</button>
 				{/if}
-				<button type="button" class="btn btn-ghost btn-xs" onclick={onClose}> Done </button>
+				<button type="button" class="btn btn-ghost btn-xs" onclick={onClose}>
+					{m.settings_indexers_done()}
+				</button>
 			</div>
 		</div>
 	</div>

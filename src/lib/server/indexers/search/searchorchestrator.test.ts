@@ -54,12 +54,14 @@ function buildIndexer(
 	overrides: {
 		name?: string;
 		baseUrl?: string;
+		definitionId?: string;
 		capabilities?: IndexerCapabilities;
 		search?: (criteria: SearchCriteria) => Promise<ReleaseResult[]>;
 	} = {}
 ): IIndexer {
 	const name = overrides.name ?? 'FakeIndexer';
 	return _createMockIndexer({
+		...(overrides.definitionId ? { definitionId: overrides.definitionId } : {}),
 		// Features are resolved per indexer id, so a living-season-pack mock needs
 		// an id the feature mock below recognises; everything else keeps the shared
 		// id the other assertions use.
@@ -117,7 +119,11 @@ function featuresFor(releases: ReleaseResult[]): Map<string, ResolvedIndexerFeat
 	const map = new Map<string, ResolvedIndexerFeatures>();
 	for (const release of releases) {
 		const living = /rutracker|kinozal/i.test(release.indexerName ?? '');
-		map.set(release.indexerId, { livingSeasonPacks: living, forumDownloadLinks: living });
+		map.set(release.indexerId, {
+			livingSeasonPacks: living,
+			forumDownloadLinks: living,
+			newestReleases: false
+		});
 	}
 	return map;
 }
@@ -941,6 +947,155 @@ describe('SearchOrchestrator.executeWithTiering', () => {
 	});
 });
 
+describe('SearchOrchestrator.executeWithTiering on a native Newznab indexer', () => {
+	function newznabIndexer(
+		answer: (criteria: SearchCriteria) => ReleaseResult[],
+		tvParams: IndexerCapabilities['search']['supportedParams'] = [
+			'q',
+			'imdbId',
+			'tvdbId',
+			'season',
+			'ep'
+		]
+	) {
+		const captured: SearchCriteria[] = [];
+		const indexer = buildIndexer({
+			definitionId: 'newznab',
+			capabilities: {
+				...mockCapabilities,
+				movieSearch: {
+					available: true,
+					supportedParams: ['q', 'imdbId'],
+					confirmedByServer: true
+				},
+				tvSearch: { available: true, supportedParams: tvParams, confirmedByServer: true },
+				searchFormats: { episode: ['standard'] }
+			},
+			search: async (criteria) => {
+				captured.push(criteria);
+				return answer(criteria);
+			}
+		});
+		return { indexer, captured };
+	}
+
+	const movieCriteria = createMovieCriteria({
+		query: 'The Example',
+		searchTitles: ['The Example', 'Das Beispiel'],
+		year: 2020,
+		imdbId: 'tt1234567'
+	});
+
+	it('searches a movie by ID alone, so differently named releases are found', async () => {
+		const { indexer, captured } = newznabIndexer(() => [
+			createRelease({ guid: 'a', title: 'The.Example.2020.1080p.WEB-DL', imdbId: 'tt1234567' }),
+			createRelease({ guid: 'b', title: 'Das.Beispiel.2020.1080p.WEB-DL', imdbId: 'tt1234567' })
+		]);
+
+		const result = await privateApi(new SearchOrchestrator()).executeWithTiering(
+			indexer,
+			movieCriteria
+		);
+
+		expect(result.searchMethod).toBe('id');
+		expect(result.releases.map((release) => release.guid)).toEqual(['a', 'b']);
+		expect(captured).toHaveLength(1);
+		expect(captured[0].query).toBeUndefined();
+		expect(captured[0]).toMatchObject({ searchType: 'movie', imdbId: 'tt1234567' });
+		expect((captured[0] as MovieSearchCriteria).year).toBeUndefined();
+	});
+
+	it('goes straight to the title search when the ID finds nothing', async () => {
+		const { indexer, captured } = newznabIndexer((criteria) =>
+			isMovieSearch(criteria) && criteria.imdbId
+				? []
+				: [createRelease({ guid: 'text', title: 'The.Example.2020.1080p.WEB-DL' })]
+		);
+
+		const result = await privateApi(new SearchOrchestrator()).executeWithTiering(
+			indexer,
+			movieCriteria
+		);
+
+		expect(result.searchMethod).toBe('text');
+		// The ID request is not repeated: the first one already had no title.
+		expect(captured.filter((criteria) => isMovieSearch(criteria) && criteria.imdbId)).toHaveLength(
+			1
+		);
+		expect(captured[1].query).toBe('The Example');
+	});
+
+	it('still judges the ID answer by the title and falls back when nothing matches', async () => {
+		const orchestrator = new SearchOrchestrator();
+		const unrelated = createRelease({ guid: 'x', title: 'Unrelated.Film.2020.1080p.WEB-DL' });
+		const { indexer } = newznabIndexer((criteria) =>
+			isMovieSearch(criteria) && criteria.imdbId
+				? [unrelated]
+				: [createRelease({ guid: 'text', title: 'The.Example.2020.1080p.WEB-DL' })]
+		);
+
+		const result = await privateApi(orchestrator).executeWithTiering(indexer, movieCriteria);
+
+		expect(result.searchMethod).toBe('text');
+		expect(
+			privateApi(orchestrator)
+				.filterByIdOrTitleMatch(result.releases, movieCriteria)
+				.map((release) => release.guid)
+		).toEqual(['text']);
+	});
+
+	const tvCriteria = createTvCriteria({
+		query: 'My Show',
+		tvdbId: 123456,
+		season: 1,
+		episode: 5
+	});
+	const episodeRelease = () => [
+		createRelease({ title: 'My.Show.S01E05.1080p.WEB-DL', tvdbId: 123456 })
+	];
+
+	it('searches an episode by ID, season and episode without the title', async () => {
+		const { indexer, captured } = newznabIndexer(episodeRelease);
+
+		await privateApi(new SearchOrchestrator()).executeWithTiering(indexer, tvCriteria);
+
+		expect(captured).toHaveLength(1);
+		expect(captured[0].query).toBeUndefined();
+		expect(captured[0]).toMatchObject({ tvdbId: 123456, season: 1, episode: 5 });
+	});
+
+	it('keeps the title when the server takes no season and episode parameters', async () => {
+		const { indexer, captured } = newznabIndexer(episodeRelease, ['q', 'tvdbId']);
+
+		await privateApi(new SearchOrchestrator()).executeWithTiering(indexer, tvCriteria);
+
+		expect(captured[0].query).toBe('My Show');
+	});
+
+	it('keeps the title for specials, because servers differ in what season 0 means', async () => {
+		const { indexer, captured } = newznabIndexer(episodeRelease);
+
+		await privateApi(new SearchOrchestrator()).executeWithTiering(indexer, {
+			...tvCriteria,
+			season: 0
+		});
+
+		expect(captured[0].query).toBe('My Show');
+		expect(captured[0]).toMatchObject({ tvdbId: 123456, season: 0 });
+	});
+
+	it('keeps the title when the only usable TV ID is one the definition does not send', async () => {
+		const { indexer, captured } = newznabIndexer(episodeRelease, ['q', 'tmdbId', 'season', 'ep']);
+
+		await privateApi(new SearchOrchestrator()).executeWithTiering(indexer, {
+			...tvCriteria,
+			tmdbId: 42
+		});
+
+		expect(captured[0].query).toBe('My Show');
+	});
+});
+
 describe('SearchOrchestrator.filterBySeasonEpisode', () => {
 	const orchestrator = new SearchOrchestrator();
 
@@ -1334,6 +1489,29 @@ describe('SearchOrchestrator.filterByIdOrTitleMatch', () => {
 		const filtered = privateApi(orchestrator).filterByIdOrTitleMatch(releases, criteria);
 		expect(filtered).toHaveLength(1);
 		expect(filtered[0].title).toBe('Halloween.1978.1080p.BluRay.x264');
+	});
+
+	it('keeps dual-named releases in automatic searches (GitHub #1005)', () => {
+		const slime = 'That Time I Got Reincarnated as a Slime';
+		const releases = [
+			`[Judas] Tensei Shitara Slime Datta Ken (${slime}) - S04E24 [1080p][HEVC x265 10bit][Multi-Subs] (Weekly)`,
+			`[Judas] Tensei Shitara Slime Datta Ken (${slime}) (Season 4) [1080p][HEVC x265 10bit]`,
+			'[Judas] Ghost in the Shell (Stand Alone Complex) - S04E24 [1080p]'
+		].map((title) => createRelease({ title, indexerName: 'Nyaa.si' }));
+
+		const criteria = createTvCriteria({
+			query: slime,
+			searchTitles: [slime],
+			tmdbId: 82684,
+			year: 2018,
+			season: 4,
+			searchSource: 'automatic'
+		});
+
+		const filtered = privateApi(orchestrator).filterByIdOrTitleMatch(releases, criteria);
+		expect(filtered.map((release) => release.title)).toEqual(
+			releases.slice(0, 2).map((release) => release.title)
+		);
 	});
 
 	it('keeps season packs whose title year is the season air year, not the series first-air year', () => {
@@ -2479,7 +2657,8 @@ describe('SearchOrchestrator.searchIndexer - quota-exceeded detection', () => {
 
 		expect(recordQuotaExceeded).toHaveBeenCalledWith(
 			'test-indexer',
-			expect.stringContaining('Daily API request limit')
+			expect.stringContaining('Daily API request limit'),
+			undefined
 		);
 		expect(recordFailure).not.toHaveBeenCalled();
 		expect(result.error).toContain('Daily API request limit');

@@ -6,7 +6,8 @@
 import { db } from '#lib/server/db/index.js';
 import {
 	downloadClients as downloadClientsTable,
-	downloadQueue as downloadQueueTable
+	downloadQueue as downloadQueueTable,
+	rootFolders
 } from '#lib/server/db/schema.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -60,12 +61,6 @@ function decryptStoredDebridToken(
 	return decryptDebridToken(stored);
 }
 
-/** Providers with no API-side way to find a magnet/transfer by info-hash
- * (see DebridCapability.findStoredProviderItemId's doc comment) - lookups
- * for these are served from Cinephage's own download_queue history instead.
- */
-const HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS = new Set(['alldebrid', 'premiumize']);
-
 /**
  * The most recent debrid row for this client+hash that actually completed
  * submission (downloadId holds the real provider item id once set by
@@ -112,6 +107,7 @@ import { NZBGetClient } from './nzbget';
 import { SlskdClient } from './slskd/SlskdClient';
 import {
 	createDebridAdapter,
+	HASH_LOOKUP_LESS_DEBRID_PROVIDERS,
 	isDebridError,
 	type DebridAdapter,
 	type DebridProvider
@@ -167,7 +163,7 @@ const DEBRID_CANONICAL_ENDPOINTS: Record<string, { host: string; port: number }>
  * Clients that authenticate with an API key carried in the password column,
  * rather than a user/password pair.
  */
-function usesPasswordAsApiKey(implementation: string): boolean {
+export function usesPasswordAsApiKey(implementation: string): boolean {
 	return implementation === 'sabnzbd' || implementation === 'slskd';
 }
 
@@ -639,7 +635,11 @@ export class DownloadClientManager {
 			username: clientConfig.username,
 			password: clientConfig.password,
 			implementation: clientConfig.implementation,
-			apiKey: usesPasswordAsApiKey(clientConfig.implementation) ? clientConfig.password : undefined
+			apiKey: usesPasswordAsApiKey(clientConfig.implementation) ? clientConfig.password : undefined,
+			mediaFolders: await mediaFoldersOf({
+				...clientConfig,
+				musicCategory: clientConfig.categoryMap?.music
+			})
 		});
 
 		if (result.success) {
@@ -656,7 +656,8 @@ export class DownloadClientManager {
 	 */
 	async testClientWithCredentialFallback(
 		id: string,
-		overrides: Partial<DownloadClientConfig>
+		overrides: Partial<DownloadClientConfig>,
+		{ recordHealth = true }: { recordHealth?: boolean } = {}
 	): Promise<ConnectionTestResult> {
 		const clientConfig = await this.getClientWithPassword(id);
 		if (!clientConfig) {
@@ -692,8 +693,11 @@ export class DownloadClientManager {
 			password: effectivePassword,
 			implementation,
 			apiKey: usesPasswordAsApiKey(implementation) ? effectivePassword : undefined,
-			apiToken: effectiveApiToken
+			apiToken: effectiveApiToken,
+			mediaFolders: overrides.mediaFolders
 		});
+
+		if (!recordHealth) return result;
 
 		if (result.success) {
 			await this.recordHealthSuccess(id);
@@ -860,7 +864,7 @@ export class DownloadClientManager {
 					const token = await this.loadStoredDebridToken(client.id);
 					return token.success ? token.apiToken : null;
 				},
-				...(HASH_LOOKUP_LESS_DEBRID_IMPLEMENTATIONS.has(implementation)
+				...(HASH_LOOKUP_LESS_DEBRID_PROVIDERS.has(implementation)
 					? {
 							findStoredProviderItemId: (infoHash) =>
 								findStoredDebridProviderItemId(client.id, infoHash)
@@ -1152,6 +1156,39 @@ export class DownloadClientManager {
 			updatedAt: row.updatedAt ?? undefined
 		};
 	}
+}
+
+async function hasMusicFolder(): Promise<boolean> {
+	const [folder] = await db
+		.select({ id: rootFolders.id })
+		.from(rootFolders)
+		.where(and(eq(rootFolders.mediaType, 'music'), eq(rootFolders.readOnly, false)))
+		.limit(1);
+	return folder !== undefined;
+}
+
+/** What a connection test needs to check the folders of a client's settings. */
+export async function mediaFoldersOf(client: {
+	allowMovies?: boolean | null;
+	allowTv?: boolean | null;
+	movieCategory?: string | null;
+	tvCategory?: string | null;
+	musicCategory?: string | null;
+	downloadPathLocal?: string | null;
+	downloadPathRemote?: string | null;
+}): Promise<DownloadClientConfig['mediaFolders']> {
+	// Every client starts with a music category and every install with a music
+	// library: only a music folder tells that albums are wanted.
+	const music = client.musicCategory && (await hasMusicFolder()) ? client.musicCategory : undefined;
+	return {
+		categories: {
+			...(client.allowMovies !== false && { movie: client.movieCategory ?? '' }),
+			...(client.allowTv !== false && { tv: client.tvCategory ?? '' }),
+			...(music && { music })
+		},
+		localPath: client.downloadPathLocal,
+		remotePath: client.downloadPathRemote
+	};
 }
 
 /** Singleton instance */

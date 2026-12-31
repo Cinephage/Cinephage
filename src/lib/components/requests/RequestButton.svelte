@@ -18,6 +18,11 @@
 		year?: number | null;
 		posterPath?: string | null;
 		coverUrl?: string | null;
+		/**
+		 * Set for a title that is in the library: whether something of it can
+		 * still be requested, also beside an earlier request's status.
+		 */
+		requestable?: boolean;
 		onChange?: () => void;
 	}
 
@@ -30,6 +35,7 @@
 		year,
 		posterPath,
 		coverUrl,
+		requestable,
 		onChange
 	}: Props = $props();
 
@@ -52,13 +58,18 @@
 		) ?? ownRequests.find((r) => r.status === 'failed')
 	);
 	let fulfilledRequest = $derived(ownRequests.find((r) => r.status === 'fulfilled'));
+	// Beside "request more", a later refusal makes an earlier fulfilment old news.
+	let outdated = $derived(requestable === true && ownRequests[0]?.status === 'declined');
 
 	async function load(media: 'movie' | 'series' | 'music', id: string) {
+		// An album request is filed under the id of the provider it was made from.
+		const albumIds = [mbid, deezerAlbumId].filter(Boolean);
 		try {
 			const all = await listRequests({ take: 100 });
 			ownRequests = all.filter((r) =>
 				media === 'music'
-					? r.mediaType === media && (r.mbid === id || r.deezerAlbumId === id)
+					? r.mediaType === media &&
+						(albumIds.includes(r.mbid ?? '') || albumIds.includes(r.deezerAlbumId ?? ''))
 					: r.mediaType === media && String(r.tmdbId) === id
 			);
 		} catch {
@@ -99,21 +110,19 @@
 </script>
 
 {#if loaded}
-	{#if fulfilledRequest}
-		<span
-			class="inline-flex items-center gap-1.5 rounded-full bg-success/15 px-3 py-1 text-sm font-medium text-success"
-		>
-			<Check class="h-4 w-4" strokeWidth={2.5} />
-			{m.requests_status_fulfilled()}
-		</span>
-	{:else if activeRequest}
+	{#if activeRequest}
 		<div
 			class="flex items-center gap-2 rounded-full bg-base-content/[0.04] py-1 pr-1 pl-2.5 {activeRequest.status ===
 			'awaiting_target'
 				? 'border border-warning/25'
 				: ''}"
 		>
-			<RequestStatusBadge status={activeRequest.status} size="xs" />
+			<RequestStatusBadge
+				status={activeRequest.status}
+				derivedStatus={activeRequest.derivedStatus}
+				progress={activeRequest.downloadProgress}
+				size="xs"
+			/>
 			{#if activeRequest.status === 'pending'}
 				<button
 					type="button"
@@ -127,11 +136,22 @@
 				</button>
 			{/if}
 		</div>
-	{:else}
+	{:else if fulfilledRequest && !outdated}
+		<span
+			class="inline-flex items-center gap-1.5 rounded-full bg-success/15 px-3 py-1 text-sm font-medium text-success"
+		>
+			<Check class="h-4 w-4" strokeWidth={2.5} />
+			{m.requests_status_fulfilled()}
+		</span>
+	{/if}
+	{#if requestable ?? (!activeRequest && !fulfilledRequest)}
 		<button type="button" class="btn gap-1.5 btn-primary btn-sm" onclick={() => (showModal = true)}>
 			{#if isMusic}
 				<EighthNotes class="h-4 w-4" />
 				{m.requests_requestAlbum()}
+			{:else if mediaType === 'tv' && requestable}
+				<Clapperboard class="h-4 w-4" />
+				{m.requests_requestMore()}
 			{:else if mediaType === 'tv'}
 				<Clapperboard class="h-4 w-4" />
 				{m.requests_requestSeries()}

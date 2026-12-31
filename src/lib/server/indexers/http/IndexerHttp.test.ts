@@ -107,4 +107,26 @@ describe('IndexerHttp', () => {
 		clearSolvedSessions();
 		fetchSpy.mockRestore();
 	});
+
+	it('fails at once on a long Retry-After when retries are off', async () => {
+		const client = new IndexerHttp({
+			indexerId: 'no-retry-indexer',
+			indexerName: 'No Retry Indexer',
+			baseUrl: 'https://busy.example',
+			rateLimit: { requests: 100, periodMs: 1000, burst: 100 }
+		});
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(
+				async () => new Response('busy', { status: 503, headers: { 'Retry-After': '30' } })
+			);
+		const start = Date.now();
+
+		// The timers are fake and not advanced, so any waiting would hang here.
+		await expect(client.get('https://busy.example/api', { retry: false })).rejects.toThrow('503');
+
+		expect(Date.now() - start).toBe(0);
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+		fetchSpy.mockRestore();
+	});
 });

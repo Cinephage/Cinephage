@@ -61,11 +61,14 @@ export const POST: RequestHandler = async (event) => {
 		enabled: validated.enabled,
 		priority: validated.priority,
 		rateLimitPerMinute: validated.rateLimitPerMinute ?? null,
+		dailyRequestLimit: validated.dailyRequestLimit ?? null,
+		dailyGrabLimit: validated.dailyGrabLimit ?? null,
 		settings: (validated.settings ?? {}) as Record<string, string>,
 
 		// Search capability toggles
 		enableAutomaticSearch: validated.enableAutomaticSearch,
 		enableInteractiveSearch: validated.enableInteractiveSearch,
+		enableReleaseFeed: validated.enableReleaseFeed,
 
 		// Torrent seeding settings (stored in protocolSettings)
 		minimumSeeders: validated.minimumSeeders,

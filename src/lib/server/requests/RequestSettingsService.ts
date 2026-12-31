@@ -43,6 +43,11 @@ export const requestSettingsSchema = z.object({
 	pendingTtlDays: z.number().int().min(0).default(30),
 	reRequestCooldownDays: z.number().int().min(0).default(7),
 	/**
+	 * Let non-admins read everybody's requests, with the requester's name.
+	 * Reading only: every action stays with the owner and admins.
+	 */
+	viewersSeeAllRequests: z.boolean().default(false),
+	/**
 	 * Video quality profiles non-admin requesters may pick for a movie or
 	 * series request. Empty keeps the old behavior: no choice, approval uses
 	 * the library's profile, then the default one. Admins may pick any profile.

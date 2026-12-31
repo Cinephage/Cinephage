@@ -21,7 +21,7 @@ import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { GrabRequest, ResolvedContext, HandlerResult } from '../grab-types.js';
-import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
+import { fetchFollowingRedirects } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ module: 'NzbStreamingHandler' });
 const parser = new ReleaseParser();
@@ -57,7 +57,7 @@ async function upsertEpisodeFileByPath(record: EpisodeFileUpsertInput): Promise<
 
 export class NzbStreamingHandler {
 	async handle(request: GrabRequest, resolved: ResolvedContext): Promise<HandlerResult> {
-		const { release } = request;
+		const { release, options } = request;
 		const { movieId, seriesId, episodeIds, seasonNumber, mediaType } = resolved;
 
 		if (!release.downloadUrl) {
@@ -79,6 +79,10 @@ export class NzbStreamingHandler {
 				if (result.success && result.data) {
 					nzbContent = result.data;
 				}
+				// Fetching the same file past the indexer would break the limit as well.
+				if (result.dailyLimitReached) {
+					return { success: false, error: `Failed to fetch NZB: ${result.error}` };
+				}
 			} catch (fetchError) {
 				const message = fetchError instanceof Error ? fetchError.message : 'Unknown error';
 				return { success: false, error: `Error fetching NZB: ${message}` };
@@ -87,11 +91,10 @@ export class NzbStreamingHandler {
 
 		if (!nzbContent) {
 			try {
-				// The release URL is third-party data; validate and pin it.
-				const response = await fetchWithTimeout(release.downloadUrl, { method: 'GET' });
-				if (response.ok) {
-					nzbContent = Buffer.from(await response.arrayBuffer());
-				}
+				// The release URL is third-party data.
+				const { response } = await fetchFollowingRedirects(release.downloadUrl);
+				if (response.ok) nzbContent = Buffer.from(await response.arrayBuffer());
+				else await response.body?.cancel();
 			} catch {
 				// fallback fetch failed
 			}
@@ -209,6 +212,8 @@ export class NzbStreamingHandler {
 						protocol: 'usenet',
 						movieId,
 						status: 'streaming',
+						isUpgrade: options.isUpgrade ?? false,
+						grabReason: options.grabReason,
 						size: mount.totalSize,
 						quality,
 						importedPath: strmResult.filePath,
@@ -299,6 +304,8 @@ export class NzbStreamingHandler {
 					episodeIds: episodeIds ?? [],
 					seasonNumber,
 					status: 'streaming',
+					isUpgrade: options.isUpgrade ?? false,
+					grabReason: options.grabReason,
 					size: mount.totalSize,
 					quality,
 					episodeFileIds: createdFiles,

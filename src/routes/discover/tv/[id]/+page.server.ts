@@ -9,11 +9,14 @@ import {
 	filterBlockedMedia,
 	getRequestStateMap
 } from '#lib/server/library/status.js';
+import { canRequestFromLibrary } from '#lib/server/requests/requestable.js';
 import { keywordBlocklistService } from '#lib/server/settings/KeywordBlocklistService.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'DiscoverTvPage', logDomain: 'system' });
 
 export const load: PageServerLoad = async ({ params, locals }) => {
+	const hidden = hiddenLibrariesFor(locals.user);
 	const id = parseInt(params.id);
 	if (isNaN(id)) {
 		throw error(400, 'Invalid TV Show ID');
@@ -45,22 +48,28 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		const hasBlockedKeywords = blockedMatches.length > 0;
 
 		// Get library status for the TV show itself
-		const tvStatus = await getLibraryStatus([id], 'tv');
-		const requestState =
-			(await getRequestStateMap([id], 'tv', locals.user?.id ?? null))[id] ?? null;
+		const tvStatus = await getLibraryStatus([id], 'tv', hidden);
+		const requestState = (await getRequestStateMap([id], 'tv', locals.user))[id] ?? null;
 		const tvWithStatus = {
 			...tv,
 			inLibrary: tvStatus[id]?.inLibrary ?? false,
 			hasFile: tvStatus[id]?.hasFile ?? false,
-			libraryId: tvStatus[id]?.libraryId
+			libraryId: tvStatus[id]?.libraryId,
+			requestable: await canRequestFromLibrary(locals.user, {
+				mediaType: 'series',
+				tmdbId: id,
+				seasons: tv.seasons ?? []
+			})
 		};
 
 		// Enrich recommendations and similar with library status
 		const [enrichedRecommendations, enrichedSimilar] = await Promise.all([
 			tv.recommendations?.results
-				? enrichWithLibraryStatus(tv.recommendations.results, 'tv')
+				? enrichWithLibraryStatus(tv.recommendations.results, 'tv', hidden)
 				: Promise.resolve([]),
-			tv.similar?.results ? enrichWithLibraryStatus(tv.similar.results, 'tv') : Promise.resolve([])
+			tv.similar?.results
+				? enrichWithLibraryStatus(tv.similar.results, 'tv', hidden)
+				: Promise.resolve([])
 		]);
 
 		const [filteredRecommendations, filteredSimilar] = await Promise.all([

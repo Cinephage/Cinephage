@@ -30,6 +30,13 @@ export interface DownloadClientConfig {
 	downloadPathRemote?: string | null;
 	tempPathLocal?: string | null;
 	tempPathRemote?: string | null;
+	/** qBittorrent connection tests only: check that Cinephage can find what will be downloaded. */
+	mediaFolders?: {
+		/** The category of each kind of media this client downloads. */
+		categories: { movie?: string; tv?: string; music?: string };
+		localPath?: string | null;
+		remotePath?: string | null;
+	};
 	/** qBittorrent only: enable sequential downloading when adding a torrent. */
 	sequentialDownload?: boolean;
 	/**
@@ -50,6 +57,8 @@ export interface AddDownloadOptions {
 	/** NZB file content for usenet downloads */
 	nzbFile?: Buffer;
 	downloadUrl?: string;
+	/** Origin of `downloadUrl` when it is a configured indexer: it may be on the local network. */
+	trustedDownloadOrigin?: string;
 	infoHash?: string;
 	category: string;
 	savePath?: string;
@@ -93,6 +102,8 @@ export interface DownloadInfo {
 	id: string;
 	name: string;
 	hash: string;
+	/** The client's own ID of the torrent, when that is not `hash` (hybrid torrents) */
+	clientHash?: string;
 	progress: number;
 	status:
 		| 'downloading'
@@ -136,7 +147,10 @@ export interface DownloadInfo {
 	 */
 	canBeRemoved: boolean;
 
-	/** Whether the download has been removed from the client */
+	/**
+	 * Whether the download has been removed from the client. The client may still
+	 * list it (SABnzbd's archive), and it may still need importing.
+	 */
 	removed?: boolean;
 
 	/** Error message from download client when status is 'error' */
@@ -222,6 +236,12 @@ export interface IDownloadClient {
 	 * Remove a download.
 	 */
 	removeDownload(id: string, deleteFiles?: boolean): Promise<void>;
+
+	/** Set by torrent clients whose removeDownload() ignores deleteFiles. */
+	readonly keepsFilesOnRemoval?: boolean;
+
+	/** Set by clients without categories: none can be asked of them. */
+	readonly hasNoCategories?: boolean;
 
 	/**
 	 * Extend the file selection of an existing torrent without clearing files

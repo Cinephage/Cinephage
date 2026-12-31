@@ -456,7 +456,8 @@ export class TorrentHandler {
 							size: pointerSize ?? release.size,
 							releaseGroup: parsed.releaseGroup ?? undefined,
 							isAutomatic: options.isAutomatic ?? false,
-							isUpgrade: options.isUpgrade ?? false
+							isUpgrade: options.isUpgrade ?? false,
+							grabReason: options.grabReason
 						});
 
 						// addToQueue returns a concurrent row instead of creating one; merging
@@ -543,7 +544,8 @@ export class TorrentHandler {
 			size: pointerSize ?? release.size,
 			releaseGroup: parsed.releaseGroup ?? undefined,
 			isAutomatic: options.isAutomatic ?? false,
-			isUpgrade: options.isUpgrade ?? false
+			isUpgrade: options.isUpgrade ?? false,
+			grabReason: options.grabReason
 		});
 
 		logger.info(

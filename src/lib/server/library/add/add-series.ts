@@ -22,6 +22,8 @@ import {
 	type DefaultOrderingPlanOptions,
 	type SeriesEpisodePlan
 } from '#lib/server/metadata/series-episode-plan.js';
+import type { FileEpisode, ListedEpisode } from '#lib/server/metadata/file-numbering.js';
+import { formatEpisodePointerToken } from '#lib/server/downloads/episode-pointer.js';
 import { orderingToColumns, TMDB_ORDERING } from '#lib/server/metadata/ordering/types.js';
 import { ValidationError } from '#lib/errors/index.js';
 import { NamingService, type MediaNamingInfo } from '#lib/server/library/naming/NamingService.js';
@@ -86,15 +88,34 @@ async function generateSeriesFolderName(
  *
  * Episode-selection semantics: when `monitoredEpisodes` is provided it wins -
  * exactly the listed episodes are monitored, and a season is monitored iff
- * it contains at least one listed episode. Otherwise the historical
- * monitorType / monitoredSeasons / monitorSpecials logic applies unchanged.
+ * it contains at least one listed episode. Otherwise `monitoredSeasons` says
+ * which seasons are monitored, none for an empty list, and `monitorType` which
+ * of their episodes; without the list, `monitorType` and `monitorSpecials` say
+ * both.
  *
  * `folder` is the folder the show already has, below its root folder. Without
  * one, the naming settings give it a name.
+ *
+ * `selectionNumbering` says whose numbers `monitoredSeasons` and
+ * `monitoredEpisodes` are: those of the order the show is stored in, or those
+ * of TMDB, which is where a show is picked before it is in the library. The two
+ * only differ when the show gets another episode order than the one of TMDB.
+ *
+ * `fileEpisodes` is for a caller that brings the show's episode numbers along,
+ * such as an import of files another application has named: a TMDB episode group
+ * is then only picked when it has the episodes under those numbers.
  */
 export async function addSeriesToLibrary(
 	input: AddSeriesInput,
-	{ folder }: { folder?: string } = {}
+	{
+		folder,
+		selectionNumbering = 'stored',
+		fileEpisodes
+	}: {
+		folder?: string;
+		selectionNumbering?: 'stored' | 'tmdb';
+		fileEpisodes?: FileEpisode[];
+	} = {}
 ): Promise<AddSeriesResult> {
 	const {
 		tmdbId,
@@ -172,6 +193,32 @@ export async function addSeriesToLibrary(
 			?.filter((s) => s.season_number !== 0 || monitorSpecials)
 			.reduce((sum, s) => sum + (s.episode_count ?? 0), 0) ?? 0;
 
+	// What TMDB's own listing holds outside the specials: an episode group
+	// picked for the show has to hold as much.
+	const regularEpisodes =
+		tvDetails.seasons
+			?.filter((s) => s.season_number !== 0)
+			.reduce((sum, s) => sum + (s.episode_count ?? 0), 0) ?? 0;
+
+	/** TMDB's own listing; null when a season of it cannot be read. */
+	const loadListing = async (): Promise<ListedEpisode[] | null> => {
+		const listing: ListedEpisode[] = [];
+		for (const { season_number, episode_count } of tvDetails.seasons ?? []) {
+			if (!episode_count) continue;
+			const season = await tmdb.getSeason(tmdbId, season_number).catch(() => null);
+			if (!season?.episodes?.length) return null;
+			for (const episode of season.episodes) {
+				listing.push({
+					seasonNumber: episode.season_number,
+					episodeNumber: episode.episode_number,
+					airDate: episode.air_date,
+					tmdbId: episode.id
+				});
+			}
+		}
+		return listing;
+	};
+
 	const effectiveProfileId = await getEffectiveScoringProfileId(scoringProfileId, owningLibrary);
 
 	// Pre-generate the series ID so the plan and the series row can commit
@@ -183,8 +230,25 @@ export async function addSeriesToLibrary(
 		stored: TMDB_ORDERING,
 		selection: 'auto',
 		preferredOrdering: owningLibrary.defaultEpisodeOrdering,
+		files: fileEpisodes && { episodes: fileEpisodes, loadListing },
+		defaultEpisodeCount: regularEpisodes,
 		externalIds: { tvdbId, imdbId }
 	});
+	if (fileEpisodes && resolution.kind === 'default-ordering' && resolution.fallbackReason) {
+		logger.warn(
+			{ seriesId, tmdbId, reason: resolution.fallbackReason },
+			'[SeriesAdd] TMDB numbers this show differently from its files; files can be linked to other episodes'
+		);
+	}
+	if (resolution.kind === 'alternate-ordering' && resolution.movedFiles?.length) {
+		const files = resolution.movedFiles.map(({ seasonNumber, episodeNumber }) =>
+			formatEpisodePointerToken(seasonNumber, episodeNumber)
+		);
+		logger.warn(
+			{ seriesId, tmdbId, ordering: resolution.ordering, files },
+			'[SeriesAdd] TMDB numbers this show differently from its files; an episode group was taken by the air dates, so check that these files have the right episodes'
+		);
+	}
 	const orderingColumns = orderingToColumns(
 		resolution.kind === 'alternate-ordering' ? resolution.ordering : TMDB_ORDERING
 	);
@@ -213,7 +277,7 @@ export async function addSeriesToLibrary(
 	const maxSeasonNumber = Math.max(...seasonNumbers.filter((number) => number > 0));
 
 	const assignSeasonMonitored = (seasonNumber: number, isSpecials: boolean): boolean => {
-		if (selectedSeasons && selectedSeasons.length > 0) {
+		if (selectedSeasons) {
 			return selectedSeasons.includes(seasonNumber);
 		}
 		if (isSpecials && !monitorSpecials) return false;
@@ -240,7 +304,7 @@ export async function addSeriesToLibrary(
 		if (selectedEpisodes) {
 			return selectedEpisodes.has(episodeKey(seasonNumber, episodeNumber));
 		}
-		if (seasonMonitored && !selectedSeasons?.length) {
+		if (seasonMonitored) {
 			const airDateValue = airDate ? new Date(airDate) : null;
 			const hasAired = airDateValue ? airDateValue <= today : false;
 			const isRecent = airDateValue ? airDateValue >= recentCutoffDate : false;
@@ -260,6 +324,7 @@ export async function addSeriesToLibrary(
 
 	let plan: SeriesEpisodePlan = { seasons: [], episodes: [] };
 	let failedSeasonNumbers: number[] = [];
+	let searchWarning: string | undefined;
 	if (resolution.kind === 'default-ordering') {
 		// Default TMDB ordering (or a rejected group fell back to it).
 		const built = await buildDefaultOrderingPlan({
@@ -272,6 +337,43 @@ export async function addSeriesToLibrary(
 		});
 		plan = built.plan;
 		failedSeasonNumbers = built.failedSeasonNumbers;
+	} else if (
+		resolution.kind === 'alternate-ordering' &&
+		selectionNumbering === 'tmdb' &&
+		selectedSeasons?.length
+	) {
+		// An episode is picked by where TMDB lists it, wherever this order has it. A
+		// season is monitored when it holds a picked episode.
+		const { tmdbNumbering } = resolution.plan;
+		const planEpisodes = resolution.plan.episodes.map((episode) => {
+			const { seasonNumber, episodeNumber } = tmdbNumbering?.get(episode.tmdbId ?? 0) ?? episode;
+			return {
+				...episode,
+				monitored: assignEpisodeMonitored({
+					seasonNumber,
+					episodeNumber,
+					airDate: episode.airDate ?? null,
+					seasonMonitored: assignSeasonMonitored(seasonNumber, seasonNumber === 0)
+				})
+			};
+		});
+		const picked = planEpisodes.filter((episode) => episode.monitored);
+		plan = {
+			seasons: resolution.plan.seasons.map((season) => ({
+				...season,
+				monitored: picked.some((episode) => episode.seasonNumber === season.seasonNumber)
+			})),
+			episodes: planEpisodes
+		};
+		// The search on add would find nothing to look for: it goes by what is
+		// monitored, and it leaves out specials.
+		if (picked.length === 0) {
+			searchWarning =
+				'None of the selected episodes are in the episode order of this series, so nothing is monitored';
+		} else if (shouldSearch && picked.every((episode) => episode.seasonNumber === 0)) {
+			searchWarning =
+				'The selected episodes are specials in the episode order of this series, which are not searched for when it is added';
+		}
 	} else if (resolution.kind === 'alternate-ordering') {
 		plan = resolution.plan;
 		// Seasons and episodes are picked by number. When this order has none of those
@@ -367,8 +469,9 @@ export async function addSeriesToLibrary(
 	});
 
 	let searchTriggered = false;
-	let searchWarning: string | undefined;
-	if (shouldSearch) {
+	if (searchWarning) {
+		logger.warn({ seriesId, tmdbId, selectedSeasons }, `[SeriesAdd] ${searchWarning}`);
+	} else if (shouldSearch) {
 		const searchResult = await triggerSeriesSearch({
 			seriesId: newSeries.id,
 			tmdbId,

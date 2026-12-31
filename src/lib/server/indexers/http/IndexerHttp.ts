@@ -28,7 +28,12 @@ import {
 	parseRetryAfter,
 	type RetryConfig
 } from './RetryPolicy';
-import { getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
+import {
+	claimDailyUsage,
+	DailyLimitReachedError,
+	getRateLimitRegistry,
+	waitForRequestSlot
+} from '../ratelimit';
 import type { RateLimitConfig } from '../ratelimit/types';
 import { captchaSolverSettingsService, getCaptchaSolver } from '#lib/server/captcha/index.js';
 import { CloudflareBypassError } from '#lib/errors/index.js';
@@ -51,6 +56,8 @@ export interface HttpRequestOptions {
 	signal?: AbortSignal;
 	/** Skip rate limiting for this request */
 	skipRateLimiting?: boolean;
+	/** Retry transient failures, waiting as long as Retry-After asks (default: true) */
+	retry?: boolean;
 }
 
 /** Internal request options with defaults applied */
@@ -62,6 +69,7 @@ interface ResolvedHttpOptions {
 	timeout: number;
 	signal?: AbortSignal;
 	skipRateLimiting: boolean;
+	retry: boolean;
 }
 
 /** HTTP response */
@@ -90,12 +98,22 @@ export interface IndexerHttpConfig {
 	userAgent?: string;
 	/** Rate limit for `indexerId`, unless one is registered for it already */
 	rateLimit?: RateLimitConfig;
+	/** Most requests a day; no limit when empty */
+	dailyRequestLimit?: number | null;
 	/** Retry configuration */
 	retry?: RetryConfig;
 	/** Default request timeout in ms */
 	defaultTimeout?: number;
 	/** Response encoding (default: UTF-8) */
 	encoding?: string;
+}
+
+/** Errors that another address of the same indexer cannot change. */
+function isFinal(error: unknown): boolean {
+	return (
+		error instanceof DailyLimitReachedError ||
+		(error instanceof Error && error.message === 'Aborted')
+	);
 }
 
 /** Cookie jar per indexer */
@@ -124,6 +142,7 @@ export class IndexerHttp {
 			baseUrl: config.baseUrl.replace(/\/$/, ''),
 			alternateUrls: config.alternateUrls?.map((u) => u.replace(/\/$/, '')) ?? [],
 			userAgent: config.userAgent ?? INDEXER_USER_AGENT,
+			dailyRequestLimit: config.dailyRequestLimit ?? null,
 			retry: config.retry ?? { maxRetries: 2, initialDelayMs: 1000 },
 			defaultTimeout: config.defaultTimeout ?? 30000,
 			encoding: config.encoding ?? 'UTF-8'
@@ -182,7 +201,8 @@ export class IndexerHttp {
 			followRedirects = true,
 			timeout = this.config.defaultTimeout,
 			signal,
-			skipRateLimiting = false
+			skipRateLimiting = false,
+			retry = true
 		} = options;
 
 		// Try request with failover
@@ -193,7 +213,8 @@ export class IndexerHttp {
 			followRedirects,
 			timeout,
 			signal,
-			skipRateLimiting
+			skipRateLimiting,
+			retry
 		});
 	}
 
@@ -205,17 +226,17 @@ export class IndexerHttp {
 		options: ResolvedHttpOptions
 	): Promise<HttpResponse> {
 		const errors: string[] = [];
+		let retryAfterMs: number | undefined;
 
 		// Try primary URL first
 		try {
 			return await this.executeSingleRequest(url, options);
 		} catch (error) {
-			if (error instanceof Error && error.message === 'Aborted') {
-				throw error;
-			}
+			if (isFinal(error)) throw error;
 
 			const message = error instanceof Error ? error.message : String(error);
 			errors.push(`${url}: ${message}`);
+			retryAfterMs = getRetryAfterMs(error);
 			this.log.debug({ url, error: message }, 'Primary URL failed');
 		}
 
@@ -231,17 +252,16 @@ export class IndexerHttp {
 				this.log.info({ altUrl }, 'Alternate URL succeeded');
 				return response;
 			} catch (error) {
-				if (error instanceof Error && error.message === 'Aborted') {
-					throw error;
-				}
+				if (isFinal(error)) throw error;
 
 				const message = error instanceof Error ? error.message : String(error);
 				errors.push(`${altUrl}: ${message}`);
+				retryAfterMs ??= getRetryAfterMs(error);
 				this.log.debug({ altUrl, error: message }, 'Alternate URL failed');
 			}
 		}
 
-		throw new Error(`All URLs failed: ${errors.join('; ')}`);
+		throw new RequestFailedError(`All URLs failed: ${errors.join('; ')}`, retryAfterMs);
 	}
 
 	/**
@@ -254,17 +274,29 @@ export class IndexerHttp {
 		// Build request headers
 		const requestHeaders = this.buildRequestHeaders(url, options.headers);
 
-		// Try with retry policy
-		const { result } = await this.retryPolicy.execute(
-			async () => {
-				// Every attempt reaches the site, so every attempt takes a slot.
-				if (!options.skipRateLimiting) {
+		const attempt = async () => {
+			// Every attempt reaches the site, so every attempt takes a slot.
+			if (!options.skipRateLimiting) {
+				const giveBack = claimDailyUsage(
+					this.config.indexerId,
+					'requests',
+					this.config.dailyRequestLimit
+				);
+				try {
 					await waitForRequestSlot(this.config.indexerId, url, options.signal);
+				} catch (error) {
+					giveBack();
+					throw error;
 				}
-				return this.doFetch(url, options, requestHeaders);
-			},
-			(error) => this.shouldRetry(error)
-		);
+			}
+			return this.doFetch(url, options, requestHeaders);
+		};
+		if (!options.retry) {
+			return attempt();
+		}
+
+		// Try with retry policy
+		const { result } = await this.retryPolicy.execute(attempt, (error) => this.shouldRetry(error));
 		return result;
 	}
 
@@ -655,6 +687,24 @@ export class HttpError extends Error {
 	}
 }
 
+/** A failed request, with the wait the server asked for in its 429, if it did. */
+export class RequestFailedError extends Error {
+	constructor(
+		message: string,
+		public readonly retryAfterMs?: number
+	) {
+		super(message);
+		this.name = 'RequestFailedError';
+	}
+}
+
+/** How long the server wants to be left alone after a 429, when it says so. */
+export function getRetryAfterMs(error: unknown): number | undefined {
+	if (error instanceof RequestFailedError) return error.retryAfterMs;
+	if (error instanceof HttpError && error.status === 429) return parseRetryAfter(error.headers);
+	return undefined;
+}
+
 /**
  * Factory to create IndexerHttp instances.
  */
@@ -668,11 +718,4 @@ export function createIndexerHttp(config: IndexerHttpConfig): IndexerHttp {
  */
 export function cleanupIndexerCookies(indexerId: string): void {
 	cookieJars.delete(indexerId);
-}
-
-/**
- * Get count of active cookie jars (for debugging/monitoring).
- */
-export function getCookieJarCount(): number {
-	return cookieJars.size;
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { translatedRefusal } from './failure-reason.js';
 	import { withBase } from '#lib/paths.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2, ChevronDown, Clapperboard, EighthNotes, Info, X, Check } from '@lucide/svelte';
@@ -76,8 +77,10 @@
 	/** Write a temporary .strm on approval so it plays while downloading (opt-in). */
 	let streamNow = $state(false);
 
+	// Approval leaves the quality settings of a title that is in the library alone.
+	let offersQuality = $derived(!isMusic && !mediaStatus?.inLibrary);
 	// Video requests only; empty when the admin offers no choice.
-	let selectableProfiles = $derived(isMusic ? [] : (counts?.selectableProfiles ?? []));
+	let selectableProfiles = $derived(offersQuality ? (counts?.selectableProfiles ?? []) : []);
 	let selectedProfile = $derived(selectableProfiles.find((p) => p.id === selectedProfileId));
 
 	/** '' = no pick: the profile decides. */
@@ -85,7 +88,7 @@
 	// Only what the picked profile allows: another one would have no effect.
 	let selectableResolutions = $derived(
 		effectiveResolutions(
-			isMusic ? [] : counts?.selectableResolutions,
+			offersQuality ? counts?.selectableResolutions : [],
 			selectedProfile?.minResolution,
 			selectedProfile?.maxResolution
 		) as DesiredQuality[]
@@ -114,8 +117,9 @@
 		isMusic || !isSeries || selectedSeasonCount > 0 || selectedEpisodeCount > 0
 	);
 
-	// Locked rows: covered by an active request (duplicates are cross-user)
-	// or already on disk. Locks are visible reasons, never silent dims.
+	// Locked rows: covered by an active request (duplicates are cross-user),
+	// already on disk or already monitored. Locks are visible reasons, never
+	// silent dims.
 	let requestedSeasons = $derived(
 		new Set(mediaStatus?.activeScopes?.flatMap((s) => s.seasons) ?? [])
 	);
@@ -127,14 +131,28 @@
 		)
 	);
 	let availableEpisodes = $derived(new Set(mediaStatus?.availableEpisodes ?? []));
+	let monitoredEpisodes = $derived(new Set(mediaStatus?.monitoredEpisodes ?? []));
+	let completeSeasons = $derived(new Set(mediaStatus?.completeSeasons ?? []));
+	let monitoredSeasons = $derived(new Set(mediaStatus?.monitoredSeasons ?? []));
+	// A request for one episode already blocks requesting its whole season.
+	let partlyRequestedSeasons = $derived(
+		new Set(mediaStatus?.activeScopes?.flatMap((s) => s.episodes.map((e) => e.seasonNumber)) ?? [])
+	);
 
-	function seasonLocked(seasonNumber: number): boolean {
-		return requestedSeasons.has(seasonNumber);
+	/** Why the whole season cannot be requested, or null when it can. */
+	function seasonLockReason(seasonNumber: number): string | null {
+		if (completeSeasons.has(seasonNumber)) return m.requests_lockedAvailable();
+		if (monitoredSeasons.has(seasonNumber)) return m.requests_lockedMonitored();
+		if (requestedSeasons.has(seasonNumber) || partlyRequestedSeasons.has(seasonNumber)) {
+			return m.requests_lockedRequested();
+		}
+		return null;
 	}
 
 	function episodeLocked(seasonNumber: number, episodeNumber: number): string | null {
 		const key = `${seasonNumber}x${episodeNumber}`;
 		if (availableEpisodes.has(key)) return m.requests_lockedAvailable();
+		if (monitoredEpisodes.has(key)) return m.requests_lockedMonitored();
 		if (requestedSeasons.has(seasonNumber) || requestedEpisodes.has(key)) {
 			return m.requests_lockedRequested();
 		}
@@ -250,7 +268,7 @@
 	}
 
 	function toggleSeason(seasonNumber: number) {
-		if (seasonLocked(seasonNumber)) return;
+		if (seasonLockReason(seasonNumber)) return;
 		if (selectedSeasons.has(seasonNumber)) {
 			selectedSeasons.delete(seasonNumber);
 		} else {
@@ -276,7 +294,7 @@
 	function selectAllSeasons() {
 		selectedSeasons.clear();
 		for (const s of seasons) {
-			if (!seasonLocked(s.seasonNumber)) selectedSeasons.add(s.seasonNumber);
+			if (!seasonLockReason(s.seasonNumber)) selectedSeasons.add(s.seasonNumber);
 		}
 		selectedEpisodes.clear();
 	}
@@ -311,6 +329,12 @@
 				return m.requests_errorBanned();
 			case 'invalid_scope':
 				return m.requests_errorScope();
+			case 'not_listed':
+				return m.requests_errorNotListed();
+			case 'ordering_unresolved':
+				return m.requests_errorOrdering();
+			case 'refresh_running':
+				return m.requests_errorRefreshing();
 			case 'profile_not_allowed':
 				return m.requests_errorProfileNotAllowed();
 			case 'invalid_profile':
@@ -358,11 +382,17 @@
 			const created = isMusic
 				? await createRequest({ mediaType: 'music', mbid, deezerAlbumId })
 				: await createRequest(buildVideoPayload());
-			toasts.success(
-				created.status === 'fulfilled'
-					? m.requests_successAvailable({ title })
-					: m.requests_success({ title })
-			);
+			// Approved at once, and the approval could not be carried out.
+			const refusal = created.status === 'failed' ? translatedRefusal(created.failureReason) : null;
+			if (refusal) {
+				toasts.error(refusal);
+			} else {
+				toasts.success(
+					created.status === 'fulfilled'
+						? m.requests_successAvailable({ title })
+						: m.requests_success({ title })
+				);
+			}
 			onSuccess?.();
 			onClose();
 		} catch (error) {
@@ -420,7 +450,7 @@
 
 	{#if loading}
 		<div class="flex items-center justify-center py-10">
-			<Loader2 class="h-6 w-6 animate-spin text-base-content/40" />
+			<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
 		</div>
 	{:else}
 		<div class="flex flex-col gap-4">
@@ -441,17 +471,19 @@
 
 				{#if seasons.length === 0}
 					<div
-						class="rounded-xl border border-dashed border-base-content/15 py-8 text-center text-sm text-base-content/50"
+						class="rounded-xl border border-dashed border-base-content/15 py-8 text-center text-sm text-base-content/60"
 					>
 						{m.requests_noSeasons()}
 					</div>
 				{:else}
 					<div class="-mx-1 max-h-72 space-y-1.5 overflow-y-auto px-1">
 						{#each seasons as season (season.seasonNumber)}
-							{@const seasonSelected = selectedSeasons.has(season.seasonNumber)}
-							{@const pickedForSeason = selectedEpisodes.get(season.seasonNumber)?.size ?? 0}
-							{@const locked = seasonLocked(season.seasonNumber)}
-							{@const unairedCount = seasonUnairedCount(season)}
+							{const seasonSelected = $derived(selectedSeasons.has(season.seasonNumber))}
+							{const pickedForSeason = $derived(
+								selectedEpisodes.get(season.seasonNumber)?.size ?? 0
+							)}
+							{const lockedBecause = $derived(seasonLockReason(season.seasonNumber))}
+							{const unairedCount = $derived(seasonUnairedCount(season))}
 							<div
 								class="rounded-xl border transition-colors {seasonSelected
 									? 'border-primary/40 bg-primary/5'
@@ -465,7 +497,7 @@
 											: 'opacity-70'}"
 										checked={seasonSelected}
 										indeterminate={!seasonSelected && pickedForSeason > 0}
-										disabled={locked}
+										disabled={!!lockedBecause}
 										onchange={() => toggleSeason(season.seasonNumber)}
 										aria-label={m.requests_seasonNumber({ number: season.seasonNumber })}
 									/>
@@ -474,21 +506,18 @@
 										class="flex flex-1 items-center justify-between gap-2 text-left"
 										onclick={() => toggleExpanded(season.seasonNumber)}
 									>
-										<span
-											class="text-sm font-medium"
-											title={locked ? m.requests_lockedRequested() : undefined}
-										>
+										<span class="text-sm font-medium" title={lockedBecause ?? undefined}>
 											{m.requests_seasonNumber({ number: season.seasonNumber })}
-											<span class="ml-1.5 font-normal text-base-content/45">
+											<span class="ml-1.5 font-normal text-base-content/60">
 												{m.requests_episodeCount({ count: seasonEpisodeCount(season) })}
 											</span>
-											{#if locked}
-												<span class="ml-1.5 text-xs font-normal text-base-content/40">
-													({m.requests_lockedRequested()})
+											{#if lockedBecause}
+												<span class="ml-1.5 text-xs font-normal text-base-content/60">
+													({lockedBecause})
 												</span>
 											{/if}
 											{#if unairedCount > 0}
-												<span class="ml-1.5 text-xs font-normal text-base-content/40">
+												<span class="ml-1.5 text-xs font-normal text-base-content/60">
 													({m.requests_unairedCount({ count: unairedCount })})
 												</span>
 											{/if}
@@ -508,7 +537,7 @@
 												</span>
 											{/if}
 											<ChevronDown
-												class="h-4 w-4 text-base-content/35 transition-transform {expanded.has(
+												class="h-4 w-4 text-base-content/60 transition-transform {expanded.has(
 													season.seasonNumber
 												)
 													? ''
@@ -521,24 +550,28 @@
 									<div class="flex flex-wrap gap-1.5 px-3.5 pb-3">
 										{#each season.episodes as episode (episode.episodeNumber)}
 											{#if episode.episodeNumber > 0}
-												{@const episodeSelected =
+												{const episodeSelected = $derived(
 													seasonSelected ||
-													selectedEpisodes.get(season.seasonNumber)?.has(episode.episodeNumber)}
-												{@const lockReason = episodeLocked(
-													season.seasonNumber,
-													episode.episodeNumber
+														selectedEpisodes.get(season.seasonNumber)?.has(episode.episodeNumber)
 												)}
-												{@const unaired = isUnaired(episode.airDate)}
+												{const lockReason = $derived(
+													episodeLocked(season.seasonNumber, episode.episodeNumber)
+												)}
+												{const unaired = $derived(isUnaired(episode.airDate))}
 												<button
 													type="button"
-													class="h-7 min-w-9 rounded-lg border px-1.5 text-xs font-medium transition-colors {episodeSelected
-														? 'border-primary bg-primary text-primary-content'
-														: lockReason
-															? 'border-base-content/10 text-base-content/35'
-															: unaired
-																? 'border-dashed border-base-content/25 text-base-content/60 hover:border-primary/50 hover:text-base-content'
-																: 'border-base-content/15 text-base-content/70 hover:border-primary/50 hover:text-base-content'}"
-													class:opacity-45={seasonSelected || !!lockReason}
+													class={[
+														`h-7 min-w-9 rounded-lg border px-1.5 text-xs font-medium transition-colors ${
+															episodeSelected
+																? 'border-primary bg-primary text-primary-content'
+																: lockReason
+																	? 'border-base-content/10 text-base-content/35'
+																	: unaired
+																		? 'border-dashed border-base-content/25 text-base-content/60 hover:border-primary/50 hover:text-base-content'
+																		: 'border-base-content/15 text-base-content/70 hover:border-primary/50 hover:text-base-content'
+														}`,
+														{ 'opacity-45': seasonSelected || !!lockReason }
+													]}
 													disabled={seasonSelected || !!lockReason}
 													onclick={() => toggleEpisode(season.seasonNumber, episode.episodeNumber)}
 													title={lockReason
@@ -574,7 +607,7 @@
 							<option value={profile.id}>{profile.name}</option>
 						{/each}
 					</select>
-					<p class="mt-1.5 text-xs text-base-content/50">
+					<p class="mt-1.5 text-xs text-base-content/60">
 						{#if selectedProfile}
 							{m.requests_profileResolution({ range: resolutionRange(selectedProfile) })}
 							{#if selectedProfile.description}
@@ -603,13 +636,13 @@
 						{/each}
 					</select>
 					{#if resolution}
-						<p class="mt-1.5 text-xs text-base-content/50">{m.library_resolutionHint()}</p>
+						<p class="mt-1.5 text-xs text-base-content/60">{m.library_resolutionHint()}</p>
 					{/if}
 				</div>
 			{/if}
 
 			{#if !isMusic && counts?.maxResolution}
-				<p class="text-xs text-base-content/50">
+				<p class="text-xs text-base-content/60">
 					{m.requests_maxResolution({ resolution: counts.maxResolution })}
 				</p>
 			{/if}
@@ -625,7 +658,7 @@
 					/>
 					<span class="min-w-0">
 						<span class="block text-sm font-semibold">{m.stream_while_download()}</span>
-						<span class="mt-0.5 block text-xs text-base-content/55">
+						<span class="mt-0.5 block text-xs text-base-content/60">
 							{m.stream_while_download_hint()}
 						</span>
 					</span>

@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { RootFolderService } from '#lib/server/downloadClients/RootFolderService.js';
 
 /**
@@ -56,10 +56,9 @@ function isPathWithinScope(pathToCheck: string, scopePath: string): boolean {
 	if (normalizedPath === normalizedScope) {
 		return true;
 	}
-	if (normalizedScope === '/') {
-		return normalizedPath.startsWith('/');
-	}
-	return normalizedPath.startsWith(normalizedScope + '/');
+	// resolve() writes the platform's separator, and only a filesystem root ends with one.
+	const prefix = normalizedScope.endsWith(sep) ? normalizedScope : normalizedScope + sep;
+	return normalizedPath.startsWith(prefix);
 }
 
 async function canonicalizePath(pathToCheck: string): Promise<string> {

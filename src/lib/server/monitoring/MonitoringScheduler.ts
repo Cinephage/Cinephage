@@ -23,6 +23,10 @@ import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContex
 import { TaskCancelledException } from '#lib/server/tasks/TaskCancelledException.js';
 import type { BackgroundService, ServiceStatus } from '#lib/server/services/background-service.js';
 import {
+	IMPORT_RECOVERY_SETTING_KEY,
+	parseImportRecoveryEnabled
+} from '#lib/server/downloadClients/monitoring/import-recovery.js';
+import {
 	DEAD_TORRENT_SETTING_KEYS,
 	parseDeadTorrentSettings,
 	parseStalledSetting,
@@ -38,6 +42,7 @@ const DEFAULT_INTERVALS = {
 	upgrade: 168, // Weekly
 	newEpisode: 1, // Hourly
 	cutoffUnmet: 24,
+	releaseFeedSync: 0.25, // 15 minutes (one request per indexer)
 	pendingRelease: 0.25, // Every 15 minutes
 	missingSubtitles: 6, // Every 6 hours
 	subtitleUpgrade: 24, // Daily
@@ -47,6 +52,7 @@ const DEFAULT_INTERVALS = {
 	requestSweep: 1, // Hourly (request TTL expiry + availability re-check)
 	musicStreamMatch: 24, // Daily (match streamed tracks to an upload)
 	musicCatalogRefresh: 1, // Hourly (fills the catalog copy; each artist is re-read weekly)
+	musicLoudness: 24, // Daily (EBU R128 pass for unanalysed track files)
 	trickplayGenerate: 24, // Daily (build missing/stale scrub previews)
 	dbBackup: 24, // Daily
 	recycleBinCleanup: 24, // Daily (delete what outlived the retention)
@@ -126,6 +132,8 @@ export interface MonitoringSettings {
 	deadTorrentNoProgressMinutes: number;
 	deadTorrentStrikes: number;
 	deadTorrentPrivateAction: DeadTorrentPrivateAction;
+	/** Replace finished downloads whose release is proven to be at fault (default false). */
+	importRecoveryEnabled: boolean;
 }
 
 /**
@@ -137,6 +145,10 @@ export interface TaskResult {
 	itemsGrabbed: number;
 	errors: number;
 	executedAt: Date;
+	/** Task-specific counts, kept in the task history next to the ones above */
+	details?: Record<string, number>;
+	/** Movies or episodes were not searched: imported titles still wait for their files. */
+	waitingForImport?: boolean;
 }
 
 /**
@@ -148,6 +160,7 @@ export interface MonitoringStatus {
 		upgrade: TaskStatus;
 		newEpisode: TaskStatus;
 		cutoffUnmet: TaskStatus;
+		releaseFeedSync: TaskStatus;
 		pendingRelease: TaskStatus;
 		missingSubtitles: TaskStatus;
 		subtitleUpgrade: TaskStatus;
@@ -162,6 +175,7 @@ export interface MonitoringStatus {
 		'request-sweep': TaskStatus;
 		'music-stream-match': TaskStatus;
 		'music-catalog-refresh': TaskStatus;
+		'music-loudness': TaskStatus;
 		'generate-trickplay': TaskStatus;
 		'series-airtime-backfill': TaskStatus;
 	};
@@ -237,6 +251,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'upgrade',
 			'newEpisode',
 			'cutoffUnmet',
+			'releaseFeedSync',
 			'pendingRelease',
 			'missingSubtitles',
 			'subtitleUpgrade',
@@ -253,6 +268,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'request-sweep',
 			'music-stream-match',
 			'music-catalog-refresh',
+			'music-loudness',
 			'generate-trickplay',
 			'series-airtime-backfill'
 		];
@@ -387,6 +403,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				settingsMap.get('stalled_download_blocklist_hours'),
 				STALLED_DOWNLOAD_DEFAULTS.blocklistHours
 			),
+			importRecoveryEnabled: parseImportRecoveryEnabled(
+				settingsMap.get(IMPORT_RECOVERY_SETTING_KEY)
+			),
 			...(() => {
 				const dead = parseDeadTorrentSettings((key) => settingsMap.get(key));
 				return {
@@ -508,6 +527,12 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				updates.push({ key: DEAD_TORRENT_SETTING_KEYS[field], value: String(value) });
 			}
 		}
+		if (settings.importRecoveryEnabled !== undefined) {
+			updates.push({
+				key: IMPORT_RECOVERY_SETTING_KEY,
+				value: String(settings.importRecoveryEnabled)
+			});
+		}
 
 		// Insert or update each setting
 		for (const { key, value } of updates) {
@@ -589,6 +614,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const cutoffUnmetInterval =
 			(await taskSettingsService.getTaskInterval('cutoffUnmet')) ??
 			settings.cutoffUnmetSearchIntervalHours;
+		const releaseFeedSyncInterval =
+			(await taskSettingsService.getTaskInterval('releaseFeedSync')) ??
+			DEFAULT_INTERVALS.releaseFeedSync;
 		const pendingReleaseInterval =
 			(await taskSettingsService.getTaskInterval('pendingRelease')) ??
 			DEFAULT_INTERVALS.pendingRelease;
@@ -618,6 +646,9 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		const musicCatalogRefreshInterval =
 			(await taskSettingsService.getTaskInterval('music-catalog-refresh')) ??
 			DEFAULT_INTERVALS.musicCatalogRefresh;
+		const musicLoudnessInterval =
+			(await taskSettingsService.getTaskInterval('music-loudness')) ??
+			DEFAULT_INTERVALS.musicLoudness;
 		const metadataRefreshInterval =
 			(await taskSettingsService.getTaskInterval('metadata-refresh')) ??
 			DEFAULT_INTERVALS.metadataRefresh;
@@ -650,6 +681,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 		this.taskIntervals.set('upgrade', Math.max(upgradeInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('newEpisode', Math.max(newEpisodeInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set('cutoffUnmet', Math.max(cutoffUnmetInterval, MIN_INTERVAL_HOURS));
+		this.taskIntervals.set(
+			'releaseFeedSync',
+			Math.max(releaseFeedSyncInterval, MIN_INTERVAL_HOURS)
+		);
 		this.taskIntervals.set('pendingRelease', Math.max(pendingReleaseInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set(
 			'missingSubtitles',
@@ -678,6 +713,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 			'music-catalog-refresh',
 			Math.max(musicCatalogRefreshInterval, MIN_INTERVAL_HOURS)
 		);
+		this.taskIntervals.set('music-loudness', Math.max(musicLoudnessInterval, MIN_INTERVAL_HOURS));
 		this.taskIntervals.set(
 			'metadata-refresh',
 			Math.max(metadataRefreshInterval, MIN_INTERVAL_HOURS)
@@ -873,7 +909,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					await taskHistoryService.completeTask(ctx.historyId, {
 						itemsProcessed: result.itemsProcessed,
 						itemsGrabbed: result.itemsGrabbed,
-						errors: result.errors
+						errors: result.errors,
+						...result.details
 					});
 				} catch (historyError) {
 					logger.warn(
@@ -983,6 +1020,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					cooldownHours: settings.cutoffUnmetSearchIntervalHours
 				});
 			}
+			case 'releaseFeedSync': {
+				const { executeReleaseFeedSyncTask } = await import('./tasks/ReleaseFeedSyncTask.js');
+				return await executeReleaseFeedSyncTask(ctx);
+			}
 			case 'pendingRelease': {
 				const { executePendingReleaseTask } = await import('./tasks/PendingReleaseTask.js');
 				return await executePendingReleaseTask(ctx);
@@ -1040,6 +1081,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				const { executeMusicStreamMatchTask } = await import('./tasks/MusicStreamMatchTask.js');
 				return await executeMusicStreamMatchTask(ctx);
 			}
+			case 'music-loudness': {
+				const { executeMusicLoudnessTask } = await import('./tasks/MusicLoudnessTask.js');
+				return await executeMusicLoudnessTask(ctx);
+			}
 			case 'generate-trickplay': {
 				const { executeTrickplayGenerateTask } = await import('./tasks/TrickplayTask.js');
 				return await executeTrickplayGenerateTask(ctx);
@@ -1081,6 +1126,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 
 	async runCutoffUnmetSearch(): Promise<TaskResult> {
 		return await this.executeTaskManually('cutoffUnmet');
+	}
+
+	async runReleaseFeedSync(): Promise<TaskResult> {
+		return await this.executeTaskManually('releaseFeedSync');
 	}
 
 	async runPendingReleaseProcessing(): Promise<TaskResult> {
@@ -1137,6 +1186,10 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 
 	async runMusicCatalogRefresh(): Promise<TaskResult> {
 		return await this.executeTaskManually('music-catalog-refresh');
+	}
+
+	async runMusicLoudness(): Promise<TaskResult> {
+		return await this.executeTaskManually('music-loudness');
 	}
 
 	async runTrickplayGenerate(): Promise<TaskResult> {
@@ -1199,7 +1252,8 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					await taskHistoryService.completeTask(ctx.historyId, {
 						itemsProcessed: result.itemsProcessed,
 						itemsGrabbed: result.itemsGrabbed,
-						errors: result.errors
+						errors: result.errors,
+						...result.details
 					});
 				} catch (historyError) {
 					logger.warn(
@@ -1305,6 +1359,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 				upgrade: await getTaskStatus('upgrade', settings.upgradeSearchIntervalHours),
 				newEpisode: await getTaskStatus('newEpisode', settings.newEpisodeCheckIntervalHours),
 				cutoffUnmet: await getTaskStatus('cutoffUnmet', settings.cutoffUnmetSearchIntervalHours),
+				releaseFeedSync: await getTaskStatus('releaseFeedSync', DEFAULT_INTERVALS.releaseFeedSync),
 				pendingRelease: await getTaskStatus('pendingRelease', DEFAULT_INTERVALS.pendingRelease),
 				missingSubtitles: await getTaskStatus(
 					'missingSubtitles',
@@ -1343,6 +1398,7 @@ export class MonitoringScheduler extends EventEmitter implements BackgroundServi
 					'music-catalog-refresh',
 					DEFAULT_INTERVALS.musicCatalogRefresh
 				),
+				'music-loudness': await getTaskStatus('music-loudness', DEFAULT_INTERVALS.musicLoudness),
 				'generate-trickplay': await getTaskStatus(
 					'generate-trickplay',
 					DEFAULT_INTERVALS.trickplayGenerate

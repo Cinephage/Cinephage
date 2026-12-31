@@ -12,6 +12,7 @@ export interface NntpServerFormData {
 	host: string;
 	port: number;
 	useSsl: boolean;
+	allowInvalidCerts: boolean;
 	username: string | null;
 	password: string | null;
 	maxConnections: number;
@@ -25,6 +26,7 @@ export interface DownloadClientFormState {
 	host: string;
 	port: number;
 	useSsl: boolean;
+	allowInvalidCerts?: boolean;
 	urlBase: string;
 	urlBaseEnabled: boolean;
 	mountMode: DownloadClientMountMode | '';
@@ -69,6 +71,7 @@ export function serializeDownloadClientForm(
 			host: normalizedHost,
 			port: formState.port,
 			useSsl: formState.useSsl,
+			allowInvalidCerts: formState.allowInvalidCerts ?? false,
 			username: normalizedUsername || null,
 			password: formState.password || null,
 			maxConnections: formState.maxConnections,

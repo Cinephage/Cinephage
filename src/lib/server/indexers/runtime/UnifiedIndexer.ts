@@ -31,22 +31,45 @@ import type { ProtocolSettings } from '#lib/server/indexers/types/index.js';
 import { TemplateEngine, createTemplateEngine } from '../engine/TemplateEngine';
 import { FilterEngine, createFilterEngine } from '../engine/FilterEngine';
 import { SelectorEngine, createSelectorEngine } from '../engine/SelectorEngine';
-import { RequestBuilder, createRequestBuilder } from './RequestBuilder';
+import {
+	RequestBuilder,
+	buildPageRequest,
+	createRequestBuilder,
+	type HttpRequest
+} from './RequestBuilder';
 import { ResponseParser, createResponseParser } from './ResponseParser';
 import { AuthManager, createAuthManager, type AuthContext } from '../auth/AuthManager';
 import { CookieStore, createCookieStore } from '../auth/CookieStore';
 import { isCloudflareProtected } from '../http/CloudflareDetection';
+import { headersForHost, isOwnHost } from '../http/own-hosts.js';
 import { DownloadHandler, createDownloadHandler } from './DownloadHandler';
 import { SearchCapabilityChecker } from './SearchCapabilityChecker';
 import { getPersistentStatusTracker } from '../status';
-import { getRateLimitRegistry, waitForRequestSlot } from '../ratelimit';
+import {
+	claimDailyUsage,
+	DailyLimitReachedError,
+	getHostRateLimiter,
+	getRateLimitRegistry,
+	isDailyLimitReached,
+	waitForRequestSlot,
+	type DailyUsageKind
+} from '../ratelimit';
 import { DEFAULT_RATE_LIMIT, type RateLimitConfig } from '../ratelimit/types';
 import { INDEXER_USER_AGENT } from '../http/userAgent.js';
 import { createChildLogger } from '#lib/logging/index.js';
-import { IndexerHttp, createIndexerHttp } from '../http/IndexerHttp';
+import {
+	IndexerHttp,
+	RequestFailedError,
+	createIndexerHttp,
+	getRetryAfterMs
+} from '../http/IndexerHttp';
 import { DatabaseQueryExecutor, createDatabaseQueryExecutor } from './DatabaseQueryExecutor';
 import type { NewznabCapabilities } from '../newznab/types';
-import { fetchWithTimeout } from '#lib/server/http/ssrf-protection.js';
+import { DEFAULT_CAPABILITIES } from '../newznab/NewznabCapabilitiesProvider';
+import {
+	fetchFromConfiguredOrigin,
+	resolveAndValidateUrl
+} from '#lib/server/http/ssrf-protection.js';
 
 /**
  * Configuration for creating a UnifiedIndexer instance
@@ -81,6 +104,7 @@ export class UnifiedIndexer implements IIndexer {
 	readonly baseUrl: string;
 	readonly enableAutomaticSearch: boolean;
 	readonly enableInteractiveSearch: boolean;
+	readonly enableReleaseFeed: boolean;
 
 	private readonly record: IndexerRecord;
 	private readonly settings: Record<string, string | boolean | number>;
@@ -119,6 +143,21 @@ export class UnifiedIndexer implements IIndexer {
 
 	private static readonly COOKIE_REFRESH_THROTTLE_MS = 60_000;
 
+	/** Longest time a further result page may take, rate limit waits included. */
+	private static readonly FURTHER_PAGE_TIMEOUT_MS = 10_000;
+
+	/** Kept free before the search deadline when a further page is requested. */
+	private static readonly SEARCH_DEADLINE_MARGIN_MS = 500;
+
+	/** Rounds of parallel requests a title search may take after an ID search. */
+	private static readonly TITLE_SEARCH_ROUNDS = 5;
+
+	/**
+	 * Free places a per-minute limit must have for a further page: the page itself
+	 * and a title search of three titles with four requests each.
+	 */
+	private static readonly FREE_PLACES_FOR_FURTHER_PAGE = 13;
+
 	/** Public getter for protocol-specific settings */
 	get protocolSettings(): ProtocolSettings | undefined {
 		return this._protocolSettings;
@@ -149,6 +188,7 @@ export class UnifiedIndexer implements IIndexer {
 		// Search capability toggles
 		this.enableAutomaticSearch = record.enableAutomaticSearch ?? true;
 		this.enableInteractiveSearch = record.enableInteractiveSearch ?? true;
+		this.enableReleaseFeed = record.enableReleaseFeed ?? true;
 
 		// settings.protocol overrides the definition for indexers (like prowlarr) that
 		// serve mixed torrent/usenet content under a single definition.
@@ -197,6 +237,18 @@ export class UnifiedIndexer implements IIndexer {
 			// default top-100 window when sorted by date (individual episodes are newer).
 			if (liveCapabilities.limits.max > 0) {
 				this.requestBuilder.setLimitOverride(liveCapabilities.limits.max);
+				this.capabilities.limitMax = liveCapabilities.limits.max;
+			}
+
+			// Search the server's own categories beside the standard list. Newznab only:
+			// Torznab trackers and Prowlarr keep the categories of their definition.
+			if (definition.id === 'newznab' && !this.categoryRestrictionEnabled) {
+				this.requestBuilder.setServerCategories(
+					liveCapabilities.categories
+						.flatMap((category) => [category, ...(category.subCategories ?? [])])
+						.map((category) => Number(category.id))
+						.filter((id) => Number.isInteger(id))
+				);
 			}
 
 			// Also override this.capabilities search modes with live caps
@@ -252,7 +304,8 @@ export class UnifiedIndexer implements IIndexer {
 				: definition.links.slice(1),
 			userAgent: INDEXER_USER_AGENT,
 			encoding: definition.encoding,
-			defaultTimeout: definition.requesttimeout
+			defaultTimeout: definition.requesttimeout,
+			dailyRequestLimit: record.dailyRequestLimit
 		});
 
 		// Create database executor for internal streaming indexers
@@ -345,17 +398,21 @@ export class UnifiedIndexer implements IIndexer {
 		};
 
 		const caps = liveCaps.searching;
+		// The provider answers with generic defaults when the server's could not be read.
+		const confirmedByServer = liveCaps !== DEFAULT_CAPABILITIES;
 
 		if (caps.search.available && this.capabilities.search) {
 			this.capabilities.search.supportedParams = toSearchParams(caps.search.supportedParams);
 		}
 		if (caps.tvSearch.available && this.capabilities.tvSearch) {
 			this.capabilities.tvSearch.supportedParams = toSearchParams(caps.tvSearch.supportedParams);
+			this.capabilities.tvSearch.confirmedByServer = confirmedByServer;
 		}
 		if (caps.movieSearch.available && this.capabilities.movieSearch) {
 			this.capabilities.movieSearch.supportedParams = toSearchParams(
 				caps.movieSearch.supportedParams
 			);
+			this.capabilities.movieSearch.confirmedByServer = confirmedByServer;
 		}
 		if (caps.audioSearch.available && this.capabilities.musicSearch) {
 			this.capabilities.musicSearch.supportedParams = toSearchParams(
@@ -396,6 +453,11 @@ export class UnifiedIndexer implements IIndexer {
 		return this.capabilityChecker.canSearch(criteria, this.capabilities, this.additionalCategories);
 	}
 
+	isDailyLimitReached(kind: DailyUsageKind): boolean {
+		const limit = kind === 'grabs' ? this.record.dailyGrabLimit : this.record.dailyRequestLimit;
+		return isDailyLimitReached(this.id, kind, limit);
+	}
+
 	/**
 	 * Perform a search - routes to HTTP or database based on indexer type
 	 */
@@ -410,7 +472,11 @@ export class UnifiedIndexer implements IIndexer {
 			return await this.executeHttpSearch(criteria, startTime);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			this.log.error({ error: message, criteria }, 'Search failed');
+			if (error instanceof DailyLimitReachedError) {
+				this.log.debug({ error: message }, 'Search stopped by the daily limit');
+			} else {
+				this.log.error({ error: message, criteria }, 'Search failed');
+			}
 			throw error;
 		}
 	}
@@ -480,6 +546,7 @@ export class UnifiedIndexer implements IIndexer {
 		const allResults: ReleaseResult[] = [];
 		let successfulRequests = 0;
 		const requestErrors: string[] = [];
+		let retryAfterMs: number | undefined;
 
 		for (const request of requests) {
 			if (criteria.signal?.aborted) {
@@ -490,9 +557,18 @@ export class UnifiedIndexer implements IIndexer {
 			}
 			this.log.debug({ url: request.url, method: request.method }, 'Executing search request');
 			try {
-				const results = await this.executeSearchRequest(request, criteria.signal);
+				const requestStart = Date.now();
+				const results = await this.executeSearchRequest(
+					request,
+					criteria.signal,
+					true,
+					criteria.onEntries
+				);
 				allResults.push(...results);
 				successfulRequests += 1;
+				allResults.push(
+					...(await this.fetchFurtherPages(request, results, criteria, Date.now() - requestStart))
+				);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				if (criteria.signal?.aborted) {
@@ -503,8 +579,14 @@ export class UnifiedIndexer implements IIndexer {
 					this.log.debug({ url: request.url, error: message }, 'Search request cancelled');
 					continue;
 				}
+				if (error instanceof DailyLimitReachedError) {
+					// Keep what came in before the limit was reached.
+					if (successfulRequests === 0) throw error;
+					break;
+				}
 				this.log.warn({ url: request.url, error: message }, 'Search request failed');
 				requestErrors.push(this.normalizeTestRequestError(message));
+				retryAfterMs = getRetryAfterMs(error) ?? retryAfterMs;
 			}
 		}
 
@@ -512,7 +594,10 @@ export class UnifiedIndexer implements IIndexer {
 		// indexer health as failed instead of treating this as a successful empty result.
 		if (successfulRequests === 0 && requestErrors.length > 0) {
 			const uniqueErrors = [...new Set(requestErrors.filter(Boolean))];
-			throw new Error(uniqueErrors.slice(0, 2).join('; ') || 'All search requests failed');
+			throw new RequestFailedError(
+				uniqueErrors.slice(0, 2).join('; ') || 'All search requests failed',
+				retryAfterMs
+			);
 		}
 
 		const duration = Date.now() - startTime;
@@ -528,6 +613,118 @@ export class UnifiedIndexer implements IIndexer {
 	}
 
 	/**
+	 * Fetch the pages after the first one, as long as each page comes back full.
+	 *
+	 * Further pages are a bonus: whatever stops them, the results already
+	 * received stay valid, so this never throws and never waits for long.
+	 */
+	private async fetchFurtherPages(
+		request: HttpRequest,
+		firstPage: ReleaseResult[],
+		criteria: SearchCriteria,
+		requestMs: number
+	): Promise<ReleaseResult[]> {
+		const further: ReleaseResult[] = [];
+		const { paging } = request;
+		if (!paging) return further;
+
+		const seenGuids = new Set(firstPage.map((release) => release.guid));
+		let lastPageSize = firstPage.length;
+
+		for (let pageIndex = 1; pageIndex < paging.maxPages; pageIndex++) {
+			if (lastPageSize < paging.limit || criteria.signal?.aborted) break;
+
+			const budgetMs = this.getFurtherPageBudget(request.url, criteria.deadline, requestMs);
+			if (budgetMs === null) {
+				this.log.debug({ pageIndex }, 'No time or request limit left for a further result page');
+				break;
+			}
+
+			const pageRequest = buildPageRequest(request, paging, pageIndex);
+			try {
+				const page = await this.fetchPageWithin(budgetMs, pageRequest, criteria.signal);
+				const fresh = page.filter((release) => !seenGuids.has(release.guid));
+				// Nothing new: the server ignores the offset and repeats the first page.
+				if (fresh.length === 0) break;
+
+				for (const release of fresh) seenGuids.add(release.guid);
+				further.push(...fresh);
+				lastPageSize = page.length;
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				if (criteria.signal?.aborted) {
+					this.log.debug({ url: pageRequest.url, error: message }, 'Search request cancelled');
+				} else {
+					this.log.warn(
+						{ url: pageRequest.url, error: message },
+						'Further result page failed, keeping the pages before it'
+					);
+				}
+				break;
+			}
+		}
+
+		return further;
+	}
+
+	/**
+	 * How long a further page may take (ms), or null when it should not be requested.
+	 *
+	 * A title search may still have to follow, and a search that runs out of time
+	 * ends with what has come in by then. So a further page has to leave it enough
+	 * time, at the speed seen so far, and enough of a per-minute request limit.
+	 */
+	private getFurtherPageBudget(
+		url: string,
+		deadline: number | undefined,
+		requestMs: number
+	): number | null {
+		const limiters = [
+			getRateLimitRegistry().get(this.id),
+			getHostRateLimiter().getLimiterForUrl(url)
+		];
+		// A shorter window (the request delay of a definition) only costs that delay.
+		const isTight = limiters.some(
+			(limiter) =>
+				limiter.getConfig().periodMs >= 60_000 &&
+				limiter.getRemainingRequests() < UnifiedIndexer.FREE_PLACES_FOR_FURTHER_PAGE
+		);
+		if (isTight) return null;
+
+		const reservedMs =
+			UnifiedIndexer.TITLE_SEARCH_ROUNDS * requestMs + UnifiedIndexer.SEARCH_DEADLINE_MARGIN_MS;
+		const remainingMs = deadline === undefined ? Infinity : deadline - Date.now() - reservedMs;
+		const budgetMs = Math.min(UnifiedIndexer.FURTHER_PAGE_TIMEOUT_MS, remainingMs);
+
+		const waitMs = Math.max(...limiters.map((limiter) => limiter.getWaitTime()));
+		return budgetMs > waitMs + requestMs ? budgetMs : null;
+	}
+
+	/**
+	 * Request a further page, giving up after `budgetMs`. No retries: a server that
+	 * answers 429 or 503 has said that it does not want the extra request.
+	 */
+	private async fetchPageWithin(
+		budgetMs: number,
+		request: HttpRequest,
+		signal?: AbortSignal
+	): Promise<ReleaseResult[]> {
+		const controller = new AbortController();
+		const pageSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+		let timeoutId: NodeJS.Timeout | undefined;
+		// Raced, not only aborted: not everything on the way reacts to the signal.
+		const deadline = new Promise<never>((_, reject) => {
+			timeoutId = setTimeout(() => reject(new Error(`No answer within ${budgetMs}ms`)), budgetMs);
+		});
+		try {
+			return await Promise.race([this.executeSearchRequest(request, pageSignal, false), deadline]);
+		} finally {
+			clearTimeout(timeoutId);
+			controller.abort();
+		}
+	}
+
+	/**
 	 * Execute a single search request
 	 */
 	private async executeSearchRequest(
@@ -538,7 +735,9 @@ export class UnifiedIndexer implements IIndexer {
 			body?: string | URLSearchParams;
 			searchPath: unknown;
 		},
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		retry = true,
+		onEntries?: (count: number) => void
 	): Promise<ReleaseResult[]> {
 		this.http.setCookies(this.cookies);
 
@@ -556,12 +755,14 @@ export class UnifiedIndexer implements IIndexer {
 				? await this.http.post(request.url, request.body!, {
 						headers: request.headers,
 						followRedirects: this.definition.followredirect ?? true,
-						signal
+						signal,
+						retry
 					})
 				: await this.http.get(request.url, {
 						headers: request.headers,
 						followRedirects: this.definition.followredirect ?? true,
-						signal
+						signal,
+						retry
 					});
 
 		this.log.debug(
@@ -599,12 +800,14 @@ export class UnifiedIndexer implements IIndexer {
 					? await this.http.post(request.url, request.body!, {
 							headers: request.headers,
 							followRedirects: this.definition.followredirect ?? true,
-							signal
+							signal,
+							retry
 						})
 					: await this.http.get(request.url, {
 							headers: request.headers,
 							followRedirects: this.definition.followredirect ?? true,
-							signal
+							signal,
+							retry
 						});
 
 			const retryApiError = this.detectProviderError(retryResponse.body);
@@ -612,7 +815,7 @@ export class UnifiedIndexer implements IIndexer {
 				throw new Error(retryApiError);
 			}
 
-			return this.parseResponse(retryResponse.body, request.searchPath);
+			return this.parseResponse(retryResponse.body, request.searchPath, onEntries);
 		}
 
 		// Refresh cookie expiration after successful request to keep session alive
@@ -631,7 +834,7 @@ export class UnifiedIndexer implements IIndexer {
 			}
 		}
 
-		return this.parseResponse(response.body, request.searchPath);
+		return this.parseResponse(response.body, request.searchPath, onEntries);
 	}
 
 	/**
@@ -646,7 +849,11 @@ export class UnifiedIndexer implements IIndexer {
 	/**
 	 * Parse a response into release results
 	 */
-	private parseResponse(content: string, searchPath: unknown): ReleaseResult[] {
+	private parseResponse(
+		content: string,
+		searchPath: unknown,
+		onEntries?: (count: number) => void
+	): ReleaseResult[] {
 		this.log.debug(
 			{
 				indexer: this.name,
@@ -679,6 +886,7 @@ export class UnifiedIndexer implements IIndexer {
 		if (parseResult.errors && parseResult.errors.length > 0) {
 			this.log.warn({ errors: parseResult.errors }, 'Parse had errors');
 		}
+		onEntries?.(parseResult.entries);
 
 		return parseResult.releases;
 	}
@@ -691,7 +899,9 @@ export class UnifiedIndexer implements IIndexer {
 			return;
 		}
 
-		if (!forceFreshLogin && this.isLoggedIn && Object.keys(this.cookies).length > 0) {
+		// No cookie is needed here: a login that only checks an API key leaves none,
+		// and repeating it before every search spends the site's request limit.
+		if (!forceFreshLogin && this.isLoggedIn) {
 			return;
 		}
 
@@ -984,6 +1194,18 @@ export class UnifiedIndexer implements IIndexer {
 			return 'Authentication failed: invalid API key';
 		}
 
+		// Before the network check: a refused request is wrapped in "All URLs failed",
+		// although the server answered. Cloudflare blocks are also 403s.
+		if (!lower.includes('cloudflare') && /\bhttp 40[13]\b/.test(lower)) {
+			return 'Authentication failed';
+		}
+
+		// Also before it: the server answered, and this text is what makes the search
+		// pause the indexer until its limit resets instead of asking again in seconds.
+		if (/\bhttp 429\b/.test(lower)) {
+			return 'Too many requests (HTTP 429)';
+		}
+
 		if (
 			lower.includes('fetch failed') ||
 			lower.includes('all urls failed') ||
@@ -1015,63 +1237,6 @@ export class UnifiedIndexer implements IIndexer {
 	}
 
 	/**
-	 * Reconstruct a download URL that was redacted for security.
-	 * This restores the API key from indexer settings when the URL contains [REDACTED].
-	 * Handles both plain [REDACTED] and URL-encoded %5BREDACTED%5D.
-	 *
-	 * @param redactedUrl - The URL that may contain [REDACTED] placeholders
-	 * @returns The reconstructed URL with proper API key, or the original if not redacted
-	 */
-	reconstructDownloadUrl(redactedUrl: string): string {
-		// Check for both plain [REDACTED] and URL-encoded %5BREDACTED%5D
-		const hasRedacted =
-			redactedUrl && (redactedUrl.includes('[REDACTED]') || redactedUrl.includes('%5BREDACTED%5D'));
-
-		if (!hasRedacted) {
-			return redactedUrl;
-		}
-
-		const apikey = this.settings.apikey;
-		if (!apikey || typeof apikey !== 'string') {
-			this.log.warn('Cannot reconstruct URL: no API key in settings');
-			return redactedUrl;
-		}
-
-		// Prefer in-place token replacement to preserve exact endpoint pathing.
-		const replacedUrl = redactedUrl
-			.replace(/\[REDACTED\]/g, apikey)
-			.replace(/%5BREDACTED%5D/gi, encodeURIComponent(apikey));
-		if (replacedUrl !== redactedUrl) {
-			this.log.debug('Replaced [REDACTED] in URL with API key');
-			return replacedUrl;
-		}
-
-		// Fallback: reconstruct Newznab get URL from ID while preserving configured base path.
-		const idMatch = redactedUrl.match(/[?&]id=([^&]+)/);
-		if (idMatch) {
-			const baseUrl = new URL(this.requestBuilder.getBaseUrl());
-			const normalizedPath = baseUrl.pathname.replace(/\/+$/, '');
-			if (!normalizedPath.endsWith('/api')) {
-				baseUrl.pathname = normalizedPath ? `${normalizedPath}/api` : '/api';
-			}
-			baseUrl.searchParams.set('t', 'get');
-			baseUrl.searchParams.set('id', idMatch[1]);
-			baseUrl.searchParams.set('apikey', apikey);
-			const reconstructed = baseUrl.toString();
-			this.log.debug(
-				{
-					original: redactedUrl.substring(0, 50) + '...',
-					hasApiKey: true
-				},
-				'Reconstructed redacted download URL'
-			);
-			return reconstructed;
-		}
-
-		return redactedUrl;
-	}
-
-	/**
 	 * The operator typed `this.record.baseUrl` into this indexer's own settings,
 	 * so a download URL on that exact origin is trusted even when it resolves
 	 * privately (e.g. a Docker-network hostname like `nzbhydra2`) - the same
@@ -1083,7 +1248,7 @@ export class UnifiedIndexer implements IIndexer {
 	 * (`?link=...` on the `/<id>/download` shape) before it's trusted - a
 	 * same-origin API/search URL on Prowlarr itself should not be.
 	 */
-	private getTrustedDownloadOrigin(url: string): string | undefined {
+	getTrustedDownloadOrigin(url: string): string | undefined {
 		if (!this.record.baseUrl) return;
 
 		const configured = URL.parse(this.record.baseUrl);
@@ -1103,6 +1268,16 @@ export class UnifiedIndexer implements IIndexer {
 		if (isDownloadPath) return configured.origin;
 	}
 
+	/** Former sites are left out: someone else may own the domain by now. */
+	private getOwnUrls(): string[] {
+		return [
+			this.baseUrl,
+			this.requestBuilder.getBaseUrl(),
+			...(this.record.alternateUrls ?? []),
+			...this.definition.links
+		];
+	}
+
 	/**
 	 * Download a torrent/NZB file from the indexer
 	 */
@@ -1110,9 +1285,31 @@ export class UnifiedIndexer implements IIndexer {
 		url: string,
 		options?: DownloadTorrentOptions
 	): Promise<IndexerDownloadResult> {
+		// These links hold all there is to know; the indexer is not asked.
+		if (url.startsWith('magnet:') || url.startsWith('stream://')) {
+			return this.fetchDownload(url, options);
+		}
+
+		let giveBack: () => void;
+		try {
+			giveBack = claimDailyUsage(this.id, 'grabs', this.record.dailyGrabLimit);
+		} catch (error) {
+			if (!(error instanceof DailyLimitReachedError)) throw error;
+			return { success: false, error: error.message, dailyLimitReached: true };
+		}
+
+		const result = await this.fetchDownload(url, options);
+		if (!result.success) giveBack();
+		return result;
+	}
+
+	private async fetchDownload(
+		url: string,
+		options?: DownloadTorrentOptions
+	): Promise<IndexerDownloadResult> {
 		const startTime = Date.now();
 
-		url = this.reconstructDownloadUrl(url);
+		const ownUrls = this.getOwnUrls();
 
 		this.log.debug({ url: url.substring(0, 100) }, 'Downloading content');
 
@@ -1159,6 +1356,8 @@ export class UnifiedIndexer implements IIndexer {
 			if (needsRes) {
 				const context = {
 					baseUrl: this.requestBuilder.getBaseUrl(),
+					ownUrls,
+					trustedPrivateOrigin: this.getTrustedDownloadOrigin(url),
 					cookies: this.cookies,
 					settings: this.settings,
 					encoding: this.definition.encoding,
@@ -1311,6 +1510,7 @@ export class UnifiedIndexer implements IIndexer {
 
 			const maxRedirects = 5;
 			const trustedOrigin = this.getTrustedDownloadOrigin(url);
+			const isProwlarrLink = trustedOrigin !== undefined && this.definitionId === 'prowlarr';
 			let currentUrl = url;
 			let response: Response | null = null;
 
@@ -1319,11 +1519,13 @@ export class UnifiedIndexer implements IIndexer {
 				// pin the resolved address on every hop: the old plain fetch followed
 				// a redirect to any host (cloud metadata, an internal port) with no
 				// check at all.
-				response = await fetchWithTimeout(currentUrl, {
+				response = await fetchFromConfiguredOrigin(currentUrl, {
 					method: 'GET',
 					// A Prowlarr link may contain credentials in the original Referer.
-					headers: trustedOrigin && redirectCount > 0 ? { Accept: headers.Accept } : headers,
-					redirect: 'manual',
+					headers:
+						isProwlarrLink && redirectCount > 0
+							? { Accept: headers.Accept }
+							: headersForHost(headers, currentUrl, ownUrls),
 					trustedPrivateOrigin: redirectCount === 0 ? trustedOrigin : undefined
 				});
 
@@ -1372,12 +1574,12 @@ export class UnifiedIndexer implements IIndexer {
 				// must be solved by a real browser and the payload pulled through the
 				// browser context (issue #228).
 				const isCloudflare = isCloudflareProtected(response.status, response.headers, _errorText);
-				// A trusted-origin download stays on the checked fetch path: the
-				// browser-based solver below fetches with no SSRF validation at all,
-				// which would silently undo the private-origin check for this request.
+				// Only for a public address: the browser makes no such check itself, and
+				// an indexer on the local network has no challenge to solve.
 				if (
-					!trustedOrigin &&
-					(isCloudflare || response.status === 403 || response.status === 503)
+					!isProwlarrLink &&
+					(isCloudflare || response.status === 403 || response.status === 503) &&
+					(await resolveAndValidateUrl(currentUrl)).safe
 				) {
 					this.log.info({ url: currentUrl }, 'Download blocked, retrying through browser');
 					const { getCaptchaSolver } = await import('#lib/server/captcha/CaptchaSolver.js');
@@ -1387,8 +1589,10 @@ export class UnifiedIndexer implements IIndexer {
 						method: 'GET',
 						timeout: 90,
 						binary: true,
-						referer: headers.Referer,
-						cookies: CookieStore.toPlaywrightCookies(this.cookies, new URL(currentUrl).hostname)
+						referer: headersForHost(headers, currentUrl, ownUrls).Referer,
+						cookies: isOwnHost(currentUrl, ownUrls)
+							? CookieStore.toPlaywrightCookies(this.cookies, new URL(currentUrl).hostname)
+							: []
 					});
 
 					if (browserResult.success && browserResult.data && browserResult.data.length > 0) {
@@ -1533,11 +1737,4 @@ export function detectNewznabApiError(
 	const code = codeMatch?.[2] ?? 'unknown';
 	const description = descQuotedMatch?.[2] ?? descBareMatch?.[1] ?? 'Unknown API error';
 	return `Indexer API error ${code}: ${description}`;
-}
-
-/**
- * Create a new UnifiedIndexer instance
- */
-export function createUnifiedIndexer(config: UnifiedIndexerConfig): UnifiedIndexer {
-	return new UnifiedIndexer(config);
 }

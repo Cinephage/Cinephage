@@ -3,6 +3,7 @@ import { blockedMediaService } from '#lib/server/blocked-media/index.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { blockMediaSchema, unblockMediaSchema } from '#lib/validation/schemas.js';
 
+/** The movies and series that must not be added again. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -23,6 +24,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json(result);
 };
 
+/** Block a movie or a series. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -42,6 +44,7 @@ export const POST: RequestHandler = async (event) => {
 	return Response.json({ success: true, entry });
 };
 
+/** Unblock a movie or a series. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

@@ -52,7 +52,13 @@ it('asks once for all the episodes of a series', async () => {
 it('asks again after a while, and for anything else', async () => {
 	const searches = new TitleSearches();
 	await searches.search(tracker, byTitle);
-	await searches.search(tracker, { ...byTitle, searchTitles: ['My Show'], indexerIds: ['a'] });
+	await searches.search(tracker, {
+		...byTitle,
+		searchTitles: ['My Show'],
+		indexerIds: ['a'],
+		// Every search has its own, also when it asks for the same.
+		deadline: Date.now() + 30_000
+	});
 	expect(search).toHaveBeenCalledTimes(1);
 
 	await searches.search(tracker, { ...byTitle, isAnime: true });

@@ -10,7 +10,7 @@ import type { IIndexer, IIndexerFactory, IndexerConfig } from '../types';
 import type { YamlDefinition } from '../schema/yamlDefinition';
 import type { IndexerRecord } from '#lib/server/db/schema.js';
 import { UnifiedIndexer } from '../runtime/UnifiedIndexer';
-import { YamlDefinitionLoader, getYamlDefinitionLoader } from './YamlDefinitionLoader';
+import { YamlDefinitionLoader } from './YamlDefinitionLoader';
 import { yamlToUnifiedDefinition } from './types';
 import { createChildLogger } from '#lib/logging/index.js';
 import {
@@ -80,8 +80,11 @@ export class YamlIndexerFactory implements IIndexerFactory {
 			alternateUrls: config.alternateUrls ?? null,
 			priority: config.priority ?? 25,
 			rateLimitPerMinute: config.rateLimitPerMinute ?? null,
+			dailyRequestLimit: config.dailyRequestLimit ?? null,
+			dailyGrabLimit: config.dailyGrabLimit ?? null,
 			enableAutomaticSearch: config.enableAutomaticSearch,
 			enableInteractiveSearch: config.enableInteractiveSearch,
+			enableReleaseFeed: config.enableReleaseFeed ?? true,
 			settings: cleanSettings,
 			protocolSettings: null, // Will be set below if needed
 			cachedCategories: null,
@@ -295,30 +298,4 @@ export class YamlIndexerFactory implements IIndexerFactory {
 		// Clear cache since definitions may have changed
 		this.clearCache();
 	}
-}
-
-/**
- * Singleton instance of the factory.
- */
-let factoryInstance: YamlIndexerFactory | null = null;
-
-/**
- * Gets the singleton factory instance, initializing if necessary.
- */
-export async function getYamlIndexerFactory(
-	definitionsPath?: string[]
-): Promise<YamlIndexerFactory> {
-	if (!factoryInstance) {
-		const loader = await getYamlDefinitionLoader(definitionsPath);
-		factoryInstance = new YamlIndexerFactory(loader);
-	}
-
-	return factoryInstance;
-}
-
-/**
- * Resets the singleton factory (useful for testing).
- */
-export function resetYamlIndexerFactory(): void {
-	factoryInstance = null;
 }

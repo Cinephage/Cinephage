@@ -8,7 +8,10 @@ import {
 	deleteNotificationByArrId
 } from '#lib/server/arr/notifications.js';
 
-/** GET /api/sonarr/api/v3/notification/{id} */
+/**
+ * GET /api/sonarr/api/v3/notification/{id}
+ * One webhook.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;
@@ -43,7 +46,10 @@ export const PUT: RequestHandler = async (event) => {
 	return Response.json(notification);
 };
 
-/** DELETE /api/sonarr/api/v3/notification/{id} */
+/**
+ * DELETE /api/sonarr/api/v3/notification/{id}
+ * Remove a webhook.
+ */
 export const DELETE: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;

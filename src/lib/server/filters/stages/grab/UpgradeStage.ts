@@ -1,12 +1,28 @@
 import type { DecisionStage, StageResult } from '../../types.js';
 import type { GrabDecisionContext, ExistingFile, UpgradeStatus } from './types.js';
-import { isUpgrade } from '#lib/server/scoring/scorer.js';
-import { buildExistingAttrs } from '#lib/server/scoring/utils.js';
+import {
+	compareWithEpisodeFiles,
+	compareWithLibraryFile
+} from '#lib/server/library/compare-library-file.js';
+import { closesAudioGap, languagesTakenFor } from '#lib/server/languages/language-shortfall.js';
+import { createChildLogger } from '#lib/logging/index.js';
 import {
 	effectiveBuckets,
 	isMultiQualityMode,
 	selectBestExistingFileInBucket
 } from '#lib/server/quality/buckets.js';
+
+const logger = createChildLogger({ module: 'UpgradeStage' });
+
+/** The release has the missing language, but this grab may not be made for it. */
+function describeIgnoredGap(files: ExistingFile[]): string {
+	const why = files.find((file) => file.audioGapIgnored)?.audioGapIgnored;
+	return why ? `; not taken for the missing audio language: ${why}` : '';
+}
+
+function languagesToProve(files: ExistingFile[], releaseTitle: string): string[] {
+	return [...new Set(files.flatMap((file) => languagesTakenFor(file.audioGap, releaseTitle)))];
+}
 
 export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 	name = 'upgrade';
@@ -56,18 +72,52 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 					ctx.computed.upgradeStatus = 'new';
 					return { accepted: true, details: { upgradeStatus: 'new' } };
 				}
-				return this.evaluateSingleFile(ctx, inBucket);
+				return this.evaluateSingleFile(
+					ctx,
+					inBucket,
+					existingFiles.filter((file) => file.quality?.resolution === candidateResolution)
+				);
 			}
 		}
 
-		if (target.type === 'movie' || target.type === 'episode') {
-			return this.evaluateSingleFile(ctx, existingFiles[0]);
-		}
-
-		return this.evaluateMultiFile(ctx);
+		const result =
+			target.type === 'movie' || target.type === 'episode'
+				? await this.evaluateSingleFile(ctx, existingFiles[0], existingFiles)
+				: await this.evaluateMultiFile(ctx);
+		return result.accepted ? this.evaluateOneRelease(ctx, result) : result;
 	}
 
-	private evaluateSingleFile(ctx: GrabDecisionContext, existing: ExistingFile): StageResult {
+	/**
+	 * A file of several episodes is imported for all of them or not at all, so an
+	 * episode that would lose by it turns the release down: it would be downloaded
+	 * for nothing.
+	 */
+	private async evaluateOneRelease(
+		ctx: GrabDecisionContext,
+		accepted: StageResult
+	): Promise<StageResult> {
+		const { release, profile, filesOfOneRelease = [] } = ctx;
+		for (const files of filesOfOneRelease) {
+			const { outcome } = await compareWithEpisodeFiles(files, release, profile, {
+				episodeCount: filesOfOneRelease.length
+			});
+			if (outcome !== 'downgraded') continue;
+			ctx.computed.upgradeStatus = 'rejected';
+			return {
+				accepted: false,
+				reason: 'Not an upgrade: it also has an episode for which the library is better',
+				details: { rejectionType: 'not_upgrade', upgradeStatus: 'rejected' }
+			};
+		}
+		return accepted;
+	}
+
+	/** @param replaced - every file the import would replace, `existing` included */
+	private async evaluateSingleFile(
+		ctx: GrabDecisionContext,
+		existing: ExistingFile,
+		replaced: ExistingFile[]
+	): Promise<StageResult> {
 		const { release, profile, options } = ctx;
 
 		const isStreamingExisting = existing.relativePath.endsWith('.strm');
@@ -87,23 +137,39 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 			return { accepted: true, details: { upgradeStatus: 'upgrade' } };
 		}
 
-		const existingAttrs = buildExistingAttrs(existing);
-		const existingTitle = existing.sceneName ?? existing.relativePath;
+		const kind = ctx.target.type === 'movie' ? 'movie' : 'episode';
+		const compare = (file: ExistingFile, closesAudioGap: boolean) =>
+			compareWithLibraryFile(kind, file, release.title, profile, {
+				minimumImprovement: profile.minScoreIncrement,
+				allowSidegrade: options.allowSidegrade,
+				candidateSizeBytes: release.size,
+				existingSizeBytes: file.size ?? undefined,
+				candidateProtocol: release.protocol,
+				closesAudioGap
+			});
 
-		const result = isUpgrade(existingTitle, release.title, profile, {
-			minimumImprovement: profile.minScoreIncrement,
-			allowSidegrade: options.allowSidegrade,
-			existingAttrs,
-			candidateSizeBytes: release.size,
-			existingSizeBytes: existing.size ?? undefined,
-			candidateProtocol: release.protocol
-		});
+		const closesGap = replaced.every((file) => closesAudioGap(file.audioGap, release));
+		let result =
+			kind === 'episode'
+				? await compareWithEpisodeFiles(replaced, release, profile, {
+						episodeCount: 1,
+						allowSidegrade: options.allowSidegrade
+					})
+				: await compare(existing, closesGap);
+		if (kind === 'movie' && result.closesAudioGap) {
+			// A swap for the language must not cost a better file next to this one.
+			for (const file of replaced) {
+				if ((await compare(file, true)).isUpgrade) continue;
+				result = await compare(existing, false);
+				break;
+			}
+		}
 
 		ctx.computed.existingScore = result.existing.totalScore;
 
 		let upgradeStatus: UpgradeStatus;
 		if (result.isUpgrade) {
-			upgradeStatus = result.improvement === 0 ? 'sidegrade' : 'upgrade';
+			upgradeStatus = result.improvement === 0 && !result.closesAudioGap ? 'sidegrade' : 'upgrade';
 		} else {
 			upgradeStatus = result.improvement < 0 ? 'downgrade' : 'rejected';
 		}
@@ -112,67 +178,101 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		if (!result.isUpgrade) {
 			return {
 				accepted: false,
-				reason: `Not an upgrade (candidate: ${result.candidate.totalScore}, existing: ${result.existing.totalScore}, improvement: ${result.improvement})`,
+				reason:
+					(result.keptReason ??
+						`Not an upgrade (candidate: ${result.candidate.totalScore}, existing: ${result.existing.totalScore}, improvement: ${result.improvement})`) +
+					describeIgnoredGap(replaced),
 				details: { rejectionType: 'not_upgrade', upgradeStatus }
 			};
+		}
+
+		if (result.closesAudioGap) {
+			ctx.computed.takenForLanguages = languagesToProve(replaced, release.title);
+			logger.info(
+				{
+					title: release.title,
+					existing: existing.sceneName ?? existing.relativePath,
+					missing: existing.audioGap?.missing
+				},
+				'[UpgradeStage] No better score, but the existing file lacks a wanted audio language'
+			);
 		}
 
 		return { accepted: true, details: { upgradeStatus } };
 	}
 
-	private evaluateMultiFile(ctx: GrabDecisionContext): StageResult {
+	private async evaluateMultiFile(ctx: GrabDecisionContext): Promise<StageResult> {
 		const { release, existingFiles, profile, options, target } = ctx;
 
 		const targetEpisodeIds =
 			target.type === 'season' || target.type === 'series' ? target.episodeIds : [];
 		const episodeIdSet = new Set(targetEpisodeIds);
 
-		const fileByEpisode = new Map<string, ExistingFile>();
+		const filesByEpisode = new Map<string, ExistingFile[]>();
 		for (const f of existingFiles) {
 			for (const eid of f.episodeIds ?? []) {
-				if (episodeIdSet.has(eid)) {
-					fileByEpisode.set(eid, f);
+				if (episodeIdSet.has(eid) && f.relativePath) {
+					filesByEpisode.set(eid, [...(filesByEpisode.get(eid) ?? []), f]);
 				}
 			}
 		}
+
+		// A swap for the language takes the place of every file at once, so it only
+		// counts if each of them lacks the language and none of them is better.
+		let onlyForLanguage = 0;
+		let everyFileGains = true;
 
 		let improved = 0;
 		let unchanged = 0;
 		let downgraded = 0;
 		let newEpisodes = 0;
+		let unknownLanguages = 0;
 
 		for (const episodeId of episodeIdSet) {
-			const existing = fileByEpisode.get(episodeId);
-
-			if (!existing || !existing.relativePath) {
+			const files = filesByEpisode.get(episodeId);
+			if (!files) {
 				newEpisodes++;
 				continue;
 			}
+			if (ctx.keptEpisodeIds?.has(episodeId)) {
+				unchanged++;
+				continue;
+			}
 
-			const existingAttrs = buildExistingAttrs(existing);
-			const existingTitle = existing.sceneName ?? existing.relativePath;
-
-			const result = isUpgrade(existingTitle, release.title, profile, {
-				minimumImprovement: profile.minScoreIncrement,
-				allowSidegrade: options.allowSidegrade,
-				existingAttrs,
-				candidateSizeBytes: release.size,
-				existingSizeBytes: existing.size ?? undefined,
-				candidateProtocol: release.protocol
+			const result = await compareWithEpisodeFiles(files, release, profile, {
+				episodeCount: episodeIdSet.size,
+				allowSidegrade: options.allowSidegrade
 			});
+			everyFileGains &&=
+				result.isUpgrade &&
+				files.every((file) => closesAudioGap(file.audioGap, release, episodeIdSet.size));
 
-			if (result.isUpgrade) {
+			if (result.possiblyLost) unknownLanguages++;
+			if (result.closesAudioGap) {
+				onlyForLanguage++;
+			} else if (result.outcome === 'improved') {
 				improved++;
-			} else if (result.improvement < 0) {
+			} else if (result.outcome === 'downgraded') {
 				downgraded++;
 			} else {
 				unchanged++;
 			}
 		}
 
-		const total = improved + unchanged + downgraded + newEpisodes;
+		const total = improved + onlyForLanguage + unchanged + downgraded + newEpisodes;
+		const isMajority = (count: number) => count > total / 2;
+		const neededForLanguage = !isMajority(improved + newEpisodes);
+		if (everyFileGains) improved += onlyForLanguage;
+		else unchanged += onlyForLanguage;
+
 		const benefitCount = improved + newEpisodes;
-		const isMajorityBenefit = benefitCount > total / 2;
+		const isMajorityBenefit = isMajority(benefitCount);
+		if (isMajorityBenefit && neededForLanguage) {
+			ctx.computed.takenForLanguages = languagesToProve(
+				[...filesByEpisode.values()].flat(),
+				release.title
+			);
+		}
 
 		const upgradeStatus: UpgradeStatus = isMajorityBenefit ? 'upgrade' : 'rejected';
 		ctx.computed.upgradeStatus = upgradeStatus;
@@ -180,7 +280,12 @@ export class UpgradeStage implements DecisionStage<GrabDecisionContext> {
 		if (!isMajorityBenefit) {
 			return {
 				accepted: false,
-				reason: `Not enough episodes benefit (${benefitCount}/${total} improved)`,
+				reason:
+					`Not enough episodes benefit (${benefitCount}/${total} improved)` +
+					(unknownLanguages > 0
+						? `; ${unknownLanguages} kept: languages of the file unknown`
+						: '') +
+					describeIgnoredGap(existingFiles),
 				details: {
 					rejectionType: 'not_upgrade',
 					upgradeStatus,

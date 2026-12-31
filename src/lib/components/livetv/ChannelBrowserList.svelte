@@ -88,7 +88,7 @@
 			<Loader2 class="h-8 w-8 animate-spin text-primary" />
 		</div>
 	{:else if channels.length === 0}
-		<div class="flex flex-col items-center justify-center py-12 text-base-content/50">
+		<div class="flex flex-col items-center justify-center py-12 text-base-content/60">
 			<Tv class="mb-4 h-12 w-12" />
 			<p>{m.livetv_channelBrowserModal_noChannelsFound()}</p>
 			{#if debouncedSearch || selectedAccountId || selectedCategoryId}
@@ -96,7 +96,7 @@
 			{/if}
 		</div>
 	{:else if visibleChannels.length === 0}
-		<div class="flex flex-col items-center justify-center py-12 text-base-content/50">
+		<div class="flex flex-col items-center justify-center py-12 text-base-content/60">
 			<p class="text-center text-sm">{m.livetv_channelBrowserModal_allChannelsAdded()}</p>
 			<p class="text-xs">{m.livetv_channelBrowserModal_tryNextPage()}</p>
 		</div>
@@ -104,11 +104,11 @@
 		<!-- Mobile cards -->
 		<div class="space-y-3 p-3 sm:hidden">
 			{#each visibleChannels as channel (channel.id)}
-				{@const excluded = isExcluded(channel.id)}
-				{@const inLineup = isInLineup(channel.id)}
-				{@const isSelected = selectedIds.has(channel.id)}
-				{@const isAdding = addingIds.has(channel.id)}
-				{@const providerBadge = getProviderBadgeInfo(channel.providerType)}
+				{const excluded = $derived(isExcluded(channel.id))}
+				{const inLineup = $derived(isInLineup(channel.id))}
+				{const isSelected = $derived(selectedIds.has(channel.id))}
+				{const isAdding = $derived(addingIds.has(channel.id))}
+				{const providerBadge = $derived(getProviderBadgeInfo(channel.providerType))}
 				<div class="rounded-xl bg-base-200 p-3 {excluded ? 'opacity-60' : ''}">
 					<div class="flex items-start gap-3">
 						{#if !isBackupMode}
@@ -138,12 +138,12 @@
 							<div class="mt-1 text-xs text-base-content/60">
 								{#if channel.number}
 									#{channel.number}
-									<span class="text-base-content/40">•</span>
+									<span class="text-base-content/60">•</span>
 								{/if}
 								{getCategoryDisplayName(channel)}
-								<span class="text-base-content/40">•</span>
+								<span class="text-base-content/60">•</span>
 								{channel.accountName || '-'}
-								<span class="text-base-content/40">•</span>
+								<span class="text-base-content/60">•</span>
 								<span class="badge {providerBadge.class} gap-1 badge-xs">
 									<providerBadge.icon class="h-3 w-3" />
 									{providerBadge.label}
@@ -153,7 +153,9 @@
 						<div class="flex items-center gap-2">
 							{#if isBackupMode}
 								{#if excluded}
-									<span class="badge badge-ghost badge-sm">Primary</span>
+									<span class="badge badge-ghost badge-sm">
+										{m.livetv_channelBrowserModal_primary()}
+									</span>
 								{:else}
 									<button
 										class="btn btn-ghost btn-xs"
@@ -219,11 +221,11 @@
 				</thead>
 				<tbody>
 					{#each visibleChannels as channel (channel.id)}
-						{@const excluded = isExcluded(channel.id)}
-						{@const inLineup = isInLineup(channel.id)}
-						{@const isSelected = selectedIds.has(channel.id)}
-						{@const isAdding = addingIds.has(channel.id)}
-						{@const providerBadge = getProviderBadgeInfo(channel.providerType)}
+						{const excluded = $derived(isExcluded(channel.id))}
+						{const inLineup = $derived(isInLineup(channel.id))}
+						{const isSelected = $derived(selectedIds.has(channel.id))}
+						{const isAdding = $derived(addingIds.has(channel.id))}
+						{const providerBadge = $derived(getProviderBadgeInfo(channel.providerType))}
 
 						<tr class={excluded ? 'bg-base-200/50 opacity-50' : ''}>
 							{#if !isBackupMode}
@@ -255,7 +257,7 @@
 											{channel.name}
 										</p>
 										{#if channel.number}
-											<p class="text-xs text-base-content/50">#{channel.number}</p>
+											<p class="text-xs text-base-content/60">#{channel.number}</p>
 										{/if}
 									</div>
 								</div>

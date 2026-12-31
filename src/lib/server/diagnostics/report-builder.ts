@@ -19,13 +19,14 @@
  * this module passes through `redactString` again as defense-in-depth.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { arch, platform as nodePlatform, release, type as osType } from 'node:os';
 
 import { redactString } from '#lib/logging/index.js';
 import type { CapturedLogEntry, CapturedLogFilters } from '#lib/logging/log-capture.js';
 import { DOMAIN_LABELS } from '#lib/logging/log-capture.js';
 import { resolveAppCommit, resolveAppVersion } from '#lib/server/version.js';
+import { readOsRelease } from '#lib/server/system-info.js';
 import {
 	BUG_REPORT_AREA_LOG_DOMAINS,
 	type BugReportArea,
@@ -125,16 +126,6 @@ async function defaultGetSchemaVersion(): Promise<number | null> {
 	}
 }
 
-function readOsReleasePrettyName(): string | null {
-	try {
-		const content = readFileSync('/etc/os-release', 'utf8');
-		const match = content.match(/^PRETTY_NAME="?([^"\n]+)"?/m);
-		return match?.[1] ?? null;
-	} catch {
-		return null;
-	}
-}
-
 /** Map the running OS onto the GitHub issue form's Operating System options. */
 function resolveGithubOsOption(prettyName: string | null, platform: string): string | null {
 	const pretty = prettyName?.toLowerCase() ?? '';
@@ -156,7 +147,7 @@ export async function collectSystemInfo(deps: BugReportDeps = {}): Promise<BugRe
 	const getSchemaVersion = deps.getSchemaVersion ?? defaultGetSchemaVersion;
 	const platform = nodePlatform();
 	const deployment: 'docker' | 'native' = existsSync('/.dockerenv') ? 'docker' : 'native';
-	const osRelease = readOsReleasePrettyName();
+	const osRelease = readOsRelease().prettyName;
 	return {
 		version: resolveAppVersion(),
 		commit: resolveAppCommit(),

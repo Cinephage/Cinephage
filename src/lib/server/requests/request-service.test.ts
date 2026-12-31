@@ -181,6 +181,22 @@ beforeEach(() => {
 			})
 			.onConflictDoNothing()
 			.run();
+		// Like the real add, one row per season and episode the source lists.
+		for (const { season_number: season, episode_count: count } of seriesDetails.seasons) {
+			const seasonId = `${seriesId}-s${season}`;
+			testDb.db
+				.insert(seasons)
+				.values({ id: seasonId, seriesId, seasonNumber: season, monitored: false })
+				.onConflictDoNothing()
+				.run();
+			for (let episode = 1; episode <= count; episode++) {
+				testDb.db
+					.insert(episodes)
+					.values({ seriesId, seasonId, seasonNumber: season, episodeNumber: episode })
+					.onConflictDoNothing()
+					.run();
+			}
+		}
 		return {
 			outcome: 'added',
 			seriesId,
@@ -365,7 +381,7 @@ describe('create validation order', () => {
 		const svc = getRequestService();
 		insertSeriesWithEpisodes('s-1', 77, [
 			{ season: 1, episode: 1, hasFile: true },
-			{ season: 1, episode: 2, hasFile: false }
+			{ season: 1, episode: 2, hasFile: false, monitored: false }
 		]);
 
 		const created = await svc.create(viewer(), {
@@ -505,6 +521,23 @@ describe('post-review hardening', () => {
 			.run();
 		const fresh = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 43 });
 		expect(fresh.status).toBe('pending');
+	});
+
+	it('does not count requests marked to be ignored by quotas', async () => {
+		await getRequestSettingsService().saveRequestSettings({
+			defaultQuotas: {
+				movie: { limit: 1, days: null },
+				tv: { limit: null, days: null },
+				music: { limit: null, days: null }
+			}
+		});
+		const svc = getRequestService();
+		const created = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		testDb.db.update(requests).set({ ignoreQuota: true }).where(eq(requests.id, created.id)).run();
+
+		expect((await svc.getQuota(viewerId, 'user')).movie.used).toBe(0);
+		const next = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 43 });
+		expect(next.status).toBe('pending');
 	});
 
 	it('a concurrent second approve does no duplicate work and does not corrupt status', async () => {
@@ -866,7 +899,8 @@ describe('quality profile choice', () => {
 		});
 		await svc.approve(created.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenCalledWith(
-			expect.objectContaining({ tmdbId: 77, scoringProfileId: 'hd' })
+			expect.objectContaining({ tmdbId: 77, scoringProfileId: 'hd' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 	});
 
@@ -928,7 +962,8 @@ describe('quality profile choice', () => {
 		});
 		await svc.approve(show.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenCalledWith(
-			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' })
+			expect.objectContaining({ tmdbId: 77, desiredResolution: '720p' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 	});
 
@@ -958,7 +993,8 @@ describe('quality profile choice', () => {
 		const show = await svc.create(viewer(), { mediaType: 'series', tmdbId: 77, seasons: [1] });
 		await svc.approve(show.id, admin());
 		expect(addSeriesToLibrary).toHaveBeenLastCalledWith(
-			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' })
+			expect.objectContaining({ tmdbId: 77, maxResolution: '720p' }),
+			{ selectionNumbering: 'tmdb' }
 		);
 
 		await svc.create(admin(), { mediaType: 'movie', tmdbId: 43 });
@@ -1051,6 +1087,20 @@ describe('availability predicate', () => {
 		expect(await svc.evaluatePredicate(request)).toBe(false);
 
 		insertMovieFile('f-2160', 'm-multi', '2160p');
+		expect(await svc.evaluatePredicate(request)).toBe(true);
+	});
+
+	it('multi-quality movie: a bucket above the ceiling of the request is not waited for', async () => {
+		const svc = getRequestService();
+		insertMovie('m-multi', 42, { hasFile: true, desiredQualities: ['2160p', '1080p'] });
+		const request = {
+			...baseRequest('movie', 42),
+			movieId: 'm-multi',
+			maxResolution: '1080p' as const
+		};
+		expect(await svc.evaluatePredicate(request)).toBe(false);
+
+		insertMovieFile('f-1080', 'm-multi', '1080p');
 		expect(await svc.evaluatePredicate(request)).toBe(true);
 	});
 
@@ -1254,7 +1304,7 @@ function insertMovieFile(id: string, movieId: string, resolution: string) {
 function insertSeriesWithEpisodes(
 	seriesId: string,
 	tmdbId: number,
-	eps: Array<{ season: number; episode: number; hasFile: boolean }>
+	eps: Array<{ season: number; episode: number; hasFile: boolean; monitored?: boolean }>
 ) {
 	testDb.db
 		.insert(series)
@@ -1289,7 +1339,7 @@ function insertSeriesWithEpisodes(
 				seasonNumber: ep.season,
 				episodeNumber: ep.episode,
 				title: `Episode ${ep.episode}`,
-				monitored: true,
+				monitored: ep.monitored ?? true,
 				hasFile: ep.hasFile
 			})
 			.run();

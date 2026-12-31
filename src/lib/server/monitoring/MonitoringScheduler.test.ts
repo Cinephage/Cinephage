@@ -1,5 +1,6 @@
 import { afterAll, describe, it, expect, beforeEach, vi } from 'vitest';
 import { createTestDb, destroyTestDb } from '../../../test/db-helper';
+import { taskHistory } from '#lib/server/db/schema.js';
 import type { MonitoringSettings } from './MonitoringScheduler';
 
 // getStatus reads task settings from the database: give the scheduler its own
@@ -59,7 +60,8 @@ const settings: MonitoringSettings = {
 	deadTorrentMetadataMinutes: 60,
 	deadTorrentNoProgressMinutes: 360,
 	deadTorrentStrikes: 3,
-	deadTorrentPrivateAction: 'warn'
+	deadTorrentPrivateAction: 'warn',
+	importRecoveryEnabled: false
 };
 
 const baseResult = {
@@ -126,6 +128,26 @@ describe('MonitoringScheduler cooldown propagation', () => {
 		expect(executeCutoffUnmetTaskMock).toHaveBeenCalledWith(null, {
 			ignoreCooldown: true,
 			cooldownHours: settings.cutoffUnmetSearchIntervalHours
+		});
+	});
+});
+
+describe('MonitoringScheduler task history', () => {
+	it('keeps the task-specific counts of a result', async () => {
+		const scheduler = getMonitoringScheduler();
+		vi.spyOn(scheduler, 'getSettings').mockResolvedValue(settings);
+		executeMissingContentTaskMock.mockResolvedValue({
+			taskType: 'missing',
+			...baseResult,
+			details: { episodesAdded: 3, catchUpEpisodes: 2 }
+		});
+
+		await scheduler.runMissingContentSearch();
+
+		const [entry] = testDb.db.select().from(taskHistory).all();
+		expect(entry).toMatchObject({
+			status: 'completed',
+			results: { itemsProcessed: 0, episodesAdded: 3, catchUpEpisodes: 2 }
 		});
 	});
 });

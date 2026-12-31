@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { withBase } from '#lib/paths.js';
@@ -194,7 +195,7 @@
 					alt={row.title}
 					class="h-full w-full object-cover"
 					loading="lazy"
-					use:imageError={() => (artFailed = true)}
+					{@attach fromAction(imageError, () => () => (artFailed = true))}
 				/>
 			{:else if row.kind === 'album'}
 				<AlbumCoverPlaceholder title={row.title} textClass="text-[0.5rem]" />
@@ -211,7 +212,7 @@
 			>
 				{row.title}
 			</a>
-			<div class="truncate text-xs text-base-content/50">
+			<div class="truncate text-xs text-base-content/60">
 				{row.year ?? ''}
 				{#if row.subtitle}<span class="ml-1">{row.subtitle}</span>{/if}
 			</div>

@@ -8,7 +8,7 @@ process.env.DOWNLOAD_CLIENT_FAILURES_BEFORE_FAILING = '2';
 process.env.DOWNLOAD_CLIENT_FAILURE_INCREMENT_INTERVAL_MS = '1';
 
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db-helper.js';
-import { downloadClients as downloadClientsTable } from '#lib/server/db/schema.js';
+import { downloadClients as downloadClientsTable, rootFolders } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
 const testDb: TestDatabase = createTestDb();
@@ -45,7 +45,7 @@ vi.mock('#lib/server/notifications/core/app-events.js', () => ({
 	publishHealthIssue: (...args: unknown[]) => publishHealthIssue(...args)
 }));
 
-const { DownloadClientManager } = await import('./DownloadClientManager.js');
+const { DownloadClientManager, mediaFoldersOf } = await import('./DownloadClientManager.js');
 
 afterAll(() => {
 	destroyTestDb(testDb);
@@ -195,5 +195,38 @@ describe('DownloadClientManager.isProtocolUnavailable', () => {
 		seedClient({ implementation: 'realdebrid' });
 		expect(await manager.isProtocolUnavailable('torrent')).toBe(false);
 		expect(await manager.isProtocolUnavailable('usenet')).toBe(true);
+	});
+});
+
+describe('mediaFoldersOf', () => {
+	const client = { movieCategory: 'films', tvCategory: 'tv', musicCategory: 'music' };
+	const addFolder = (values: { mediaType: string; readOnly?: boolean }) =>
+		testDb.db
+			.insert(rootFolders)
+			.values({ id: randomUUID(), name: 'Folder', path: `/${randomUUID()}`, ...values })
+			.run();
+
+	beforeEach(() => {
+		testDb.db.delete(rootFolders).run();
+	});
+
+	it('includes music only when there is a folder to import albums into', async () => {
+		addFolder({ mediaType: 'movie' });
+		addFolder({ mediaType: 'music', readOnly: true });
+		expect((await mediaFoldersOf(client))?.categories).toEqual({ movie: 'films', tv: 'tv' });
+
+		addFolder({ mediaType: 'music' });
+		expect((await mediaFoldersOf(client))?.categories).toEqual({
+			movie: 'films',
+			tv: 'tv',
+			music: 'music'
+		});
+	});
+
+	it('leaves out what the client does not take, and albums without a category', async () => {
+		addFolder({ mediaType: 'music' });
+		expect(
+			(await mediaFoldersOf({ ...client, allowMovies: false, musicCategory: '' }))?.categories
+		).toEqual({ tv: 'tv' });
 	});
 });

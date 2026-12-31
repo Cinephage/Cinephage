@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { fade, fly } from 'svelte/transition';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -31,7 +32,7 @@
 
 	<div
 		class="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-base-100 shadow-2xl sm:max-w-sm"
-		use:dismissable={{ onDismiss: onClose, lockScroll: true }}
+		{@attach fromAction(dismissable, () => ({ onDismiss: onClose, lockScroll: true }))}
 		transition:fly={{ x: '100%', duration: 300, opacity: 1 }}
 	>
 		<!-- Header -->

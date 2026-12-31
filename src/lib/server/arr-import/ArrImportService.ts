@@ -24,6 +24,7 @@ import { pathExists } from '#lib/server/storage/insights/path-exists.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { addMovieSchema, addSeriesSchema } from '#lib/validation/schemas.js';
 import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+import { pathWithin } from '#lib/shared/path-within.js';
 import type {
 	ArrConnection,
 	ArrImportPreview,
@@ -43,6 +44,7 @@ import { convertClient, needsSecret } from './clients.js';
 import { convertFormat, type ConvertedFormat, type FormatContext } from './formats.js';
 import { importedFiles } from './imported-files.js';
 import { convertProfile } from './profiles.js';
+import { keepToSource } from './source-episodes.js';
 
 const logger = createChildLogger({ module: 'ArrImport', logDomain: 'system' });
 
@@ -60,15 +62,6 @@ const IDLE: ArrImportStatus = {
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** The path of a title below a folder, or null when it is not in there. */
-export function pathWithin(folder: string, path: string): string | null {
-	const isWindows = /^([a-z]:|\\)/i.test(folder);
-	const normalize = (value: string) =>
-		(isWindows ? value.replace(/\\/g, '/') : value).replace(/\/+$/, '');
-	const [parent, child] = [normalize(folder), normalize(path)];
-	return child.startsWith(`${parent}/`) ? child.slice(parent.length + 1) : null;
-}
 
 /** Which episodes Sonarr looks for, as adding a show takes it. */
 export function monitoringOf(episodes: ArrEpisode[]) {
@@ -467,7 +460,14 @@ export class ArrImportService {
 					}
 					const added =
 						!isKnown &&
-						(await this.addTitle(app, title, folder, path, profileIds.get(title.qualityProfileId)));
+						(await this.addTitle(
+							app,
+							title,
+							folder,
+							path,
+							profileIds.get(title.qualityProfileId),
+							report
+						));
 					if (added) report.titles += 1;
 					else report.existingTitles += 1;
 				} catch (error) {
@@ -485,7 +485,8 @@ export class ArrImportService {
 		title: ArrMovie | ArrSeries,
 		folder: TargetFolder,
 		path: string,
-		scoringProfileId: string | undefined
+		scoringProfileId: string | undefined,
+		report: ArrImportReport
 	): Promise<boolean> {
 		const common = {
 			rootFolderId: folder.id,
@@ -510,18 +511,31 @@ export class ArrImportService {
 		}
 
 		const show = title as ArrSeries;
+		const sourceEpisodes = await app.episodes(show.id);
 		const result = await addSeriesToLibrary(
 			addSeriesSchema.parse({
 				...common,
-				...monitoringOf(await app.episodes(show.id)),
+				...monitoringOf(sourceEpisodes),
 				tmdbId: show.tmdbId || (await this.findSeries(show.tvdbId)),
 				seriesType: show.seriesType,
 				seasonFolder: show.seasonFolder,
 				monitorNewItems: show.monitorNewItems === 'none' ? 'none' : 'all'
 			}),
-			{ folder: path }
+			// Sonarr numbered the files and the episodes it monitors.
+			{ folder: path, fileEpisodes: sourceEpisodes }
 		);
-		return result.outcome === 'added';
+		if (result.outcome !== 'added') return false;
+		const { unknown, isUnmatched } = keepToSource(result.seriesId, sourceEpisodes, show);
+		if (isUnmatched) {
+			report.problems.push({
+				name: show.title,
+				reason:
+					'It was added, but none of the episodes Sonarr monitors are listed here under their numbers, so none that have aired are monitored'
+			});
+		} else if (unknown > 0) {
+			report.unknownEpisodes = (report.unknownEpisodes ?? 0) + unknown;
+		}
+		return true;
 	}
 
 	private async findSeries(tvdbId: number | undefined): Promise<number> {

@@ -104,6 +104,7 @@ const updateSchema = z.object({
 	presetSettings: z.record(z.string(), z.unknown()).nullable().optional()
 });
 
+/** One smart list. */
 export const GET: RequestHandler = async ({ params }) => {
 	const service = getSmartListService();
 	const list = await service.getSmartList(params.id);
@@ -115,6 +116,7 @@ export const GET: RequestHandler = async ({ params }) => {
 	return Response.json(list);
 };
 
+/** Change a smart list. */
 export const PUT: RequestHandler = async ({ params, request }) => {
 	try {
 		const body = await request.json();
@@ -212,6 +214,7 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 	}
 };
 
+/** Delete a smart list. */
 export const DELETE: RequestHandler = async ({ params }) => {
 	const service = getSmartListService();
 	const deleted = await service.deleteSmartList(params.id);

@@ -112,7 +112,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	const items: QueueItemWithMedia[] = rows.map((row) => ({
 		id: row.id,
 		downloadClientId: row.downloadClientId,
-		downloadId: row.downloadId,
+		downloadId: redactUrl(row.downloadId),
 		title: row.title,
 		indexerId: row.indexerId,
 		indexerName: row.indexerName,
@@ -144,6 +144,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		lastAttemptAt: row.lastAttemptAt,
 		isAutomatic: !!row.isAutomatic,
 		isUpgrade: !!row.isUpgrade,
+		grabReason: row.grabReason,
 		movie: row.movieId ? movieMap.get(row.movieId) || null : null,
 		series: row.seriesId ? seriesMap.get(row.seriesId) || null : null,
 		downloadClient: clientMap.get(row.downloadClientId) || null

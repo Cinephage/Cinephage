@@ -96,6 +96,7 @@ function buildDiscoverParams(filters: SmartListFilters, sortBy: string): Discove
 	return params;
 }
 
+/** The titles a set of filters would give, without saving a list. */
 export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const body = await request.json();

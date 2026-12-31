@@ -3,6 +3,7 @@ import { movies, series } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { tmdb } from '#lib/server/tmdb.js';
 import { resolveLanguage } from '#lib/server/metadata/metadata-refresh.js';
+import { addNewEpisodes } from '#lib/server/metadata/new-episodes.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { TaskResult } from '../MonitoringScheduler.js';
 import type { TaskExecutionContext } from '#lib/server/tasks/TaskExecutionContext.js';
@@ -39,6 +40,8 @@ export async function executeMetadataRefreshTask(
 
 	let itemsProcessed = 0;
 	let itemsUpdated = 0;
+	let episodesAdded = 0;
+	let catchUpEpisodes = 0;
 	let errors = 0;
 
 	try {
@@ -163,6 +166,20 @@ export async function executeMetadataRefreshTask(
 				);
 				const tmdbSeries = await tmdb.getTVShow(s.tmdbId, seriesLanguage);
 
+				// Before the update below: it needs the status stored so far. A
+				// failure must not cost the series its metadata.
+				try {
+					const added = await addNewEpisodes(s.id, tmdbSeries, seriesLanguage);
+					episodesAdded += added.episodesAdded;
+					catchUpEpisodes += added.catchUpEpisodes;
+				} catch (err) {
+					errors++;
+					logger.error(
+						{ err, seriesId: s.id, tmdbId: s.tmdbId },
+						'[MetadataRefreshTask] Failed to add new episodes'
+					);
+				}
+
 				await db
 					.update(series)
 					.set({
@@ -201,7 +218,7 @@ export async function executeMetadataRefreshTask(
 		}
 
 		logger.info(
-			{ itemsProcessed, itemsUpdated, errors },
+			{ itemsProcessed, itemsUpdated, episodesAdded, catchUpEpisodes, errors },
 			'[MetadataRefreshTask] Metadata refresh completed'
 		);
 
@@ -210,7 +227,8 @@ export async function executeMetadataRefreshTask(
 			itemsProcessed,
 			itemsGrabbed: itemsUpdated,
 			errors,
-			executedAt
+			executedAt,
+			details: { episodesAdded, catchUpEpisodes }
 		};
 	} catch (error) {
 		if (TaskCancelledException.isTaskCancelled(error)) {

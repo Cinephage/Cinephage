@@ -123,3 +123,17 @@ describe('dead torrent settings', () => {
 		});
 	});
 });
+
+describe('import recovery setting', () => {
+	it('is off until the user turns it on', async () => {
+		const scheduler = getMonitoringScheduler();
+		expect((await scheduler.getSettings()).importRecoveryEnabled).toBe(false);
+
+		await scheduler.updateSettings({ importRecoveryEnabled: true });
+		expect(await storedValue('import_recovery_enabled')).toBe('true');
+		expect((await scheduler.getSettings()).importRecoveryEnabled).toBe(true);
+
+		await scheduler.updateSettings({ importRecoveryEnabled: false });
+		expect((await scheduler.getSettings()).importRecoveryEnabled).toBe(false);
+	});
+});

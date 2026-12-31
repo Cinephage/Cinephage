@@ -309,8 +309,10 @@
 		}
 	});
 
+	const isCoreReadonly = $derived(mode === 'view' || (!isMusic && (profile?.isBuiltIn ?? false)));
 	const maxDescriptionLength = 70;
-	const descriptionTooLong = $derived(description.length > maxDescriptionLength);
+	// A built-in profile's description cannot be edited here, so its length must not block saving.
+	const descriptionTooLong = $derived(!isCoreReadonly && description.length > maxDescriptionLength);
 
 	// --- Indexer allowlist ---
 	const restrictIndexers = $derived(allowedIndexerIds !== null);
@@ -500,8 +502,11 @@
 			return;
 		}
 
+		// A built-in profile has a default for its scores: a 0 must be sent, or the
+		// default would come back.
+		const storedScores = profile?.isBuiltIn ? (profile.formatScores ?? {}) : {};
 		const filteredFormatScores = Object.fromEntries(
-			Object.entries(formatScores).filter(([, score]) => score !== 0)
+			Object.entries(formatScores).filter(([id, score]) => score !== 0 || id in storedScores)
 		);
 
 		if (profile?.isBuiltIn) {
@@ -541,7 +546,6 @@
 		});
 	}
 
-	const isCoreReadonly = $derived(mode === 'view' || (!isMusic && (profile?.isBuiltIn ?? false)));
 	const isFullyReadonly = $derived(mode === 'view');
 	const isNewProfile = $derived(mode === 'add');
 	const isStreamerProfile = $derived(profile?.id === 'streamer');
@@ -598,8 +602,10 @@
 				aria-selected={activeTab === 'general'}
 				aria-controls="{uid}-panel"
 				tabindex={activeTab === 'general' ? 0 : -1}
-				class="sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4"
-				class:tab-active={activeTab === 'general'}
+				class={[
+					'sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4',
+					{ 'tab-active': activeTab === 'general' }
+				]}
 				onclick={() => (activeTab = 'general')}
 			>
 				<Settings class="hidden h-4 w-4 sm:block" aria-hidden="true" />
@@ -614,8 +620,10 @@
 					aria-selected={activeTab === 'indexers'}
 					aria-controls="{uid}-panel"
 					tabindex={activeTab === 'indexers' ? 0 : -1}
-					class="sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4"
-					class:tab-active={activeTab === 'indexers'}
+					class={[
+						'sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4',
+						{ 'tab-active': activeTab === 'indexers' }
+					]}
 					onclick={() => (activeTab = 'indexers')}
 				>
 					<Server class="hidden h-4 w-4 sm:block" aria-hidden="true" />
@@ -634,8 +642,10 @@
 					aria-selected={activeTab === 'formats'}
 					aria-controls="{uid}-panel"
 					tabindex={activeTab === 'formats' ? 0 : -1}
-					class="sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4"
-					class:tab-active={activeTab === 'formats'}
+					class={[
+						'sm:tab-lg tab flex-1 gap-2 px-2 whitespace-nowrap sm:px-4',
+						{ 'tab-active': activeTab === 'formats' }
+					]}
 					onclick={() => (activeTab = 'formats')}
 				>
 					<Layers class="hidden h-4 w-4 sm:block" aria-hidden="true" />
@@ -668,7 +678,7 @@
 								class="input-bordered input input-sm"
 								bind:value={name}
 								disabled={isFullyReadonly}
-								placeholder="My Music Profile"
+								placeholder={m.profiles_musicNamePlaceholder()}
 							/>
 						</div>
 
@@ -682,7 +692,7 @@
 								bind:value={description}
 								disabled={isFullyReadonly}
 								maxlength={maxDescriptionLength}
-								placeholder="Describe what this profile is for..."></textarea>
+								placeholder={m.profileModal_descPlaceholder()}></textarea>
 							{#if !isFullyReadonly}
 								<div class="label py-1">
 									<span class="label-text-alt text-xs {descriptionTooLong ? 'text-error' : ''}">
@@ -793,7 +803,7 @@
 										musicMinSizeMbInput = sanitizeDecimalInput(event.currentTarget.value, 0);
 									}}
 									disabled={isFullyReadonly}
-									placeholder="No floor"
+									placeholder={m.profiles_noFloor()}
 								/>
 							</div>
 							<div class="form-control">
@@ -810,7 +820,7 @@
 										musicMaxSizeMbInput = sanitizeDecimalInput(event.currentTarget.value, 0);
 									}}
 									disabled={isFullyReadonly}
-									placeholder="No ceiling"
+									placeholder={m.profiles_noCeiling()}
 								/>
 							</div>
 						</div>
@@ -892,7 +902,7 @@
 										class="btn btn-square btn-ghost btn-xs"
 										disabled={index === 0 || isFullyReadonly}
 										onclick={() => moveTier(index, -1)}
-										aria-label="Up"
+										aria-label={m.profiles_moveUp()}
 									>
 										<ArrowUp class="h-3.5 w-3.5" />
 									</button>
@@ -901,7 +911,7 @@
 										class="btn btn-square btn-ghost btn-xs"
 										disabled={index === musicTiers.length - 1 || isFullyReadonly}
 										onclick={() => moveTier(index, 1)}
-										aria-label="Down"
+										aria-label={m.profiles_moveDown()}
 									>
 										<ArrowDown class="h-3.5 w-3.5" />
 									</button>
@@ -945,7 +955,7 @@
 								class="input-bordered input input-sm"
 								bind:value={name}
 								disabled={isCoreReadonly}
-								placeholder="My Custom Profile"
+								placeholder={m.profiles_namePlaceholder()}
 							/>
 						</div>
 
@@ -959,7 +969,7 @@
 								bind:value={description}
 								disabled={isCoreReadonly}
 								maxlength={maxDescriptionLength}
-								placeholder="Describe what this profile is for..."></textarea>
+								placeholder={m.profileModal_descPlaceholder()}></textarea>
 							{#if !isCoreReadonly}
 								<div class="label py-1">
 									<span class="label-text-alt text-xs {descriptionTooLong ? 'text-error' : ''}">
@@ -967,7 +977,7 @@
 									</span>
 									{#if descriptionTooLong}
 										<span class="label-text-alt text-xs text-error">
-											Max {maxDescriptionLength} characters.
+											{m.profiles_maxLength({ count: maxDescriptionLength })}
 										</span>
 									{/if}
 								</div>
@@ -1080,7 +1090,7 @@
 												2
 											)}
 										disabled={isFullyReadonly}
-										placeholder="No min"
+										placeholder={m.noMin()}
 									/>
 								</div>
 
@@ -1108,7 +1118,7 @@
 												2
 											)}
 										disabled={isFullyReadonly}
-										placeholder="No max"
+										placeholder={m.noMax()}
 									/>
 								</div>
 							</div>
@@ -1138,12 +1148,13 @@
 												0
 											)}
 										disabled={isFullyReadonly}
-										placeholder="No min"
+										placeholder={m.noMin()}
 									/>
 									{#if episodeMinSizeMbValue}
 										<div class="label py-0">
 											<span class="label-text-alt text-xs">
-												= {(episodeMinSizeMbValue / 1024).toFixed(2)} GB
+												= {(episodeMinSizeMbValue / 1024).toFixed(2)}
+												{m.settings_fileManagement_minimumFreeSpaceUnit()}
 											</span>
 										</div>
 									{/if}
@@ -1173,12 +1184,13 @@
 												0
 											)}
 										disabled={isFullyReadonly}
-										placeholder="No max"
+										placeholder={m.noMax()}
 									/>
 									{#if episodeMaxSizeMbValue}
 										<div class="label py-0">
 											<span class="label-text-alt text-xs">
-												= {(episodeMaxSizeMbValue / 1024).toFixed(2)} GB
+												= {(episodeMaxSizeMbValue / 1024).toFixed(2)}
+												{m.settings_fileManagement_minimumFreeSpaceUnit()}
 											</span>
 										</div>
 									{/if}
@@ -1242,13 +1254,19 @@
 						class="mt-4 flex w-full items-center gap-2 rounded-lg border border-base-300 bg-base-100 px-4 py-2.5 text-sm transition-colors hover:bg-base-200"
 						onclick={() => (activeTab = 'formats')}
 					>
-						<Layers class="h-4 w-4 text-base-content/50" />
-						<span class="flex-1 text-left text-base-content/70">Format configuration</span>
+						<Layers class="h-4 w-4 text-base-content/60" />
+						<span class="flex-1 text-left text-base-content/70">
+							{m.profiles_formatConfiguration()}
+						</span>
 						{#if scoredFormatCount > 0}
-							<span class="badge badge-sm badge-primary">{scoredFormatCount} scored</span>
+							<span class="badge badge-sm badge-primary">
+								{m.profiles_scoredCount({ count: scoredFormatCount })}
+							</span>
 						{/if}
 						{#if requiredFormatCount > 0}
-							<span class="badge badge-sm badge-warning">{requiredFormatCount} required</span>
+							<span class="badge badge-sm badge-warning">
+								{m.profiles_requiredCount({ count: requiredFormatCount })}
+							</span>
 						{/if}
 					</button>
 				{/if}
@@ -1267,26 +1285,28 @@
 				<!-- Required Formats -->
 				{#if allFormats.length > 0}
 					<div class="rounded-lg border border-base-300 p-4">
-						<p class="text-sm font-medium">Required Formats</p>
+						<p class="text-sm font-medium">{m.profiles_requiredFormats()}</p>
 						<p class="mt-0.5 text-xs text-base-content/60">
-							AND formats must all match. OR formats need at least one match. Leave empty for normal
-							scoring behaviour.
+							{m.profiles_requiredFormatsDesc()}
 						</p>
 
 						{#if requiredFormats.length > 0}
 							<div class="mt-3 flex flex-wrap gap-1.5">
 								{#each requiredFormats as entry (entry.id)}
-									{@const name = allFormats.find((f) => f.id === entry.id)?.name ?? entry.id}
+									{const name = $derived(
+										allFormats.find((f) => f.id === entry.id)?.name ?? entry.id
+									)}
 									<span
-										class="badge gap-1"
-										class:badge-primary={entry.op === 'AND'}
-										class:badge-warning={entry.op === 'OR'}
+										class={[
+											'badge gap-1',
+											{ 'badge-primary': entry.op === 'AND', 'badge-warning': entry.op === 'OR' }
+										]}
 									>
 										{#if !isFullyReadonly}
 											<button
 												type="button"
 												class="font-mono text-xs opacity-70 hover:opacity-100"
-												aria-label="Toggle operator for {name}"
+												aria-label={m.profiles_toggleOperator({ name })}
 												onclick={() => {
 													requiredFormats = requiredFormats.map((e) =>
 														e.id === entry.id ? { ...e, op: e.op === 'AND' ? 'OR' : 'AND' } : e
@@ -1303,7 +1323,7 @@
 											<button
 												type="button"
 												class="opacity-70 hover:opacity-100"
-												aria-label="Remove {name}"
+												aria-label="{m.action_remove()} {name}"
 												onclick={() => {
 													requiredFormats = requiredFormats.filter((e) => e.id !== entry.id);
 												}}
@@ -1321,23 +1341,25 @@
 						{/if}
 
 						{#if !isFullyReadonly}
-							{@const filteredAvailable = allFormats.filter(
-								(f) =>
-									!requiredFormats.some((e) => e.id === f.id) &&
-									(requiredFormatSearch === '' ||
-										f.name.toLowerCase().includes(requiredFormatSearch.toLowerCase()))
+							{const filteredAvailable = $derived(
+								allFormats.filter(
+									(f) =>
+										!requiredFormats.some((e) => e.id === f.id) &&
+										(requiredFormatSearch === '' ||
+											f.name.toLowerCase().includes(requiredFormatSearch.toLowerCase()))
+								)
 							)}
 							<div class="mt-3 space-y-1.5">
 								<div class="group relative">
 									<div class="pointer-events-none absolute top-1/2 left-3.5 z-1 -translate-y-1/2">
 										<Search
-											class="h-4 w-4 text-base-content/40 transition-colors group-focus-within:text-primary"
+											class="h-4 w-4 text-base-content/60 transition-colors group-focus-within:text-primary"
 										/>
 									</div>
 									<input
 										type="text"
-										class="input w-full rounded-full border-base-content/20 bg-base-200/60 py-2 pr-4 pl-10 text-sm transition-all duration-200 placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
-										placeholder="Search formats to require..."
+										class="input w-full rounded-full border-base-content/20 bg-base-200/60 py-2 pr-4 pl-10 text-sm transition-all duration-200 placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+										placeholder={m.profiles_searchRequiredFormats()}
 										bind:value={requiredFormatSearch}
 									/>
 								</div>
@@ -1355,7 +1377,7 @@
 												}}
 											>
 												<span>{format.name}</span>
-												<span class="shrink-0 text-xs text-base-content/40">
+												<span class="shrink-0 text-xs text-base-content/60">
 													{FORMAT_CATEGORY_LABELS[
 														format.category as keyof typeof FORMAT_CATEGORY_LABELS
 													] ?? format.category}
@@ -1364,8 +1386,8 @@
 										{/each}
 									</div>
 								{:else if requiredFormatSearch && filteredAvailable.length === 0}
-									<p class="px-1 text-xs text-base-content/50">
-										No formats match "{requiredFormatSearch}"
+									<p class="px-1 text-xs text-base-content/60">
+										{m.profiles_noFormatsMatch({ query: requiredFormatSearch })}
 									</p>
 								{/if}
 							</div>
@@ -1391,7 +1413,7 @@
 				<div class="flex flex-wrap gap-2">
 					<button
 						type="button"
-						class="btn btn-sm {!restrictIndexers ? 'btn-primary' : 'btn-outline'}"
+						class="btn btn-sm {!restrictIndexers ? 'btn-selected' : 'btn-outline'}"
 						disabled={isFullyReadonly}
 						onclick={() => setIndexerMode(false)}
 					>
@@ -1399,7 +1421,7 @@
 					</button>
 					<button
 						type="button"
-						class="btn btn-sm {restrictIndexers ? 'btn-primary' : 'btn-outline'}"
+						class="btn btn-sm {restrictIndexers ? 'btn-selected' : 'btn-outline'}"
 						disabled={isFullyReadonly || indexers.length === 0}
 						onclick={() => setIndexerMode(true)}
 					>
@@ -1489,14 +1511,14 @@
 	</div>
 
 	<!-- Footer -->
-	<div class="modal-action mt-6 border-t border-base-300 pt-4">
+	<div class="modal-action mt-6 flex-wrap border-t border-base-300 pt-4">
 		{#if !isMusic && profile?.isBuiltIn && mode !== 'view' && onReset}
 			<button
 				class="btn btn-ghost text-error"
 				onclick={() => onReset(profile.id)}
 				disabled={saving}
 			>
-				Reset scores to defaults
+				{m.profiles_resetScores()}
 			</button>
 		{/if}
 		<div class="flex-1"></div>

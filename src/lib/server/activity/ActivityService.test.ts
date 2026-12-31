@@ -62,8 +62,11 @@ function createHistoryRecord(
 		releaseGroup: null,
 		importedPath: null,
 		transferMode: null,
+		isUpgrade: false,
+		grabReason: null,
 		movieFileId: null,
 		episodeFileIds: null,
+		importedFiles: null,
 		grabbedAt: '2026-02-09T00:00:00.000Z',
 		completedAt: null,
 		importedAt: null,
@@ -115,6 +118,7 @@ function createQueueRecord(
 		lastAttemptAt: null,
 		isAutomatic: false,
 		isUpgrade: false,
+		grabReason: null,
 		importFailed: false,
 		releaseGroup: null,
 		origin: null,
@@ -551,6 +555,39 @@ describe('ActivityService blocklist surfacing (issue #618)', () => {
 	});
 });
 
+describe('buildBlocklistIndex with several entries for one release', () => {
+	const entry = (reason: string, expiresAt: string | null) => ({
+		title: 'Some.Release.2025.1080p',
+		movieId: 'movie-1',
+		seriesId: null,
+		createdAt: '2026-01-01T00:00:00.000Z',
+		reason,
+		expiresAt
+	});
+	const blocking = entry('manual', null);
+	const runOut = entry('download_failed', '2026-01-02T00:00:00.000Z');
+	const held = (...rows: ReturnType<typeof entry>[]) => [...buildBlocklistIndex(rows).values()];
+
+	it.each([
+		['before', [blocking, runOut]],
+		['after', [runOut, blocking]]
+	])('holds the one that still blocks when it is read %s one that has run out', (_, rows) => {
+		expect(held(...rows)).toEqual([expect.objectContaining({ reason: 'manual' })]);
+	});
+
+	it('control: holds the one read last of two that still block', () => {
+		expect(held(blocking, entry('import_failed', null))).toEqual([
+			expect.objectContaining({ reason: 'import_failed' })
+		]);
+	});
+
+	it('control: holds the one read last of two that have run out', () => {
+		expect(held(runOut, entry('bad_release', '2026-01-03T00:00:00.000Z'))).toEqual([
+			expect.objectContaining({ reason: 'bad_release' })
+		]);
+	});
+});
+
 describe('ActivityService active dedupe', () => {
 	it('prefers active queue row over failed duplicate rows for same release/media', () => {
 		const duplicateFailedHistory = createActivity('history-failed-1', {
@@ -578,6 +615,23 @@ describe('ActivityService active dedupe', () => {
 		]);
 		expect(deduped).toHaveLength(1);
 		expect(deduped[0].id).toBe('queue-active-1');
+	});
+
+	it('keeps two releases of one series apart when their names are in another script', () => {
+		const rows = ['Тихий Берег. Серия первая', 'Тихий Берег. Серия вторая'].map(
+			(releaseTitle, index) =>
+				createActivity(`queue-script-${index}`, {
+					status: 'downloading',
+					mediaType: 'episode',
+					mediaId: '',
+					seriesId: 'series-1',
+					releaseTitle,
+					queueItemId: `queue-script-${index}`
+				})
+		);
+		const service = new ActivityDeduplicationService();
+		expect(service.buildActiveDedupKey(rows[0])).not.toBe(service.buildActiveDedupKey(rows[1]));
+		expect(service.dedupeActiveActivities(rows)).toHaveLength(2);
 	});
 
 	it('dedupes series rows when one side lacks episode ids', () => {

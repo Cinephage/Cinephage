@@ -10,7 +10,8 @@
  *     This prevents DNS rebinding attacks where a hostname resolves to a private IP.
  */
 
-import { promises as dns } from 'node:dns';
+import { promises as dns, type LookupAddress } from 'node:dns';
+import { hostname as machineName } from 'node:os';
 import { PROXY_FETCH_TIMEOUT_MS } from '#lib/server/streaming/constants.js';
 
 // Allowed URL schemes
@@ -49,6 +50,14 @@ export interface UrlValidationOptions {
 	 * other reserved ranges stay blocked regardless - see isPrivateLanIpv4().
 	 */
 	allowPrivateLan?: boolean;
+	/**
+	 * Set by a caller that fetches the URL through fetchWithTimeout() only. That
+	 * checks the addresses again and connects to nothing else, so an answer the
+	 * resolver gave a moment ago will do here. Leave it out when something else
+	 * connects (a browser, ffprobe): it does a lookup of its own, and the time
+	 * between this check and that lookup must stay short.
+	 */
+	pinnedFetch?: boolean;
 }
 
 /** Parse a dotted-quad IPv4 into a 32-bit integer, or null when invalid. */
@@ -272,6 +281,63 @@ export function isUrlSafe(
 }
 
 /**
+ * How long an answer of the resolver is used again. A live stream asks for a
+ * playlist or a segment every second or two, Node does not cache lookups, and
+ * some resolvers refuse every query of a client that asks too often. The time
+ * counts from the question, so no answer is used for longer than this after the
+ * resolver was asked, however slow it was.
+ */
+const ANSWER_LIFETIME_MS = 30_000;
+const MAX_REMEMBERED_ANSWERS = 256;
+
+/**
+ * How long Node waits for a connection to one of several addresses before it
+ * gives that one up and goes on to the next. Shorter than a second, and a good
+ * address is given up when one packet is lost, as that is only sent again then.
+ * Longer, and a live stream falls behind when the first address stays silent, as
+ * every playlist and segment waits for it.
+ */
+const CONNECT_ATTEMPT_TIMEOUT_MS = 1_500;
+
+/**
+ * What the resolver said about each hostname, not whether it was allowed: every
+ * request judges the addresses under its own policy.
+ */
+const answers = new Map<string, { addresses: Promise<LookupAddress[]>; expiresAt: number }>();
+
+function lookupAddresses(hostname: string): Promise<LookupAddress[]> {
+	return dns.lookup(hostname, { all: true, verbatim: true });
+}
+
+/** Like lookupAddresses(), but uses an answer again for a short time. */
+function recentAddresses(hostname: string): Promise<LookupAddress[]> {
+	const known = answers.get(hostname);
+	if (known && performance.now() < known.expiresAt) return known.addresses;
+
+	const answer = {
+		addresses: lookupAddresses(hostname),
+		expiresAt: performance.now() + ANSWER_LIFETIME_MS
+	};
+	// Deleted first, so that the map stays in the order of expiry.
+	answers.delete(hostname);
+	answers.set(hostname, answer);
+	if (answers.size > MAX_REMEMBERED_ANSWERS) answers.delete(answers.keys().next().value!);
+
+	const forget = () => {
+		if (answers.get(hostname) === answer) answers.delete(hostname);
+	};
+	answer.addresses.then((addresses) => {
+		if (addresses.length === 0) forget();
+	}, forget);
+	return answer.addresses;
+}
+
+/** Test-only: forget what the resolver said. */
+export function clearLookupAnswersForTests(): void {
+	answers.clear();
+}
+
+/**
  * Resolves a URL's hostname via DNS, then validates the resolved IP address.
  *
  * This prevents DNS rebinding attacks where an attacker's hostname resolves
@@ -289,6 +355,15 @@ export async function resolveAndValidateUrl(
 	urlString: string,
 	options: UrlValidationOptions = {}
 ): Promise<UrlSafetyResult> {
+	const { safe, reason } = await checkUrl(urlString, options);
+	return safe ? { safe } : { safe, reason };
+}
+
+/** The check behind resolveAndValidateUrl(), with the addresses it was made on. */
+async function checkUrl(
+	urlString: string,
+	options: UrlValidationOptions
+): Promise<UrlSafetyResult & { addresses?: LookupAddress[] }> {
 	const trustedHosts = options.trustedHosts ?? [];
 	const allowPrivateLan = options.allowPrivateLan ?? false;
 
@@ -311,7 +386,9 @@ export async function resolveAndValidateUrl(
 		// Resolve hostname to IPs and reject if any result is private/reserved,
 		// unless the caller declared this exact host as trusted (or, with
 		// allowPrivateLan, the address is specifically RFC1918).
-		const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
+		const addresses = await (options.pinnedFetch
+			? recentAddresses(hostname)
+			: lookupAddresses(hostname));
 		if (!isTrustedHost(hostname, trustedHosts)) {
 			for (const { address } of addresses) {
 				if (isPrivateIp(address) && !(allowPrivateLan && isPrivateLanIpv4(address))) {
@@ -323,7 +400,7 @@ export async function resolveAndValidateUrl(
 			}
 		}
 
-		return { safe: true };
+		return { safe: true, addresses };
 	} catch (error) {
 		// DNS resolution failure - treat as unsafe (fail-closed)
 		const message = error instanceof Error ? error.message : String(error);
@@ -382,7 +459,7 @@ function isTrustedHost(hostname: string, trustedHosts: readonly string[]): boole
  * attacker-influenced (a `.strm` target, a playlist segment, a provider
  * download link), so validation is not optional. It:
  *  1. runs {@link resolveAndValidateUrl} (scheme, hostname, resolved IP);
- *  2. pins the socket to the exact address that passed, closing the
+ *  2. pins the socket to the exact addresses that passed, closing the
  *     resolve-then-connect rebinding window;
  *  3. aborts on timeout and forwards the caller's signal.
  *
@@ -405,10 +482,20 @@ export function isPrivateLanIpv4(address: string): boolean {
 
 export async function fetchWithTimeout(
 	url: string,
-	options: RequestInit & { trustedPrivateOrigin?: string; allowPrivateLan?: boolean },
+	options: RequestInit & {
+		trustedPrivateOrigin?: string;
+		/** The private addresses `trustedPrivateOrigin` may have: RFC1918 unless told otherwise. */
+		isTrustedAddress?: (address: string) => boolean;
+		allowPrivateLan?: boolean;
+	},
 	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
 ): Promise<Response> {
-	const { trustedPrivateOrigin, allowPrivateLan = false, ...request } = options;
+	const {
+		trustedPrivateOrigin,
+		isTrustedAddress = isPrivateLanIpv4,
+		allowPrivateLan = false,
+		...request
+	} = options;
 	const target = URL.parse(url);
 	if (!target) throw new UnsafeUrlError('Invalid URL format');
 
@@ -417,27 +504,29 @@ export async function fetchWithTimeout(
 		target.origin === trustedPrivateOrigin && !target.username && !target.password
 			? target.hostname
 			: undefined;
-	const validation = await resolveAndValidateUrl(url, {
+	const validation = await checkUrl(url, {
 		trustedHosts: trustedHost ? [trustedHost] : undefined,
-		allowPrivateLan
+		allowPrivateLan,
+		pinnedFetch: true
 	});
 	if (!validation.safe) {
 		throw new UnsafeUrlError(validation.reason ?? 'URL rejected by SSRF policy');
 	}
 
-	const controller = new AbortController();
-	const externalSignal = request.signal;
-	const abortFromExternal = () => controller.abort(externalSignal?.reason);
-	if (externalSignal?.aborted) abortFromExternal();
-	else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
-	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+	// `timeoutMs` limits the wait for the headers. The caller's signal stays in
+	// force until the body has been read: a source can stall in the middle of it.
+	const headerTimeout = new AbortController();
+	const signal = request.signal
+		? AbortSignal.any([request.signal, headerTimeout.signal])
+		: headerTimeout.signal;
+	const timeoutId = setTimeout(() => headerTimeout.abort(), timeoutMs);
 
 	// Literal IPs have no DNS step to race, so no dispatcher is needed.
 	const hostname = normalizeHostname(target.hostname);
 	const redirect = trustedHost ? 'manual' : request.redirect;
 	const isAllowedAddress = (address: string): boolean =>
 		!isPrivateIp(address) ||
-		(trustedHost !== undefined && isPrivateLanIpv4(address)) ||
+		(trustedHost !== undefined && isTrustedAddress(address)) ||
 		(allowPrivateLan && isPrivateLanIpv4(address));
 
 	try {
@@ -446,33 +535,38 @@ export async function fetchWithTimeout(
 			if (!isAllowedAddress(hostname)) {
 				throw new UnsafeUrlError('Private/internal IP address');
 			}
-			return await fetch(url, { ...request, redirect, signal: controller.signal });
+			return await fetch(url, { ...request, redirect, signal });
 		}
 
-		// Hostname: resolve, then pin the connection to the address that passed.
+		// Hostname: pin the connection to the addresses that passed.
 		// The Agent MUST come from the same undici copy as the fetch that uses
 		// it - Node's global fetch is the *bundled* undici, whose Dispatcher
 		// interface differs from the npm package's, and mixing them fails at
 		// connect time with `invalid onRequestStart method`.
 		const { Agent, fetch: undiciFetch } = await import('undici');
 
-		const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
-		const pinned = addresses[0];
-		if (!pinned) {
+		const resolved = validation.addresses ?? [];
+		if (resolved.length === 0) {
 			throw new UnsafeUrlError(`No address resolved for '${hostname}'`);
 		}
-		// The validation lookup and this one are two separate DNS queries: a
-		// rebinding hostname can answer with a public address to pass
-		// resolveAndValidateUrl and a private one for the connection. The socket
-		// is pinned to this address, so validating the pinned value is what
-		// actually closes the window.
-		if (!isAllowedAddress(pinned.address)) {
-			throw new UnsafeUrlError(`Hostname '${hostname}' resolved to private IP: ${pinned.address}`);
+		// The connection must not do a lookup of its own: a rebinding hostname can
+		// answer with a public address to pass the check and a private one for the
+		// connection. It gets the addresses that were checked. A trusted host was
+		// not judged by them, so what is off limits even for it is left out here.
+		const pinned = resolved.filter(({ address }) => isAllowedAddress(address));
+		if (pinned.length === 0) {
+			throw new UnsafeUrlError(
+				`Hostname '${hostname}' resolved to private IP: ${resolved[0]!.address}`
+			);
 		}
 		const agent = new Agent({
 			connect: {
-				lookup: (_lookupHost, _lookupOptions, callback) => {
-					callback(null, [{ address: pinned.address, family: pinned.family }]);
+				autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_TIMEOUT_MS,
+				// All of them, so that Node can go on to the next one when the first
+				// does not answer. It asks for a single one when told not to do that.
+				lookup: (_lookupHost, { all }, callback) => {
+					if (all) callback(null, pinned);
+					else callback(null, pinned[0]!.address, pinned[0]!.family);
 				}
 			}
 		});
@@ -483,7 +577,7 @@ export async function fetchWithTimeout(
 		const init = {
 			...request,
 			redirect,
-			signal: controller.signal,
+			signal,
 			dispatcher: agent
 		} as unknown as Parameters<typeof undiciFetch>[1];
 		let response: Response;
@@ -491,7 +585,9 @@ export async function fetchWithTimeout(
 			response = (await undiciFetch(url, init)) as unknown as Response;
 		} catch (error) {
 			// No response means no body to wait for: release the agent's sockets
-			// now instead of leaving them to its idle timers.
+			// now instead of leaving them to its idle timers. The host may have
+			// moved to another address: ask for it again the next time.
+			answers.delete(hostname);
 			void agent.destroy().catch(() => {});
 			throw error;
 		}
@@ -527,6 +623,130 @@ export async function fetchWithTimeout(
 		return response;
 	} finally {
 		clearTimeout(timeoutId);
-		externalSignal?.removeEventListener('abort', abortFromExternal);
 	}
+}
+
+/** This machine by its usual names. */
+const LOOPBACK_HOST = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+
+/** Cloud metadata services that sit inside the ranges isLocalNetwork() allows. */
+const ALIBABA_METADATA_IPV4 = '100.100.100.200';
+const AWS_METADATA_IPV6 = expandIpv6('fd00:ec2::254')!.join();
+
+/** True for an address of a home network or a VPN such as Tailscale: RFC1918, 100.64/10 and fc00::/7. */
+function isLocalNetwork(address: string): boolean {
+	if (address.includes(':')) {
+		const groups = expandIpv6(address);
+		if (!groups || groups.join() === AWS_METADATA_IPV6) return false;
+		return (groups[0]! & 0xfe00) === 0xfc00;
+	}
+	const ip = ipv4ToInt(address);
+	// 100.64/10, the range of Tailscale and other VPNs.
+	const isShared = ip !== null && ip >>> 22 === 0x191;
+	return isPrivateLanIpv4(address) || (isShared && address !== ALIBABA_METADATA_IPV4);
+}
+
+/** Endings that nobody can register, so only the local network answers for them. */
+const LOCAL_SUFFIX = /\.(home|home\.arpa|internal|lan|local|localdomain|localhost)$/;
+
+/**
+ * True when a name that resolves to this machine can be believed. Debian lists
+ * the names of the machine as 127.0.1.1 in /etc/hosts. The owner of a public
+ * domain could point it here as well, to reach another service through it.
+ */
+function mayNameThisMachine(hostname: string): boolean {
+	return (
+		!/[.:]/.test(hostname) ||
+		LOCAL_SUFFIX.test(hostname) ||
+		hostname === machineName().toLowerCase()
+	);
+}
+
+/**
+ * Fetch one address, without following a redirect. fetchWithTimeout() refuses
+ * this machine whoever asks, and most private ranges. An indexer that the
+ * operator set up there is the one exception, by the address they typed in.
+ */
+export async function fetchFromConfiguredOrigin(
+	url: string,
+	options: Omit<RequestInit, 'redirect'> & { trustedPrivateOrigin?: string },
+	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
+): Promise<Response> {
+	const { trustedPrivateOrigin, ...init } = options;
+	const target = URL.parse(url);
+	if (target && target.origin === trustedPrivateOrigin && LOOPBACK_HOST.test(target.hostname)) {
+		return fetch(url, {
+			...init,
+			redirect: 'manual',
+			signal: init.signal ?? AbortSignal.timeout(timeoutMs)
+		});
+	}
+	const thisMachine = target !== null && mayNameThisMachine(target.hostname);
+	return fetchWithTimeout(
+		url,
+		{
+			...options,
+			redirect: 'manual',
+			isTrustedAddress: (address) =>
+				isLocalNetwork(address) ||
+				(thisMachine && (address.startsWith('127.') || address === '::1'))
+		},
+		timeoutMs
+	);
+}
+
+export interface FollowRedirectsOptions extends Omit<RequestInit, 'redirect' | 'headers' | 'body'> {
+	/** The headers for one address: a redirect may lead to a host that must not see them all. */
+	headersFor?: (url: string) => Record<string, string>;
+	body?: string;
+	/** May resolve to the local network, until a redirect leaves it. */
+	trustedPrivateOrigin?: string;
+}
+
+/**
+ * Fetch a third-party link and follow its redirects, with every address
+ * validated and pinned. fetchWithTimeout() only checks the URL it is given, so
+ * a redirect that fetch follows by itself can lead to the local network.
+ */
+export async function fetchFollowingRedirects(
+	url: string,
+	options: FollowRedirectsOptions = {},
+	timeoutMs: number = PROXY_FETCH_TIMEOUT_MS
+): Promise<{ response: Response; url: string }> {
+	const { headersFor, trustedPrivateOrigin, ...init } = options;
+	let { method = 'GET', body } = init;
+	let currentUrl = url;
+	let trustedOrigin = trustedPrivateOrigin;
+
+	for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+		// Once a third party chose the address, it must not lead back inside.
+		if (URL.parse(currentUrl)?.origin !== trustedOrigin) trustedOrigin = undefined;
+
+		const headers = { ...headersFor?.(currentUrl) };
+		if (body === undefined) {
+			for (const name of Object.keys(headers)) {
+				if (name.toLowerCase() === 'content-type') delete headers[name];
+			}
+		}
+		const response = await fetchFromConfiguredOrigin(
+			currentUrl,
+			{ ...init, method, body, headers, trustedPrivateOrigin: trustedOrigin },
+			timeoutMs
+		);
+
+		const location = response.headers.get('location');
+		if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
+			return { response, url: currentUrl };
+		}
+
+		await response.body?.cancel();
+		currentUrl = new URL(location, currentUrl).toString();
+		// As fetch does it: only 307 and 308 send the form again.
+		if (response.status !== 307 && response.status !== 308 && method !== 'HEAD') {
+			method = 'GET';
+			body = undefined;
+		}
+	}
+
+	throw new UnsafeUrlError('Too many redirects');
 }

@@ -84,6 +84,8 @@ export interface ArrImportReport {
 	titles: number;
 	/** Titles that were in the library already: they are left as they are. */
 	existingTitles: number;
+	/** Episodes switched off because Sonarr has none of their numbers, if there are any. */
+	unknownEpisodes?: number;
 	problems: ArrImportProblem[];
 }
 

@@ -62,7 +62,7 @@
 </svelte:head>
 
 <SettingsPage title={m.settings_cinephage_heading()} subtitle={m.settings_cinephage_description()}>
-	<div class="mx-auto max-w-2xl space-y-6">
+	<div class="max-w-2xl space-y-6">
 		<!-- Tier 1: the install key is what this page is -->
 		<CinephageInstallKeyCard installKey={config.installKey} onChanged={refresh} />
 
@@ -72,7 +72,7 @@
 		<section class="space-y-2">
 			<h3 class="text-sm font-semibold text-base-content/70">{m.settings_cinephage_modules()}</h3>
 			{#if !config.enabled}
-				<p class="text-xs text-base-content/50">{m.settings_cinephage_subsystemDisabled()}</p>
+				<p class="text-xs text-base-content/60">{m.settings_cinephage_subsystemDisabled()}</p>
 			{/if}
 			<div class="space-y-2">
 				{#each modules as mod (mod.moduleId)}

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { DeadTorrentSettingsForm } from '#lib/api/monitoring.js';
 	import { X } from '@lucide/svelte';
 	import type {
 		DownloadClient,
@@ -29,6 +28,7 @@
 		host: string;
 		port: number;
 		useSsl: boolean | null;
+		allowInvalidCerts: boolean | null;
 		username: string | null;
 		hasPassword?: boolean;
 		maxConnections: number | null;
@@ -55,18 +55,6 @@
 			data: DownloadClientFormData | NntpServerFormData,
 			isNntp: boolean
 		) => Promise<ConnectionTestResult>;
-		stalledTimeoutMinutes: number;
-		stalledProgressTimeoutMinutes: number;
-		stalledProgressThreshold: number;
-		stalledBlocklistHours: number;
-		deadTorrentSettings: DeadTorrentSettingsForm;
-		onSaveDeadTorrentSettings: (values: DeadTorrentSettingsForm) => Promise<void>;
-		onSaveStalledBehavior: (
-			timeout: number,
-			progressTimeout: number,
-			threshold: number,
-			blocklistHours: number
-		) => Promise<void>;
 	}
 
 	let {
@@ -81,14 +69,7 @@
 		onClose,
 		onSave,
 		onDelete,
-		onTest,
-		stalledTimeoutMinutes,
-		stalledProgressTimeoutMinutes,
-		stalledProgressThreshold,
-		stalledBlocklistHours,
-		deadTorrentSettings,
-		onSaveDeadTorrentSettings,
-		onSaveStalledBehavior
+		onTest
 	}: Props = $props();
 
 	let implementation = $state<DownloadClientImplementation | ''>('');
@@ -98,6 +79,7 @@
 	let host = $state('localhost');
 	let port = $state(8080);
 	let useSsl = $state(false);
+	let allowInvalidCerts = $state(false);
 	let urlBase = $state('');
 	let urlBaseEnabled = $state(false);
 	let mountMode = $state<'nzbdav' | 'altmount' | ''>('');
@@ -128,22 +110,6 @@
 	let priority = $state(1);
 
 	let maxConnections = $state(10);
-
-	let stalledTimeout = $state(0);
-	let stalledProgressTimeout = $state(0);
-	let stalledThreshold = $state(0);
-	let stalledBlocklist = $state(72);
-	let saveStalledBehaviorSuccess = $state(false);
-	// Replaced with the saved values whenever the modal opens
-	let deadTorrent = $state<DeadTorrentSettingsForm>({
-		deadTorrentEnabled: true,
-		deadTorrentGraceMinutes: 60,
-		deadTorrentMetadataMinutes: 60,
-		deadTorrentNoProgressMinutes: 360,
-		deadTorrentStrikes: 3,
-		deadTorrentPrivateAction: 'warn'
-	});
-	let saveDeadTorrentSuccess = $state(false);
 
 	let testing = $state(false);
 	let testResult = $state<ConnectionTestResult | null>(null);
@@ -208,67 +174,6 @@
 
 	$effect(() => {
 		if (open) {
-			stalledTimeout = stalledTimeoutMinutes;
-			stalledProgressTimeout = stalledProgressTimeoutMinutes;
-			stalledThreshold = stalledProgressThreshold;
-			stalledBlocklist = stalledBlocklistHours;
-			saveStalledBehaviorSuccess = false;
-			deadTorrent = { ...deadTorrentSettings };
-			saveDeadTorrentSuccess = false;
-		}
-	});
-
-	$effect(() => {
-		if (!open) return;
-		const values = { ...deadTorrent };
-		const keys = Object.keys(values) as (keyof DeadTorrentSettingsForm)[];
-		if (keys.every((key) => values[key] === deadTorrentSettings[key])) return;
-		// Skip half-typed numbers (an emptied input binds as null)
-		if (keys.some((key) => values[key] === null || values[key] === undefined)) return;
-
-		const timer = setTimeout(async () => {
-			try {
-				await onSaveDeadTorrentSettings(values);
-				saveDeadTorrentSuccess = true;
-				setTimeout(() => (saveDeadTorrentSuccess = false), 2000);
-			} catch {
-				// Keep the edited values; the toast from the page reports the error
-			}
-		}, 600);
-
-		return () => clearTimeout(timer);
-	});
-
-	$effect(() => {
-		if (!open) return;
-		const timeout = stalledTimeout;
-		const progressTimeout = stalledProgressTimeout;
-		const threshold = stalledThreshold;
-		const blocklistHours = stalledBlocklist;
-
-		if (
-			timeout === stalledTimeoutMinutes &&
-			progressTimeout === stalledProgressTimeoutMinutes &&
-			threshold === stalledProgressThreshold &&
-			blocklistHours === stalledBlocklistHours
-		)
-			return;
-
-		const timer = setTimeout(async () => {
-			try {
-				await onSaveStalledBehavior(timeout, progressTimeout, threshold, blocklistHours);
-				saveStalledBehaviorSuccess = true;
-				setTimeout(() => (saveStalledBehaviorSuccess = false), 2000);
-			} catch {
-				// Revert to props on failure
-			}
-		}, 600);
-
-		return () => clearTimeout(timer);
-	});
-
-	$effect(() => {
-		if (open) {
 			const isNntpEdit = client && 'maxConnections' in client && !('movieCategory' in client);
 			if (mode === 'add') {
 				implementation = '';
@@ -310,6 +215,7 @@
 			tempPathRemote = dcClient?.tempPathRemote ?? '';
 
 			const nntpClient = client as NntpServer | undefined;
+			allowInvalidCerts = nntpClient?.allowInvalidCerts ?? false;
 			maxConnections = nntpClient?.maxConnections ?? 10;
 
 			priority = client?.priority ?? 1;
@@ -342,6 +248,7 @@
 				}
 				if (newImpl === 'nntp') {
 					useSsl = true;
+					allowInvalidCerts = false;
 				}
 				if (newImpl === 'sabnzbd') {
 					mountMode = '';
@@ -363,6 +270,7 @@
 			host,
 			port,
 			useSsl,
+			allowInvalidCerts,
 			urlBase,
 			urlBaseEnabled,
 			mountMode,
@@ -593,6 +501,7 @@
 							bind:host
 							bind:port
 							bind:useSsl
+							bind:allowInvalidCerts
 							bind:enabled
 							bind:username
 							bind:password
@@ -630,13 +539,6 @@
 							bind:downloadPathRemote
 							bind:tempPathLocal
 							bind:tempPathRemote
-							bind:stalledTimeout
-							bind:stalledProgressTimeout
-							bind:stalledThreshold
-							bind:stalledBlocklist
-							bind:saveStalledBehaviorSuccess
-							bind:deadTorrent
-							{saveDeadTorrentSuccess}
 							{isNntpServer}
 							{selectedDefinition}
 							{usesApiKey}

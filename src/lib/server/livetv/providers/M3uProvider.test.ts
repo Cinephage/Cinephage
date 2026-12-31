@@ -452,3 +452,53 @@ describe('M3uProvider channel sync', () => {
 		expect(resolved.headers).toEqual({ 'User-Agent': 'Channel/2.0', 'X-Key': 'k' });
 	});
 });
+
+describe('M3uProvider stream User-Agent', () => {
+	const DEFAULT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+
+	async function streamHeaders(
+		config: { userAgent?: string; headers?: Record<string, string> },
+		entryHeaders?: Record<string, string>
+	) {
+		const resolved = await new M3uProvider().resolveStreamUrl(
+			{ ...createTestAccount(), m3uConfig: config },
+			{
+				m3u: { url: 'http://example.com/stream.m3u8', headers: entryHeaders }
+			} as Parameters<M3uProvider['resolveStreamUrl']>[1]
+		);
+		return resolved.headers;
+	}
+
+	it('names its own default when neither the account nor the entry has one', async () => {
+		expect(await streamHeaders({})).toEqual({ 'User-Agent': DEFAULT });
+	});
+
+	it('prefers the User-Agent of the account to the default', async () => {
+		expect(await streamHeaders({ userAgent: 'Account/1.0' })).toEqual({
+			'User-Agent': 'Account/1.0'
+		});
+	});
+
+	it('takes an account header in any case, without adding a second one', async () => {
+		expect(await streamHeaders({ headers: { 'user-agent': 'Header/1.0' } })).toEqual({
+			'User-Agent': 'Header/1.0'
+		});
+	});
+
+	it('prefers an account header to the userAgent setting', async () => {
+		const config = { userAgent: 'Account/1.0', headers: { 'user-agent': 'Header/1.0' } };
+		expect(await streamHeaders(config)).toEqual({ 'User-Agent': 'Header/1.0' });
+	});
+
+	it('prefers the User-Agent of the entry to that of the account', async () => {
+		const entry = { 'User-Agent': 'Channel/2.0' };
+		expect(await streamHeaders({ userAgent: 'Account/1.0' }, entry)).toEqual(entry);
+		expect(await streamHeaders({ headers: { 'USER-AGENT': 'Header/1.0' } }, entry)).toEqual(entry);
+	});
+
+	it('keeps the other headers of the account and the entry', async () => {
+		expect(
+			await streamHeaders({ headers: { 'X-Key': 'k' } }, { Referer: 'http://example.com/' })
+		).toEqual({ 'X-Key': 'k', Referer: 'http://example.com/', 'User-Agent': DEFAULT });
+	});
+});

@@ -20,7 +20,7 @@
 		getStoredEpgDisplayLanguage,
 		storeEpgDisplayLanguage
 	} from '#lib/api/livetv.js';
-	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+	import { localLanguageOptions } from '#lib/utils/language-names.js';
 	import { getEpgConfig } from './epgConfig';
 	import RecordProgram from './RecordProgram.svelte';
 	import { recordings } from '#lib/stores/recordings.svelte.js';
@@ -353,14 +353,14 @@
 
 	<div class="space-y-2">
 		<div class="flex items-center gap-2">
-			<div class="relative w-full">
+			<div class="group relative w-full">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+					class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 				/>
 				<input
 					type="text"
 					placeholder={m.livetv_epgGuide_searchPlaceholder()}
-					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+					class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 					bind:value={channelSearch}
 				/>
 			</div>
@@ -373,7 +373,7 @@
 					aria-label={m.livetv_epg_displayLanguage()}
 				>
 					<option value="">{m.livetv_epg_displayLanguageAuto()}</option>
-					{#each ALL_LANGUAGE_OPTIONS as option (option.code)}
+					{#each localLanguageOptions() as option (option.code)}
 						<option value={option.code}>{option.name}</option>
 					{/each}
 				</select>
@@ -395,9 +395,9 @@
 			<Loader2 class="h-8 w-8 animate-spin text-primary" />
 		</div>
 	{:else if lineup.length === 0}
-		<div class="py-12 text-center text-base-content/50">{m.livetv_epgGuide_noChannels()}</div>
+		<div class="py-12 text-center text-base-content/60">{m.livetv_epgGuide_noChannels()}</div>
 	{:else if filteredLineup.length === 0}
-		<div class="py-12 text-center text-base-content/50">{m.livetv_epgGuide_noMatch()}</div>
+		<div class="py-12 text-center text-base-content/60">{m.livetv_epgGuide_noMatch()}</div>
 	{:else}
 		<div
 			class="relative overflow-auto rounded-lg border border-base-300 bg-base-100"
@@ -418,7 +418,7 @@
 					<!-- Time slots -->
 					<div class="relative flex" style="width: {gridWidth}px;">
 						{#each timeSlots as slotTime (slotTime)}
-							{@const slotDate = new Date(slotTime)}
+							{const slotDate = $derived(new Date(slotTime))}
 							<div
 								class="flex shrink-0 items-center justify-center border-r px-2 py-2 text-center text-xs font-medium {slotDate.getMinutes() ===
 								0
@@ -448,8 +448,8 @@
 				<!-- Channel rows -->
 				<div class="relative" style="height: {totalRowsHeight}px;">
 					{#each visibleChannels as channel, visibleIndex (channel.id)}
-						{@const programs = programsByChannel.get(channel.id) || []}
-						{@const rowIndex = virtualStartIndex + visibleIndex}
+						{const programs = $derived(programsByChannel.get(channel.id) || [])}
+						{const rowIndex = $derived(virtualStartIndex + visibleIndex)}
 						<div
 							class="absolute right-0 left-0 flex border-b border-base-300/50"
 							style="top: {rowIndex * ROW_TOTAL_HEIGHT}px; height: {ROW_HEIGHT}px;"
@@ -477,7 +477,7 @@
 										{channel.displayName}
 									</div>
 									{#if channel.channelNumber}
-										<div class="text-xs text-base-content/50">#{channel.channelNumber}</div>
+										<div class="text-xs text-base-content/60">#{channel.channelNumber}</div>
 									{/if}
 								</div>
 								<div
@@ -489,7 +489,7 @@
 							<div class="relative" style="width: {gridWidth}px; height: {ROW_HEIGHT}px;">
 								<div class="pointer-events-none absolute inset-0 flex">
 									{#each timeSlots as slotTime (slotTime)}
-										{@const slotDate = new Date(slotTime)}
+										{const slotDate = $derived(new Date(slotTime))}
 										<div
 											class="relative h-full shrink-0 border-r {slotDate.getMinutes() === 0
 												? 'border-base-300/50 bg-base-200/15'
@@ -498,7 +498,7 @@
 										>
 											{#if programs.length === 0}
 												<div
-													class="absolute inset-0 flex items-center justify-center text-[10px] font-medium text-base-content/35"
+													class="absolute inset-0 flex items-center justify-center text-[10px] font-medium text-base-content/60"
 												>
 													{m.livetv_epgGuide_na()}
 												</div>
@@ -508,7 +508,7 @@
 								</div>
 
 								{#each programs as program (program.id)}
-									{@const isCurrent = isCurrentlyAiring(program)}
+									{const isCurrent = $derived(isCurrentlyAiring(program))}
 									<button
 										class="absolute top-1 z-10 flex h-[calc(100%-8px)] cursor-pointer items-center overflow-hidden rounded border px-2 text-left text-sm transition-colors {isCurrent
 											? 'border-primary/30 bg-primary/20 hover:bg-primary/30'
@@ -569,7 +569,7 @@
 
 			<div class="space-y-3">
 				<div class="flex items-center gap-2 text-sm">
-					<Clock class="h-4 w-4 text-base-content/50" />
+					<Clock class="h-4 w-4 text-base-content/60" />
 					<span>
 						{formatTime(new Date(selectedProgram.program.startTime))} -
 						{formatTime(new Date(selectedProgram.program.endTime))}
@@ -591,14 +591,14 @@
 
 				{#if selectedProgram.program.director}
 					<div class="text-sm">
-						<span class="text-base-content/50">{m.livetv_epgGuide_director()}:</span>
+						<span class="text-base-content/60">{m.livetv_epgGuide_director()}:</span>
 						{selectedProgram.program.director}
 					</div>
 				{/if}
 
 				{#if selectedProgram.program.actor}
 					<div class="text-sm">
-						<span class="text-base-content/50">{m.livetv_epgGuide_cast()}:</span>
+						<span class="text-base-content/60">{m.livetv_epgGuide_cast()}:</span>
 						{selectedProgram.program.actor}
 					</div>
 				{/if}

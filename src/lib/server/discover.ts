@@ -3,6 +3,7 @@ import type { Movie, TVShow, PaginatedResponse } from '#lib/types/tmdb.js';
 import { GENRE_MAPPINGS, SEARCH } from '#lib/config/constants.js';
 import { hasActiveDiscoverFilters } from '#lib/utils/discoverParams.js';
 import { normalizeTmdbLanguage } from '#lib/server/languages/normalize.js';
+import { parseReleaseStatuses, releaseStatusQuery } from '#lib/filters/release-status.js';
 import { joinIdList, matchOpFromRaw, splitIdList } from '#lib/filters/ops.js';
 
 const MOVIE_TO_TV_GENRES: Record<string, string> = GENRE_MAPPINGS.MOVIE_TO_TV;
@@ -41,6 +42,7 @@ export interface DiscoverParams {
 	maxDate: string | null;
 	minRating: string | null;
 	certification: string | null;
+	releaseStatus?: string;
 	skipKeywordBlocklist?: boolean;
 }
 
@@ -163,6 +165,16 @@ export function buildDiscoverQuery(
 		queryParams.set('certification', params.certification);
 	}
 
+	const releaseStatuses = isTv ? [] : parseReleaseStatuses(params.releaseStatus);
+	if (releaseStatuses.length > 0) {
+		for (const [key, value] of Object.entries(releaseStatusQuery(releaseStatuses))) {
+			queryParams.set(key, value);
+		}
+		// Empty: dates of every country. A card falls back to them where the user's own
+		// region has none, and the rows are checked against the card's status afterwards.
+		queryParams.set('region', '');
+	}
+
 	return `${endpoint}?${queryParams.toString()}`;
 }
 
@@ -182,6 +194,7 @@ export async function getDiscoverResults(params: DiscoverParams) {
 		minRating,
 		certification,
 		withNetworks,
+		releaseStatus = '',
 		skipKeywordBlocklist = false
 	} = params;
 
@@ -213,7 +226,8 @@ export async function getDiscoverResults(params: DiscoverParams) {
 			minDate,
 			maxDate,
 			minRating,
-			certification
+			certification,
+			releaseStatus
 		})
 	) {
 		const trendingEndpoint = `/trending/all/${trending}`;
@@ -222,7 +236,11 @@ export async function getDiscoverResults(params: DiscoverParams) {
 		results = data.results;
 		totalPages = data.total_pages;
 		totalResults = data.total_results;
-	} else if (type === 'tv' && certification) {
+	} else if (
+		(type === 'tv' && certification) ||
+		((type === 'tv' || withNetworks) && releaseStatus)
+	) {
+		// Certification and release status exist for movies only.
 		results = [];
 		totalPages = 0;
 		totalResults = 0;
@@ -233,7 +251,7 @@ export async function getDiscoverResults(params: DiscoverParams) {
 		results = data.results.map((t) => ({ ...t, media_type: 'tv' }));
 		totalPages = data.total_pages;
 		totalResults = data.total_results;
-	} else if (type === 'movie' || certification) {
+	} else if (type === 'movie' || certification || releaseStatus) {
 		const data = (await fetchMovies()) as PaginatedResponse<Movie>;
 		results = data.results.map((m) => ({ ...m, media_type: 'movie' }));
 		totalPages = data.total_pages;

@@ -5,9 +5,8 @@
 	import type { UnifiedTask } from '#lib/server/tasks/UnifiedTaskRegistry.js';
 	import type { TaskHistoryEntry } from '#lib/types/task.js';
 	import TasksTable from '#lib/components/tasks/TasksTable.svelte';
-	import CreateTaskPlaceholder from '#lib/components/tasks/CreateTaskPlaceholder.svelte';
 	import { SettingsPage } from '#lib/components/ui/settings/index.js';
-	import { Plus, XCircle, CheckCircle2 } from '@lucide/svelte';
+	import { XCircle, CheckCircle2 } from '@lucide/svelte';
 	import { createSSE } from '#lib/sse/index.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
 	import { cancelTask, setTaskEnabled, runTask } from '#lib/api/tasks.js';
@@ -17,7 +16,6 @@
 
 	let errorMessage = $state<string | null>(null);
 	let successMessage = $state<string | null>(null);
-	let showCreateModal = $state(false);
 
 	// --- Reactive local task state (seeded from server, updated by SSE) ---
 
@@ -56,7 +54,12 @@
 			completedAt: string;
 			lastRunTime: string;
 			nextRunTime: string | null;
-			result?: { itemsProcessed: number; itemsGrabbed: number; errors: number };
+			result?: {
+				itemsProcessed: number;
+				itemsGrabbed: number;
+				errors: number;
+				waitingForImport?: boolean;
+			};
 			historyEntry?: TaskHistoryEntry;
 		};
 		'task:failed': {
@@ -94,12 +97,7 @@
 			// Show success notification
 			const task = taskState[event.taskId];
 			if (task && event.result) {
-				const { itemsProcessed, itemsGrabbed } = event.result;
-				successMessage = m.settings_tasks_taskCompleted({
-					name: task.name,
-					processed: String(itemsProcessed),
-					grabbed: String(itemsGrabbed)
-				});
+				successMessage = completedMessage(task.name, event.result);
 				autoDismissSuccess();
 			}
 		},
@@ -165,6 +163,20 @@
 		};
 	}
 
+	function completedMessage(
+		name: string,
+		result: { itemsProcessed?: number; itemsGrabbed?: number; waitingForImport?: boolean }
+	): string {
+		const completed = m.settings_tasks_taskCompleted({
+			name,
+			processed: String(result.itemsProcessed ?? 0),
+			grabbed: String(result.itemsGrabbed ?? 0)
+		});
+		return result.waitingForImport
+			? `${completed}. ${m.settings_tasks_waitingForImport()}`
+			: completed;
+	}
+
 	/**
 	 * Auto-dismiss success messages after 8 seconds
 	 */
@@ -200,7 +212,7 @@
 		// run through the scheduler's manual trigger on their own endpoint;
 		// manual tasks go through the generic runner.
 		type TaskFireResult = ApiResponse<{
-			result?: { itemsProcessed?: number; itemsGrabbed?: number };
+			result?: { itemsProcessed?: number; itemsGrabbed?: number; waitingForImport?: boolean };
 			updatedFiles?: number;
 			totalFiles?: number;
 			[key: string]: unknown;
@@ -232,12 +244,7 @@
 
 				updateTask(taskId, { isRunning: false });
 				if (result.result) {
-					const { itemsProcessed, itemsGrabbed } = result.result;
-					successMessage = m.settings_tasks_taskCompleted({
-						name: task.name,
-						processed: String(itemsProcessed ?? 0),
-						grabbed: String(itemsGrabbed ?? 0)
-					});
+					successMessage = completedMessage(task.name, result.result);
 				} else if (result.updatedFiles !== undefined) {
 					successMessage = m.settings_tasks_taskCompletedFiles({
 						name: task.name,
@@ -300,16 +307,6 @@
 </svelte:head>
 
 <SettingsPage title={m.settings_tasks_heading()} subtitle={m.settings_tasks_subtitle()}>
-	{#snippet actions()}
-		<button
-			class="btn w-full gap-2 btn-primary btn-sm sm:w-auto"
-			onclick={() => (showCreateModal = true)}
-		>
-			<Plus class="h-4 w-4" />
-			{m.settings_tasks_createTask()}
-		</button>
-	{/snippet}
-
 	<!-- Alerts -->
 	{#if errorMessage}
 		<div class="alert-sm alert items-start alert-error sm:items-center">
@@ -339,7 +336,4 @@
 		onCancelTask={handleCancelTask}
 		onToggleEnabled={handleToggleEnabled}
 	/>
-
-	<!-- Create Task Modal -->
-	<CreateTaskPlaceholder isOpen={showCreateModal} onClose={() => (showCreateModal = false)} />
 </SettingsPage>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { X, Loader2, Globe, Lock, Zap } from '@lucide/svelte';
 	import type { IndexerDefinition, Indexer, IndexerFormData } from '#lib/types/indexer.js';
 	import { computeUIHints } from '#lib/types/indexer.js';
@@ -49,12 +50,15 @@
 	let enabled = $state(true);
 	let priority = $state(25);
 	let rateLimitPerMinute = $state<number | null>(null);
+	let dailyRequestLimit = $state<number | null>(null);
+	let dailyGrabLimit = $state<number | null>(null);
 	let settings = $state<Record<string, string>>({});
 	let hasSensitiveSettings = $state<Record<string, boolean>>({});
 
 	// Form state - Search capabilities
 	let enableAutomaticSearch = $state(true);
 	let enableInteractiveSearch = $state(true);
+	let enableReleaseFeed = $state(true);
 
 	// Form state - Torrent seeding settings
 	let minimumSeeders = $state(1);
@@ -90,13 +94,15 @@
 	});
 	const urlError = $derived(() => {
 		if (!urlTouched || !url) return '';
-		if (!urlValid()) return 'Please enter a valid URL (e.g., https://example.com)';
+		if (!urlValid()) return m.settings_indexers_invalidUrl();
 		return '';
 	});
 
 	// Derived values
 	const selectedDefinition = $derived(definitions.find((d) => d.id === selectedDefinitionId));
-	const modalTitle = $derived(mode === 'add' ? 'Add Indexer' : 'Edit Indexer');
+	const modalTitle = $derived(
+		mode === 'add' ? m.dashboard_quickActions_addIndexer() : m.settings_indexers_edit()
+	);
 	const effectiveProtocol = $derived(
 		selectedDefinition?.protocol ?? indexer?.protocol ?? 'torrent'
 	);
@@ -214,11 +220,14 @@
 			enabled = indexer?.enabled ?? true;
 			priority = indexer?.priority ?? 25;
 			rateLimitPerMinute = indexer?.rateLimitPerMinute ?? null;
+			dailyRequestLimit = indexer?.dailyRequestLimit ?? null;
+			dailyGrabLimit = indexer?.dailyGrabLimit ?? null;
 			settings = { ...(indexer?.settings ?? {}) };
 			hasSensitiveSettings = indexer?.sensitiveSettings ?? {};
 
 			enableAutomaticSearch = indexer?.enableAutomaticSearch ?? true;
 			enableInteractiveSearch = indexer?.enableInteractiveSearch ?? true;
+			enableReleaseFeed = indexer?.enableReleaseFeed ?? true;
 
 			minimumSeeders = indexer?.minimumSeeders ?? 1;
 			seedRatio = indexer?.seedRatio ?? '';
@@ -277,10 +286,13 @@
 			enabled,
 			priority,
 			rateLimitPerMinute,
+			dailyRequestLimit,
+			dailyGrabLimit,
 			protocol: effectiveProtocol,
 			settings,
 			enableAutomaticSearch,
 			enableInteractiveSearch,
+			enableReleaseFeed,
 			minimumSeeders,
 			seedRatio: seedRatio || null,
 			seedTime: seedTime === '' ? null : seedTime,
@@ -371,7 +383,7 @@
 							<span class="font-semibold">{selectedDefinition.name}</span>
 							<span class="badge badge-ghost badge-sm">{selectedDefinition.protocol}</span>
 							{#if selectedDefinition.isCustom}
-								<span class="badge badge-ghost badge-sm">custom</span>
+								<span class="badge badge-ghost badge-sm">{m.settings_indexers_badgeCustom()}</span>
 							{/if}
 						</div>
 						{#if selectedDefinition.description}
@@ -384,14 +396,14 @@
 					class="btn btn-ghost btn-sm"
 					onclick={() => (selectedDefinitionId = '')}
 				>
-					Change
+					{m.action_change()}
 				</button>
 			</div>
 		{/if}
 
 		<!-- Prowlarr-managed indexer header -->
 		{#if isProwlarrManaged && indexer}
-			{@const isAggregate = indexer.settings?.aggregate === 'true'}
+			{const isAggregate = $derived(indexer.settings?.aggregate === 'true')}
 			<div class="mb-6 flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3">
 				<div class="rounded-lg bg-primary/20 p-2">
 					<Lock class="h-5 w-5 text-primary" />
@@ -401,15 +413,15 @@
 						<span class="font-semibold">{indexer.name}</span>
 						<span class="badge badge-sm badge-primary">Prowlarr</span>
 						{#if isAggregate}
-							<span class="badge badge-ghost badge-sm">Aggregate</span>
+							<span class="badge badge-ghost badge-sm">{m.settings_indexers_badgeAggregate()}</span>
 						{:else}
 							<span class="badge badge-ghost badge-sm">{indexer.protocol}</span>
 						{/if}
 					</div>
 					<div class="text-sm text-base-content/60">
 						{isAggregate
-							? 'Searches all enabled Prowlarr indexers. Authentication is managed by Prowlarr.'
-							: 'Name, URL, and authentication are managed by Prowlarr.'}
+							? m.settings_indexers_aggregateDesc()
+							: m.settings_indexers_managedBy({ manager: 'Prowlarr' })}
 					</div>
 				</div>
 			</div>
@@ -428,7 +440,7 @@
 						<span class="badge badge-ghost badge-sm">{indexer.protocol}</span>
 					</div>
 					<div class="text-sm text-base-content/60">
-						Name, URL, and authentication are managed by Jackett.
+						{m.settings_indexers_managedBy({ manager: 'Jackett' })}
 					</div>
 				</div>
 			</div>
@@ -444,11 +456,11 @@
 					<div>
 						<div class="flex items-center gap-2">
 							<span class="font-semibold">{indexer.name}</span>
-							<span class="badge badge-sm badge-info">Internal</span>
+							<span class="badge badge-sm badge-info">{m.settings_indexers_internal()}</span>
 							<span class="badge badge-ghost badge-sm">{indexer.protocol}</span>
 						</div>
 						<div class="text-sm text-base-content/60">
-							This is a built-in indexer that is automatically managed.
+							{m.settings_indexers_internalIndexer()}
 						</div>
 					</div>
 				</div>
@@ -497,11 +509,14 @@
 				urlError={urlError()}
 				{priority}
 				{rateLimitPerMinute}
+				{dailyRequestLimit}
+				{dailyGrabLimit}
 				{enabled}
 				{settings}
 				{hasSensitiveSettings}
 				{enableAutomaticSearch}
 				{enableInteractiveSearch}
+				{enableReleaseFeed}
 				{minimumSeeders}
 				{seedRatio}
 				{seedTime}
@@ -524,10 +539,13 @@
 				onUrlBlur={() => (urlTouched = true)}
 				onPriorityChange={(v) => (priority = v)}
 				onRateLimitPerMinuteChange={(v) => (rateLimitPerMinute = v)}
+				onDailyRequestLimitChange={(v) => (dailyRequestLimit = v)}
+				onDailyGrabLimitChange={(v) => (dailyGrabLimit = v)}
 				onEnabledChange={(v) => (enabled = v)}
 				onSettingsChange={(s) => (settings = s)}
 				onAutomaticSearchChange={(v) => (enableAutomaticSearch = v)}
 				onInteractiveSearchChange={(v) => (enableInteractiveSearch = v)}
+				onReleaseFeedChange={(v) => (enableReleaseFeed = v)}
 				onMinimumSeedersChange={(v) => (minimumSeeders = v)}
 				onSeedRatioChange={(v) => (seedRatio = v)}
 				onSeedTimeChange={(v) => (seedTime = v)}
@@ -546,7 +564,7 @@
 		<div class="modal-action">
 			{#if mode === 'edit' && onDelete}
 				<button class="btn mr-auto btn-outline btn-error" onclick={onDelete}>
-					{isProwlarrManaged || isJackettManaged ? 'Remove' : 'Delete'}
+					{isProwlarrManaged || isJackettManaged ? m.action_remove() : m.common_delete()}
 				</button>
 			{/if}
 
@@ -558,10 +576,10 @@
 				{#if testing}
 					<Loader2 class="h-4 w-4 animate-spin" />
 				{/if}
-				Test
+				{m.action_test()}
 			</button>
 
-			<button class="btn btn-ghost" onclick={onClose}>Cancel</button>
+			<button class="btn btn-ghost" onclick={onClose}>{m.action_cancel()}</button>
 
 			<button
 				class="btn btn-primary"
@@ -571,7 +589,7 @@
 				{#if saving}
 					<Loader2 class="h-4 w-4 animate-spin" />
 				{/if}
-				Save
+				{m.action_save()}
 			</button>
 		</div>
 	{/if}

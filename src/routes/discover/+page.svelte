@@ -40,6 +40,7 @@
 	import { page } from '$app/state';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolvePath } from '#lib/utils/routing.js';
+	import { stripBase } from '#lib/paths.js';
 	import type { TmdbMediaItem } from '#lib/types/tmdb.js';
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -201,7 +202,7 @@
 		if (!isMovie && !isTv) return;
 
 		const tmdbId = item.id as number;
-		const title = (item.title || item.name || 'Unknown') as string;
+		const title = (item.title || item.name || m.common_unknown()) as string;
 		const releaseDate = (item.release_date || item.first_air_date) as string | undefined;
 		const year = releaseDate ? new Date(releaseDate).getFullYear() : undefined;
 		const posterPath = item.poster_path as string | null | undefined;
@@ -359,7 +360,7 @@
 		const url = new URL(page.url.href);
 		applyFacetChange(url.searchParams, filters, facetGroups, facetId, value);
 		url.searchParams.set('page', '1');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	/**
@@ -387,14 +388,14 @@
 		const nextKind: KindFilter = isKindId(nextType) ? nextType : 'all';
 		applyKindChange(url.searchParams, filters, nextKind);
 		url.searchParams.set('page', '1');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	function resetFilters() {
 		const url = new URL(page.url.href);
 		applyReset(url.searchParams, facetGroups);
 		url.searchParams.delete('page');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	function toggleExcludeInLibrary() {
@@ -402,7 +403,7 @@
 		if (excludeInLibrary) url.searchParams.delete('exclude_in_library');
 		else url.searchParams.set('exclude_in_library', 'true');
 		url.searchParams.set('page', '1');
-		goto(resolvePath(url.pathname + url.search), { reset: false });
+		goto(resolvePath(stripBase(url.pathname) + url.search), { reset: false });
 	}
 
 	let isFilterOpen = $state(false);
@@ -545,7 +546,7 @@
 				(r) => !filteredIds.has((r as { id: number }).id)
 			) ?? []) as ResultsType;
 		} catch {
-			toasts.error('Failed to load debug results');
+			toasts.error(m.discover_debugFailed());
 		} finally {
 			debugLoading = false;
 			debugResultsLoaded = true;
@@ -614,9 +615,13 @@
 		}
 	});
 
-	async function loadMoreResults() {
+	/** Pages in a row that added nothing before scrolling has to ask again. */
+	const MAX_EMPTY_PAGES = 10;
+
+	/** Loads the next page; true when it was fetched, even if it added no rows. */
+	async function loadMoreResults(): Promise<boolean> {
 		const pagination = view?.pagination;
-		if (isLoadingMore || !pagination || currentPage >= pagination.total_pages) return;
+		if (isLoadingMore || !pagination || currentPage >= pagination.total_pages) return false;
 
 		isLoadingMore = true;
 		try {
@@ -631,7 +636,7 @@
 				results: Array<{ id: number; media_type?: string | null }>;
 			};
 
-			if (!newData.results || newData.results.length === 0) return;
+			if (!newData.results) return false;
 
 			// Filter out duplicates based on ID and media_type
 			const getResultKey = (item: { id: number; media_type?: string | null }) =>
@@ -645,10 +650,12 @@
 				allResults = [...allResults, ...(uniqueNewResults as ResultsType)];
 			}
 			currentPage = nextPage;
+			return true;
 		} catch (e) {
 			toasts.error(m.discover_failedToLoadMore(), {
 				description: e instanceof Error ? e.message : m.discover_failedToLoadMore()
 			});
+			return false;
 		} finally {
 			isLoadingMore = false;
 		}
@@ -660,17 +667,17 @@
 		const observer = new IntersectionObserver(
 			async (entries) => {
 				if (entries[0].isIntersecting && !isLoadingMore) {
-					await loadMoreResults();
-					// After loading, check if still visible and load more if needed
-					await tick();
-					if (loadMoreTrigger) {
-						const rect = loadMoreTrigger.getBoundingClientRect();
-						if (
-							rect.top < window.innerHeight + 200 &&
-							currentPage < (view?.pagination?.total_pages ?? 0)
-						) {
-							loadMoreResults();
-						}
+					// A page can come back short or empty once server-side filters have
+					// run, and the observer stays quiet while the trigger is in view, so
+					// keep going until the screen is full or nothing more turns up.
+					let emptyPages = 0;
+					while (emptyPages < MAX_EMPTY_PAGES) {
+						const before = allResults.length;
+						if (!(await loadMoreResults())) break;
+						emptyPages = allResults.length > before ? 0 : emptyPages + 1;
+						await tick();
+						const rect = loadMoreTrigger?.getBoundingClientRect();
+						if (!rect || rect.top >= window.innerHeight + 200) break;
 					}
 				}
 			},
@@ -695,9 +702,7 @@
 		class="sticky top-14 z-30 -mx-4 border-b border-base-200 bg-base-100/80 backdrop-blur-md max-md:-mt-4 md:top-16 lg:top-0 lg:mx-0"
 	>
 		<div class="flex h-16 w-full items-center gap-4 px-4">
-			<h1
-				class="flex-1 bg-linear-to-r from-primary to-secondary bg-clip-text text-2xl font-bold text-transparent"
-			>
+			<h1 class="flex-1 text-2xl font-bold">
 				{isSearchMode ? m.discover_headingSearch() : m.discover_heading()}
 			</h1>
 
@@ -717,7 +722,7 @@
 				{#if isAdminUser && capabilities.bulkAdd}
 					<button
 						class="btn btn-circle btn-sm {selectMode
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'border border-base-300 btn-ghost'}"
 						onclick={toggleSelectMode}
 						title={selectMode ? m.discover_exitSelectMode() : m.discover_selectMode()}
@@ -735,7 +740,7 @@
 					<!-- Hide In Library Toggle -->
 					<button
 						class="btn btn-circle btn-sm {excludeInLibrary
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'border border-base-300 btn-ghost'}"
 						onclick={toggleExcludeInLibrary}
 						title={excludeInLibrary
@@ -757,16 +762,13 @@
 							? 'btn-warning'
 							: 'border border-base-300 btn-ghost'}"
 						onclick={toggleDebug}
-						title={debugMode ? 'Hide filtered items' : 'Show filtered items (debug)'}
+						title={debugMode ? m.discover_hideFiltered() : m.discover_showFiltered()}
 					>
 						<Bug class="h-4 w-4" />
 					</button>
 				{/if}
 
-				<button
-					class="btn gap-2 shadow-lg shadow-primary/20 btn-primary btn-sm"
-					onclick={() => (isFilterOpen = true)}
-				>
+				<button class="btn gap-2 btn-sm" onclick={() => (isFilterOpen = true)}>
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						class="h-4 w-4"
@@ -801,7 +803,7 @@
 				{#each [{ value: 'all', label: m.common_all() }, { value: 'movie', label: m.common_movies() }, { value: 'tv', label: m.common_tvShows() }, { value: 'music', label: m.nav_music() }] as tab (tab.value)}
 					<button
 						class="btn join-item btn-sm {type === tab.value
-							? 'btn-primary'
+							? 'btn-selected'
 							: 'border-base-300/60 bg-base-200/40 btn-outline'}"
 						aria-pressed={type === tab.value}
 						onclick={() => handleTypeChange(tab.value)}
@@ -856,8 +858,10 @@
 
 	<!-- Main Content -->
 	<main
-		class="w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8"
-		class:opacity-60={viewIsStale}
+		class={[
+			'w-full space-y-12 px-4 pt-4 pb-8 transition-opacity md:py-8',
+			{ 'opacity-60': viewIsStale }
+		]}
 		aria-busy={viewPending}
 	>
 		{#if !view && viewFailed}
@@ -909,7 +913,7 @@
 					</h2>
 				</div>
 
-				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+				<div class="grid grid-cols-3 gap-2 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 					{#each searchResults as item (item.id + (item.media_type || ''))}
 						{#if isMusicRow(item)}
 							<!-- Music search rows carry their MusicBrainz ids; the card links or resolves. -->
@@ -945,7 +949,7 @@
 					{#if isSearching}
 						<span class="loading loading-lg loading-dots text-primary"></span>
 					{:else if searchPagination && searchPagination.page >= searchPagination.total_pages && searchResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+						<span class="text-sm text-base-content/60">
 							{m.common_endOfResults()}
 						</span>
 					{/if}
@@ -970,7 +974,7 @@
 								? `${activeGenreName} · ${shelfLabel(shelf.id)}`
 								: shelfLabel(shelf.id)}
 						</h2>
-						<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+						<div class="grid grid-cols-3 gap-2 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 							{#each shelf.rows as item (item.id)}
 								<MusicRowCard
 									{item}
@@ -1095,13 +1099,14 @@
 					<div>
 						<h2 class="text-xl font-bold opacity-70">
 							{#if isFilteredTrending}
-								Popular & Matching
-							{:else}
+								{m.discover_popularMatching()}
+							{:else if !filters.release_status}
+								<!-- TMDB's total covers more than the selected status, so it is not shown then. -->
 								{m.discover_resultsCount({ count: view.pagination.total_results.toLocaleString() })}
 							{/if}
 						</h2>
-						{#if isFilteredTrending}
-							<p class="text-sm text-base-content/50">
+						{#if isFilteredTrending && !filters.release_status}
+							<p class="text-sm text-base-content/60">
 								{m.discover_resultsCount({ count: view.pagination.total_results.toLocaleString() })}
 							</p>
 						{/if}
@@ -1114,7 +1119,7 @@
 					{/if}
 				</div>
 
-				<div class="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-9">
+				<div class="grid grid-cols-3 gap-2 gap-y-5 sm:gap-x-4 lg:grid-cols-9">
 					{#each allResults as item (`${item.id}-${item.media_type ?? ''}`)}
 						{#if isMusicRow(item)}
 							<!-- Rows arrive as loose fetch JSON; the card owns the typed shape. -->
@@ -1131,7 +1136,7 @@
 					{/each}
 				</div>
 
-				{#if allResults.length === 0}
+				{#if allResults.length === 0 && !isLoadingMore}
 					<div class="flex flex-col items-center justify-center py-20 text-center opacity-50">
 						<svg
 							xmlns="http://www.w3.org/2000/svg"
@@ -1160,7 +1165,7 @@
 					{#if isLoadingMore}
 						<span class="loading loading-lg loading-dots text-primary"></span>
 					{:else if currentPage >= view.pagination.total_pages && allResults.length > 0}
-						<span class="text-sm tracking-widest text-base-content/30 uppercase">
+						<span class="text-sm text-base-content/60">
 							{m.common_endOfResults()}
 						</span>
 					{/if}
@@ -1173,20 +1178,20 @@
 				<div class="mb-4 flex items-center justify-between">
 					<h2 class="flex items-center gap-2 text-lg font-bold text-warning">
 						<Bug class="h-5 w-5" />
-						Filtered by keyword blocklist ({filteredOutResults.length})
+						{m.discover_filteredCount({ count: filteredOutResults.length })}
 					</h2>
 					{#if debugLoading}
 						<span class="loading loading-sm loading-spinner text-warning"></span>
 					{/if}
 				</div>
 				{#if filteredOutResults.length > 0}
-					<div class="grid grid-cols-3 gap-2 opacity-60 sm:gap-3 lg:grid-cols-6">
+					<div class="grid grid-cols-3 gap-2 gap-y-5 opacity-60 sm:gap-x-3 lg:grid-cols-6">
 						{#each filteredOutResults as item (item.id + (item.media_type || ''))}
 							<MediaCard item={item as unknown as TmdbMediaItem} onAddToLibrary={addHandler} />
 						{/each}
 					</div>
 				{:else if !debugLoading}
-					<p class="text-sm text-base-content/50">No items filtered on this page.</p>
+					<p class="text-sm text-base-content/60">{m.discover_noneFiltered()}</p>
 				{/if}
 			</section>
 		{/if}

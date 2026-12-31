@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { UnifiedActivity } from '#lib/types/activity.js';
 import { isImportFailedActivity, TASK_TYPE_LABELS } from '#lib/types/activity.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -190,6 +191,17 @@ export function formatTimestamp(dateStr: string): string {
 	return date.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
 }
 
+/** Label and badge colour for why an activity was grabbed or searched for. */
+export const grabReasonConfig: Record<GrabReason, { label: () => string; variant: string }> = {
+	missing: { label: m.activity_reason_missing, variant: 'badge-warning' },
+	new_episode: { label: m.activity_reason_newEpisode, variant: 'badge-info' },
+	upgrade: { label: m.activity_reason_upgrade, variant: 'badge-success' },
+	cutoff_unmet: { label: m.activity_reason_cutoffUnmet, variant: 'badge-accent' },
+	// No colour class: the theme's neutral is too dark to read as soft badge text
+	manual: { label: m.activity_reason_manual, variant: '' },
+	arr_push: { label: m.activity_reason_arrPush, variant: 'badge-secondary' }
+};
+
 const SUBTITLE_TASK_TYPES = new Set(['missingSubtitles', 'subtitleUpgrade']);
 
 const MEDIA_TASK_TYPES = new Set([
@@ -197,7 +209,8 @@ const MEDIA_TASK_TYPES = new Set([
 	'upgrade',
 	'cutoffUnmet',
 	'cutoff_unmet',
-	'new_episode'
+	'new_episode',
+	'releaseFeedSync'
 ]);
 
 interface ActivityCategoryTag {

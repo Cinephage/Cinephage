@@ -1,3 +1,4 @@
+import { grabReasonFromTaskType, taskTypesForGrabReason } from '#lib/types/grab-reason.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	downloadQueue,
@@ -13,7 +14,7 @@ import {
 	blocklist,
 	scoringProfiles
 } from '#lib/server/db/schema.js';
-import { and, desc, gte, inArray, eq, lte, lt, sql, count, or, min } from 'drizzle-orm';
+import { and, desc, gte, inArray, eq, lte, lt, sql, count, or, min, isNull } from 'drizzle-orm';
 import { upsertQueueTombstoneFromQueueItem } from '#lib/server/downloadClients/monitoring/QueueTombstoneService.js';
 import { getDownloadClientManager } from '#lib/server/downloadClients/DownloadClientManager.js';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -174,7 +175,7 @@ export class ActivityService {
 		const summaryFilters = withoutStatusFilter(filters);
 
 		// Check if any JS-only filters are active (search, resolution,
-		// releaseGroup, isUpgrade).  When they are, we cannot compute an
+		// releaseGroup, isUpgrade, grabReason).  When they are, we cannot compute an
 		// accurate total via SQL COUNT alone and must rely on the
 		// post-transform filtered length instead.
 		const hasJsOnlyFilters =
@@ -182,7 +183,8 @@ export class ActivityService {
 			!!filters.resolution ||
 			!!filters.audioCodec ||
 			!!filters.releaseGroup ||
-			filters.isUpgrade !== undefined;
+			filters.isUpgrade !== undefined ||
+			!!filters.grabReason;
 
 		// Fetch data + SQL-level counts in parallel.
 		// The counts use the same WHERE clauses as the data queries but skip
@@ -470,6 +472,7 @@ export class ActivityService {
 					title: downloadHistory.title,
 					movieId: downloadHistory.movieId,
 					seriesId: downloadHistory.seriesId,
+					mediaItemId: downloadHistory.mediaItemId,
 					status: downloadHistory.status,
 					downloadId: downloadHistory.downloadId,
 					grabbedAt: downloadHistory.grabbedAt
@@ -493,38 +496,62 @@ export class ActivityService {
 			const seriesIdTargets = [
 				...new Set(initialRows.filter((r) => r.seriesId).map((r) => r.seriesId!))
 			];
+			const mediaItemIdTargets = [
+				...new Set(initialRows.filter((r) => r.mediaItemId).map((r) => r.mediaItemId!))
+			];
+			// Rows without a link, such as those of removed media, are grouped by their
+			// title alone
+			const isUnlinked = (r: {
+				movieId: string | null;
+				seriesId: string | null;
+				mediaItemId: string | null;
+			}) => !r.movieId && !r.seriesId && !r.mediaItemId;
 
-			if (movieIdTargets.length > 0 || seriesIdTargets.length > 0) {
-				const siblingConditions = [
-					...(movieIdTargets.length > 0 ? [inArray(downloadHistory.movieId, movieIdTargets)] : []),
-					...(seriesIdTargets.length > 0
-						? [inArray(downloadHistory.seriesId, seriesIdTargets)]
-						: [])
-				];
+			const siblingConditions = [
+				...(movieIdTargets.length > 0 ? [inArray(downloadHistory.movieId, movieIdTargets)] : []),
+				...(seriesIdTargets.length > 0 ? [inArray(downloadHistory.seriesId, seriesIdTargets)] : []),
+				...(mediaItemIdTargets.length > 0
+					? [inArray(downloadHistory.mediaItemId, mediaItemIdTargets)]
+					: []),
+				...(initialRows.some(isUnlinked)
+					? [
+							and(
+								isNull(downloadHistory.movieId),
+								isNull(downloadHistory.seriesId),
+								isNull(downloadHistory.mediaItemId)
+							)
+						]
+					: [])
+			];
+
+			if (siblingConditions.length > 0) {
 				const candidates = await db
 					.select({
 						id: downloadHistory.id,
 						title: downloadHistory.title,
 						movieId: downloadHistory.movieId,
 						seriesId: downloadHistory.seriesId,
+						mediaItemId: downloadHistory.mediaItemId,
 						status: downloadHistory.status,
 						downloadId: downloadHistory.downloadId
 					})
 					.from(downloadHistory)
-					.where(siblingConditions.length === 1 ? siblingConditions[0] : or(...siblingConditions))
+					.where(or(...siblingConditions))
 					.all();
 
 				for (const target of initialRows) {
 					const targetNormKey = normalizeReleaseKey(target.title);
 					for (const candidate of candidates) {
 						if (historyIds.has(candidate.id)) continue;
+						// The list groups by status too: a failed and an imported try of one
+						// release are two entries, and only the chosen one is to go.
+						if (candidate.status !== target.status) continue;
+						if (normalizeReleaseKey(candidate.title) !== targetNormKey) continue;
 						const sameGroup =
-							(target.movieId &&
-								candidate.movieId === target.movieId &&
-								normalizeReleaseKey(candidate.title) === targetNormKey) ||
-							(target.seriesId &&
-								candidate.seriesId === target.seriesId &&
-								normalizeReleaseKey(candidate.title) === targetNormKey);
+							(target.movieId && candidate.movieId === target.movieId) ||
+							(target.seriesId && candidate.seriesId === target.seriesId) ||
+							(target.mediaItemId && candidate.mediaItemId === target.mediaItemId) ||
+							(isUnlinked(target) && isUnlinked(candidate));
 						if (sameGroup) {
 							historyIds.add(candidate.id);
 							if (candidate.status === 'failed' && candidate.downloadId) {
@@ -850,7 +877,8 @@ export class ActivityService {
 			downloadClientName: history.downloadClientName ?? null,
 			status: history.status as ActivityStatus,
 			statusReason: history.statusReason ?? undefined,
-			isUpgrade: false,
+			isUpgrade: history.isUpgrade ?? false,
+			grabReason: history.grabReason ?? null,
 			timeline,
 			startedAt:
 				history.createdAt ||
@@ -920,6 +948,7 @@ export class ActivityService {
 			status: mon.status === 'error' ? 'search_error' : 'no_results',
 			statusReason: mon.errorMessage ?? undefined,
 			isUpgrade: mon.isUpgrade ?? false,
+			grabReason: grabReasonFromTaskType(mon.taskType),
 			oldScore: mon.oldScore ?? undefined,
 			newScore: mon.newScore ?? undefined,
 			timeline,
@@ -1008,6 +1037,7 @@ export class ActivityService {
 				errorMessage: downloadQueue.errorMessage,
 				lastAttemptAt: downloadQueue.lastAttemptAt,
 				isUpgrade: downloadQueue.isUpgrade,
+				grabReason: downloadQueue.grabReason,
 				swarmHealth: downloadQueue.swarmHealth
 			})
 			.from(downloadQueue)
@@ -1098,6 +1128,11 @@ export class ActivityService {
 			conditions.push(sql`${downloadHistory.mediaItemId} IS NOT NULL`);
 		}
 
+		// In SQL as well as in applyFilters, so the row cap applies to matches only
+		if (filters.grabReason) {
+			conditions.push(eq(downloadHistory.grabReason, filters.grabReason));
+		}
+
 		// Date filters
 		if (filters.startDate) {
 			conditions.push(gte(downloadHistory.createdAt, filters.startDate));
@@ -1133,6 +1168,8 @@ export class ActivityService {
 				releaseGroup: downloadHistory.releaseGroup,
 				importedPath: downloadHistory.importedPath,
 				transferMode: downloadHistory.transferMode,
+				isUpgrade: downloadHistory.isUpgrade,
+				grabReason: downloadHistory.grabReason,
 				grabbedAt: downloadHistory.grabbedAt,
 				completedAt: downloadHistory.completedAt,
 				importedAt: downloadHistory.importedAt,
@@ -1259,6 +1296,12 @@ export class ActivityService {
 			conditions.push(sql`${monitoringHistory.seriesId} IS NOT NULL`);
 		} else if (filters.mediaType === 'music') {
 			conditions.push(sql`${monitoringHistory.mediaItemId} IS NOT NULL`);
+		}
+
+		if (filters.grabReason) {
+			conditions.push(
+				inArray(monitoringHistory.taskType, taskTypesForGrabReason(filters.grabReason))
+			);
 		}
 
 		// Date filters
@@ -2326,7 +2369,8 @@ export class ActivityService {
 			downloadClientName: history.downloadClientName ?? null,
 			status: history.status as ActivityStatus,
 			statusReason: history.statusReason ?? undefined,
-			isUpgrade: false,
+			isUpgrade: history.isUpgrade ?? false,
+			grabReason: history.grabReason ?? null,
 			timeline,
 			startedAt:
 				history.createdAt ||

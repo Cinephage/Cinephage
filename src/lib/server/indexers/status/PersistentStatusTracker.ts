@@ -16,7 +16,7 @@ import {
 	type HealthStatus,
 	DEFAULT_STATUS_CONFIG,
 	createDefaultStatus,
-	nextUtcMidnight
+	quotaRetryTime
 } from './types';
 import { BackoffCalculator } from './BackoffCalculator';
 import { createChildLogger } from '#lib/logging/index.js';
@@ -302,11 +302,13 @@ export class PersistentStatusTracker {
 	 * indexer immediately and for a much longer window (until the next UTC
 	 * day boundary, a reasonable default reset point) than the generic failure backoff,
 	 * which would otherwise keep re-hitting the same exhausted quota within a minute.
+	 *
+	 * @param retryAfterMs - the wait the indexer asked for, which then replaces that default
 	 */
 	async recordQuotaExceeded(
 		indexerId: string,
 		message: string,
-		requestUrl?: string
+		retryAfterMs?: number
 	): Promise<void> {
 		const status = await this.getOrCreateStatus(indexerId);
 		const before = this.healthSignal(status);
@@ -316,7 +318,7 @@ export class PersistentStatusTracker {
 		status.totalFailures++;
 		status.lastFailure = now;
 
-		const failure: FailureRecord = { timestamp: now, message, requestUrl };
+		const failure: FailureRecord = { timestamp: now, message };
 		status.recentFailures.unshift(failure);
 		if (status.recentFailures.length > this.config.maxRecentFailures) {
 			status.recentFailures.pop();
@@ -324,7 +326,7 @@ export class PersistentStatusTracker {
 
 		status.isDisabled = true;
 		status.disabledAt = now;
-		status.disabledUntil = nextUtcMidnight(now);
+		status.disabledUntil = quotaRetryTime(now, retryAfterMs);
 		status.disabledReason = 'quota_exceeded';
 		status.health = 'disabled';
 
@@ -702,21 +704,4 @@ export function getPersistentStatusTracker(config?: StatusTrackerConfig): Persis
 		persistentTrackerInstance = new PersistentStatusTracker(config);
 	}
 	return persistentTrackerInstance;
-}
-
-/**
- * Reset the singleton (for testing).
- */
-export function resetPersistentStatusTracker(): void {
-	if (persistentTrackerInstance) {
-		persistentTrackerInstance.shutdown().catch((error) => {
-			logger.warn(
-				{
-					err: error
-				},
-				'Error during status tracker shutdown'
-			);
-		});
-	}
-	persistentTrackerInstance = null;
 }

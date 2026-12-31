@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { ShieldCheck, AlertTriangle } from '@lucide/svelte';
 	import { SettingsSection } from '#lib/components/ui/settings/index.js';
@@ -7,10 +8,11 @@
 	import type { Insight } from './utils.js';
 
 	interface Props {
+		title: string;
 		insights: Insight[];
 	}
 
-	let { insights }: Props = $props();
+	let { title, insights }: Props = $props();
 
 	let dismissedIds = new SvelteSet<string>();
 	let selectedInsight = $state<Insight | null>(null);
@@ -25,20 +27,20 @@
 	}
 </script>
 
-<SettingsSection title="Insights" variant="card">
+<SettingsSection {title} variant="flat">
 	{#if visibleInsights.length === 0}
 		<div class="flex items-center gap-3 py-4 text-base-content/60">
 			<ShieldCheck class="h-5 w-5 text-success" />
-			<span>Everything looks healthy. No issues detected.</span>
+			<span>{m.storage_insight_allHealthy()}</span>
 		</div>
 	{:else}
 		{#if criticalCount > 0}
 			<div class="mb-3 flex items-center gap-2 text-sm text-error">
 				<AlertTriangle class="h-4 w-4" />
-				<span>{criticalCount} critical issue{criticalCount === 1 ? '' : 's'} need attention</span>
+				<span>{m.storage_insight_criticalNeed({ count: criticalCount })}</span>
 			</div>
 		{/if}
-		<div class="space-y-2">
+		<div class="grid gap-2 xl:grid-cols-2 xl:[&>:last-child:nth-child(odd)]:col-span-2">
 			{#each visibleInsights as insight (insight.id)}
 				<InsightCard
 					{insight}

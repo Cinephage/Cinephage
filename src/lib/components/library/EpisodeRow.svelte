@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -301,7 +302,7 @@
 	}
 </script>
 
-<tr class="hover" class:opacity-60={!isAired(episode.airDate) && !hasEpisodeFile}>
+<tr class={['hover', { 'opacity-60': !isAired(episode.airDate) && !hasEpisodeFile }]}>
 	<!-- Checkbox for selection -->
 	{#if showCheckbox}
 		<td class="w-10">
@@ -333,9 +334,9 @@
 						<button
 							class="btn btn-square btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
 								? monitorDisabled
-									? 'text-success/60'
+									? 'text-success/70'
 									: 'text-success'
-								: 'text-base-content/40'}"
+								: 'text-base-content/60'}"
 							onclick={handleMonitorClick}
 							disabled={monitorDisabled}
 							title={monitorTooltip}
@@ -359,12 +360,11 @@
 						size="xs"
 					/>
 					{#if !readOnly}
-						<div class="dropdown dropdown-end" use:viewportDropdown>
+						<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 							<div
 								tabindex={autoSearching ? -1 : 0}
 								role="button"
-								class="btn btn-square btn-ghost btn-sm"
-								class:btn-disabled={autoSearching}
+								class={['btn btn-square btn-ghost btn-sm', { 'btn-disabled': autoSearching }]}
 								title={m.library_episodeRow_searchOptions()}
 							>
 								{#if autoSearching}
@@ -463,7 +463,7 @@
 			</div>
 			{#if episode.file}
 				<span
-					class="wrap-break-words block max-w-full text-xs text-base-content/50 sm:whitespace-normal"
+					class="wrap-break-words block max-w-full text-xs text-base-content/60 sm:whitespace-normal"
 					title={episode.file.relativePath}
 				>
 					{getFileName(episode.file.relativePath)}
@@ -471,7 +471,7 @@
 			{/if}
 			<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/60 sm:hidden">
 				<span>{airDateWithTime(episode.airDate)}</span>
-				<span class="text-base-content/40">•</span>
+				<span class="text-base-content/60">•</span>
 				{#if hasEpisodeFile}
 					<span class="text-success">{m.library_episodeRow_downloaded()}</span>
 				{:else if isDownloading}
@@ -479,9 +479,9 @@
 				{:else if isAired(episode.airDate)}
 					<span class="text-error">{m.library_episodeRow_missing()}</span>
 				{:else}
-					<span class="text-base-content/50">{m.library_episodeRow_notAired()}</span>
+					<span class="text-base-content/60">{m.library_episodeRow_notAired()}</span>
 				{/if}
-				<span class="text-base-content/40">•</span>
+				<span class="text-base-content/60">•</span>
 				<span>
 					{#if episode.file?.size}
 						{formatBytes(episode.file.size)}
@@ -493,12 +493,12 @@
 			{#if hasEpisodeFile}
 				<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/60 sm:hidden">
 					{#if isStreamerProfile}
-						<span class="badge badge-xs badge-secondary">Streaming</span>
+						<span class="badge badge-xs badge-secondary">{m.nav_streaming()}</span>
 					{:else}
 						<QualityBadge quality={episode.file?.quality ?? null} mediaInfo={null} size="sm" />
 					{/if}
 					<!-- Subtitle popover trigger -->
-					<div class="dropdown dropdown-end" use:viewportDropdown>
+					<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 						<div
 							tabindex="0"
 							role="button"
@@ -509,7 +509,7 @@
 								<Captions
 									size={12}
 									aria-hidden="true"
-									class={missingSubtitles ? 'text-warning' : 'text-base-content/50'}
+									class={missingSubtitles ? 'text-warning' : 'text-base-content/60'}
 								/>
 								<span class="inline-flex min-w-0">
 									<SubtitleDisplay
@@ -555,7 +555,7 @@
 	<td class="hidden text-sm text-base-content/70 sm:table-cell">
 		<div class="whitespace-nowrap">{formatAirDate(episode.airDate)}</div>
 		{#if airTimeLabel(episode.airDate)}
-			<div class="text-xs whitespace-nowrap text-base-content/50 tabular-nums">
+			<div class="text-xs whitespace-nowrap text-base-content/60 tabular-nums">
 				{airTimeLabel(episode.airDate)}
 			</div>
 		{/if}
@@ -568,13 +568,13 @@
 				<div class="flex items-center gap-2">
 					<CheckCircle size={16} class="text-success" />
 					{#if isStreamerProfile}
-						<span class="badge badge-xs badge-secondary">Streaming</span>
+						<span class="badge badge-xs badge-secondary">{m.nav_streaming()}</span>
 					{:else}
 						<QualityBadge quality={episode.file?.quality ?? null} mediaInfo={null} size="sm" />
 					{/if}
 				</div>
 				<!-- Subtitle popover trigger (desktop) -->
-				<div class="dropdown dropdown-end" use:viewportDropdown>
+				<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 					<div
 						tabindex="0"
 						role="button"
@@ -587,7 +587,7 @@
 							<Captions
 								size={12}
 								aria-hidden="true"
-								class={missingSubtitles ? 'text-warning' : 'text-base-content/50'}
+								class={missingSubtitles ? 'text-warning' : 'text-base-content/60'}
 							/>
 							<span class="inline-flex max-w-38 min-w-0">
 								<SubtitleDisplay
@@ -606,8 +606,8 @@
 									{m.library_episodeRow_subtitlesMissingLabel()}
 								</span>
 							{:else}
-								<CaptionsOff size={12} aria-hidden="true" class="text-base-content/50" />
-								<span class="text-xs text-base-content/40">
+								<CaptionsOff size={12} aria-hidden="true" class="text-base-content/60" />
+								<span class="text-xs text-base-content/60">
 									{m.library_episodeRow_subtitlesNoneLabel()}
 								</span>
 							{/if}
@@ -643,7 +643,7 @@
 				<span class="text-sm">{m.library_episodeRow_missing()}</span>
 			</div>
 		{:else}
-			<span class="text-sm text-base-content/50">{m.library_episodeRow_notAired()}</span>
+			<span class="text-sm text-base-content/60">{m.library_episodeRow_notAired()}</span>
 		{/if}
 	</td>
 
@@ -664,9 +664,9 @@
 				<button
 					class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {episode.monitored
 						? monitorDisabled
-							? 'text-success/60'
+							? 'text-success/70'
 							: 'text-success'
-						: 'text-base-content/40'}"
+						: 'text-base-content/60'}"
 					onclick={handleMonitorClick}
 					disabled={monitorDisabled}
 					title={monitorTooltip}
@@ -693,12 +693,11 @@
 
 			{#if !readOnly}
 				<!-- Search dropdown with auto-grab and interactive options -->
-				<div class="dropdown dropdown-end" use:viewportDropdown>
+				<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 					<div
 						tabindex={autoSearching ? -1 : 0}
 						role="button"
-						class="btn btn-ghost btn-xs"
-						class:btn-disabled={autoSearching}
+						class={['btn btn-ghost btn-xs', { 'btn-disabled': autoSearching }]}
 						title={m.library_episodeRow_searchOptions()}
 					>
 						{#if autoSearching}
@@ -731,7 +730,7 @@
 
 			<!-- File info -->
 			{#if episode.file?.mediaInfo}
-				<div class="dropdown dropdown-end" use:viewportDropdown>
+				<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 					<div tabindex="0" role="button" class="btn btn-ghost btn-xs">
 						<Info size={14} />
 					</div>

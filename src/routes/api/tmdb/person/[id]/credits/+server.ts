@@ -3,6 +3,7 @@ import { tmdb } from '#lib/server/tmdb.js';
 import { enrichWithLibraryStatus, filterBlockedMedia } from '#lib/server/library/status.js';
 import { createChildLogger } from '#lib/logging/index.js';
 import type { PersonCastCredit, PersonCrewCredit } from '#lib/types/tmdb.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const PAGE_SIZE = 20;
 
@@ -28,6 +29,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
 	const { correlationId } = locals;
 	const log = createChildLogger({ correlationId, service: 'person-credits' });
 
+	const hidden = hiddenLibrariesFor(locals.user);
 	const personId = parseInt(params.id);
 	if (isNaN(personId)) {
 		return Response.json({ error: 'Invalid person ID' }, { status: 400 });
@@ -62,7 +64,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
 
 			// Collect all IDs for single library status lookup
 			const allItems = [...moviePage, ...tvPage, ...crewPage];
-			const enrichedAll = await enrichWithLibraryStatus(allItems, 'all');
+			const enrichedAll = await enrichWithLibraryStatus(allItems, 'all', hidden);
 
 			// Split back into sections
 			const enrichedMovies = enrichedAll.slice(0, moviePage.length);
@@ -126,7 +128,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
 		const paginatedCredits = filtered.slice(startIndex, startIndex + PAGE_SIZE);
 
 		// Enrich with library status
-		const enrichedCredits = await enrichWithLibraryStatus(paginatedCredits, mediaType);
+		const enrichedCredits = await enrichWithLibraryStatus(paginatedCredits, mediaType, hidden);
 
 		log.debug(
 			{

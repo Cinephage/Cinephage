@@ -30,12 +30,14 @@
 		formatTimestamp,
 		getDisplayTime,
 		canFailAndSearch,
-		describeSwarmHealth
+		describeSwarmHealth,
+		grabReasonConfig
 	} from './activity-display-utils.js';
 	import ActivityStatusPopover from './ActivityStatusPopover.svelte';
 
 	interface Props {
 		activity: UnifiedActivity;
+		showReason: boolean;
 		isSelected: boolean;
 		isSelectable: boolean;
 		isExpanded: boolean;
@@ -51,6 +53,7 @@
 
 	let {
 		activity,
+		showReason,
 		isSelected,
 		isSelectable,
 		isExpanded,
@@ -73,7 +76,27 @@
 	const compactLabel = $derived(getCompactStatusLabel(activity, config.label));
 	const mobileCompactLabel = $derived(getMobileCompactStatusLabel(activity, config.label));
 
-	const timelineColspan = 9;
+	const timelineColspan = 8;
+	// A manual import is stored as indexer "Manual"; say what actually happened
+	const indexerLabel = $derived(
+		activity.downloadClientName === 'Manual Import'
+			? m.activity_source_manualImport()
+			: activity.indexerName
+	);
+	const grabReason = $derived(activity.grabReason ? grabReasonConfig[activity.grabReason] : null);
+
+	/** Quality and group in one quiet line under the release name. */
+	const releaseFacts = $derived(
+		[
+			getResolutionBadge(activity),
+			activity.quality?.source,
+			activity.quality?.codec,
+			activity.quality?.hdr,
+			activity.releaseGroup
+		]
+			.filter(Boolean)
+			.join(' · ')
+	);
 
 	const swarm = $derived(
 		activity.activitySource === 'queue' && activity.status !== 'failed'
@@ -90,6 +113,7 @@
 			!!activity.queueItemId ||
 			!!activity.statusReason ||
 			!!activity.releaseTitle ||
+			!!activity.grabReason ||
 			canBlocklist
 	);
 
@@ -102,6 +126,14 @@
 		onToggleSelection((e.currentTarget as HTMLInputElement).checked);
 	}
 </script>
+
+{#snippet reasonBadge(className: string)}
+	{#if grabReason}
+		<span class={['badge badge-soft badge-md whitespace-nowrap', grabReason.variant, className]}>
+			{grabReason.label()}
+		</span>
+	{/if}
+{/snippet}
 
 <tr
 	class="cursor-pointer transition-colors {isSelected
@@ -120,7 +152,7 @@
 				class="checkbox checkbox-sm checkbox-primary sm:checkbox-xs"
 				checked={isSelected}
 				disabled={!isSelectable}
-				aria-label={`Select ${activity.mediaTitle}`}
+				aria-label={m.activity_selectRow({ title: activity.mediaTitle })}
 				onclick={handleCheckboxClick}
 			/>
 		</label>
@@ -129,7 +161,7 @@
 		<div class="flex items-center gap-1">
 			{#if hasExpandable}
 				<ChevronRight
-					class="h-3.5 w-3.5 shrink-0 text-base-content/30 transition-transform {isExpanded
+					class="h-3.5 w-3.5 shrink-0 text-base-content/60 transition-transform {isExpanded
 						? 'rotate-90'
 						: ''}"
 				/>
@@ -161,7 +193,7 @@
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}
-				<span class="max-w-20 min-w-0 sm:max-w-48">
+				<span class="max-w-20 min-w-0 sm:max-w-44">
 					<span class="block truncate" title={activity.mediaTitle}>
 						{activity.mediaTitle}
 						{#if activity.mediaYear}
@@ -169,7 +201,7 @@
 						{/if}
 					</span>
 					{#if activity.mediaType === 'album' && activity.artistName}
-						<span class="block truncate text-[11px] text-base-content/55">
+						<span class="block truncate text-[11px] text-base-content/60">
 							{activity.artistName}
 						</span>
 					{/if}
@@ -184,7 +216,7 @@
 				{:else}
 					<Tv class="h-4 w-4 shrink-0" />
 				{/if}
-				<span class="max-w-20 min-w-0 sm:max-w-48">
+				<span class="max-w-20 min-w-0 sm:max-w-44">
 					<span class="block truncate" title={activity.mediaTitle}>
 						{activity.mediaTitle}
 						{#if activity.mediaYear}
@@ -192,7 +224,7 @@
 						{/if}
 					</span>
 					{#if activity.mediaType === 'album' && activity.artistName}
-						<span class="block truncate text-[11px] text-base-content/55">
+						<span class="block truncate text-[11px] text-base-content/60">
 							{activity.artistName}
 						</span>
 					{/if}
@@ -202,43 +234,27 @@
 	</td>
 
 	<td class="hidden lg:table-cell">
-		<span class="block max-w-64 truncate text-sm" title={activity.releaseTitle || '-'}>
+		<span
+			class={[
+				'block truncate text-sm',
+				showReason ? 'max-w-52 2xl:max-w-md' : 'max-w-64 xl:max-w-md'
+			]}
+			title={activity.releaseTitle || undefined}
+		>
 			{activity.releaseTitle || '-'}
 		</span>
-	</td>
-
-	<td class="hidden lg:table-cell">
-		{#if activity.quality}
-			<div class="flex flex-wrap gap-1">
-				{#if getResolutionBadge(activity)}
-					<span class="badge badge-outline badge-xs">{getResolutionBadge(activity)}</span>
-				{/if}
-				{#if activity.quality.source}
-					<span class="badge badge-outline badge-xs">{activity.quality.source}</span>
-				{/if}
-				{#if activity.quality.codec}
-					<span class="badge badge-outline badge-xs">{activity.quality.codec}</span>
-				{/if}
-				{#if activity.quality.hdr}
-					<span class="badge badge-outline badge-xs">{activity.quality.hdr}</span>
-				{/if}
-			</div>
-		{:else}
-			<span class="text-base-content/40">-</span>
+		{#if releaseFacts}
+			<span class="block text-xs text-base-content/60">{releaseFacts}</span>
 		{/if}
 	</td>
 
 	<td class="hidden lg:table-cell">
-		<span class="text-sm">{activity.releaseGroup || '-'}</span>
-	</td>
-
-	<td class="hidden lg:table-cell">
-		<span class="text-sm">{formatBytes(activity.size)}</span>
+		<span class="text-sm whitespace-nowrap tabular-nums">{formatBytes(activity.size)}</span>
 	</td>
 
 	<td class="hidden lg:table-cell">
 		{#if activity.activitySource === 'monitoring' && activity.taskType}
-			{@const taskLabel = TASK_TYPE_LABELS[activity.taskType]}
+			{const taskLabel = $derived(TASK_TYPE_LABELS[activity.taskType])}
 			<div class="text-sm">
 				<span class="text-base-content/70">{taskLabel ?? activity.taskType}</span>
 			</div>
@@ -246,20 +262,26 @@
 			<span class="text-sm text-base-content/70">{m.activity_source_manual()}</span>
 		{:else if activity.indexerName}
 			<div class="text-sm">
-				<span>{activity.indexerName}</span>
+				<span class="block whitespace-nowrap">{indexerLabel}</span>
 				{#if activity.protocol}
-					<span class="text-base-content/50">
-						({protocolLabels[activity.protocol] || activity.protocol})
+					<span class="block text-xs text-base-content/60">
+						{protocolLabels[activity.protocol] || activity.protocol}
 					</span>
 				{/if}
 			</div>
 		{:else}
-			<span class="text-base-content/40">-</span>
+			<span class="text-base-content/60">-</span>
 		{/if}
 	</td>
 
+	{#if showReason}
+		<td class="hidden text-sm whitespace-nowrap text-base-content/70 lg:table-cell">
+			{grabReason?.label() ?? ''}
+		</td>
+	{/if}
+
 	<td class="px-2">
-		<div class="text-xs text-base-content/50" title={getDisplayTime(activity)}>
+		<div class="text-xs whitespace-nowrap text-base-content/70" title={getDisplayTime(activity)}>
 			{formatRelativeTime(getDisplayTime(activity))}
 		</div>
 	</td>
@@ -268,22 +290,20 @@
 {#if isExpanded && hasExpandable}
 	<tr>
 		<td colspan={timelineColspan} class="border-b border-base-content/10 p-0">
-			<div class="border-l-4 border-l-primary bg-base-200 py-3 pr-6 pl-10">
+			<div class="bg-base-200 py-3 pr-6 pl-10">
 				<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
 					{#if hasTimeline}
 						<div class="flex flex-wrap items-center gap-1.5 text-sm">
-							<span
-								class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-							>
+							<span class="mr-1 text-[10px] font-bold text-base-content/60">
 								{m.activity_table_timeline()}
 							</span>
 							{#each activity.timeline ?? [] as event, i (event.timestamp + event.type)}
 								<span class="flex items-center gap-1 rounded bg-base-100 px-2 py-1">
 									<span class="capitalize">{event.type}</span>
-									<span class="text-base-content/50">({formatTimestamp(event.timestamp)})</span>
+									<span class="text-base-content/60">({formatTimestamp(event.timestamp)})</span>
 								</span>
 								{#if i < (activity.timeline?.length ?? 0) - 1}
-									<span class="text-base-content/30">→</span>
+									<span class="text-base-content/60">→</span>
 								{/if}
 							{/each}
 						</div>
@@ -291,21 +311,21 @@
 
 					{#if activity.isUpgrade && activity.oldScore !== undefined && activity.newScore !== undefined}
 						<div class="text-sm">
-							<span class="font-medium text-base-content/55">{m.activity_table_upgrade()}</span>
+							<span class="font-medium text-base-content/60">{m.activity_table_upgrade()}</span>
 							<span class="font-semibold">{activity.oldScore} → {activity.newScore}</span>
 						</div>
 					{/if}
 
 					{#if activity.transferMode}
 						<div class="flex flex-wrap items-center gap-1.5 text-sm">
-							<span
-								class="mr-1 text-[10px] font-bold tracking-widest text-base-content/50 uppercase"
-							>
+							<span class="mr-1 text-[10px] font-bold text-base-content/60">
 								{m.activity_detail_transferMode()}
 							</span>
 							<span
-								class="rounded bg-base-100 px-2 py-1 font-semibold"
-								class:text-warning={activity.transferMode === 'copy'}
+								class={[
+									'rounded bg-base-100 px-2 py-1 font-semibold',
+									{ 'text-warning': activity.transferMode === 'copy' }
+								]}
 								title={activity.transferMode === 'copy'
 									? m.activity_detail_transferModeCopyWarning()
 									: undefined}
@@ -405,11 +425,20 @@
 					{/if}
 				</div>
 
+				{#if grabReason}
+					<div class="mt-2 flex items-center gap-1.5 text-sm lg:hidden">
+						<span class="mr-1 text-[10px] font-bold text-base-content/60">
+							{m.activity_table_reason()}
+						</span>
+						{@render reasonBadge('')}
+					</div>
+				{/if}
+
 				{#if activity.releaseTitle}
 					<div
 						class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 					>
-						<span class="mr-2 font-semibold text-base-content/50">
+						<span class="mr-2 font-semibold text-base-content/60">
 							{m.activity_table_release()}
 						</span>
 						<span class="text-base-content/80">{activity.releaseTitle}</span>
@@ -424,26 +453,26 @@
 					<div
 						class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 					>
-						<span class="font-medium text-base-content/55">{m.activity_detail_mediaType()}</span>
+						<span class="font-medium text-base-content/60">{m.activity_detail_mediaType()}</span>
 						<span class="badge badge-outline badge-sm capitalize">{activity.mediaType}</span>
 					</div>
 					{#if activity.quality}
 						<div
 							class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 						>
-							<span class="font-medium text-base-content/55">{m.activity_table_quality()}</span>
+							<span class="font-medium text-base-content/60">{m.activity_table_quality()}</span>
 							<div class="flex flex-wrap justify-end gap-1">
 								{#if getResolutionBadge(activity)}
-									<span class="badge badge-outline badge-xs">{getResolutionBadge(activity)}</span>
+									<span class="badge badge-ghost badge-xs">{getResolutionBadge(activity)}</span>
 								{/if}
 								{#if activity.quality.source}
-									<span class="badge badge-outline badge-xs">{activity.quality.source}</span>
+									<span class="badge badge-ghost badge-xs">{activity.quality.source}</span>
 								{/if}
 								{#if activity.quality.codec}
-									<span class="badge badge-outline badge-xs">{activity.quality.codec}</span>
+									<span class="badge badge-ghost badge-xs">{activity.quality.codec}</span>
 								{/if}
 								{#if activity.quality.hdr}
-									<span class="badge badge-outline badge-xs">{activity.quality.hdr}</span>
+									<span class="badge badge-ghost badge-xs">{activity.quality.hdr}</span>
 								{/if}
 							</div>
 						</div>
@@ -451,22 +480,22 @@
 					<div
 						class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 					>
-						<span class="font-medium text-base-content/55">{m.common_size()}</span>
+						<span class="font-medium text-base-content/60">{m.common_size()}</span>
 						<span class="font-semibold">{formatBytes(activity.size)}</span>
 					</div>
 					<div
 						class="flex items-center justify-between border-b border-base-content/8 px-3 py-2 text-sm"
 					>
-						<span class="font-medium text-base-content/55">{m.activity_table_group()}</span>
+						<span class="font-medium text-base-content/60">{m.activity_table_group()}</span>
 						<span class="text-base-content/70">{activity.releaseGroup || '-'}</span>
 					</div>
 					<div class="flex items-center justify-between px-3 py-2 text-sm">
-						<span class="font-medium text-base-content/55">{m.activity_table_source()}</span>
+						<span class="font-medium text-base-content/60">{m.activity_table_source()}</span>
 						<span class="text-base-content/70">
 							{activity.activitySource === 'task'
 								? m.activity_source_manual()
-								: activity.indexerName || '-'}{#if activity.protocol}
-								<span class="text-base-content/40">
+								: indexerLabel || '-'}{#if activity.protocol}
+								<span class="text-base-content/60">
 									({protocolLabels[activity.protocol] || activity.protocol})
 								</span>
 							{/if}
@@ -478,7 +507,7 @@
 					<div
 						class="mt-2 rounded-lg border border-base-content/12 bg-base-100 px-3 py-2 font-mono text-sm break-all"
 					>
-						<span class="mr-2 font-semibold text-base-content/50">
+						<span class="mr-2 font-semibold text-base-content/60">
 							{m.activity_table_importedTo()}
 						</span>
 						<span class="text-base-content/80">{activity.importedPath}</span>
@@ -505,7 +534,7 @@
 						<span
 							class="mr-2 font-semibold {activity.status === 'failed'
 								? 'text-error'
-								: 'text-base-content/50'}"
+								: 'text-base-content/60'}"
 						>
 							{m.activity_detail_statusReason()}
 						</span>

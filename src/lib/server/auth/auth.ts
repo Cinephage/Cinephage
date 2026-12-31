@@ -20,6 +20,7 @@ import { ac, admin as adminRole, user as userRole } from '#lib/auth/access-contr
 import { isHardReservedUsername, isValidUsernameFormat } from '#lib/auth/username-policy.js';
 import { ensureSoleUserIsAdminRecord, getAdminCount, getUserRoleById } from './admin-bootstrap.js';
 import { isSetupComplete, resetSetupCompleteCache, claimFirstUserBootstrap } from './setup.js';
+import { startSetupAssistant } from '#lib/server/setup/setup-state.js';
 import { plexAuth } from './plex-plugin.js';
 import { oidcAuth } from './oidc-plugin.js';
 import { jellyfinAuth } from './jellyfin-plugin.js';
@@ -350,6 +351,8 @@ export const auth = betterAuth({
 						resetSetupCompleteCache();
 
 						if (await claimFirstUserBootstrap()) {
+							// Its owner still has folders and programs to set up.
+							await startSetupAssistant();
 							return {
 								data: {
 									...user,

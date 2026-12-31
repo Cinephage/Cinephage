@@ -19,6 +19,7 @@ export type SubtitleProgressStatus =
 	| 'opted_out'
 	| 'no_profile'
 	| 'satisfied'
+	| 'backoff'
 	| 'error';
 
 export interface SubtitleProgressUpdate {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
-	import { Plus } from '@lucide/svelte';
+	import { LayoutDashboard, Plus } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
@@ -12,10 +12,24 @@
 		UpcomingItem,
 		DashboardStats
 	} from '#lib/types/dashboard.js';
+	import { SceneBackdrop } from '#lib/components/scene/index.js';
+	import { SetupResumeCard } from '#lib/components/setup/index.js';
+	import { apiPut } from '#lib/api/client.js';
+	import { toasts } from '#lib/stores/toast.svelte.js';
+	import {
+		defaultDashboardLayout,
+		resolveDashboardLayout,
+		type DashboardCard,
+		type DashboardCardId
+	} from '#lib/shared/dashboard-layout.js';
 	import { createSSE } from '#lib/sse/index.js';
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
 	import {
+		AttentionPanel,
+		DashboardLayout,
 		DashboardStatsGrid,
+		DownloadsPanel,
+		needsSetup,
 		QuickActions,
 		RecentlyAddedMovies,
 		RecentlyAddedSeries,
@@ -24,6 +38,8 @@
 		MissingAlbumsList,
 		ComingUpList,
 		RecentHistorySidebar,
+		LatestAddition,
+		latestAddition,
 		DashboardEmptyState
 	} from '#lib/components/dashboard/index.js';
 
@@ -61,6 +77,62 @@
 	const missingEpisodes = $derived(missingEpisodesState ?? missingEpisodesResolved);
 	const missingAlbums = $derived(missingAlbumsState ?? missingAlbumsResolved);
 	const upcoming = $derived(upcomingState ?? upcomingResolved);
+
+	const hasLibraryContent = $derived(
+		stats.movies.total > 0 || stats.series.total > 0 || stats.albums.total > 0
+	);
+	const inSetup = $derived(needsSetup(stats.config, hasLibraryContent));
+
+	const nothingAdded = $derived(
+		!isRecentlyAddedLoading &&
+			recentlyAdded.movies.length === 0 &&
+			recentlyAdded.series.length === 0 &&
+			recentlyAdded.albums.length === 0
+	);
+
+	const latest = $derived(latestAddition(recentlyAdded));
+	const isLatestLoading = $derived(isRecentlyAddedLoading && hasLibraryContent);
+
+	const emptyCards = $derived.by(() => {
+		const checks: [DashboardCardId, boolean][] = [
+			['latest', !isLatestLoading && !latest],
+			// Shows the way to the first title when the whole library is empty.
+			['recentMovies', !isRecentlyAddedLoading && !nothingAdded && !recentlyAdded.movies.length],
+			['recentSeries', !isRecentlyAddedLoading && !recentlyAdded.series.length],
+			['recentMusic', !isRecentlyAddedLoading && !recentlyAdded.albums.length],
+			['missingEpisodes', !isMissingEpisodesLoading && !missingEpisodes.length],
+			['missingAlbums', !isMissingEpisodesLoading && !missingAlbums.length],
+			['comingUp', !isUpcomingLoading && !upcoming.length]
+		];
+		return checks.filter(([, empty]) => empty).map(([id]) => id);
+	});
+
+	/** The layout being arranged; null when the page only shows the saved one. */
+	let draft = $state.raw<DashboardCard[] | null>(null);
+	let savedLayout = $derived(resolveDashboardLayout(data.layout));
+	let savingLayout = $state(false);
+
+	/** At the top of the page, the picture of the latest title is behind the whole page. */
+	const latestLeads = $derived.by(() => {
+		const first = savedLayout.find(({ id, pinned }) => pinned && !emptyCards.includes(id));
+		return !draft && first?.id === 'latest' && first.width === 'full';
+	});
+
+	async function saveLayout() {
+		if (!draft) return;
+		savingLayout = true;
+		try {
+			// An untouched default is stored as "no layout", so a later default still reaches it.
+			const isDefault = JSON.stringify(draft) === JSON.stringify(defaultDashboardLayout());
+			await apiPut('/api/user/preferences/dashboard', { value: isDefault ? [] : draft });
+			savedLayout = draft;
+			draft = null;
+		} catch {
+			toasts.error(m.common_failedToSave());
+		} finally {
+			savingLayout = false;
+		}
+	}
 
 	$effect(() => {
 		if (data.recentlyAdded instanceof Promise) {
@@ -167,16 +239,33 @@
 	<title>{m.dashboard_pageTitle()}</title>
 </svelte:head>
 
-<div class="space-y-6">
-	<div class="flex items-center justify-between">
+{#if latest && latestLeads}
+	<SceneBackdrop path={latest.backdropPath} variant="home" class="max-md:hidden" />
+{/if}
+
+<div class="relative space-y-6">
+	<div class="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
 		<div>
-			<h1 class="text-3xl font-bold">{m.dashboard_title()}</h1>
-			<p class="text-base-content/70">{m.dashboard_subtitle()}</p>
+			<h1 class="text-2xl font-bold">{m.dashboard_title()}</h1>
+			<p class="mt-1 text-sm text-base-content/70">{m.dashboard_subtitle()}</p>
 		</div>
-		<div class="flex items-center gap-2">
-			<a href={resolve('discover')} class="btn gap-2 btn-primary btn-sm sm:w-auto">
-				<Plus class="h-4 w-4" />{m.dashboard_addContent()}
-			</a>
+		<div class="flex items-center gap-2 max-sm:w-full">
+			{#if inSetup}
+				<a href={resolve('discover')} class="btn gap-2 btn-primary btn-sm">
+					<Plus class="h-4 w-4" />{m.dashboard_addContent()}
+				</a>
+			{:else}
+				<QuickActions config={stats.config} {hasLibraryContent} />
+			{/if}
+			<button
+				type="button"
+				class="btn gap-1 btn-ghost btn-sm max-sm:absolute max-sm:top-0 max-sm:right-0 sm:gap-2"
+				disabled={draft !== null}
+				onclick={() => (draft = savedLayout)}
+			>
+				<LayoutDashboard class="h-4 w-4" />
+				{m.dashboard_customize_start()}
+			</button>
 			<!-- Desktop only: mobile already has a bell inline in its own app-bar
 			     header (see root +layout.svelte). -->
 			<div class="hidden items-center lg:flex">
@@ -186,32 +275,75 @@
 		</div>
 	</div>
 
-	<DashboardStatsGrid
-		{stats}
-		missingEpisodesCount={missingEpisodes.length}
-		{isMissingEpisodesLoading}
-	/>
+	{#if data.setupPending}
+		<SetupResumeCard />
+	{/if}
 
-	<QuickActions
-		config={stats.config}
-		hasLibraryContent={stats.movies.total > 0 || stats.series.total > 0 || stats.albums.total > 0}
-		hasMissingEpisodes={stats.episodes.missing > 0}
-	/>
+	{#if inSetup}
+		<QuickActions config={stats.config} {hasLibraryContent} />
+	{/if}
 
-	<div class="grid gap-6 lg:grid-cols-3">
-		<div class="space-y-6 lg:col-span-2">
-			<RecentlyAddedMovies movies={recentlyAdded.movies} isLoading={isRecentlyAddedLoading} />
-			<RecentlyAddedSeries series={recentlyAdded.series} isLoading={isRecentlyAddedLoading} />
-			<RecentlyAddedMusic albums={recentlyAdded.albums} isLoading={isRecentlyAddedLoading} />
-			<MissingEpisodesList episodes={missingEpisodes} isLoading={isMissingEpisodesLoading} />
-			<MissingAlbumsList albums={missingAlbums} isLoading={isMissingEpisodesLoading} />
-			<ComingUpList items={upcoming} isLoading={isUpcomingLoading} />
-
-			{#if !isRecentlyAddedLoading && recentlyAdded.movies.length === 0 && recentlyAdded.series.length === 0 && recentlyAdded.albums.length === 0}
-				<DashboardEmptyState />
-			{/if}
+	{#if draft}
+		<div
+			class="sticky top-16 z-20 flex flex-wrap items-center justify-between gap-3 rounded-box bg-base-300 px-4 py-3 shadow-md lg:top-2"
+		>
+			<p class="min-w-0 flex-1 basis-60 text-sm">{m.dashboard_customize_help()}</p>
+			<div class="flex gap-2">
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					onclick={() => (draft = defaultDashboardLayout())}
+				>
+					{m.action_reset()}
+				</button>
+				<button type="button" class="btn btn-sm" onclick={() => (draft = null)}>
+					{m.action_cancel()}
+				</button>
+				<button
+					type="button"
+					class="btn btn-primary btn-sm"
+					disabled={savingLayout}
+					onclick={saveLayout}
+				>
+					{m.library_movies_done()}
+				</button>
+			</div>
 		</div>
+	{/if}
 
-		<RecentHistorySidebar activities={recentActivity} isLoading={isActivityLoading} />
-	</div>
+	<DashboardLayout
+		bind:cards={() => draft ?? savedLayout, (cards) => (draft = cards)}
+		editing={draft !== null}
+		empty={emptyCards}
+	>
+		{#snippet card(id)}
+			{#if id === 'latest'}
+				<LatestAddition title={latest} isLoading={isLatestLoading} bleed={latestLeads} />
+			{:else if id === 'attention'}
+				<AttentionPanel {stats} />
+			{:else if id === 'downloads'}
+				<DownloadsPanel {stats} />
+			{:else if id === 'inventory'}
+				<DashboardStatsGrid {stats} />
+			{:else if id === 'recentMovies'}
+				{#if nothingAdded}
+					<DashboardEmptyState />
+				{:else}
+					<RecentlyAddedMovies movies={recentlyAdded.movies} isLoading={isRecentlyAddedLoading} />
+				{/if}
+			{:else if id === 'recentSeries'}
+				<RecentlyAddedSeries series={recentlyAdded.series} isLoading={isRecentlyAddedLoading} />
+			{:else if id === 'recentMusic'}
+				<RecentlyAddedMusic albums={recentlyAdded.albums} isLoading={isRecentlyAddedLoading} />
+			{:else if id === 'missingEpisodes'}
+				<MissingEpisodesList episodes={missingEpisodes} isLoading={isMissingEpisodesLoading} />
+			{:else if id === 'missingAlbums'}
+				<MissingAlbumsList albums={missingAlbums} isLoading={isMissingEpisodesLoading} />
+			{:else if id === 'comingUp'}
+				<ComingUpList items={upcoming} isLoading={isUpcomingLoading} />
+			{:else}
+				<RecentHistorySidebar activities={recentActivity} isLoading={isActivityLoading} />
+			{/if}
+		{/snippet}
+	</DashboardLayout>
 </div>

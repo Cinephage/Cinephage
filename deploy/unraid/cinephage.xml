@@ -31,10 +31,10 @@ Cinephage is a self-hosted media management application - automated movie/TV lib
 	<ExtraParams>--shm-size=256m</ExtraParams>
 	<Config Name="WebUI Port" Target="3000" Default="3000" Mode="tcp" Description="Web UI port" Type="Port" Display="always" Required="true" Mask="false"/>
 	<Config Name="Config" Target="/config" Default="/mnt/user/appdata/cinephage" Mode="rw" Description="Configuration and app data" Type="Path" Display="always" Required="true" Mask="false"/>
-	<Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="rw" Description="Media library" Type="Path" Display="always" Required="false" Mask="false"/>
-	<Config Name="Downloads" Target="/downloads" Default="/mnt/user/downloads" Mode="rw" Description="Download directory" Type="Path" Display="always" Required="false" Mask="false"/>
+	<Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="rw" Description="Media library. To import without copying, use one share that holds both the library and the downloads (for example /mnt/user/data), and clear Downloads." Type="Path" Display="always" Required="false" Mask="false"/>
+	<Config Name="Downloads" Target="/downloads" Default="/mnt/user/downloads" Mode="rw" Description="Download directory. Leave it empty when it is inside Media: files cannot be hardlinked between two paths." Type="Path" Display="always" Required="false" Mask="false"/>
 	<Config Name="Auth Secret" Target="BETTER_AUTH_SECRET" Default="" Mode="" Description="Required: Authentication secret (generate with: openssl rand -base64 32)" Type="Variable" Display="always" Required="true" Mask="true"/>
 	<Config Name="Timezone" Target="TZ" Default="UTC" Mode="" Description="Timezone (e.g. America/New_York)" Type="Variable" Display="always" Required="false" Mask="false"/>
-	<Config Name="PUID" Target="PUID" Default="1000" Mode="" Description="User ID for file ownership" Type="Variable" Display="advanced" Required="false" Mask="false"/>
-	<Config Name="PGID" Target="PGID" Default="1000" Mode="" Description="Group ID for file ownership" Type="Variable" Display="advanced" Required="false" Mask="false"/>
+	<Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID for file ownership (99 is nobody, the owner of files on Unraid)" Type="Variable" Display="advanced" Required="false" Mask="false"/>
+	<Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID for file ownership (100 is users)" Type="Variable" Display="advanced" Required="false" Mask="false"/>
 </Container>

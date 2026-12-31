@@ -63,6 +63,9 @@
 		maintenance: true
 	});
 
+	const failedCount = (list: UnifiedTask[]) =>
+		list.filter((task) => taskHistory[task.id]?.[0]?.status === 'failed').length;
+
 	// History modal state
 	let selectedTask: UnifiedTask | null = $state(null);
 	let showHistoryModal = $state(false);
@@ -86,19 +89,25 @@
 	}
 </script>
 
-<div class="space-y-4">
+<div class="space-y-8">
 	{#each sections as section (section.key)}
-		{@const Icon = section.icon}
+		{const Icon = $derived(section.icon)}
 		{#if section.tasks.length > 0}
-			<div class="overflow-hidden rounded-lg bg-base-200">
+			<section>
 				<button
-					class="flex w-full items-center justify-between bg-base-300 px-3 py-2.5 transition-colors hover:bg-base-300/80 sm:px-4 sm:py-3"
+					class="flex w-full cursor-pointer items-center justify-between border-b border-base-content/10 pb-3"
+					aria-expanded={expanded[section.key]}
 					onclick={() => (expanded[section.key] = !expanded[section.key])}
 				>
 					<div class="flex items-center gap-3">
 						<Icon class="h-5 w-5 {section.accent}" aria-hidden="true" />
-						<span class="font-semibold">{section.title}</span>
-						<span class="badge badge-ghost badge-sm">{section.tasks.length}</span>
+						<h2 class="text-lg font-semibold">{section.title}</h2>
+						<span class="text-sm text-base-content/60">{section.tasks.length}</span>
+						{#if failedCount(section.tasks) > 0}
+							<span class="badge badge-sm badge-error">
+								{failedCount(section.tasks)} · {m.task_row_failed()}
+							</span>
+						{/if}
 					</div>
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
@@ -117,7 +126,7 @@
 				</button>
 
 				{#if expanded[section.key]}
-					<div class="space-y-2 p-3 md:hidden">
+					<div class="divide-y divide-base-content/10 md:hidden">
 						{#each section.tasks as task (task.id)}
 							<TaskCard
 								{task}
@@ -131,7 +140,7 @@
 						{/each}
 					</div>
 					<div class="hidden overflow-x-auto md:block">
-						<table class="table w-full table-fixed table-zebra">
+						<table class="table w-full table-fixed">
 							<thead>
 								<tr>
 									<th>{m.task_table_colTask()}</th>
@@ -163,7 +172,7 @@
 						</table>
 					</div>
 				{/if}
-			</div>
+			</section>
 		{/if}
 	{/each}
 

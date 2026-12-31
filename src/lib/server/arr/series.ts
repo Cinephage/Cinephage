@@ -9,7 +9,7 @@
  * convention as movies.ts.
  */
 
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
 	series,
@@ -19,7 +19,7 @@ import {
 	alternateTitles,
 	rootFolders
 } from '#lib/server/db/schema.js';
-import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
+import { getEntityIdForArrId, getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import {
 	cleanTitleFor,
 	titleSlugFor,
@@ -27,7 +27,7 @@ import {
 	buildMovieImages,
 	tmdbPosterUrl
 } from './movieShape.js';
-import { deriveSeriesStatus } from './seriesShape.js';
+import { deriveSeriesStatus, isSeasonMonitored, toAirDateUtc } from './seriesShape.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -36,19 +36,34 @@ const logger = createChildLogger({ logDomain: 'system' as const });
 type SeriesRow = typeof series.$inferSelect;
 type SeasonRow = typeof seasons.$inferSelect;
 
-async function buildAlternateTitles(seriesId: string) {
+/**
+ * Alternate titles grouped by series id. A single series reads only its own
+ * rows; a list reads all series rows once instead of the whole table per series
+ * (see movies.ts).
+ */
+async function loadAlternateTitles(seriesIds: string[]) {
+	if (seriesIds.length === 0) return new Map<string, Record<string, unknown>[]>();
+
+	const ofSeries = eq(alternateTitles.mediaType, 'series');
 	const rows = await db
 		.select()
 		.from(alternateTitles)
-		.where(eq(alternateTitles.mediaType, 'series'));
-	return rows
-		.filter((row) => row.mediaId === seriesId)
-		.map((row) => ({
+		.where(
+			seriesIds.length === 1 ? and(ofSeries, eq(alternateTitles.mediaId, seriesIds[0])) : ofSeries
+		);
+
+	const bySeries = new Map<string, Record<string, unknown>[]>();
+	for (const row of rows) {
+		const titles = bySeries.get(row.mediaId) ?? [];
+		titles.push({
 			id: row.id,
 			sourceType: row.source === 'tmdb' ? 'tmdb' : 'user',
 			title: row.title,
 			cleanTitle: row.cleanTitle
-		}));
+		});
+		bySeries.set(row.mediaId, titles);
+	}
+	return bySeries;
 }
 
 async function buildSeasonResources(
@@ -57,6 +72,8 @@ async function buildSeasonResources(
 ): Promise<Record<string, unknown>[]> {
 	const episodeRows = await db.select().from(episodes).where(eq(episodes.seriesId, seriesId));
 	const fileRows = await db.select().from(episodeFiles).where(eq(episodeFiles.seriesId, seriesId));
+	const now = new Date().toISOString();
+	const hasAired = (airDate: string | null) => (toAirDateUtc(airDate) ?? '9999') <= now;
 
 	return seasonRows.map((season) => {
 		const seasonEpisodes = episodeRows.filter((e) => e.seasonNumber === season.seasonNumber);
@@ -67,7 +84,12 @@ async function buildSeasonResources(
 		// episodes (double episodes, season packs), so counting file rows
 		// would undercount.
 		const totalEpisodeCount = seasonEpisodes.length;
-		const episodeCount = seasonEpisodes.filter((e) => e.monitored).length;
+		// As in real Sonarr, only what could be on disk by now. Clients take a
+		// season for complete when episodeFileCount reaches this, which one that
+		// is still airing never would if its future episodes counted.
+		const episodeCount = seasonEpisodes.filter(
+			(e) => e.hasFile || (e.monitored && hasAired(e.airDate))
+		).length;
 		const episodeFileCount = seasonEpisodes.filter((e) => e.hasFile).length;
 		const sizeOnDisk = fileRows
 			.filter((f) => f.seasonNumber === season.seasonNumber)
@@ -75,7 +97,7 @@ async function buildSeasonResources(
 
 		return {
 			seasonNumber: season.seasonNumber,
-			monitored: !!season.monitored,
+			monitored: isSeasonMonitored(season, seasonEpisodes),
 			statistics: {
 				nextAiring: null,
 				previousAiring: null,
@@ -110,7 +132,8 @@ async function seriesToResource(
 	row: SeriesRow,
 	seriesArrId: number,
 	qualityProfileArrId: number | null,
-	rootFolderPath: string | null
+	rootFolderPath: string | null,
+	alternates: Record<string, unknown>[]
 ): Promise<Record<string, unknown>> {
 	const seasonRows = await db.select().from(seasons).where(eq(seasons.seriesId, row.id));
 	const seasonResources = await buildSeasonResources(row.id, seasonRows);
@@ -138,7 +161,7 @@ async function seriesToResource(
 	return {
 		id: seriesArrId,
 		title: row.title,
-		alternateTitles: await buildAlternateTitles(row.id),
+		alternateTitles: alternates,
 		sortTitle: cleanTitleFor(row.title),
 		status: deriveSeriesStatus(row.status),
 		ended: row.status === 'Ended',
@@ -192,13 +215,9 @@ async function seriesToResource(
 	};
 }
 
-export async function buildSeries(): Promise<Record<string, unknown>[]> {
-	const rows = await db.select().from(series).orderBy(desc(series.added));
-
-	const seriesArrIds = await getOrAssignArrIds(
-		'series',
-		rows.map((r) => r.id)
-	);
+async function buildSeriesResources(rows: SeriesRow[]): Promise<Record<string, unknown>[]> {
+	const seriesIds = rows.map((r) => r.id);
+	const seriesArrIds = await getOrAssignArrIds('series', seriesIds);
 	const profileIds = [
 		...new Set(rows.map((r) => r.scoringProfileId).filter((id) => !!id))
 	] as string[];
@@ -207,6 +226,7 @@ export async function buildSeries(): Promise<Record<string, unknown>[]> {
 		...new Set(rows.map((r) => r.rootFolderId).filter((id) => !!id))
 	] as string[];
 	const rootFolderPaths = await loadRootFolderPaths(rootFolderIds);
+	const alternates = await loadAlternateTitles(seriesIds);
 
 	return Promise.all(
 		rows.map((row) =>
@@ -214,17 +234,32 @@ export async function buildSeries(): Promise<Record<string, unknown>[]> {
 				row,
 				seriesArrIds.get(row.id)!,
 				row.scoringProfileId ? (profileArrIds.get(row.scoringProfileId) ?? null) : null,
-				row.rootFolderId ? (rootFolderPaths.get(row.rootFolderId) ?? null) : null
+				row.rootFolderId ? (rootFolderPaths.get(row.rootFolderId) ?? null) : null,
+				alternates.get(row.id) ?? []
 			)
 		)
+	);
+}
+
+/** GET /series, or only the series with this TVDB id (`?tvdbId=`). */
+export async function buildSeries(tvdbId?: number): Promise<Record<string, unknown>[]> {
+	return buildSeriesResources(
+		await db
+			.select()
+			.from(series)
+			.where(tvdbId === undefined ? undefined : eq(series.tvdbId, tvdbId))
+			.orderBy(desc(series.added))
 	);
 }
 
 export async function buildSeriesByArrId(
 	seriesArrId: number
 ): Promise<Record<string, unknown> | null> {
-	const all = await buildSeries();
-	return all.find((s) => s.id === seriesArrId) ?? null;
+	const seriesId = await getEntityIdForArrId('series', seriesArrId);
+	if (!seriesId) return null;
+	const rows = await db.select().from(series).where(eq(series.id, seriesId));
+	const [show] = await buildSeriesResources(rows);
+	return show ?? null;
 }
 
 /**
@@ -275,7 +310,7 @@ export async function buildSeriesLookup(term: string): Promise<Record<string, un
 		const found = await tmdb.findByExternalId(String(tvdbId), 'tvdb_id');
 		const tmdbId = found.tv_results?.[0]?.id;
 		if (!tmdbId) return [];
-		const show = await buildSeriesLookupByTmdbId(tmdbId);
+		const show = await buildSeriesLookupByTmdbId(tmdbId, tvdbId);
 		return show ? [show] : [];
 	}
 
@@ -303,8 +338,36 @@ export async function buildSeriesLookup(term: string): Promise<Record<string, un
 	});
 }
 
+/**
+ * Season list of a series that is not in the library yet.
+ *
+ * Clients build the `seasons` array of their add request from this list:
+ * Seerr's addSeries() marks the requested seasons in it, so an empty list
+ * turns every per-season request into an add without a season selection
+ * (Seerr 3.5.2), or into a failed request (its develop branch refuses a
+ * request when none of the requested seasons is listed). The flags are
+ * real Sonarr's lookup defaults (every regular season monitored, specials
+ * not), so a client that posts the lookup result back unchanged gets the
+ * same seasons monitored as it did while this list was empty.
+ */
+function buildLookupSeasons(
+	tmdbSeasons: Array<{ season_number: number }> | undefined
+): Array<{ seasonNumber: number; monitored: boolean }> {
+	return (tmdbSeasons ?? [])
+		.map((season) => season.season_number)
+		.filter((seasonNumber) => Number.isInteger(seasonNumber) && seasonNumber >= 0)
+		.sort((a, b) => a - b)
+		.map((seasonNumber) => ({ seasonNumber, monitored: seasonNumber > 0 }));
+}
+
+/**
+ * `lookedUpTvdbId` is the id of a `tvdb:<id>` term. It is echoed for a
+ * series that is not in the library yet, because TVDB is the identity a
+ * Sonarr client adds by and the TMDB details fetched here do not carry it.
+ */
 export async function buildSeriesLookupByTmdbId(
-	tmdbId: number
+	tmdbId: number,
+	lookedUpTvdbId?: number
 ): Promise<Record<string, unknown> | null> {
 	// See movies.ts buildMovieLookupByTmdbId - real Sonarr returns the real
 	// library entry here when one already exists, not always a "not yet
@@ -331,8 +394,9 @@ export async function buildSeriesLookupByTmdbId(
 			overview: details.overview ?? '',
 			images: buildMovieImages(details.poster_path, details.backdrop_path),
 			remotePoster: tmdbPosterUrl(details.poster_path),
-			seasons: [],
+			seasons: buildLookupSeasons(details.seasons),
 			year: details.first_air_date ? Number.parseInt(details.first_air_date.slice(0, 4), 10) : 0,
+			...(lookedUpTvdbId ? { tvdbId: lookedUpTvdbId } : {}),
 			tmdbId: details.id,
 			titleSlug: titleSlugFor(details.id),
 			cleanTitle: cleanTitleFor(details.name),

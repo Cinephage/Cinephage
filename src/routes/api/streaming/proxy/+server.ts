@@ -169,7 +169,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
 	try {
 		// SSRF protection: validate URL is safe before proxying (includes DNS resolution)
-		const safetyCheck = await resolveAndValidateUrl(decodedUrl);
+		const safetyCheck = await resolveAndValidateUrl(decodedUrl, { pinnedFetch: true });
 		if (!safetyCheck.safe) {
 			logger.warn(
 				{
@@ -179,10 +179,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 				},
 				'Blocked unsafe URL'
 			);
-			return new Response(
-				JSON.stringify({ error: 'URL not allowed', reason: safetyCheck.reason }),
-				{ status: 403, headers: { 'Content-Type': 'application/json' } }
-			);
+			return new Response(JSON.stringify({ error: 'URL not allowed' }), {
+				status: 403,
+				headers: { 'Content-Type': 'application/json' }
+			});
 		}
 
 		// Note: Don't send Origin header - some CDNs reject it. A Referer is only
@@ -261,7 +261,9 @@ export const GET: RequestHandler = async ({ url, request }) => {
 					const redirectUrl = new URL(location, currentUrl).toString();
 
 					// Validate redirect target for SSRF (with DNS resolution)
-					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl);
+					const redirectSafetyCheck = await resolveAndValidateUrl(redirectUrl, {
+						pinnedFetch: true
+					});
 					if (!redirectSafetyCheck.safe) {
 						logger.warn(
 							{
@@ -271,13 +273,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 							},
 							'Blocked unsafe redirect'
 						);
-						return new Response(
-							JSON.stringify({
-								error: 'Redirect target not allowed',
-								reason: redirectSafetyCheck.reason
-							}),
-							{ status: 403, headers: { 'Content-Type': 'application/json' } }
-						);
+						return new Response(JSON.stringify({ error: 'Redirect target not allowed' }), {
+							status: 403,
+							headers: { 'Content-Type': 'application/json' }
+						});
 					}
 
 					currentUrl = redirectUrl;
@@ -464,13 +463,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		});
 	} catch (error) {
 		logger.error({ err: error, ...{ url: targetUrl, logDomain: 'streams' } }, 'Proxy error');
-		return new Response(
-			JSON.stringify({
-				error: 'Proxy error',
-				details: error instanceof Error ? error.message : String(error)
-			}),
-			{ status: 500, headers: { 'Content-Type': 'application/json' } }
-		);
+		return new Response(JSON.stringify({ error: 'Proxy error' }), {
+			status: 500,
+			headers: { 'Content-Type': 'application/json' }
+		});
 	}
 };
 

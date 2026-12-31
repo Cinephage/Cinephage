@@ -269,6 +269,9 @@ describe('QBittorrentClient extendFileSelection', () => {
 						headers: { 'set-cookie': 'SID=test-session; path=/' }
 					});
 				}
+				if (u.includes('/api/v2/torrents/info?')) {
+					return new Response(JSON.stringify([{ hash: 'abc123' }]), { status: 200 });
+				}
 				if (u.includes('/api/v2/torrents/files?')) {
 					return new Response(
 						JSON.stringify([
@@ -370,6 +373,19 @@ describe('QBittorrentClient swarm signals', () => {
 		});
 	});
 
+	it.each([
+		['queuedUP', 1, 'seeding'],
+		['queuedDL', 0.5, 'queued']
+	])('reports %s at progress %s as %s', async (state, progress, status) => {
+		stubInfo([{ ...base, state, progress }]);
+		const [d] = await new QBittorrentClient({
+			host: 'localhost',
+			port: 8080,
+			useSsl: false
+		}).getDownloads();
+		expect(d).toMatchObject({ status, canMoveFiles: false, canBeRemoved: false });
+	});
+
 	it('flags a magnet that is still fetching metadata', async () => {
 		stubInfo([{ ...base, size: 0, progress: 0, state: 'metaDL', num_seeds: 0, num_leechs: 0 }]);
 		const [d] = await new QBittorrentClient({
@@ -392,5 +408,137 @@ describe('QBittorrentClient swarm signals', () => {
 		expect(d.isPrivate).toBeUndefined();
 		expect(d.downloadedBytes).toBeUndefined();
 		expect(d.connectedSeeds).toBe(3);
+	});
+});
+
+describe('QBittorrentClient hybrid (v1 + v2) torrents', () => {
+	const V1 = 'ed0d0ec4884f2cf3e39d46349ca686b91dc4d3ee';
+	const V2 = 'e847b9c4d488846abdd8a78ce819f3e3a0aca9caa18eeda780f7d47686aeacb1';
+	// qBittorrent addresses v2 and hybrid torrents by the truncated v2 hash.
+	const ID = V2.slice(0, 40);
+
+	const FILES = [{ index: 0, name: 'movie.mkv', size: 10, priority: 1 }];
+
+	/** Answers like qBittorrent: only the torrent ID is known, and actions on other hashes still return OK. */
+	function stubQBittorrent(torrents: { hash: string; infohash_v1?: string }[]) {
+		const state = { lists: 0, failInfo: false, posts: [] as URLSearchParams[] };
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+				const url = new URL(String(input));
+				const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+				const known = (hash: string | null) => torrents.some((t) => t.hash === hash);
+				switch (url.pathname) {
+					case '/api/v2/auth/login':
+						return new Response('Ok.', {
+							status: 200,
+							headers: { 'set-cookie': 'SID=test-session; path=/' }
+						});
+					case '/api/v2/app/preferences':
+					case '/api/v2/torrents/categories':
+						return json({});
+					case '/api/v2/torrents/createCategory':
+						return new Response('', { status: 200 });
+					case '/api/v2/torrents/info': {
+						if (state.failInfo) return new Response('', { status: 500 });
+						const wanted = url.searchParams.get('hashes');
+						if (!wanted) state.lists++;
+						return json(torrents.filter((t) => !wanted || t.hash === wanted));
+					}
+					case '/api/v2/torrents/files':
+						return known(url.searchParams.get('hash'))
+							? json(FILES)
+							: new Response('', { status: 404 });
+				}
+				state.posts.push(new URLSearchParams(String(init?.body)));
+				return new Response('Ok.', { status: 200 });
+			})
+		);
+		return state;
+	}
+
+	const createClient = () =>
+		new QBittorrentClient({ host: 'localhost', port: 8080, useSsl: false });
+
+	it('reports the v1 hash, which is the one releases are grabbed by', async () => {
+		stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
+		const [download] = await createClient().getDownloads();
+		expect(download).toMatchObject({ id: V1, hash: V1, clientHash: ID });
+	});
+
+	it('keeps the qBittorrent ID for v2-only torrents', async () => {
+		stubQBittorrent([{ hash: ID, infohash_v1: '' }]);
+		const [download] = await createClient().getDownloads();
+		expect(download).toMatchObject({ hash: ID, clientHash: undefined });
+	});
+
+	it.each([V1, ID])('finds the torrent by %s', async (hash) => {
+		stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
+		expect((await createClient().getDownload(hash))?.hash).toBe(V1);
+	});
+
+	it('fetches the full list once for lookups made close together', async () => {
+		const state = stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
+		const client = createClient();
+		await client.getDownload('0'.repeat(40));
+		await client.getDownload('1'.repeat(40));
+		await client.getDownload(V1);
+		expect(state.lists).toBe(1);
+	});
+
+	it('recognises a torrent that is already in the client', async () => {
+		stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
+		await expect(
+			createClient().addDownload({ magnetUri: `magnet:?xt=urn:btih:${V1}`, category: 'movies' })
+		).rejects.toMatchObject({ isDuplicate: true });
+	});
+
+	it.each<[string, (client: QBittorrentClient) => Promise<unknown>]>([
+		['remove', (c) => c.removeDownload(V1, true)],
+		['pause', (c) => c.pauseDownload(V1)],
+		['resume', (c) => c.resumeDownload(V1)],
+		['force start', (c) => c.setForceStart(V1, true)],
+		['imported category', (c) => c.markItemAsImported(V1, 'done')],
+		['seeding limits', (c) => c.setSeedingConfig(V1, { ratioLimit: 1 })],
+		['file priority', (c) => c.excludeFiles(V1, [0])]
+	])('addresses the torrent by its qBittorrent ID: %s', async (_action, act) => {
+		const state = stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
+		await act(createClient());
+		expect(state.posts.map((body) => body.get('hashes') ?? body.get('hash'))).toEqual([ID]);
+	});
+
+	it('lists the files by the v1 hash', async () => {
+		stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
+		expect(await createClient().getFiles(V1)).toHaveLength(1);
+	});
+
+	it('follows a magnet that changes ID after the last poll', async () => {
+		const torrent = { hash: V1, infohash_v1: V1 };
+		const state = stubQBittorrent([torrent]);
+		const client = createClient();
+		await client.getDownloads();
+
+		torrent.hash = ID;
+		await client.removeDownload(V1, true);
+		expect(state.posts[0].get('hashes')).toBe(ID);
+		expect((await client.getDownloads())[0].hash).toBe(V1);
+	});
+
+	it('can add a torrent again right after removing it', async () => {
+		const torrents = [{ hash: ID, infohash_v1: V1 }];
+		stubQBittorrent(torrents);
+		const client = createClient();
+		await client.removeDownload(V1, true);
+		torrents.pop();
+		await expect(
+			client.addDownload({ magnetUri: `magnet:?xt=urn:btih:${V1}`, category: 'movies' })
+		).resolves.toBe(V1);
+	});
+
+	it('fails an action instead of guessing the ID when the lookup fails', async () => {
+		const state = stubQBittorrent([{ hash: ID, infohash_v1: V1 }]);
+		state.failInfo = true;
+		await expect(createClient().removeDownload(V1, true)).rejects.toThrow();
+		expect(state.posts).toHaveLength(0);
 	});
 });

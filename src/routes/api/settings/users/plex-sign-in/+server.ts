@@ -19,6 +19,7 @@ import { mediaServerLinkService } from '#lib/server/mediaServerLink/MediaServerL
 
 const updateSchema = z.object({ newUserSignIn: z.boolean() });
 
+/** Whether Plex sign-in is available, and how it treats new users. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -30,6 +31,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, plexSignInEnabled, newUserSignIn });
 };
 
+/** Set how Plex sign-in treats new users. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

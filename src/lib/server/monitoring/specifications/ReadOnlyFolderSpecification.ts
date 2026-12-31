@@ -71,21 +71,3 @@ export class EpisodeReadOnlyFolderSpecification implements IMonitoringSpecificat
 		return accept();
 	}
 }
-
-/**
- * Convenience function to check if a movie is in a read-only folder
- */
-export async function isMovieInReadOnlyFolder(context: MovieContext): Promise<boolean> {
-	const spec = new MovieReadOnlyFolderSpecification();
-	const result = await spec.isSatisfied(context);
-	return !result.accepted;
-}
-
-/**
- * Convenience function to check if an episode is in a read-only folder
- */
-export async function isEpisodeInReadOnlyFolder(context: EpisodeContext): Promise<boolean> {
-	const spec = new EpisodeReadOnlyFolderSpecification();
-	const result = await spec.isSatisfied(context);
-	return !result.accepted;
-}

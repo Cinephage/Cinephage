@@ -66,6 +66,8 @@
 		() => selectableIds.some((id) => selectedIds.has(id)) && !allSelectableSelected
 	);
 
+	const showReason = $derived(activities.some((activity) => activity.grabReason));
+
 	function toggleRow(id: string) {
 		expandedId = expandedId === id ? null : id;
 	}
@@ -217,7 +219,7 @@
 		<p class="mt-1 text-sm">{m.activity_table_noActivityHint()}</p>
 	</div>
 {:else}
-	<div class="overflow-x-auto rounded-lg border border-base-content/12 bg-base-100 shadow-sm">
+	<div class="overflow-x-auto">
 		<table class="table w-full table-sm">
 			<thead>
 				<ActivityTableHeader
@@ -228,12 +230,14 @@
 					{someSelectableSelected}
 					selectableCount={selectableIds.length}
 					onToggleSelectionAll={toggleSelectionAll}
+					{showReason}
 				/>
 			</thead>
 			<tbody class="divide-y divide-base-content/8">
 				{#each activities as activity (activity.id)}
 					<ActivityRow
 						{activity}
+						{showReason}
 						isSelected={isRowSelected(activity.id)}
 						isSelectable={isSelectable(activity)}
 						isExpanded={expandedId === activity.id}
@@ -251,7 +255,7 @@
 			{#if totalPages > 1}
 				<tfoot>
 					<tr>
-						<td colspan={9} class="border-t border-base-content/8 py-2">
+						<td colspan={8} class="border-t border-base-content/8 py-2">
 							<div class="flex items-center justify-center gap-2">
 								<button
 									class="btn btn-ghost btn-sm sm:btn-xs"

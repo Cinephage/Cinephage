@@ -11,10 +11,12 @@
  * This strategy is used by both SearchOnAdd (interactive) and MonitoringSearchService (automatic).
  */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { todayDateString } from '#lib/utils/format.js';
 import { grabService } from './GrabService.js';
 import { toGrabRelease } from './grab-release.js';
+import type { ReleaseFilter } from '#lib/server/library/searchOnAdd/scope-release-filter.js';
 import {
 	ReleaseBlocklistSpecification,
 	type ReleaseCandidate
@@ -94,8 +96,14 @@ export interface CascadingSearchOptions {
 	scoringProfileId?: string;
 	/** Search source: 'interactive' (manual) or 'automatic' (background) */
 	searchSource: 'interactive' | 'automatic';
+	/** Recorded as the reason of every grab; derived from the grab when absent */
+	grabReason?: GrabReason;
+	/** Leave out what is no longer monitored when it is about to be grabbed. */
+	requireMonitored?: boolean;
 	/** Minimum percentage of season missing to try pack (default: 50) */
 	seasonPackThreshold?: number;
+	/** Releases it returns false for are not considered. */
+	acceptRelease?: ReleaseFilter;
 	/** Minimum score for auto-grab (default: 0 = any passing release) */
 	minScore?: number;
 }
@@ -175,6 +183,7 @@ class CascadingSearchStrategy {
 			episodes: episodesToSearch,
 			scoringProfileId,
 			searchSource,
+			grabReason,
 			seasonPackThreshold = this.DEFAULT_PACK_THRESHOLD,
 			minScore = this.DEFAULT_MIN_SCORE
 		} = options;
@@ -241,6 +250,7 @@ class CascadingSearchStrategy {
 
 			// Try season pack search
 			const packResult = await this.searchAndGrabSeasonPack({
+				acceptRelease: options.acceptRelease,
 				seriesData,
 				seasonNumber,
 				seasonEpisodes,
@@ -248,6 +258,8 @@ class CascadingSearchStrategy {
 				scoringProfileId,
 				profile,
 				searchSource,
+				grabReason,
+				requireMonitored: options.requireMonitored,
 				minScore
 			});
 
@@ -323,11 +335,14 @@ class CascadingSearchStrategy {
 				);
 
 				const episodeResult = await this.searchAndGrabEpisode({
+					acceptRelease: options.acceptRelease,
 					seriesData,
 					episode,
 					scoringProfileId,
 					profile,
 					searchSource,
+					grabReason,
+					requireMonitored: options.requireMonitored,
 					minScore
 				});
 
@@ -400,12 +415,15 @@ class CascadingSearchStrategy {
 	 */
 	private async searchAndGrabSeasonPack(options: {
 		seriesData: SeriesData;
+		acceptRelease?: ReleaseFilter;
 		seasonNumber: number;
 		seasonEpisodes: EpisodeToSearch[];
 		totalEpisodes: number;
 		scoringProfileId?: string;
 		profile?: ScoringProfile;
 		searchSource: 'interactive' | 'automatic';
+		grabReason?: GrabReason;
+		requireMonitored?: boolean;
 		minScore: number;
 	}): Promise<{
 		grabbed: boolean;
@@ -421,6 +439,7 @@ class CascadingSearchStrategy {
 			totalEpisodes,
 			profile,
 			searchSource,
+			grabReason,
 			minScore
 		} = options;
 
@@ -452,6 +471,9 @@ class CascadingSearchStrategy {
 					seasonEpisodeCount: totalEpisodes
 				}
 			});
+			if (options.acceptRelease) {
+				searchResult.releases = searchResult.releases.filter(options.acceptRelease);
+			}
 
 			if (searchResult.releases.length === 0) {
 				return { grabbed: false, error: 'No releases found' };
@@ -535,7 +557,10 @@ class CascadingSearchStrategy {
 						force: false,
 						skipBlocklist: false,
 						allowSidegrade: false,
-						isAutomatic: searchSource === 'automatic'
+						isAutomatic: searchSource === 'automatic',
+						isUpgrade: seasonEpisodes.some((episode) => episode.hasFile === true),
+						grabReason,
+						requireMonitored: options.requireMonitored
 					}
 				});
 
@@ -574,10 +599,13 @@ class CascadingSearchStrategy {
 	 */
 	private async searchAndGrabEpisode(options: {
 		seriesData: SeriesData;
+		acceptRelease?: ReleaseFilter;
 		episode: EpisodeToSearch;
 		scoringProfileId?: string;
 		profile?: ScoringProfile;
 		searchSource: 'interactive' | 'automatic';
+		grabReason?: GrabReason;
+		requireMonitored?: boolean;
 		minScore: number;
 	}): Promise<{
 		found: boolean;
@@ -589,7 +617,7 @@ class CascadingSearchStrategy {
 		packSeason?: number;
 		episodesCovered?: string[];
 	}> {
-		const { seriesData, episode, profile, searchSource, minScore } = options;
+		const { seriesData, episode, profile, searchSource, grabReason, minScore } = options;
 
 		try {
 			const indexerManager = await getIndexerManager();
@@ -623,6 +651,9 @@ class CascadingSearchStrategy {
 					seasonEpisodeCount
 				}
 			});
+			if (options.acceptRelease) {
+				searchResult.releases = searchResult.releases.filter(options.acceptRelease);
+			}
 
 			if (searchResult.releases.length === 0) {
 				return { found: false, grabbed: false, error: 'No releases found' };
@@ -716,7 +747,12 @@ class CascadingSearchStrategy {
 						force: false,
 						skipBlocklist: false,
 						allowSidegrade: false,
-						isAutomatic: searchSource === 'automatic'
+						isAutomatic: searchSource === 'automatic',
+						// Without this the occupancy stage refuses an episode that has a
+						// file. The upgrade stage decides whether the release is better.
+						isUpgrade: episode.hasFile === true,
+						grabReason,
+						requireMonitored: options.requireMonitored
 					}
 				});
 
@@ -851,13 +887,6 @@ export function getCascadingSearchStrategy(): CascadingSearchStrategy {
 		strategyInstance = new CascadingSearchStrategy();
 	}
 	return strategyInstance;
-}
-
-/**
- * Reset the singleton (for testing)
- */
-export function resetCascadingSearchStrategy(): void {
-	strategyInstance = null;
 }
 
 // Also export the class for type usage

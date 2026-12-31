@@ -31,7 +31,10 @@
  * 3. If master playlist detected, fetch the best quality variant
  * 4. Parse segment URLs from the media playlist
  * 5. Download segments in order, skipping already-delivered ones
- * 6. Write segment bytes to the output ReadableStream
+ * 6. Write segment bytes to the output ReadableStream, with the sound put in
+ *    when the channel publishes it apart from the pictures (SeparateAudio),
+ *    and the times moved onto one timeline where another clock begins
+ *    (ProgramTimeline)
  * 7. Wait for half the target duration, then ask for the media playlist again.
  *    A stalker token is good for one request, so those repeat from step 1. The
  *    others do so only when the playlist fails or gets no new segments.
@@ -54,18 +57,34 @@ import { openLiveStream, portalRefusesHls } from './open-live-stream.js';
 import { unwrapCamoSegment, CamoUnwrapError } from './camo-unwrap.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { resolveHlsUrl } from '#lib/server/streaming/utils/hls-rewrite.js';
-import { resolveAndValidateUrl } from '#lib/server/http/ssrf-protection.js';
+import { fetchWithTimeout, UnsafeUrlError } from '#lib/server/http/ssrf-protection.js';
 import { inspectStream, readPlaylist } from './inspect-stream.js';
 import { ProviderBusyError } from './provider-busy.js';
 import { streamHost } from './stream-host.js';
+import {
+	AES_128_KEY_BYTES,
+	decryptAes128,
+	parseHlsAttributes,
+	SegmentKeys,
+	type SegmentEncryption
+} from './segment-encryption.js';
+import { findAudioPlaylist, SeparateAudio } from './separate-audio.js';
+import { ProgramLayout } from './program-layout.js';
+import { ProgramTimeline } from './program-timeline.js';
 
 const logger = createChildLogger({ module: 'HlsToTsConverter' });
 
 /** Parsed segment from an HLS playlist */
-interface HlsSegment {
+export interface HlsSegment {
 	url: string;
 	duration: number;
 	sequence: number;
+	/** Discontinuity sequence number; only set when the playlist gives one */
+	discontinuity?: number;
+	/** An `EXT-X-DISCONTINUITY` stands before it */
+	startsStretch?: boolean;
+	/** Set when an `EXT-X-KEY` applies; its `uri` is absolute */
+	encryption?: SegmentEncryption;
 }
 
 /** Parsed HLS playlist metadata */
@@ -86,6 +105,8 @@ interface MediaPlaylist {
 	finalUrl: string;
 	providerHeaders?: Record<string, string>;
 	allowPrivateLan: boolean;
+	/** Address of the sound's own playlist, when the segments come without sound */
+	audioUrl?: string;
 }
 
 /** HLS variant stream from a master playlist */
@@ -94,6 +115,8 @@ interface HlsVariant {
 	bandwidth: number;
 	resolution?: string;
 	codecs?: string;
+	/** The group of its audio renditions */
+	audioGroup?: string;
 }
 
 /**
@@ -111,6 +134,9 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 	let targetDuration = 10;
 	let currentDuration = 0;
 	let segmentIndex = 0;
+	let discontinuity: number | undefined;
+	let startsStretch = false;
+	const keys = new SegmentKeys();
 
 	const base = new URL(playlistUrl);
 	const basePath = base.pathname.substring(0, base.pathname.lastIndexOf('/') + 1);
@@ -126,14 +152,30 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 			// Parse duration: #EXTINF:10.243556,
 			const durationStr = trimmed.substring(8).split(',')[0];
 			currentDuration = parseFloat(durationStr) || 0;
+		} else if (trimmed.startsWith('#EXT-X-DISCONTINUITY-SEQUENCE:')) {
+			discontinuity = parseInt(trimmed.split(':')[1], 10) || 0;
+		} else if (trimmed === '#EXT-X-DISCONTINUITY') {
+			startsStretch = true;
+			if (discontinuity !== undefined) discontinuity++;
+		} else if (trimmed.startsWith('#EXT-X-KEY:')) {
+			keys.add(trimmed);
 		} else if (trimmed && !trimmed.startsWith('#')) {
 			// This is a segment URL line
 			const absoluteUrl = resolveHlsUrl(trimmed, base, basePath);
+			const sequence = mediaSequence + segmentIndex;
+			const encryption = keys.forSegment(sequence);
+			if (encryption && 'uri' in encryption) {
+				encryption.uri = resolveHlsUrl(encryption.uri, base, basePath);
+			}
 			segments.push({
 				url: absoluteUrl,
 				duration: currentDuration,
-				sequence: mediaSequence + segmentIndex
+				sequence,
+				discontinuity,
+				startsStretch,
+				encryption
 			});
+			startsStretch = false;
 			segmentIndex++;
 			currentDuration = 0;
 		}
@@ -153,6 +195,13 @@ function startOf({ segments, ended }: ParsedPlaylist): HlsSegment[] {
 		seconds += segments[first].duration;
 	}
 	return segments.slice(first);
+}
+
+/** From the start of a segment to the end of its playlist */
+function secondsFrom(segment: HlsSegment, { segments }: ParsedPlaylist): number {
+	return segments
+		.slice(segments.indexOf(segment))
+		.reduce((seconds, { duration }) => seconds + duration, 0);
 }
 
 /**
@@ -196,6 +245,8 @@ function parseMasterPlaylist(playlistText: string, playlistUrl: string): HlsVari
 			// Extract CODECS
 			const codecsMatch = attributes.match(/CODECS="([^"]+)"/);
 			currentVariant.codecs = codecsMatch ? codecsMatch[1] : undefined;
+
+			currentVariant.audioGroup = parseHlsAttributes(trimmed).get('AUDIO');
 		} else if (trimmed && !trimmed.startsWith('#') && currentVariant.bandwidth !== undefined) {
 			// This is a variant URL line
 			const absoluteUrl = resolveHlsUrl(trimmed, base, basePath);
@@ -203,7 +254,8 @@ function parseMasterPlaylist(playlistText: string, playlistUrl: string): HlsVari
 				url: absoluteUrl,
 				bandwidth: currentVariant.bandwidth || 0,
 				resolution: currentVariant.resolution,
-				codecs: currentVariant.codecs
+				codecs: currentVariant.codecs,
+				audioGroup: currentVariant.audioGroup
 			});
 			currentVariant = {};
 		}
@@ -220,9 +272,9 @@ function parseMasterPlaylist(playlistText: string, playlistUrl: string): HlsVari
  * Prefers variants with video codecs, falling back to highest bandwidth.
  *
  * @param variants - Array of variant streams (should be sorted by bandwidth desc)
- * @returns The best variant URL or null if no variants found
+ * @returns The best variant or null if no variants found
  */
-function selectBestVariant(variants: HlsVariant[]): string | null {
+function selectBestVariant(variants: HlsVariant[]): HlsVariant | null {
 	if (variants.length === 0) {
 		return null;
 	}
@@ -248,7 +300,7 @@ function selectBestVariant(variants: HlsVariant[]): string | null {
 		'[HlsToTsConverter] Selected variant from master playlist'
 	);
 
-	return selected.url;
+	return selected;
 }
 
 /** Options for the HLS-to-TS converter */
@@ -304,9 +356,15 @@ const MAX_BUSY_WAIT_MS = 60_000;
 const RESTARTED_PLAYLISTS = 3;
 const MAX_HLS_REDIRECTS = 5;
 const MAX_HLS_SEGMENT_BYTES = 50 * 1024 * 1024;
+// The same for sound alone: more than a minute and a half at 640 kbit/s
+const MAX_AUDIO_SEGMENT_BYTES = 8 * 1024 * 1024;
 // What may wait in memory for a player that stopped reading, such as a paused one
 const MAX_WAITING_BYTES = 32 * 1024 * 1024;
 const WAITING_CHECK_MS = 500;
+// Failed requests for a key, or for the key of one segment, before it is skipped
+const KEY_ATTEMPTS = 3;
+// Keys rotate, so a conversion that runs for days sees many
+const MAX_CACHED_KEYS = 16;
 
 /**
  * Create a ReadableStream that converts an HLS live stream into continuous TS bytes.
@@ -342,6 +400,23 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	const stuckChannels = new Set<string>();
 	let lastNewSegmentAt = Date.now();
 	let playlistsBehind = 0;
+	const segmentKeys: SegmentKeyCache = new Map();
+	/** Segments may differ in their PIDs; the player gets those of the first one */
+	const programLayout = new ProgramLayout(lineupItemId);
+	/** Nor do they have to share one clock */
+	const programTimeline = new ProgramTimeline(lineupItemId);
+	/** The discontinuity sequence number of the last segment sent */
+	let lastDiscontinuity: number | undefined;
+	/**
+	 * The last key request that failed, and how many in a row were for the same
+	 * address or the same segment. A tokened address differs every time.
+	 */
+	let keyFailure: { uri: string; sequence: number; attempts: number } | undefined;
+	/** The sound of the current source, when it comes apart from the pictures */
+	let separateAudio: SeparateAudio<HlsSegment> | null = null;
+	let audioUrl: string | undefined;
+	/** They can change while the address stays the same */
+	let audioHeaders: Record<string, string> | undefined;
 	/** Whether the address stays good after a request */
 	let reusable = false;
 	const conversionController = new AbortController();
@@ -364,6 +439,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				if (done) break;
 				if (value && value.length > 0) {
 					controller.enqueue(value);
+					programTimeline.reset();
 					lastDeliveredSequence++;
 					consecutiveErrors = 0;
 					stuckChannels.clear();
@@ -447,6 +523,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							// Already errored/closed
 						}
 					}
+				} finally {
+					separateAudio?.close();
 				}
 			},
 
@@ -507,18 +585,26 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							logger.info({ lineupItemId }, '[HlsToTsConverter] Going on with another source');
 							lastDeliveredSequence = -1;
 							lastNewSegmentAt = Date.now();
+							keyFailure = undefined;
+							useAudioOf(null);
+							programLayout.sourceChanged();
+							programTimeline.startStretch();
 						}
 						channelId = opened.resolved.channelId;
 					}
 					answered = true;
 
 					// A backup need not send the same kind of stream as the channel it stands in for.
-					const { kind, body } = await inspectStream(
-						response,
-						AbortSignal.any([conversionSignal, AbortSignal.timeout(segmentFetchTimeoutMs)])
-					);
-					if (kind === 'nothing' || !body) {
+					// One limit for the first bytes and for the rest of a playlist.
+					const readSignal = AbortSignal.any([
+						conversionSignal,
+						AbortSignal.timeout(segmentFetchTimeoutMs)
+					]);
+					const { kind, body } = await inspectStream(response, readSignal);
+					// A look that was cut short does not tell what the source sends.
+					if (readSignal.aborted || kind === 'nothing' || !body) {
 						await body?.cancel();
+						readSignal.throwIfAborted();
 						throw new Error('The source answered without a stream');
 					}
 					if (kind === 'stream') {
@@ -529,13 +615,14 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						continue;
 					}
 
-					const media = await readMediaPlaylist(body, playlist);
+					const media = await readMediaPlaylist(body, playlist, readSignal);
 					reusable = providerType !== 'stalker';
 					current = media;
 				}
 				if (!current) continue;
 
 				const { providerHeaders, allowPrivateLan } = current;
+				useAudioOf(current);
 
 				// 5. Parse the media playlist
 				const playlist = parseHlsPlaylist(current.text, current.finalUrl);
@@ -562,6 +649,9 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 							'[HlsToTsConverter] The source numbers its segments anew'
 						);
 						lastDeliveredSequence = -1;
+						separateAudio?.restart();
+						// What started to count anew has most likely set its clock anew.
+						programTimeline.startStretch();
 					}
 				} else {
 					playlistsBehind = 0;
@@ -580,6 +670,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 
 				// 6. Download and pipe new segments
 				let newSegmentsDelivered = 0;
+				/** A key given up on: not asked for again before the next cycle */
+				let deadKey: string | undefined;
 				const segments = lastDeliveredSequence === -1 ? startOf(playlist) : playlist.segments;
 
 				for (const segment of segments) {
@@ -590,23 +682,44 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 						continue;
 					}
 
+					// Told also by the number, as a mark can leave the playlist unseen, and
+					// kept until a segment is sent, as this one may be skipped.
+					const isNumberedApart =
+						lastDiscontinuity !== undefined &&
+						segment.discontinuity !== undefined &&
+						segment.discontinuity !== lastDiscontinuity;
+					if (segment.startsStretch || isNumberedApart) programTimeline.startStretch();
+
 					// By the time a paused player goes on, the playlist lists other segments.
 					if (await waitForReader(controller)) break;
 
+					const keyUri =
+						segment.encryption && 'uri' in segment.encryption ? segment.encryption.uri : undefined;
+					if (keyUri !== undefined && keyUri === deadKey) {
+						lastDeliveredSequence = segment.sequence;
+						continue;
+					}
+
+					const place = {
+						discontinuity: segment.discontinuity,
+						startsStretch: programTimeline.startsStretch,
+						secondsToEnd: secondsFrom(segment, playlist)
+					};
+					separateAudio?.prepare(place);
+
 					try {
-						const rawSegment = await fetchSegment(
-							segment.url,
+						const rawSegment = await fetchClearSegment(segment, segmentKeys, {
 							providerHeaders,
-							segmentFetchTimeoutMs,
-							conversionSignal,
+							timeoutMs: segmentFetchTimeoutMs,
+							signal: conversionSignal,
 							allowPrivateLan
-						);
+						});
 
 						if (cancelled) break;
 
 						// Some upstreams camouflage segments as images/marker blobs;
 						// sniff and unwrap to raw TS before handing bytes downstream.
-						const { data: segmentData, format } = unwrapCamoSegment(rawSegment);
+						const { data, format } = unwrapCamoSegment(rawSegment);
 						if (format !== 'plain-ts') {
 							logger.debug(
 								{
@@ -614,31 +727,53 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 									sequence: segment.sequence,
 									format,
 									rawSize: rawSegment.byteLength,
-									tsSize: segmentData.byteLength
+									tsSize: data.byteLength
 								},
 								'[HlsToTsConverter] Unwrapped camouflaged segment'
 							);
 						}
 
+						const segmentData = separateAudio ? await separateAudio.addTo(data, place) : data;
+						if (cancelled) break;
+
 						// Write segment data to the stream
-						controller.enqueue(segmentData);
+						const delivered = programTimeline.apply(programLayout.apply(segmentData));
+						controller.enqueue(delivered);
+						lastDiscontinuity = segment.discontinuity;
 						lastDeliveredSequence = segment.sequence;
 						newSegmentsDelivered++;
 						consecutiveErrors = 0;
+						keyFailure = undefined;
+						deadKey = undefined;
 						stuckChannels.clear();
 
 						logger.debug(
 							{
 								lineupItemId,
 								sequence: segment.sequence,
-								size: segmentData.byteLength,
+								size: delivered.byteLength,
 								duration: segment.duration
 							},
 							'[HlsToTsConverter] Segment delivered'
 						);
 					} catch (error) {
 						if (cancelled) break;
+						if (error instanceof ProtectedContentError) throw error;
 						const msg = error instanceof Error ? error.message : String(error);
+						if (error instanceof SegmentKeyError && keyUri !== undefined) {
+							const again = keyFailure?.uri === keyUri || keyFailure?.sequence === segment.sequence;
+							const attempts = again ? keyFailure!.attempts + 1 : 1;
+							keyFailure = { uri: keyUri, sequence: segment.sequence, attempts };
+							// The key may be there on the next cycle: keep the segment's place.
+							if (attempts < KEY_ATTEMPTS) {
+								logger.warn(
+									{ lineupItemId, sequence: segment.sequence, error: msg },
+									'[HlsToTsConverter] Segment key fetch failed, trying again'
+								);
+								break;
+							}
+							deadKey = keyUri;
+						}
 						if (error instanceof CamoUnwrapError) {
 							// Unknown container magic - upstream rotates experiments, so
 							// surface the leading bytes for triage instead of failing
@@ -711,6 +846,16 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 					continue;
 				}
 
+				// Nothing will change for this source: go on with the next one at once.
+				if (error instanceof ProtectedContentError) {
+					logger.warn(
+						{ lineupItemId, method: error.method, keyFormat: error.keyFormat },
+						'[HlsToTsConverter] The source is protected in a way that cannot be played'
+					);
+					current = null;
+					if (channelId) stuckChannels.add(channelId);
+				}
+
 				consecutiveErrors++;
 				const msg = error instanceof Error ? error.message : String(error);
 				logger.warn(
@@ -762,12 +907,49 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 		);
 	}
 
+	/** Load the sound that belongs to a playlist from now on, if it comes apart. */
+	function useAudioOf(media: MediaPlaylist | null): void {
+		audioHeaders = media?.providerHeaders;
+		if (media?.audioUrl === audioUrl) return;
+		audioUrl = media?.audioUrl;
+		if (!media || !audioUrl) {
+			separateAudio?.close();
+			separateAudio = null;
+			return;
+		}
+
+		const { allowPrivateLan } = media;
+		const url = audioUrl;
+		const source = {
+			async readPlaylist(signal: AbortSignal) {
+				const read = await fetchMediaPlaylist(
+					{ url, providerHeaders: audioHeaders, allowPrivateLan },
+					signal
+				);
+				return parseHlsPlaylist(read.text, read.finalUrl);
+			},
+			readSegment: (segment: HlsSegment, signal: AbortSignal) =>
+				fetchClearSegment(segment, segmentKeys, {
+					providerHeaders: audioHeaders,
+					timeoutMs: segmentFetchTimeoutMs,
+					signal,
+					allowPrivateLan,
+					maxBytes: MAX_AUDIO_SEGMENT_BYTES
+				})
+		};
+		if (separateAudio) separateAudio.moveTo(source);
+		else separateAudio = new SeparateAudio(lineupItemId, source, conversionSignal);
+	}
+
 	/** Read the playlist a source answered with, or its best variant when it lists several. */
 	async function readMediaPlaylist(
 		body: ReadableStream<Uint8Array>,
-		playlist: Omit<MediaPlaylist, 'text'>
+		playlist: Omit<MediaPlaylist, 'text'>,
+		signal: AbortSignal
 	): Promise<MediaPlaylist> {
-		const text = await readPlaylist(body, conversionSignal);
+		const text = await readPlaylist(body, signal);
+		// A read that is cut short ends like a complete one.
+		signal.throwIfAborted();
 
 		if (!text.includes('#EXTM3U')) {
 			throw new Error('Invalid HLS playlist (no #EXTM3U header)');
@@ -784,12 +966,18 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 			{ lineupItemId },
 			'[HlsToTsConverter] Detected master playlist, selecting best variant'
 		);
-		const variantUrl = selectBestVariant(parseMasterPlaylist(text, playlist.finalUrl));
-		if (!variantUrl) {
+		const selected = selectBestVariant(parseMasterPlaylist(text, playlist.finalUrl));
+		if (!selected) {
 			throw new Error('Master playlist has no valid variants');
 		}
 
-		const variant = await fetchMediaPlaylist({ ...playlist, providerHeaders, url: variantUrl });
+		const audioUri = selected.audioGroup && findAudioPlaylist(text, selected.audioGroup);
+		const variant = await fetchMediaPlaylist({
+			...playlist,
+			providerHeaders,
+			url: selected.url,
+			audioUrl: audioUri ? resolveHlsUrl(audioUri, new URL(playlist.finalUrl), '') : undefined
+		});
 		logger.debug(
 			{ lineupItemId, host: streamHost(variant.finalUrl) },
 			'[HlsToTsConverter] Fetched variant playlist'
@@ -813,14 +1001,15 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 	}
 
 	async function fetchMediaPlaylist(
-		playlist: Omit<MediaPlaylist, 'text' | 'finalUrl'>
+		playlist: Omit<MediaPlaylist, 'text' | 'finalUrl'>,
+		signal = conversionSignal
 	): Promise<MediaPlaylist> {
-		const { url, providerHeaders, allowPrivateLan } = playlist;
+		const { url, providerHeaders, allowPrivateLan, audioUrl } = playlist;
 		const timeout = AbortSignal.timeout(segmentFetchTimeoutMs);
 		const { response, finalUrl } = await fetchHlsUrl(
 			url,
 			{ headers: { ...HLS_REQUEST_HEADERS, ...providerHeaders } },
-			AbortSignal.any([conversionSignal, timeout]),
+			AbortSignal.any([signal, timeout]),
 			allowPrivateLan
 		);
 
@@ -830,7 +1019,7 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 		}
 
 		if (!response.body) throw new Error('HLS response has no body');
-		const text = await readPlaylist(response.body, conversionSignal);
+		const text = await readPlaylist(response.body, signal);
 		if (!text.includes('#EXTM3U')) {
 			throw new Error('Invalid HLS playlist (no #EXTM3U header)');
 		}
@@ -839,8 +1028,90 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 			url,
 			finalUrl,
 			providerHeaders: mergePlaylistUnwrapHeaders(providerHeaders, text),
-			allowPrivateLan
+			allowPrivateLan,
+			audioUrl
 		};
+	}
+}
+
+/** A segment that is protected in a way that is not decrypted here */
+export class ProtectedContentError extends Error {
+	constructor(
+		readonly method: string,
+		readonly keyFormat: string
+	) {
+		super(`Protected content (${method}, key format ${keyFormat}) cannot be played`);
+		this.name = 'ProtectedContentError';
+	}
+}
+
+/** The key of a segment could not be fetched */
+export class SegmentKeyError extends Error {
+	constructor(url: string, reason: string) {
+		// The address of a key can carry a token, and some errors quote it.
+		super(
+			`Segment key from ${streamHost(url)}: ${reason.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<address>')}`
+		);
+		this.name = 'SegmentKeyError';
+	}
+}
+
+/** Keys fetched so far, by their address; one for each conversion */
+export type SegmentKeyCache = Map<string, Uint8Array>;
+
+export interface SegmentRequest {
+	providerHeaders?: Record<string, string>;
+	timeoutMs?: number;
+	signal?: AbortSignal;
+	allowPrivateLan?: boolean;
+	maxBytes?: number;
+}
+
+/**
+ * Fetch one segment of a media playlist and decrypt it if the playlist says so.
+ *
+ * @throws ProtectedContentError, SegmentKeyError, or what went wrong with the
+ * segment itself
+ */
+export async function fetchClearSegment(
+	segment: HlsSegment,
+	keys: SegmentKeyCache,
+	{ providerHeaders, timeoutMs, signal, allowPrivateLan, maxBytes }: SegmentRequest
+): Promise<Uint8Array> {
+	const { url, encryption } = segment;
+	const fetchBytes = (address: string, limit?: number) =>
+		fetchSegment(address, providerHeaders, timeoutMs, signal, allowPrivateLan, limit);
+	if (!encryption) return fetchBytes(url, maxBytes);
+	if ('unsupported' in encryption) {
+		const { method, keyFormat } = encryption.unsupported;
+		throw new ProtectedContentError(method, keyFormat);
+	}
+
+	let key = keys.get(encryption.uri);
+	if (!key) {
+		try {
+			key = await fetchBytes(encryption.uri, AES_128_KEY_BYTES);
+		} catch (error) {
+			throwIfAborted(signal);
+			throw new SegmentKeyError(
+				encryption.uri,
+				error instanceof Error ? error.message : String(error)
+			);
+		}
+		if (key.byteLength !== AES_128_KEY_BYTES) {
+			throw new SegmentKeyError(encryption.uri, `${key.byteLength} bytes instead of a key`);
+		}
+		if (keys.size >= MAX_CACHED_KEYS) keys.delete(keys.keys().next().value!);
+		keys.set(encryption.uri, key);
+	}
+
+	const data = await fetchBytes(url, maxBytes);
+	try {
+		return decryptAes128(data, key, encryption.iv);
+	} catch (error) {
+		// The key may have changed under the same address.
+		keys.delete(encryption.uri);
+		throw new Error('Segment decryption failed', { cause: error });
 	}
 }
 
@@ -856,10 +1127,9 @@ export async function fetchSegment(
 	providerHeaders?: Record<string, string>,
 	timeoutMs: number = DEFAULT_SEGMENT_FETCH_TIMEOUT_MS,
 	externalSignal?: AbortSignal,
-	allowPrivateLan = false
+	allowPrivateLan = false,
+	maxBytes = MAX_HLS_SEGMENT_BYTES
 ): Promise<Uint8Array> {
-	throwIfAborted(externalSignal);
-	await validateHlsUrl(url, allowPrivateLan);
 	throwIfAborted(externalSignal);
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -880,7 +1150,9 @@ export async function fetchSegment(
 		}
 
 		const declaredLength = Number(response.headers.get('content-length'));
-		if (Number.isFinite(declaredLength) && declaredLength > MAX_HLS_SEGMENT_BYTES) {
+		// The declared length of a compressed body says nothing about what is read.
+		const compressed = response.headers.has('content-encoding');
+		if (!compressed && Number.isFinite(declaredLength) && declaredLength > maxBytes) {
 			await response.body?.cancel();
 			throw new Error('HLS segment exceeds the maximum allowed size');
 		}
@@ -894,7 +1166,7 @@ export async function fetchSegment(
 				const { done, value } = await reader.read();
 				if (done) break;
 				bytesRead += value.byteLength;
-				if (bytesRead > MAX_HLS_SEGMENT_BYTES) {
+				if (bytesRead > maxBytes) {
 					await reader.cancel();
 					throw new Error('HLS segment exceeds the maximum allowed size');
 				}
@@ -916,13 +1188,6 @@ export async function fetchSegment(
 	}
 }
 
-async function validateHlsUrl(url: string, allowPrivateLan = false): Promise<void> {
-	const result = await resolveAndValidateUrl(url, { allowPrivateLan });
-	if (!result.safe) {
-		throw new Error(`HLS URL blocked: ${result.reason || 'unsafe URL'}`);
-	}
-}
-
 function throwIfAborted(signal?: AbortSignal): void {
 	if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
 }
@@ -938,16 +1203,26 @@ async function fetchHlsUrl(
 	for (let redirectCount = 0; redirectCount <= MAX_HLS_REDIRECTS; redirectCount++) {
 		if (visitedUrls.has(currentUrl)) throw new Error('HLS redirect loop detected');
 		visitedUrls.add(currentUrl);
-		await validateHlsUrl(currentUrl, allowPrivateLan);
-		const response = await fetch(currentUrl, { ...init, redirect: 'manual', signal });
+		let response: Response;
+		try {
+			response = await fetchWithTimeout(currentUrl, {
+				...init,
+				redirect: 'manual',
+				signal,
+				allowPrivateLan
+			});
+		} catch (error) {
+			if (error instanceof UnsafeUrlError) {
+				throw new Error(`HLS URL blocked: ${error.message}`, { cause: error });
+			}
+			throw error;
+		}
 		if (response.status < 300 || response.status >= 400) return { response, finalUrl: currentUrl };
 		const location = response.headers.get('location');
 		if (!location) return { response, finalUrl: currentUrl };
 		await response.body?.cancel();
-		const redirectUrl = new URL(location, currentUrl).toString();
 		if (redirectCount === MAX_HLS_REDIRECTS) throw new Error('Too many HLS redirects');
-		await validateHlsUrl(redirectUrl, allowPrivateLan);
-		currentUrl = redirectUrl;
+		currentUrl = new URL(location, currentUrl).toString();
 	}
 	throw new Error('Too many HLS redirects');
 }

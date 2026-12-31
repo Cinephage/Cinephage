@@ -11,6 +11,8 @@ import { eq } from 'drizzle-orm';
 import type { SubtitleSearchResult } from '#lib/server/subtitles/types.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
 import { parseBody, assertFound } from '#lib/server/api/validate.js';
+import { NotFoundError } from '#lib/errors/index.js';
+import { hiddenLibrariesFor, isHidden } from '#lib/server/library/visibility.js';
 
 /**
  * A manual download is a user override: reset the per-requirement search
@@ -55,8 +57,15 @@ async function resetSatisfiedRequirements(
  * particular `downloadUrl`/`pageLink` must survive: providers such as
  * BetaSeries need a direct download URL that is not reconstructible from ids.
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ locals, request }) => {
 	const validated = await parseBody(request, subtitleDownloadSchema);
+	const hidden = hiddenLibrariesFor(locals.user);
+	if (
+		(validated.movieId && isHidden('movie', validated.movieId, hidden)) ||
+		(validated.episodeId && isHidden('episode', validated.episodeId, hidden))
+	) {
+		throw new NotFoundError('Title');
+	}
 	const downloadService = getSubtitleDownloadService();
 
 	const searchResult: SubtitleSearchResult = {

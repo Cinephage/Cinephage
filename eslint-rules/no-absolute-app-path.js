@@ -20,6 +20,11 @@
  *
  * Wrap the path in withBase() from #lib/paths instead. Protocol-relative
  * `//host` URLs, absolute URLs and relative paths are not reported.
+ *
+ * It also reports resolve() / resolvePath() called on a URL's `.pathname`
+ * (e.g. `resolvePath(url.pathname + url.search)` with `url` built from
+ * page.url): that pathname already carries the base, so resolving it adds the
+ * base a second time. Strip it first with stripBase(), or skip resolve().
  */
 
 const URL_FIRST_ARG_CALLS = new Set([
@@ -40,6 +45,33 @@ const URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'formaction', 'srcset',
 
 const MESSAGE =
 	'Root-relative app path "{{path}}" ignores BASE_PATH. Wrap it in withBase() from #lib/paths.js.';
+const DOUBLE_BASE_MESSAGE =
+	'{{callee}}() on a URL pathname adds BASE_PATH a second time. Pass stripBase(…pathname) instead.';
+
+const RESOLVE_CALLS = new Set(['resolve', 'resolvePath']);
+
+/**
+ * True when the start of a resolve() argument is a `.pathname` read: the
+ * expression itself, the left end of a `+` concatenation, or the first
+ * interpolation of a template literal with no leading text.
+ *
+ * @param {any} node
+ * @returns {boolean}
+ */
+function startsWithPathname(node) {
+	if (!node) return false;
+	if (node.type === 'BinaryExpression' && node.operator === '+')
+		return startsWithPathname(node.left);
+	if (node.type === 'TemplateLiteral') {
+		return (node.quasis[0]?.value.cooked ?? '') === '' && startsWithPathname(node.expressions[0]);
+	}
+	return (
+		node.type === 'MemberExpression' &&
+		!node.computed &&
+		node.property.type === 'Identifier' &&
+		node.property.name === 'pathname'
+	);
+}
 
 /**
  * Root-relative literals that can end up as the value of `node`: the literal
@@ -144,7 +176,7 @@ export default {
 			description: 'Disallow root-relative app paths that ignore the BASE_PATH prefix'
 		},
 		schema: [],
-		messages: { absolute: MESSAGE }
+		messages: { absolute: MESSAGE, doubleBase: DOUBLE_BASE_MESSAGE }
 	},
 	create(context) {
 		/** @param {any} valueNode */
@@ -157,6 +189,17 @@ export default {
 
 		return {
 			CallExpression(node) {
+				if (
+					node.callee.type === 'Identifier' &&
+					RESOLVE_CALLS.has(node.callee.name) &&
+					startsWithPathname(node.arguments[0])
+				) {
+					context.report({
+						node: node.arguments[0],
+						messageId: 'doubleBase',
+						data: { callee: node.callee.name }
+					});
+				}
 				const name = calleeName(node.callee);
 				if (!name) return;
 				if (

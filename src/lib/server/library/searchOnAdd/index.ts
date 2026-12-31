@@ -20,7 +20,8 @@ import type {
 	SearchForSeriesParams,
 	SearchForEpisodeParams,
 	SearchForSeasonParams,
-	SearchForMissingEpisodesOptions
+	SearchForMissingEpisodesOptions,
+	SearchBulkEpisodesOptions
 } from './types.js';
 import type { SearchProgressUpdate } from '#lib/server/downloads/MultiSeasonSearchStrategy.js';
 
@@ -32,7 +33,8 @@ export type {
 	SearchForSeriesParams,
 	SearchForEpisodeParams,
 	SearchForSeasonParams,
-	SearchForMissingEpisodesOptions
+	SearchForMissingEpisodesOptions,
+	SearchBulkEpisodesOptions
 };
 
 class SearchOnAddService {
@@ -71,9 +73,10 @@ class SearchOnAddService {
 
 	async searchBulkEpisodes(
 		episodeIds: string[],
-		onProgress?: (update: SearchProgressUpdate) => void
+		onProgress?: (update: SearchProgressUpdate) => void,
+		options?: SearchBulkEpisodesOptions
 	): Promise<MultiSearchResult> {
-		return searchBulkEpisodes(episodeIds, onProgress, this.altTitles);
+		return searchBulkEpisodes(episodeIds, onProgress, this.altTitles, options);
 	}
 
 	resetAlternateTitleRefreshAttemptCacheForTests(): void {

@@ -87,12 +87,16 @@ export interface ArrSeries extends ArrTitle {
 	seriesType?: string;
 	seasonFolder?: boolean;
 	monitorNewItems?: string;
+	seasons?: { seasonNumber: number; monitored?: boolean }[];
 	statistics?: { episodeFileCount?: number };
 }
 
 export interface ArrEpisode {
 	seasonNumber: number;
 	episodeNumber: number;
+	/** The day it aired, as YYYY-MM-DD; missing while Sonarr does not know it. */
+	airDate?: string | null;
+	hasFile?: boolean;
 	monitored: boolean;
 }
 

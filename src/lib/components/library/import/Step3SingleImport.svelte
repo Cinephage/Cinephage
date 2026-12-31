@@ -71,7 +71,12 @@
 		 *  is set, otherwise the file's own tag, same as the review step's badge. */
 		trackInfo?: { track?: number; title?: string } | null;
 		/** TV only: the resolved episode title, same source as the review step's badge. */
-		episodeInfo?: { season: number; episode: number; title?: string } | null;
+		episodeInfo?: {
+			season: number;
+			episode: number;
+			episodeEnd?: number | null;
+			title?: string;
+		} | null;
 		onGoToStep: (step: number) => void;
 		onExecuteImport: () => void;
 		onRootFolderChange: () => void;
@@ -315,7 +320,7 @@
 								activeGroup.parsedEpisodes.length - 1
 							]}
 						{:else}
-							S{seasonNumber}E{episodeNumber}{#if episodeInfo?.title}
+							S{seasonNumber}E{episodeNumber}{#if episodeInfo?.episodeEnd}-E{episodeInfo.episodeEnd}{/if}{#if episodeInfo?.title}
 								&nbsp;- {episodeInfo.title}{/if}
 						{/if}
 					{/if}

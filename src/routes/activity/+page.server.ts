@@ -1,3 +1,4 @@
+import { isGrabReason } from '#lib/types/grab-reason.js';
 import type { PageServerLoad } from './$types';
 import type { ActivityFilters, FilterOptions } from '#lib/types/activity.js';
 import { db } from '#lib/server/db/index.js';
@@ -7,6 +8,7 @@ import { activityService } from '#lib/server/activity/index.js';
 import { libraryJobService } from '#lib/server/library/jobs/LibraryJobService.js';
 import { requireAdminPage } from '#lib/server/auth/authorization.js';
 import { z } from 'zod';
+import { ACTIVITY_PAGE_SIZE } from './activity-constants.js';
 
 type ActivityTab = 'active' | 'history' | 'unmatched' | 'searches';
 const ACTIVE_TAB_STATUSES: NonNullable<ActivityFilters['status']>[] = [
@@ -56,6 +58,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const resolution = url.searchParams.get('resolution') || '';
 	const audioCodec = url.searchParams.get('audioCodec') || '';
 	const isUpgrade = url.searchParams.get('isUpgrade') === 'true';
+	const grabReason = url.searchParams.get('grabReason');
 	const includeNoResults = url.searchParams.get('includeNoResults') === 'true';
 	const downloadClientId = url.searchParams.get('downloadClientId') || '';
 	const unmatchedStatus = url.searchParams.get('unmatchedStatus') || '';
@@ -80,6 +83,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			resolution: resolution || undefined,
 			audioCodec: audioCodec || undefined,
 			isUpgrade: isUpgrade || undefined,
+			grabReason: isGrabReason(grabReason) ? grabReason : undefined,
 			includeNoResults: tab === 'history' && includeNoResults ? true : undefined,
 			downloadClientId: downloadClientId || undefined,
 			startDate: startDate || undefined,
@@ -128,7 +132,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 					.getActivities(
 						filters,
 						{ field: 'time', direction: 'desc' },
-						{ limit: 50, offset: 0 },
+						{ limit: ACTIVITY_PAGE_SIZE, offset: 0 },
 						tab
 					)
 					.catch(() => null),

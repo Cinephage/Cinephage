@@ -45,6 +45,7 @@ import type {
 	IIndexer,
 	IndexerConfig,
 	SearchCriteria,
+	IndexerSearchResult,
 	SearchResult,
 	IndexerCapabilities
 } from './types';
@@ -56,7 +57,8 @@ import {
 	getSearchOrchestrator,
 	clearSearchCache,
 	type SearchOrchestratorOptions,
-	type EnhancedSearchResult
+	type EnhancedSearchResult,
+	type NewestReleasesOptions
 } from './search/SearchOrchestrator';
 import { getPersistentStatusTracker } from './status';
 import { getRateLimitRegistry } from './ratelimit';
@@ -307,6 +309,8 @@ export class IndexerManager {
 				alternateUrls: config.alternateUrls ?? null,
 				priority: config.priority,
 				rateLimitPerMinute: config.rateLimitPerMinute ?? null,
+				dailyRequestLimit: config.dailyRequestLimit ?? null,
+				dailyGrabLimit: config.dailyGrabLimit ?? null,
 				settings: encryptIndexerSettings(
 					id,
 					(config.settings as Record<string, unknown>) ?? {}
@@ -315,7 +319,8 @@ export class IndexerManager {
 
 				// Search capability toggles
 				enableAutomaticSearch: config.enableAutomaticSearch,
-				enableInteractiveSearch: config.enableInteractiveSearch
+				enableInteractiveSearch: config.enableInteractiveSearch,
+				enableReleaseFeed: config.enableReleaseFeed ?? true
 			})
 			.returning({ id: indexersTable.id });
 
@@ -407,6 +412,9 @@ export class IndexerManager {
 		if (updates.priority !== undefined) updateData.priority = updates.priority;
 		if (updates.rateLimitPerMinute !== undefined)
 			updateData.rateLimitPerMinute = updates.rateLimitPerMinute;
+		if (updates.dailyRequestLimit !== undefined)
+			updateData.dailyRequestLimit = updates.dailyRequestLimit;
+		if (updates.dailyGrabLimit !== undefined) updateData.dailyGrabLimit = updates.dailyGrabLimit;
 		if (updates.settings !== undefined) {
 			updateData.settings = encryptIndexerSettings(
 				id,
@@ -421,6 +429,8 @@ export class IndexerManager {
 			updateData.enableAutomaticSearch = updates.enableAutomaticSearch;
 		if (updates.enableInteractiveSearch !== undefined)
 			updateData.enableInteractiveSearch = updates.enableInteractiveSearch;
+		if (updates.enableReleaseFeed !== undefined)
+			updateData.enableReleaseFeed = updates.enableReleaseFeed;
 
 		// Update protocol settings if any protocol-specific fields are changed
 		if (
@@ -658,6 +668,12 @@ export class IndexerManager {
 		return orchestrator.searchEnhanced(indexers, criteria, options);
 	}
 
+	/** Fetch one page of the newest releases of every enabled indexer that offers them. */
+	async fetchNewestReleases(options?: NewestReleasesOptions): Promise<IndexerSearchResult[]> {
+		const indexers = await this.getEnabledIndexers();
+		return getSearchOrchestrator().fetchNewestReleases(indexers, options);
+	}
+
 	/** Test an indexer's connectivity (YAML-only) */
 	async testIndexer(config: Omit<IndexerConfig, 'id'>, statusIndexerId?: string): Promise<void> {
 		const definition = this.definitionLoader.get(config.definitionId);
@@ -771,6 +787,8 @@ export class IndexerManager {
 			alternateUrls: row.alternateUrls ?? [],
 			priority: row.priority ?? 25,
 			rateLimitPerMinute: row.rateLimitPerMinute ?? null,
+			dailyRequestLimit: row.dailyRequestLimit ?? null,
+			dailyGrabLimit: row.dailyGrabLimit ?? null,
 			protocol,
 			// Note: cinephage-stream's settings JSON is no longer used as a
 			// source of truth after migration 103 - its config lives in the
@@ -783,6 +801,7 @@ export class IndexerManager {
 			// Search capability toggles
 			enableAutomaticSearch: row.enableAutomaticSearch ?? true,
 			enableInteractiveSearch: row.enableInteractiveSearch ?? true,
+			enableReleaseFeed: row.enableReleaseFeed ?? true,
 
 			// Torrent seeding settings (from protocolSettings JSON)
 			minimumSeeders: protocolSettings?.minimumSeeders ?? 1,
@@ -823,9 +842,4 @@ export async function getIndexerManager(): Promise<IndexerManager> {
 		await managerInstance.initialize();
 	}
 	return managerInstance;
-}
-
-/** Reset the singleton (for testing) */
-export function resetIndexerManager(): void {
-	managerInstance = null;
 }

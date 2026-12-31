@@ -337,6 +337,7 @@ class DownloadResolutionService {
 				};
 			};
 
+			let dailyLimitReached = false;
 			const tryIndexer = async (
 				url: string,
 				releaseDetailsUrl: string | undefined,
@@ -357,6 +358,7 @@ class DownloadResolutionService {
 					},
 					'Indexer download attempt failed'
 				);
+				if (result.dailyLimitReached) dailyLimitReached = true;
 				return {
 					success: false,
 					error: result.error || 'Indexer download failed'
@@ -408,6 +410,9 @@ class DownloadResolutionService {
 					return detailsRetryResult;
 				}
 			}
+
+			// Fetching the same file past the indexer would break the limit as well.
+			if (dailyLimitReached) return primaryResult;
 
 			logger.warn(
 				{

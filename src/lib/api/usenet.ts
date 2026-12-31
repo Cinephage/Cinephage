@@ -13,6 +13,7 @@ export interface UsenetServerInfo {
 	host: string;
 	port: number;
 	useSsl: boolean;
+	allowInvalidCerts: boolean;
 	username: string | null;
 	hasPassword: boolean;
 	maxConnections: number;
@@ -40,13 +41,6 @@ export interface UsenetServerTestResponse {
 	greeting?: string;
 }
 
-/** Response of POST /api/usenet/servers/sync. */
-export interface UsenetServersSyncResponse {
-	synced: number;
-	skipped: number;
-	errors: string[];
-}
-
 export async function getUsenetServers() {
 	return apiGet<UsenetServersResponse>('/api/usenet/servers');
 }
@@ -72,8 +66,4 @@ export async function testUsenetServer(idOrPayload: string | NntpServerTest) {
 		url,
 		typeof idOrPayload === 'string' ? undefined : idOrPayload
 	);
-}
-
-export async function syncUsenetServers() {
-	return apiPost<UsenetServersSyncResponse>('/api/usenet/servers/sync');
 }

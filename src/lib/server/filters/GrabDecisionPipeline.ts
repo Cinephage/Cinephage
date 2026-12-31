@@ -71,6 +71,7 @@ export class GrabDecisionPipeline {
 						: undefined
 			},
 			upgradeStats,
+			takenForLanguages: ctx.computed.takenForLanguages,
 			audit
 		};
 	}

@@ -6,6 +6,7 @@
 import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createChildLogger } from '#lib/logging/index.js';
+import { fetchFollowingRedirects } from '#lib/server/http/ssrf-protection.js';
 
 const logger = createChildLogger({ logDomain: 'imports' as const });
 
@@ -282,9 +283,9 @@ export class SABnzbdClient implements IDownloadClient {
 	private isValidStoragePath(storage: string | undefined, completeDir: string): boolean {
 		if (!storage || storage.length === 0) return false;
 
-		// Normalize paths (remove trailing slashes)
-		const normalizedStorage = storage.replace(/\/+$/, '');
-		const normalizedBase = completeDir.replace(/\/+$/, '');
+		// Normalize paths (SABnzbd on Windows reports backslashes; remove trailing slashes)
+		const normalizedStorage = storage.replace(/\\/g, '/').replace(/\/+$/, '');
+		const normalizedBase = completeDir.replace(/\\/g, '/').replace(/\/+$/, '');
 
 		// Must be longer than base (contains subfolder)
 		if (normalizedStorage.length <= normalizedBase.length) return false;
@@ -624,12 +625,14 @@ export class SABnzbdClient implements IDownloadClient {
 
 				let nzbResponse: Response;
 				try {
-					nzbResponse = await fetch(options.downloadUrl, {
-						headers: {
+					// Third-party data: checked, and so is every redirect.
+					({ response: nzbResponse } = await fetchFollowingRedirects(options.downloadUrl, {
+						headersFor: () => ({
 							'User-Agent': NZB_FETCH_USER_AGENT,
 							Accept: 'application/x-nzb, application/xml, */*'
-						}
-					});
+						}),
+						trustedPrivateOrigin: options.trustedDownloadOrigin
+					}));
 				} catch (fetchError) {
 					const message = fetchError instanceof Error ? fetchError.message : 'Unknown error';
 					logger.error(
@@ -801,7 +804,8 @@ export class SABnzbdClient implements IDownloadClient {
 
 			return Array.from(downloadMap.values());
 		} catch (error) {
-			logger.error({ err: error }, '[SABnzbd] Failed to get downloads');
+			// Debug: the caller reports it, and the poll only once for an offline client
+			logger.debug({ err: error }, '[SABnzbd] Failed to get downloads');
 			throw error;
 		}
 	}
@@ -1155,7 +1159,10 @@ export class SABnzbdClient implements IDownloadClient {
 			canMoveFiles: true,
 			// Usenet can be removed once completed
 			canBeRemoved: isCompleted,
-			removed: false,
+			// SABnzbd 4.3+ archives a history job instead of deleting it. Archived jobs
+			// stay listed so an unimported one is not lost. With archiving enabled,
+			// removing an archived job again changes nothing.
+			removed: item.archive === true,
 			errorMessage: blockedReason ?? (item.fail_message || undefined)
 		};
 	}

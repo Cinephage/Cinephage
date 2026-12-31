@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CheckCircle2, XCircle } from '@lucide/svelte';
 	import { SectionHeader } from '#lib/components/ui/modal/index.js';
-	import { ALL_LANGUAGE_OPTIONS } from '#lib/shared/languages.js';
+	import { localLanguageOptions } from '#lib/utils/language-names.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -117,14 +117,16 @@
 				<input
 					id="portal-url"
 					type="url"
-					class="input-bordered input w-full pr-8 input-sm"
-					class:input-error={portalUrl.length > 0 && !isUrlValid()}
+					class={[
+						'input-bordered input w-full pr-8 input-sm',
+						{ 'input-error': portalUrl.length > 0 && !isUrlValid() }
+					]}
 					value={portalUrl}
 					oninput={(e) => onPortalUrlChange(e.currentTarget.value)}
 					placeholder={m.livetv_form_stalker_portalUrlPlaceholder()}
 				/>
 				{#if portalUrl.length > 0}
-					<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+					<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 						{#if isUrlValid()}
 							<CheckCircle2 class="h-4 w-4 text-success" />
 						{:else}
@@ -149,15 +151,17 @@
 				<input
 					id="mac-address"
 					type="text"
-					class="input-bordered input w-full pr-8 font-mono input-sm"
-					class:input-error={macAddress.length > 0 && !isMacValid}
+					class={[
+						'input-bordered input w-full pr-8 font-mono input-sm',
+						{ 'input-error': macAddress.length > 0 && !isMacValid }
+					]}
 					value={macAddress}
 					oninput={handleMacInput}
 					placeholder={m.livetv_form_stalker_macAddressPlaceholder()}
 					maxlength="17"
 				/>
 				{#if macAddress.length > 0}
-					<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+					<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 						{#if isMacValid}
 							<CheckCircle2 class="h-4 w-4 text-success" />
 						{:else}
@@ -184,14 +188,16 @@
 				<input
 					id="epg-url"
 					type="url"
-					class="input-bordered input w-full pr-8 input-sm"
-					class:input-error={epgUrl.length > 0 && !isEpgUrlValid()}
+					class={[
+						'input-bordered input w-full pr-8 input-sm',
+						{ 'input-error': epgUrl.length > 0 && !isEpgUrlValid() }
+					]}
 					value={epgUrl}
 					oninput={(e) => onEpgUrlChange(e.currentTarget.value)}
 					placeholder={m.livetv_form_stalker_epgUrlPlaceholder()}
 				/>
 				{#if epgUrl.length > 0}
-					<div class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">
+					<div class="pointer-events-none absolute top-1/2 right-2 z-1 -translate-y-1/2">
 						{#if isEpgUrlValid()}
 							<CheckCircle2 class="h-4 w-4 text-success" />
 						{:else}
@@ -253,7 +259,7 @@
 				value={language}
 				onchange={(e) => onLanguageChange(e.currentTarget.value)}
 			>
-				{#each ALL_LANGUAGE_OPTIONS as option (option.code)}
+				{#each localLanguageOptions() as option (option.code)}
 					<option value={option.code}>{option.name}</option>
 				{/each}
 			</select>

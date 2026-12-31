@@ -47,7 +47,8 @@ export const BETTER_AUTH_TABLE_DEFINITIONS = [
 			"impersonatedBy" text,
 			"createdAt" date NOT NULL,
 			"updatedAt" date NOT NULL,
-			"lastActiveAt" date
+			"lastActiveAt" date,
+			"deviceId" text
 		)`
 	},
 	{
@@ -617,6 +618,12 @@ export function backfillMigrationRecords(
  * we mark it as failed so it re-runs.
  */
 export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column: string }>> = {
+	239: [
+		{ table: 'track_files', column: 'integrated_lufs' },
+		{ table: 'track_files', column: 'true_peak_dbfs' },
+		{ table: 'track_files', column: 'loudness_range_lu' },
+		{ table: 'track_files', column: 'analyzed_at' }
+	],
 	3: [{ table: 'root_folders', column: 'read_only' }],
 	5: [{ table: 'root_folders', column: 'preserve_symlinks' }],
 	11: [
@@ -804,7 +811,24 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'episode_files', column: 'is_placeholder' },
 		{ table: 'requests', column: 'stream_now' }
 	],
-	229: [{ table: 'unmatched_files', column: 'parsed_artist' }]
+	229: [{ table: 'unmatched_files', column: 'parsed_artist' }],
+	236: [
+		{ table: 'download_queue', column: 'grab_reason' },
+		{ table: 'download_history', column: 'grab_reason' },
+		{ table: 'download_history', column: 'is_upgrade' },
+		{ table: 'pending_releases', column: 'grab_reason' }
+	],
+	240: [{ table: 'download_history', column: 'imported_files' }],
+	241: [{ table: 'seasons', column: 'monitored_by_episode' }],
+	243: [
+		{ table: 'indexers', column: 'daily_request_limit' },
+		{ table: 'indexers', column: 'daily_grab_limit' },
+		{ table: 'indexer_status', column: 'usage_day' },
+		{ table: 'indexer_status', column: 'requests_today' },
+		{ table: 'indexer_status', column: 'grabs_today' }
+	],
+	244: [{ table: 'indexers', column: 'enable_release_feed' }],
+	245: [{ table: 'session', column: 'deviceId' }]
 };
 
 /**

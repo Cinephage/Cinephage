@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fsPromises from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../../test/db-helper';
 import {
 	episodeFiles,
@@ -10,6 +11,7 @@ import {
 	series,
 	subtitleHistory,
 	subtitleProviders,
+	subtitleSearchState,
 	subtitles
 } from '#lib/server/db/schema.js';
 import type { SubtitleSearchResult } from '../types';
@@ -713,7 +715,7 @@ describe('SubtitleDownloadService', () => {
 		await service.delete('sub-to-delete');
 
 		expect(notifierQueueUpdateMock).toHaveBeenCalledWith(
-			`${mediaDir}/gone.en.srt`,
+			resolve(mediaDir, 'gone.en.srt'),
 			'Deleted',
 			'delete'
 		);
@@ -721,6 +723,34 @@ describe('SubtitleDownloadService', () => {
 		const historyRows = await testDb.db.select().from(subtitleHistory);
 		expect(historyRows).toHaveLength(1);
 		expect(historyRows[0].action).toBe('deleted');
+	});
+
+	it('resets the search backoff for the owner when a subtitle is deleted', async () => {
+		const movieId = await seedMovie();
+		const service = SubtitleDownloadService.getInstance();
+
+		const mediaDir = `${ROOT_PATH}/Test Movie (2024)`;
+		await fsPromises.mkdir(mediaDir, { recursive: true });
+		await fsPromises.writeFile(`${mediaDir}/backoff.en.srt`, SRT_CONTENT);
+		await testDb.db.insert(subtitles).values({
+			id: 'sub-backoff',
+			movieId,
+			relativePath: 'backoff.en.srt',
+			language: 'en',
+			format: 'srt'
+		});
+		await testDb.db.insert(subtitleSearchState).values({
+			ownerType: 'movie',
+			ownerId: movieId,
+			requirementKey: 'en|regular|any',
+			failedAttempts: 30,
+			firstSearchAt: '2026-01-01T00:00:00.000Z',
+			lastSearchAt: '2026-12-20T00:00:00.000Z'
+		});
+
+		await service.delete('sub-backoff');
+
+		expect(await testDb.db.select().from(subtitleSearchState)).toHaveLength(0);
 	});
 
 	it('rejects download replacement when the destination is a symlink', async () => {

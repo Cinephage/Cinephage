@@ -5,6 +5,7 @@
  * Handles deduplication, scoring, and result aggregation.
  */
 
+import { videoReleaseFacts } from '../release-match';
 import { db } from '#lib/server/db/index.js';
 import {
 	movies,
@@ -202,6 +203,7 @@ export class SubtitleSearchService {
 				languages,
 				filePath,
 				fileSize: file.size || undefined,
+				videoRelease: videoReleaseFacts(file),
 				includeForced: options?.includeForced,
 				includeHearingImpaired: options?.includeHearingImpaired,
 				excludeHearingImpaired: options?.excludeHearingImpaired
@@ -307,6 +309,7 @@ export class SubtitleSearchService {
 			languages,
 			filePath,
 			fileSize: file?.size || undefined,
+			videoRelease: file ? videoReleaseFacts(file) : undefined,
 			includeForced: options?.includeForced,
 			includeHearingImpaired: options?.includeHearingImpaired,
 			excludeHearingImpaired: options?.excludeHearingImpaired

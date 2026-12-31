@@ -7,11 +7,13 @@ import {
 	albums,
 	downloadHistory,
 	episodes,
+	movieFiles,
 	movies,
 	rootFolders,
 	series,
 	unmatchedFiles
 } from '#lib/server/db/schema.js';
+import { resolveMovieMultiQuality } from '#lib/server/quality/movie-buckets.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -21,6 +23,7 @@ import { hdrFormatsFromLabel } from '#lib/server/indexers/parser/types.js';
 import { isVideoFile, mediaInfoService, MediaInfoService } from '#lib/server/library/media-info.js';
 import { unmatchedFileService } from '#lib/server/library/unmatched-file-service.js';
 import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
+import { movieVersionFileName } from '#lib/server/library/naming/version-file-name.js';
 import { resolveLocalizedTitlesForFormats } from '#lib/server/library/naming/localization.js';
 import {
 	NamingService,
@@ -63,6 +66,7 @@ import {
 	type MusicImportedFile
 } from '#lib/server/music/MusicImportService.js';
 import { musicQualityTags } from '#lib/server/music/music-quality.js';
+import { relativeWithin } from '#lib/server/filesystem/path-within.js';
 
 interface SourceMediaFile {
 	path: string;
@@ -169,6 +173,8 @@ interface ExecuteManualImportRequestBase {
 	libraryId?: string;
 	seasonNumber?: number;
 	episodeNumber?: number;
+	/** Last episode of a file that holds several, starting at episodeNumber */
+	episodeEnd?: number;
 	/** Override the global file management import mode for this specific import */
 	importMode?: 'move' | 'copy' | 'symlink';
 	/** Override the global "use hardlinks when possible" setting for this import */
@@ -871,6 +877,7 @@ export class ManualImportService {
 		await db.insert(downloadHistory).values({
 			downloadClientName: 'Manual Import',
 			indexerName: 'Manual',
+			grabReason: 'manual',
 			title: sourceBaseName,
 			movieId,
 			seriesId,
@@ -921,6 +928,7 @@ export class ManualImportService {
 			await db.insert(downloadHistory).values({
 				downloadClientName: 'Manual Import',
 				indexerName: 'Manual',
+				grabReason: 'manual',
 				title: sourceBaseName,
 				status: 'failed',
 				statusReason:
@@ -954,6 +962,7 @@ export class ManualImportService {
 			await db.insert(downloadHistory).values({
 				downloadClientName: 'Manual Import',
 				indexerName: 'Manual',
+				grabReason: 'manual',
 				title: sourceBaseName,
 				mediaItemId: row.mediaItemId,
 				status: 'imported',
@@ -988,7 +997,8 @@ export class ManualImportService {
 		let rootFolder: typeof rootFolders.$inferSelect;
 		const importedPaths: string[] = [];
 		const unmatchedIds: string[] = [];
-		const episodeMapping: Record<string, { season: number; episode: number }> = {};
+		const episodeMapping: Record<string, { season: number; episode: number; episodes: number[] }> =
+			{};
 		let primaryTransferMode: string | undefined;
 
 		if (request.mediaType === 'movie') {
@@ -1010,7 +1020,8 @@ export class ManualImportService {
 				rootFolder.path,
 				movieContext.folderName,
 				namingInfo,
-				extname(sourceFile.path)
+				extname(sourceFile.path),
+				movieContext.versionFiles
 			);
 
 			const movieTransfer = await this.transferSourceFile(
@@ -1058,6 +1069,16 @@ export class ManualImportService {
 				if (!fileMapping) {
 					throw new Error(
 						`Could not determine season/episode for "${basename(sourceFile.path)}". Add season/episode tags to the filename or import one file at a time with manual overrides.`
+					);
+				}
+
+				// A range typed by hand is checked before the file is touched
+				if (request.episodeEnd != null) {
+					await this.assertEpisodesExist(
+						request.tmdbId,
+						fileMapping.seasonNumber,
+						fileMapping.episodeNumbers,
+						tvContext.existingSeriesDbId
 					);
 				}
 
@@ -1119,7 +1140,8 @@ export class ManualImportService {
 				unmatchedIds.push(unmatchedId);
 				episodeMapping[unmatchedId] = {
 					season: fileMapping.seasonNumber,
-					episode: primaryEpisodeNumber
+					episode: primaryEpisodeNumber,
+					episodes: fileMapping.episodeNumbers
 				};
 			}
 		}
@@ -1287,13 +1309,20 @@ export class ManualImportService {
 		rootFolderPath: string,
 		folderName: string,
 		namingInfo: MediaNamingInfo,
-		sourceExtension: string
+		sourceExtension: string,
+		versionFiles?: (typeof movieFiles.$inferSelect)[]
 	): string {
 		const fileName = this.namingService.generateMovieFileName({
 			...namingInfo,
 			originalExtension: sourceExtension
 		});
-		return join(rootFolderPath, folderName, fileName);
+		const movieFolder = join(rootFolderPath, folderName);
+		return join(
+			movieFolder,
+			versionFiles
+				? movieVersionFileName(fileName, namingInfo.resolution, versionFiles, movieFolder)
+				: fileName
+		);
 	}
 
 	private buildEpisodeDestinationPath(
@@ -1318,6 +1347,8 @@ export class ManualImportService {
 		rootFolder: typeof rootFolders.$inferSelect;
 		folderName: string;
 		namingInfoBase: MediaNamingInfo;
+		/** Files of a movie that keeps several resolutions, else undefined. */
+		versionFiles?: (typeof movieFiles.$inferSelect)[];
 	}> {
 		if (request.importTarget === 'existing') {
 			const [movie] = await db
@@ -1329,7 +1360,9 @@ export class ManualImportService {
 					path: movies.path,
 					imdbId: movies.imdbId,
 					collectionName: movies.collectionName,
-					rootFolderId: movies.rootFolderId
+					rootFolderId: movies.rootFolderId,
+					desiredQualities: movies.desiredQualities,
+					scoringProfileId: movies.scoringProfileId
 				})
 				.from(movies)
 				.where(eq(movies.tmdbId, request.tmdbId))
@@ -1354,9 +1387,16 @@ export class ManualImportService {
 			}
 
 			const localizedTitles = await resolveLocalizedTitlesForFormats('movie', request.tmdbId);
+			const { multiQuality } = await resolveMovieMultiQuality(
+				movie.desiredQualities,
+				movie.scoringProfileId
+			);
 			return {
 				rootFolder,
 				folderName: movie.path,
+				versionFiles: multiQuality
+					? await db.select().from(movieFiles).where(eq(movieFiles.movieId, movie.id))
+					: undefined,
 				namingInfoBase: {
 					title: movie.title,
 					originalTitle: movie.originalTitle ?? undefined,
@@ -1989,11 +2029,16 @@ export class ManualImportService {
 			seasonHint: request.seasonNumber
 		});
 
+		const { episodeNumber: first, episodeEnd: last = first } = request;
+		const requested =
+			first != null
+				? Array.from({ length: (last ?? first) - first + 1 }, (_, i) => first + i)
+				: null;
+
 		if (resolved?.numbering === 'standard') {
 			return {
 				seasonNumber: request.seasonNumber ?? resolved.seasonNumber,
-				episodeNumbers:
-					request.episodeNumber != null ? [request.episodeNumber] : resolved.episodeNumbers
+				episodeNumbers: requested ?? resolved.episodeNumbers
 			};
 		}
 
@@ -2003,8 +2048,38 @@ export class ManualImportService {
 
 		return {
 			seasonNumber: request.seasonNumber ?? 1,
-			episodeNumbers: request.episodeNumber != null ? [request.episodeNumber] : [1]
+			episodeNumbers: requested ?? [1]
 		};
+	}
+
+	/** Refuse episode numbers that neither the library nor TMDB knows. */
+	private async assertEpisodesExist(
+		tmdbId: number,
+		seasonNumber: number,
+		episodeNumbers: number[],
+		existingSeriesDbId?: string
+	): Promise<void> {
+		const known = new Set<number>();
+		if (existingSeriesDbId) {
+			const rows = await db
+				.select({ episodeNumber: episodes.episodeNumber })
+				.from(episodes)
+				.where(
+					and(eq(episodes.seriesId, existingSeriesDbId), eq(episodes.seasonNumber, seasonNumber))
+				);
+			for (const row of rows) known.add(row.episodeNumber);
+		}
+		if (!episodeNumbers.every((n) => known.has(n))) {
+			const season = await tmdb.getSeason(tmdbId, seasonNumber).catch(() => null);
+			for (const episode of season?.episodes ?? []) known.add(episode.episode_number);
+		}
+
+		const missing = episodeNumbers.filter((n) => !known.has(n));
+		if (missing.length > 0) {
+			throw new Error(
+				`Season ${seasonNumber} has no episode ${missing.join(', ')}. Check the episode range.`
+			);
+		}
 	}
 
 	private async transferSourceFile(
@@ -2388,12 +2463,9 @@ export class ManualImportService {
 	}
 
 	private isPathWithinRoot(pathToCheck: string, rootPath: string): boolean {
-		const normalizedPath = resolve(pathToCheck);
-		const normalizedRoot = resolve(rootPath);
-		if (normalizedPath === normalizedRoot) {
-			return true;
-		}
-		return normalizedPath.startsWith(normalizedRoot + '/');
+		return (
+			resolve(pathToCheck) === resolve(rootPath) || relativeWithin(rootPath, pathToCheck) !== null
+		);
 	}
 
 	private async enrichMatchesWithLibraryStatus(

@@ -9,6 +9,7 @@ import { createRequestLogger, runWithLogContext } from '#lib/logging/index.js';
 import { isAppError } from '#lib/errors/index.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import { auth, isSetupComplete, repairCurrentUserAdminRole } from '#lib/server/auth/index.js';
+import { isArrCompatPath, isCalledByArrCompat } from '#lib/server/arr/key-scope.js';
 import { db } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
 import { checkApiRateLimit, applyRateLimitHeaders } from '#lib/server/rate-limit.js';
@@ -20,9 +21,12 @@ import {
 	applyCookieSecurity
 } from '#lib/server/auth/session-helpers.js';
 import { ensureServicesInitialized } from '#lib/server/services/initializer.js';
+import { startAuthSessionPruner } from '#lib/server/auth/session-maintenance.js';
+import { resolveDevice } from '#lib/server/devices/service.js';
 import '#lib/server/services/shutdown.js';
 import { handleError } from '#lib/server/hooks/error-handler.js';
-import { isTrustedOrigin } from '#lib/server/utils/origin.js';
+import { originGuard } from '#lib/server/hooks/origin-guard.js';
+import { shouldPreload } from '#lib/server/http/preload.js';
 import { apiCompression } from '#lib/server/http/response-compression.js';
 import { tunerAuthErrorHeaders, tunerStreamingKey } from '#lib/server/livetv/hdhomerun.js';
 import {
@@ -32,39 +36,12 @@ import {
 import { getPlaySessionService } from '#lib/server/livetv/player/PlaySessionService.js';
 
 import { stripBase, withBase } from '#lib/paths.js';
+import {
+	asksForHiddenTitle,
+	hiddenLibrariesFor,
+	type Viewer
+} from '#lib/server/library/visibility.js';
 export { handleError };
-
-// SvelteKit's built-in csrf.trustedOrigins uses Array.includes() (exact match only) so
-// wildcard LAN patterns never work. We disable it in svelte.config.js and do the check
-// here where we can use proper local-network detection + env-var trusted origins.
-const csrfGuard: Handle = ({ event, resolve }) => {
-	const { request } = event;
-
-	const method = request.method.toUpperCase();
-	if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
-		return resolve(event);
-	}
-
-	// Origin is browser-set and present on every cross-origin unsafe request,
-	// whatever the body type. Checking only form submissions left JSON and
-	// bodyless endpoints open to a sibling-subdomain page (same-site, so
-	// SameSite cookies are still sent) and left sign-in open to login CSRF.
-	// A missing Origin means a non-browser client (curl, an arr app, a
-	// webhook), which carries no ambient browser credential to abuse.
-	const requestOrigin = request.headers.get('origin');
-	const serverOrigin = event.url.origin;
-
-	// Same-origin - always allowed.
-	if (!requestOrigin || requestOrigin === serverOrigin) {
-		return resolve(event);
-	}
-
-	if (!isTrustedOrigin(requestOrigin)) {
-		return new Response(`Cross-site ${method} form submissions are forbidden`, { status: 403 });
-	}
-
-	return resolve(event);
-};
 
 const localeHandler: Handle = async ({ event, resolve }) => {
 	return paraglideMiddleware(event.request, async ({ request, locale }) => {
@@ -105,6 +82,7 @@ function normalizeRoutePath(pathname: string): string {
 
 const customHandler: Handle = async ({ event, resolve }) => {
 	ensureServicesInitialized();
+	startAuthSessionPruner();
 
 	const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 	const clientId = event.request.headers.get('x-correlation-id');
@@ -238,7 +216,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 			 * Viewer (non-admin) API allowlist. Most routes carry no local role
 			 * check, so this central gate is the enforcement layer: a viewer
 			 * session may read the shared library/discover/calendar surfaces and
-			 * manage its own language and sessions; everything else under /api/
+			 * manage its own devices, playback contexts and language; everything else under /api/
 			 * is admin territory. GET-only by design - the write paths those
 			 * pages offer (auto-search, subtitles, edits) are admin operations.
 			 */
@@ -268,7 +246,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				// Self-scoped watch state: a viewer reads and reports its own
 				// playback position (the route keys every row by locals.user.id).
 				if (path === '/api/playback/progress') {
-					return method === 'GET' || method === 'HEAD' || method === 'POST';
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
 				}
 				// Self-scoped Continue Watching shelf (rows come from locals.user.id).
 				if (path === '/api/playback/continue-watching') {
@@ -298,9 +276,21 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/user/language') {
 					return method === 'POST' || method === 'PUT';
 				}
-				// Self-scoped session management (own rows only, server-side).
-				if (path === '/api/user/sessions') {
-					return method === 'GET' || method === 'DELETE';
+				// Self-scoped devices (own rows only, server-side).
+				if (path === '/api/devices' || path.startsWith('/api/devices/')) {
+					return true;
+				}
+				// Single SSE stream and the clock sync endpoint used by the player.
+				if (path === '/api/stream') {
+					return method === 'GET';
+				}
+				if (path === '/api/time') {
+					return method === 'GET';
+				}
+				// Playback contexts: membership and self-scoped renderer checks live in
+				// the routes, so a viewer can drive a playback of a title it can read.
+				if (path === '/api/playbacks' || path.startsWith('/api/playbacks/')) {
+					return true;
 				}
 				// Self-scoped media-server account linking (Quick Connect).
 				if (path === '/api/user/media-server/link') {
@@ -351,6 +341,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path.startsWith('/api/requests/')) {
 					return method === 'GET' || method === 'DELETE';
 				}
+				// Live updates of a tab over one connection. Every stream it joins
+				// comes back through this gate with its own path.
+				if (path === '/api/live') {
+					return method === 'GET';
+				}
 				// Problem reports: file one, read and withdraw one's own (self-scoped
 				// server-side). Closing is a PATCH and stays with the admin.
 				if (path === '/api/problem-reports') {
@@ -387,6 +382,27 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				// Rows are hard-scoped to locals.user.id in the route.
 				if (path === '/api/calendar/subscription') {
 					return method === 'GET' || method === 'PUT';
+				}
+				// Music listening layer (viewer-readable): home shelves, recents,
+				// self-scoped progress, queue seeds, radio and lyrics. Playlists are
+				// server-owned and self-scoped in the routes, so a viewer may edit
+				// their own lists.
+				if (
+					path === '/api/music/home' ||
+					path === '/api/music/recents' ||
+					path === '/api/music/queue' ||
+					path === '/api/music/radio'
+				) {
+					return method === 'GET' || method === 'HEAD';
+				}
+				if (path === '/api/music/progress') {
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
+				}
+				if (path === '/api/music/playlists' || path.startsWith('/api/music/playlists/')) {
+					return ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(method);
+				}
+				if (/^\/api\/music\/tracks\/[^/]+\/lyrics$/.test(path)) {
+					return method === 'GET' || method === 'HEAD';
 				}
 				if (method !== 'GET' && method !== 'HEAD') {
 					return false;
@@ -520,8 +536,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					// Query-param credentials anywhere else would leak into proxy access
 					// logs, browser history, and Referer headers, so they stay
 					// arr-compat-only; the header works on every route.
-					const isArrCompatRoute =
-						routePath.startsWith('/api/radarr/') || routePath.startsWith('/api/sonarr/');
+					const isArrCompatRoute = isArrCompatPath(routePath);
 					const apiKeyHeader =
 						event.request.headers.get('x-api-key') ||
 						(isArrCompatRoute
@@ -529,22 +544,22 @@ const customHandler: Handle = async ({ event, resolve }) => {
 							: null);
 					if (apiKeyHeader) {
 						// Only full-access (main) keys may bridge to an owner session
-						// here. Streaming-scoped keys are playback-only credentials
+						// on every route. Streaming-scoped keys are playback-only credentials
 						// designed to live in .m3u/.strm URLs where proxies and media
 						// servers routinely log them - they must never authenticate the
 						// general API surface, not even for their owner.
-						const fullAccessKey = await auth.api
-							.verifyApiKey({
-								body: {
-									key: apiKeyHeader,
-									permissions: {
-										default: ['*']
-									}
-								}
-							})
-							.then((verify) => verify.valid)
-							.catch(() => false);
-						if (fullAccessKey) {
+						// The permissions of a key are read here and not asked for: Better Auth
+						// logs an error for each permission that a valid key lacks.
+						const held = await auth.api
+							.verifyApiKey({ body: { key: apiKeyHeader } })
+							.then((verify) => (verify.valid ? verify.key?.permissions : null))
+							.catch(() => null);
+						// The key of the Radarr/Sonarr layer opens that layer, and the
+						// routes the layer itself calls with the key it was given.
+						// A client cannot make its own request pass for such a call.
+						const inArrScope =
+							isArrCompatRoute || (event.isSubRequest && isCalledByArrCompat(routePath));
+						if (held?.default?.includes('*') || (inArrScope && held?.arr?.includes('*'))) {
 							try {
 								session = await auth.api.getSession({
 									headers: new Headers({ 'x-api-key': apiKeyHeader })
@@ -589,6 +604,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 						}
 
 						setAuthenticatedLocals(event, session, apiKey);
+						try {
+							event.locals.device = await resolveDevice(event);
+						} catch {
+							event.locals.device = null;
+						}
 					} else {
 						clearAuthenticatedLocals(event);
 					}
@@ -626,6 +646,9 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					}
 					return false;
 				}
+
+				/** Who a keyed request acts for; it has no session. */
+				let keyOwner: Viewer | null = null;
 
 				if (isTokenApiRoute) {
 					// A signed player play token is self-contained for its own stream
@@ -764,10 +787,11 @@ const customHandler: Handle = async ({ event, resolve }) => {
 									: null;
 							if (keyOwnerId) {
 								const owner = db
-									.select({ banned: user.banned })
+									.select({ id: user.id, role: user.role, banned: user.banned })
 									.from(user)
 									.where(eq(user.id, keyOwnerId))
 									.get();
+								keyOwner = owner ?? null;
 								if (owner?.banned) {
 									requestLogger.warn(
 										{ logDomain: 'auth', endpoint: pathname },
@@ -858,6 +882,8 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					return (
 						path === '/settings' ||
 						path.startsWith('/settings/') ||
+						path === '/setup/assistant' ||
+						path.startsWith('/setup/assistant/') ||
 						path === '/livetv' ||
 						path.startsWith('/livetv/')
 					);
@@ -933,6 +959,29 @@ const customHandler: Handle = async ({ event, resolve }) => {
 					}
 				}
 
+				// A title in a library hidden from this account is answered like one
+				// that does not exist, on its page and on every route below its id.
+				if (
+					asksForHiddenTitle(
+						event.route.id,
+						event.params,
+						hiddenLibrariesFor(event.locals.user ?? keyOwner)
+					)
+				) {
+					if (!routePath.startsWith('/api/')) throw error(404, 'Not found');
+					return Response.json(
+						{ success: false, error: 'Not found', code: 'NOT_FOUND' },
+						{
+							status: 404,
+							headers: {
+								'x-correlation-id': correlationId,
+								'x-support-id': supportId,
+								...SECURITY_HEADERS
+							}
+						}
+					);
+				}
+
 				if (routePath.startsWith('/api/')) {
 					const rateLimitResponse = checkApiRateLimit(event);
 					if (rateLimitResponse) {
@@ -994,7 +1043,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 
 			try {
 				const response = await resolve(event, {
-					preload: ({ type }) => type !== 'js'
+					preload: shouldPreload
 				});
 
 				response.headers.set('x-correlation-id', correlationId);
@@ -1097,4 +1146,4 @@ const customHandler: Handle = async ({ event, resolve }) => {
 	);
 };
 
-export const handle = sequence(csrfGuard, localeHandler, apiCompression, customHandler);
+export const handle = sequence(originGuard, localeHandler, apiCompression, customHandler);

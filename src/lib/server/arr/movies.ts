@@ -10,10 +10,11 @@
  * honest neutral defaults (null/[]/0) rather than fabricated data.
  */
 
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { join } from 'node:path';
 import { db } from '#lib/server/db/index.js';
 import { movies, movieFiles, alternateTitles, rootFolders } from '#lib/server/db/schema.js';
-import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
+import { getEntityIdForArrId, getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import {
 	deriveMovieStatus,
 	cleanTitleFor,
@@ -22,6 +23,7 @@ import {
 	buildMovieImages,
 	tmdbPosterUrl
 } from './movieShape.js';
+import { absoluteFilePath } from './mediaFolders.js';
 import { tmdb } from '#lib/server/tmdb.js';
 import { createChildLogger } from '#lib/logging/index.js';
 
@@ -30,26 +32,42 @@ const logger = createChildLogger({ logDomain: 'system' as const });
 type MovieRow = typeof movies.$inferSelect;
 type MovieFileRow = typeof movieFiles.$inferSelect;
 
-async function buildAlternateTitles(movieId: string) {
+/**
+ * Alternate titles grouped by movie id. A single movie reads only its own rows;
+ * a list reads all movie rows once. Querying per movie held a copy of the whole
+ * table for every movie at the same time and ran large libraries out of memory.
+ */
+async function loadAlternateTitles(movieIds: string[]) {
+	if (movieIds.length === 0) return new Map<string, Record<string, unknown>[]>();
+
+	const ofMovies = eq(alternateTitles.mediaType, 'movie');
 	const rows = await db
 		.select()
 		.from(alternateTitles)
-		.where(eq(alternateTitles.mediaType, 'movie'));
-	return rows
-		.filter((row) => row.mediaId === movieId)
-		.map((row) => ({
+		.where(
+			movieIds.length === 1 ? and(ofMovies, eq(alternateTitles.mediaId, movieIds[0])) : ofMovies
+		);
+
+	const byMovie = new Map<string, Record<string, unknown>[]>();
+	for (const row of rows) {
+		const titles = byMovie.get(row.mediaId) ?? [];
+		titles.push({
 			id: row.id,
 			sourceType: row.source === 'tmdb' ? 'tmdb' : 'user',
 			movieMetadataId: 0,
 			title: row.title,
 			cleanTitle: row.cleanTitle
-		}));
+		});
+		byMovie.set(row.mediaId, titles);
+	}
+	return byMovie;
 }
 
 function buildMovieFileResource(
 	file: MovieFileRow,
 	fileArrId: number,
-	movieArrId: number
+	movieArrId: number,
+	movieFolder: string
 ): Record<string, unknown> {
 	const resolution = file.quality?.resolution
 		? Number.parseInt(file.quality.resolution, 10) || 0
@@ -58,7 +76,7 @@ function buildMovieFileResource(
 		id: fileArrId,
 		movieId: movieArrId,
 		relativePath: file.relativePath,
-		path: file.relativePath,
+		path: absoluteFilePath(movieFolder, file.relativePath),
 		size: file.size ?? 0,
 		dateAdded: file.dateAdded,
 		sceneName: file.sceneName,
@@ -101,7 +119,8 @@ async function movieToResource(
 	file: MovieFileRow | undefined,
 	movieArrId: number,
 	qualityProfileArrId: number | null,
-	rootFolderPath: string | null
+	rootFolderPath: string | null,
+	alternates: Record<string, unknown>[]
 ): Promise<Record<string, unknown>> {
 	const fileArrId = file ? await getOrAssignArrId('movieFile', file.id) : null;
 
@@ -110,7 +129,7 @@ async function movieToResource(
 		title: row.title,
 		originalTitle: row.originalTitle ?? row.title,
 		originalLanguage: { id: 1, name: 'English' },
-		alternateTitles: await buildAlternateTitles(row.id),
+		alternateTitles: alternates,
 		secondaryYear: null,
 		secondaryYearSourceId: 0,
 		sortTitle: cleanTitleFor(row.title),
@@ -149,7 +168,16 @@ async function movieToResource(
 		tags: [],
 		added: row.added,
 		ratings: {},
-		...(file ? { movieFile: buildMovieFileResource(file, fileArrId!, movieArrId) } : {}),
+		...(file
+			? {
+					movieFile: buildMovieFileResource(
+						file,
+						fileArrId!,
+						movieArrId,
+						join(rootFolderPath ?? '', row.path)
+					)
+				}
+			: {}),
 		...(row.tmdbCollectionId
 			? { collection: { title: row.collectionName ?? '', tmdbId: row.tmdbCollectionId } }
 			: {}),
@@ -172,8 +200,7 @@ async function loadRootFolderPaths(rootFolderIds: string[]): Promise<Map<string,
 	return new Map(rows.map((r) => [r.id, r.path]));
 }
 
-export async function buildMovies(): Promise<Record<string, unknown>[]> {
-	const rows = await db.select().from(movies).orderBy(desc(movies.added));
+async function buildMovieResources(rows: MovieRow[]): Promise<Record<string, unknown>[]> {
 	const movieIds = rows.map((r) => r.id);
 
 	const files = movieIds.length
@@ -190,6 +217,7 @@ export async function buildMovies(): Promise<Record<string, unknown>[]> {
 		...new Set(rows.map((r) => r.rootFolderId).filter((id) => !!id))
 	] as string[];
 	const rootFolderPaths = await loadRootFolderPaths(rootFolderIds);
+	const alternates = await loadAlternateTitles(movieIds);
 
 	return Promise.all(
 		rows.map((row) =>
@@ -198,20 +226,78 @@ export async function buildMovies(): Promise<Record<string, unknown>[]> {
 				fileMap.get(row.id),
 				movieArrIds.get(row.id)!,
 				row.scoringProfileId ? (profileArrIds.get(row.scoringProfileId) ?? null) : null,
-				row.rootFolderId ? (rootFolderPaths.get(row.rootFolderId) ?? null) : null
+				row.rootFolderId ? (rootFolderPaths.get(row.rootFolderId) ?? null) : null,
+				alternates.get(row.id) ?? []
 			)
 		)
+	);
+}
+
+/** GET /movie, or only the movie with this TMDB id (`?tmdbId=`). */
+export async function buildMovies(tmdbId?: number): Promise<Record<string, unknown>[]> {
+	return buildMovieResources(
+		await db
+			.select()
+			.from(movies)
+			.where(tmdbId === undefined ? undefined : eq(movies.tmdbId, tmdbId))
+			.orderBy(desc(movies.added))
 	);
 }
 
 export async function buildMovieByArrId(
 	movieArrId: number
 ): Promise<Record<string, unknown> | null> {
-	// Reuses the same list builder rather than a second query path - Cinephage
-	// libraries are small enough that this isn't a real cost, and it
-	// guarantees the single-item shape never drifts from the list shape.
-	const all = await buildMovies();
-	return all.find((movie) => movie.id === movieArrId) ?? null;
+	// Same resource builder as the list, so the single-item shape cannot drift
+	// from it, but fed with one row: the rest of the library is never loaded.
+	const movieId = await getEntityIdForArrId('movie', movieArrId);
+	if (!movieId) return null;
+	const rows = await db.select().from(movies).where(eq(movies.id, movieId));
+	const [movie] = await buildMovieResources(rows);
+	return movie ?? null;
+}
+
+async function buildMovieFiles(where: SQL): Promise<Record<string, unknown>[]> {
+	const rows = await db
+		.select({ file: movieFiles, moviePath: movies.path, rootFolderPath: rootFolders.path })
+		.from(movieFiles)
+		.innerJoin(movies, eq(movieFiles.movieId, movies.id))
+		.leftJoin(rootFolders, eq(movies.rootFolderId, rootFolders.id))
+		.where(where);
+	const movieArrIds = await getOrAssignArrIds(
+		'movie',
+		rows.map(({ file }) => file.movieId)
+	);
+	const fileArrIds = await getOrAssignArrIds(
+		'movieFile',
+		rows.map(({ file }) => file.id)
+	);
+	return rows.map(({ file, moviePath, rootFolderPath }) =>
+		buildMovieFileResource(
+			file,
+			fileArrIds.get(file.id)!,
+			movieArrIds.get(file.movieId)!,
+			join(rootFolderPath ?? '', moviePath)
+		)
+	);
+}
+
+/** GET /moviefile?movieId=...&movieId=... - every file of the movies, not only the first. */
+export async function buildMovieFilesForMovies(
+	movieArrIds: number[]
+): Promise<Record<string, unknown>[]> {
+	const movieIds = (
+		await Promise.all(movieArrIds.map((id) => getEntityIdForArrId('movie', id)))
+	).filter((id): id is string => !!id);
+	return movieIds.length > 0 ? buildMovieFiles(inArray(movieFiles.movieId, movieIds)) : [];
+}
+
+/** GET /moviefile/{id} */
+export async function buildMovieFileByArrId(
+	fileArrId: number
+): Promise<Record<string, unknown> | null> {
+	const fileId = await getEntityIdForArrId('movieFile', fileArrId);
+	if (!fileId) return null;
+	return (await buildMovieFiles(eq(movieFiles.id, fileId)))[0] ?? null;
 }
 
 /**

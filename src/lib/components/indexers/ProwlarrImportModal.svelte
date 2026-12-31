@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { withBase } from '#lib/paths.js';
 	import {
 		X,
@@ -164,7 +165,7 @@
 			});
 			const data = await res.json();
 			if (!res.ok) {
-				connectError = data.error ?? 'Failed to connect to Prowlarr.';
+				connectError = data.error ?? m.errors_prowlarrConnect();
 				return;
 			}
 
@@ -176,7 +177,7 @@
 			});
 			const indexerData = await indexerRes.json();
 			if (!indexerRes.ok) {
-				connectError = indexerData.error ?? 'Failed to fetch indexers.';
+				connectError = indexerData.error ?? m.errors_fetchIndexers();
 				return;
 			}
 
@@ -197,7 +198,7 @@
 			};
 			step = 'selectIndexers';
 		} catch {
-			connectError = 'Unable to reach Prowlarr. Check the URL and try again.';
+			connectError = m.errors_prowlarrReachUrl();
 		} finally {
 			connecting = false;
 		}
@@ -237,10 +238,10 @@
 			} catch (e) {
 				const error =
 					e instanceof ApiError
-						? getResponseErrorMessage(e.response, 'Import failed')
+						? getResponseErrorMessage(e.response, m.activity_importFailed())
 						: e instanceof Error
 							? e.message
-							: 'Unknown error';
+							: m.activity_importJobsCardUnknownError();
 				result.failed += 1;
 				result.errors.push(`${indexer.name}: ${String(error)}`);
 			}
@@ -259,7 +260,7 @@
 			const res = await fetch(withBase('/api/indexers/prowlarr/indexers'));
 			const data = await res.json();
 			if (!res.ok) {
-				connectError = data.error ?? 'Failed to fetch indexers.';
+				connectError = data.error ?? m.errors_fetchIndexers();
 				return;
 			}
 			indexers = data.indexers as ProwlarrIndexer[];
@@ -269,7 +270,7 @@
 			}
 			step = 'selectIndexers';
 		} catch {
-			connectError = 'Unable to reach Prowlarr.';
+			connectError = m.errors_prowlarrReach();
 		} finally {
 			browsingIndexers = false;
 		}
@@ -282,7 +283,7 @@
 			const res = await fetch(withBase('/api/indexers/prowlarr/sync'), { method: 'POST' });
 			const data = await res.json();
 			if (!res.ok) {
-				syncError = data.error ?? 'Sync failed.';
+				syncError = data.error ?? m.status_sync_failed();
 				return;
 			}
 			// Refresh connection metadata from server
@@ -291,7 +292,7 @@
 			step = 'done';
 			await refreshAll();
 		} catch {
-			syncError = 'Sync failed. Check that Prowlarr is still accessible.';
+			syncError = m.errors_prowlarrSync();
 		} finally {
 			syncing = false;
 		}
@@ -349,14 +350,14 @@
 			});
 			const data = await res.json();
 			if (!res.ok) {
-				aggregateError = data.error ?? 'Failed to enable aggregate mode.';
+				aggregateError = data.error ?? m.errors_enableAggregate();
 				return;
 			}
 			useAggregateEndpoint = true;
 			await refreshAll();
 			await fetchProwlarrIndexerCount();
 		} catch {
-			aggregateError = 'Failed to enable aggregate mode.';
+			aggregateError = m.errors_enableAggregate();
 		} finally {
 			togglingAggregate = false;
 		}
@@ -373,7 +374,7 @@
 			});
 			const data = await res.json();
 			if (!res.ok) {
-				aggregateError = data.error ?? 'Failed to disable aggregate mode.';
+				aggregateError = data.error ?? m.errors_disableAggregate();
 				return;
 			}
 			useAggregateEndpoint = false;
@@ -382,7 +383,7 @@
 			// Open the import screen so the user can re-add individual indexers
 			await browseAndImport();
 		} catch {
-			aggregateError = 'Failed to disable aggregate mode.';
+			aggregateError = m.errors_disableAggregate();
 		} finally {
 			togglingAggregate = false;
 		}
@@ -410,14 +411,14 @@
 
 	const stepTitle = $derived(
 		step === 'manage'
-			? 'Prowlarr Connection'
+			? m.settings_indexers_manager_connection({ manager: 'Prowlarr' })
 			: step === 'selectIndexers'
-				? 'Select Indexers'
+				? m.settings_indexers_manager_select()
 				: step === 'done'
-					? 'Done'
+					? m.library_movies_done()
 					: connection
-						? 'Change Connection'
-						: 'Connect to Prowlarr'
+						? m.settings_indexers_manager_change()
+						: m.settings_indexers_manager_connectTo({ manager: 'Prowlarr' })
 	);
 </script>
 
@@ -430,7 +431,7 @@
 					type="button"
 					class="btn -ml-1 btn-square btn-ghost btn-xs"
 					onclick={() => (step = connection ? 'manage' : 'connect')}
-					aria-label="Back"
+					aria-label={m.action_back()}
 				>
 					<ArrowLeft class="h-4 w-4" />
 				</button>
@@ -448,12 +449,12 @@
 		<div class="flex-1 space-y-4 overflow-y-auto p-6">
 			<p class="text-sm text-base-content/70">
 				{connection
-					? 'Enter new connection details. Existing imported indexers will not be affected.'
-					: 'Enter your Prowlarr URL and API key. Each indexer will be imported as a separate Torznab or Newznab entry.'}
+					? m.settings_indexers_manager_newDetails()
+					: m.settings_indexers_manager_prowlarrIntro()}
 			</p>
 			<div class="form-control">
 				<label class="label" for="prowlarr-url">
-					<span class="label-text">Prowlarr URL</span>
+					<span class="label-text">{m.settings_indexers_manager_url({ manager: 'Prowlarr' })}</span>
 				</label>
 				<input
 					id="prowlarr-url"
@@ -466,27 +467,29 @@
 			</div>
 			<div class="form-control">
 				<label class="label" for="prowlarr-key">
-					<span class="label-text">API Key</span>
+					<span class="label-text">{m.auth_apiKey_label()}</span>
 				</label>
 				<input
 					id="prowlarr-key"
 					type="password"
 					class="input-bordered input w-full font-mono"
-					placeholder="Your Prowlarr API key"
+					placeholder={m.settings_indexers_manager_apiKeyPlaceholder({ manager: 'Prowlarr' })}
 					bind:value={apiKey}
 					disabled={connecting}
 					onkeydown={(e) => e.key === 'Enter' && prowlarrUrl && apiKey && handleConnect()}
 				/>
 				<p class="mt-1 text-xs text-base-content/60">
-					Found in Prowlarr under Settings → General → Security
+					{m.settings_indexers_manager_prowlarrKeyHint()}
 				</p>
 			</div>
-			<div class="divider my-2 text-xs text-base-content/50">Auto-sync</div>
+			<div class="divider my-2 text-xs text-base-content/60">
+				{m.settings_indexers_manager_autoSync()}
+			</div>
 			<div class="flex items-center justify-between">
 				<div>
-					<p class="text-sm font-medium">Automatic sync</p>
+					<p class="text-sm font-medium">{m.settings_indexers_manager_automaticSync()}</p>
 					<p class="text-xs text-base-content/60">
-						Update existing indexers and remove deleted ones on a schedule
+						{m.settings_indexers_manager_automaticSyncDesc()}
 					</p>
 				</div>
 				<input type="checkbox" class="toggle toggle-primary toggle-sm" bind:checked={autoSync} />
@@ -494,26 +497,26 @@
 			{#if autoSync}
 				<div class="form-control">
 					<label class="label py-1" for="sync-interval">
-						<span class="label-text text-sm">Sync interval</span>
+						<span class="label-text text-sm">{m.settings_indexers_manager_interval()}</span>
 					</label>
 					<select
 						id="sync-interval"
 						class="select-bordered select select-sm"
 						bind:value={syncIntervalHours}
 					>
-						<option value={6}>Every 6 hours</option>
-						<option value={12}>Every 12 hours</option>
-						<option value={24}>Daily (recommended)</option>
-						<option value={48}>Every 2 days</option>
-						<option value={168}>Weekly</option>
+						<option value={6}>{m.smartlists_settings_every6Hours()}</option>
+						<option value={12}>{m.smartlists_settings_every12Hours()}</option>
+						<option value={24}>{m.settings_indexers_manager_dailyRecommended()}</option>
+						<option value={48}>{m.smartlists_settings_every2Days()}</option>
+						<option value={168}>{m.smartlists_settings_weekly()}</option>
 					</select>
 				</div>
 			{/if}
 			<div class="flex items-center justify-between">
 				<div>
-					<p class="text-sm font-medium">Import new indexers during sync</p>
+					<p class="text-sm font-medium">{m.settings_indexers_manager_importNew()}</p>
 					<p class="text-xs text-base-content/60">
-						Automatically add Prowlarr indexers you haven't imported yet
+						{m.settings_indexers_manager_importNewDesc({ manager: 'Prowlarr' })}
 					</p>
 				</div>
 				<input type="checkbox" class="toggle toggle-primary toggle-sm" bind:checked={syncAddNew} />
@@ -523,7 +526,9 @@
 			{/if}
 		</div>
 		<div class="flex shrink-0 justify-between gap-2 border-t border-base-300 px-6 py-4">
-			<button type="button" class="btn btn-ghost btn-sm" onclick={handleClose}>Cancel</button>
+			<button type="button" class="btn btn-ghost btn-sm" onclick={handleClose}>
+				{m.action_cancel()}
+			</button>
 			<button
 				type="button"
 				class="btn btn-primary btn-sm"
@@ -532,9 +537,9 @@
 			>
 				{#if connecting}
 					<Loader2 class="h-4 w-4 animate-spin" />
-					Connecting...
+					{m.common_connecting()}
 				{:else}
-					Connect
+					{m.action_connect()}
 				{/if}
 			</button>
 		</div>
@@ -549,8 +554,8 @@
 			>
 				<div class="flex items-start justify-between gap-4">
 					<div class="min-w-0">
-						<p class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-							Connected to
+						<p class="text-xs font-semibold text-base-content/60">
+							{m.settings_indexers_manager_connectedTo()}
 						</p>
 						<p class="mt-0.5 truncate text-sm font-medium">{connection?.url}</p>
 					</div>
@@ -564,18 +569,32 @@
 					<p class="text-xs text-warning">{connection.lastSyncError}</p>
 				{/if}
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs text-base-content/60">
-					<span>Last synced: {formatRelativeTime(connection?.lastSyncAt ?? null)}</span>
+					<span>
+						{m.settings_indexers_manager_lastSynced({
+							time: formatRelativeTime(connection?.lastSyncAt ?? null)
+						})}
+					</span>
 					{#if connection?.lastSyncResult && !connection?.lastSyncError}
-						{@const r = connection.lastSyncResult}
+						{const r = $derived(connection.lastSyncResult)}
 						{#if r.failed > 0}
 							<span class="flex items-center gap-1 text-warning">
 								<AlertCircle class="h-3.5 w-3.5" />
-								{r.updated} updated · {r.removed} removed{r.added > 0 ? ` · ${r.added} added` : ''} ·
-								{r.failed} failed
+								{m.settings_indexers_manager_updatedRemoved({
+									updated: r.updated,
+									removed: r.removed
+								})}{r.added > 0
+									? ` · ${m.settings_indexers_manager_added({ count: r.added })}`
+									: ''} ·
+								{m.settings_indexers_manager_failed({ count: r.failed })}
 							</span>
 						{:else}
 							<span>
-								{r.updated} updated · {r.removed} removed{r.added > 0 ? ` · ${r.added} added` : ''}
+								{m.settings_indexers_manager_updatedRemoved({
+									updated: r.updated,
+									removed: r.removed
+								})}{r.added > 0
+									? ` · ${m.settings_indexers_manager_added({ count: r.added })}`
+									: ''}
 							</span>
 						{/if}
 					{/if}
@@ -584,8 +603,8 @@
 
 			<div class="flex items-center justify-between">
 				<div>
-					<p class="text-sm font-medium">Sync now</p>
-					<p class="text-xs text-base-content/60">Update existing indexers, remove deleted ones</p>
+					<p class="text-sm font-medium">{m.settings_indexers_manager_syncNow()}</p>
+					<p class="text-xs text-base-content/60">{m.settings_indexers_manager_syncNowDesc()}</p>
 				</div>
 				<button
 					type="button"
@@ -595,10 +614,10 @@
 				>
 					{#if syncing}
 						<Loader2 class="h-4 w-4 animate-spin" />
-						Syncing...
+						{m.livetv_accountTable_syncingStatus()}
 					{:else}
 						<RefreshCw class="h-4 w-4" />
-						Sync
+						{m.action_sync()}
 					{/if}
 				</button>
 			</div>
@@ -607,12 +626,14 @@
 				<div class="alert py-2 text-sm alert-error">{syncError}</div>
 			{/if}
 
-			<div class="divider my-1 text-xs text-base-content/50">Auto-sync settings</div>
+			<div class="divider my-1 text-xs text-base-content/60">
+				{m.settings_indexers_manager_autoSyncSettings()}
+			</div>
 
 			<div class="flex items-center justify-between">
 				<div>
-					<p class="text-sm font-medium">Automatic sync</p>
-					<p class="text-xs text-base-content/60">Keep indexers in sync automatically</p>
+					<p class="text-sm font-medium">{m.settings_indexers_manager_automaticSync()}</p>
+					<p class="text-xs text-base-content/60">{m.settings_indexers_manager_keepInSync()}</p>
 				</div>
 				<input
 					type="checkbox"
@@ -627,7 +648,7 @@
 			{#if autoSync}
 				<div class="form-control">
 					<label class="label py-1" for="manage-sync-interval">
-						<span class="label-text text-sm">Sync interval</span>
+						<span class="label-text text-sm">{m.settings_indexers_manager_interval()}</span>
 					</label>
 					<select
 						id="manage-sync-interval"
@@ -638,11 +659,11 @@
 							scheduleSettingsSave();
 						}}
 					>
-						<option value={6}>Every 6 hours</option>
-						<option value={12}>Every 12 hours</option>
-						<option value={24}>Daily (recommended)</option>
-						<option value={48}>Every 2 days</option>
-						<option value={168}>Weekly</option>
+						<option value={6}>{m.smartlists_settings_every6Hours()}</option>
+						<option value={12}>{m.smartlists_settings_every12Hours()}</option>
+						<option value={24}>{m.settings_indexers_manager_dailyRecommended()}</option>
+						<option value={48}>{m.smartlists_settings_every2Days()}</option>
+						<option value={168}>{m.smartlists_settings_weekly()}</option>
 					</select>
 				</div>
 			{/if}
@@ -650,9 +671,9 @@
 			{#if !useAggregateEndpoint}
 				<div class="flex items-center justify-between">
 					<div>
-						<p class="text-sm font-medium">Import new indexers during sync</p>
+						<p class="text-sm font-medium">{m.settings_indexers_manager_importNew()}</p>
 						<p class="text-xs text-base-content/60">
-							Automatically add Prowlarr indexers you haven't imported yet
+							{m.settings_indexers_manager_importNewDesc({ manager: 'Prowlarr' })}
 						</p>
 					</div>
 					<input
@@ -667,14 +688,15 @@
 				</div>
 			{/if}
 
-			<div class="divider my-1 text-xs text-base-content/50">Search mode</div>
+			<div class="divider my-1 text-xs text-base-content/60">
+				{m.settings_indexers_manager_searchMode()}
+			</div>
 
 			<div class="flex items-start justify-between gap-4">
 				<div>
-					<p class="text-sm font-medium">Use aggregate endpoint</p>
+					<p class="text-sm font-medium">{m.settings_indexers_manager_aggregate()}</p>
 					<p class="text-xs text-base-content/60">
-						Search all Prowlarr indexers through a single endpoint instead of managing them
-						individually
+						{m.settings_indexers_manager_aggregateDesc()}
 					</p>
 				</div>
 				<input
@@ -695,17 +717,17 @@
 
 			{#if useAggregateEndpoint && prowlarrIndexerCount !== null}
 				<div class="rounded-box bg-base-200/60 px-3 py-2 text-xs text-base-content/60">
-					Searching across {prowlarrIndexerCount} indexer{prowlarrIndexerCount !== 1 ? 's' : ''} in Prowlarr
+					{m.settings_indexers_manager_searchingAcross({ count: prowlarrIndexerCount })}
 				</div>
 			{/if}
 
 			{#if confirmingAggregateEnable}
 				<div class="space-y-2 rounded-box border border-warning/30 bg-warning/5 p-3">
-					<p class="text-sm font-medium text-warning">Switch to aggregate mode?</p>
+					<p class="text-sm font-medium text-warning">
+						{m.settings_indexers_manager_switchConfirm()}
+					</p>
 					<p class="text-xs text-base-content/70">
-						All individually imported Prowlarr indexers will be removed from Cinephage and replaced
-						with a single aggregate indexer. They can be re-imported individually if you switch
-						back.
+						{m.settings_indexers_manager_switchConfirmDesc()}
 					</p>
 					<div class="flex gap-2 pt-1">
 						<button
@@ -717,14 +739,14 @@
 							{#if togglingAggregate}
 								<Loader2 class="h-3.5 w-3.5 animate-spin" />
 							{/if}
-							Yes, switch
+							{m.settings_indexers_manager_switchYes()}
 						</button>
 						<button
 							type="button"
 							class="btn btn-ghost btn-xs"
 							onclick={() => (confirmingAggregateEnable = false)}
 						>
-							Cancel
+							{m.action_cancel()}
 						</button>
 					</div>
 				</div>
@@ -742,22 +764,23 @@
 
 			{#if confirmingDelete}
 				<div class="space-y-2 rounded-box border border-error/30 bg-error/5 p-3">
-					<p class="text-sm font-medium text-error">Delete this connection?</p>
+					<p class="text-sm font-medium text-error">
+						{m.settings_indexers_manager_deleteConfirm()}
+					</p>
 					<p class="text-xs text-base-content/70">
-						Already imported indexers will remain in Cinephage. Only the saved connection and
-						auto-sync will be removed.
+						{m.settings_indexers_manager_deleteConfirmDesc()}
 					</p>
 					<div class="flex gap-2 pt-1">
 						<button type="button" class="btn btn-error btn-xs" onclick={handleDeleteConnection}>
 							<Trash2 class="h-3.5 w-3.5" />
-							Yes, delete
+							{m.settings_indexers_manager_deleteYes()}
 						</button>
 						<button
 							type="button"
 							class="btn btn-ghost btn-xs"
 							onclick={() => (confirmingDelete = false)}
 						>
-							Cancel
+							{m.action_cancel()}
 						</button>
 					</div>
 				</div>
@@ -774,15 +797,15 @@
 						}}
 					>
 						<Settings class="h-4 w-4" />
-						Change connection
+						{m.settings_indexers_manager_change()}
 					</button>
 					<button
 						type="button"
-						class="btn gap-1.5 btn-ghost text-error/70 btn-sm"
+						class="btn gap-1.5 btn-ghost text-error btn-sm"
 						onclick={() => (confirmingDelete = true)}
 					>
 						<Trash2 class="h-4 w-4" />
-						Delete connection
+						{m.settings_indexers_manager_delete()}
 					</button>
 				</div>
 			{/if}
@@ -790,9 +813,7 @@
 		<div class="flex shrink-0 justify-between gap-2 border-t border-base-300 px-6 py-4">
 			<div
 				class="tooltip"
-				data-tip={useAggregateEndpoint
-					? 'Disable aggregate mode to import individual indexers'
-					: ''}
+				data-tip={useAggregateEndpoint ? m.settings_indexers_manager_disableAggregateFirst() : ''}
 			>
 				<button
 					type="button"
@@ -802,10 +823,10 @@
 				>
 					{#if browsingIndexers}
 						<Loader2 class="h-4 w-4 animate-spin" />
-						Loading...
+						{m.common_loading()}
 					{:else}
 						<Download class="h-4 w-4" />
-						Browse &amp; import
+						{m.settings_indexers_manager_browse()}
 					{/if}
 				</button>
 			</div>
@@ -813,7 +834,7 @@
 				{#if savingSettings}
 					<Loader2 class="h-4 w-4 animate-spin" />
 				{/if}
-				Close
+				{m.action_close()}
 			</button>
 		</div>
 
@@ -821,15 +842,19 @@
 	{:else if step === 'selectIndexers'}
 		{#if indexers.length === 0}
 			<div class="flex flex-col items-center justify-center gap-3 p-10">
-				<Loader2 class="h-6 w-6 animate-spin text-base-content/40" />
-				<p class="text-sm text-base-content/60">Loading indexers from Prowlarr...</p>
+				<Loader2 class="h-6 w-6 animate-spin text-base-content/60" />
+				<p class="text-sm text-base-content/60">
+					{m.settings_indexers_manager_loading({ manager: 'Prowlarr' })}
+				</p>
 			</div>
 		{:else}
 			<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
 				<div class="shrink-0 border-b border-base-300 px-6 py-3">
 					<p class="text-sm text-base-content/70">
-						{indexers.length} indexer{indexers.length !== 1 ? 's' : ''} found.
-						{selected.size} selected for import.
+						{m.settings_indexers_manager_foundSelected({
+							count: indexers.length,
+							selected: selected.size
+						})}
 					</p>
 				</div>
 				<div class="flex-1 overflow-y-auto">
@@ -841,10 +866,10 @@
 							indeterminate={someSelected}
 							onchange={(e) => toggleAll((e.target as HTMLInputElement).checked)}
 						/>
-						<span class="text-sm font-medium">Select all</span>
+						<span class="text-sm font-medium">{m.activity_searches_selectAll()}</span>
 					</div>
 					{#each indexers as indexer (indexer.id)}
-						{@const duplicate = isDuplicate(indexer)}
+						{const duplicate = $derived(isDuplicate(indexer))}
 						<label
 							class="flex cursor-pointer items-center gap-3 border-b border-base-300/40 px-4 py-3 last:border-0 hover:bg-base-200/40 {duplicate
 								? 'opacity-50'
@@ -861,13 +886,17 @@
 								<div class="flex flex-wrap items-center gap-1.5">
 									<span class="text-sm font-medium">{indexer.name}</span>
 									{#if duplicate}
-										<span class="badge badge-ghost badge-xs">already added</span>
+										<span class="badge badge-ghost badge-xs">
+											{m.settings_indexers_manager_alreadyAdded()}
+										</span>
 									{/if}
 									{#if !indexer.enabled}
-										<span class="badge badge-xs badge-warning">disabled in Prowlarr</span>
+										<span class="badge badge-xs badge-warning">
+											{m.settings_indexers_manager_disabledInProwlarr()}
+										</span>
 									{/if}
 								</div>
-								<div class="mt-0.5 text-xs text-base-content/50">
+								<div class="mt-0.5 text-xs text-base-content/60">
 									{indexer.protocol === 'torrent' ? 'Torznab' : 'Newznab'} · {indexer.privacy}
 								</div>
 							</div>
@@ -881,7 +910,7 @@
 					class="btn btn-ghost btn-sm"
 					onclick={() => (step = connection ? 'manage' : 'connect')}
 				>
-					Back
+					{m.action_back()}
 				</button>
 				<button
 					type="button"
@@ -891,9 +920,9 @@
 				>
 					{#if importing}
 						<Loader2 class="h-4 w-4 animate-spin" />
-						Importing...
+						{m.library_import_importing()}
 					{:else}
-						Import {selected.size} indexer{selected.size !== 1 ? 's' : ''}
+						{m.settings_indexers_manager_importCount({ count: selected.size })}
 					{/if}
 				</button>
 			</div>
@@ -901,38 +930,46 @@
 
 		<!-- Step: Done -->
 	{:else if step === 'done' && doneResult}
-		{@const { result } = doneResult}
+		{const { result } = $derived(doneResult)}
 		<div class="flex-1 space-y-4 overflow-y-auto p-6">
 			<div class="flex items-start gap-2">
 				{#if result.failed === 0}
 					<CheckCircle class="mt-0.5 h-5 w-5 shrink-0 text-success" />
 					<div>
 						<p class="text-sm font-medium">
-							{doneResult.type === 'sync' ? 'Sync complete' : 'Import complete'}
+							{doneResult.type === 'sync'
+								? m.settings_indexers_manager_syncComplete()
+								: m.toast_library_import_importComplete()}
 						</p>
 						<p class="mt-0.5 text-sm text-base-content/70">
 							{#if doneResult.type === 'sync'}
-								{result.updated} updated · {result.removed} removed{result.added > 0
-									? ` · ${result.added} added`
+								{m.settings_indexers_manager_updatedRemoved({
+									updated: result.updated,
+									removed: result.removed
+								})}{result.added > 0
+									? ` · ${m.settings_indexers_manager_added({ count: result.added })}`
 									: ''}
 							{:else}
-								Imported {result.added} indexer{result.added !== 1 ? 's' : ''}
+								{m.settings_indexers_manager_importedCount({ count: result.added })}
 							{/if}
 						</p>
 					</div>
 				{:else if result.updated === 0 && result.added === 0 && result.removed === 0}
 					<XCircle class="mt-0.5 h-5 w-5 shrink-0 text-error" />
 					<p class="text-sm font-medium">
-						All {result.failed} operation{result.failed !== 1 ? 's' : ''} failed.
+						{m.settings_indexers_manager_allFailed({ count: result.failed })}
 					</p>
 				{:else}
 					<AlertCircle class="mt-0.5 h-5 w-5 shrink-0 text-warning" />
 					<div>
-						<p class="text-sm font-medium">Completed with errors</p>
+						<p class="text-sm font-medium">{m.settings_indexers_manager_withErrors()}</p>
 						<p class="mt-0.5 text-sm text-base-content/70">
-							{result.updated} updated · {result.removed} removed{result.added > 0
-								? ` · ${result.added} added`
-								: ''} · {result.failed} failed
+							{m.settings_indexers_manager_updatedRemoved({
+								updated: result.updated,
+								removed: result.removed
+							})}{result.added > 0
+								? ` · ${m.settings_indexers_manager_added({ count: result.added })}`
+								: ''} · {m.settings_indexers_manager_failed({ count: result.failed })}
 						</p>
 					</div>
 				{/if}
@@ -949,7 +986,9 @@
 			{/if}
 		</div>
 		<div class="flex shrink-0 justify-end border-t border-base-300 px-6 py-4">
-			<button type="button" class="btn btn-primary btn-sm" onclick={handleClose}>Done</button>
+			<button type="button" class="btn btn-primary btn-sm" onclick={handleClose}>
+				{m.settings_indexers_done()}
+			</button>
 		</div>
 	{/if}
 </ModalWrapper>

@@ -53,7 +53,7 @@
 	{#each settingsDefinitions as setting (setting.name)}
 		{#if isInfoType(setting.type)}
 			<!-- Info-only fields (not editable) - span full width in grid -->
-			{@const InfoIcon = getInfoIcon(setting.type)}
+			{const InfoIcon = $derived(getInfoIcon(setting.type))}
 			<div class="col-span-full rounded-lg bg-info/10 p-3">
 				<div class="flex items-start gap-2">
 					<InfoIcon class="mt-0.5 h-4 w-4 shrink-0 text-info" />
@@ -79,7 +79,7 @@
 							{/if}
 							{#if setting.helpText}
 								<div class="tooltip tooltip-right" data-tip={setting.helpText}>
-									<HelpCircle class="h-3.5 w-3.5 text-base-content/50" />
+									<HelpCircle class="h-3.5 w-3.5 text-base-content/60" />
 								</div>
 							{/if}
 						</span>

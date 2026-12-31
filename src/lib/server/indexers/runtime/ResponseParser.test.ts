@@ -292,3 +292,132 @@ describe('ResponseParser - sequential .Result on HTML rows', () => {
 		);
 	});
 });
+
+describe('ResponseParser - several category elements', () => {
+	function parse(type: 'html' | 'xml' | 'json' | undefined, content: string, category: object) {
+		const definition = {
+			id: 'test-category-indexer',
+			name: 'Test Category Indexer',
+			type: 'private',
+			protocol: 'torrent',
+			links: ['https://example.test'],
+			caps: { categorymappings: [{ id: 'hd', cat: 'Movies/HD' }] },
+			search: {
+				paths: [{ path: '/api', method: 'get', inputs: {} }],
+				response: type && { type },
+				rows: { selector: type === 'json' ? '$' : 'li' },
+				fields: {
+					title: { selector: type === 'json' ? 'title' : 'b' },
+					download: { text: 'https://example.test/1.torrent' },
+					category
+				}
+			}
+		} as unknown as YamlDefinition;
+
+		const templateEngine = createTemplateEngine();
+		const filterEngine = createFilterEngine(templateEngine);
+		const selectorEngine = createSelectorEngine(templateEngine, filterEngine);
+		const parser = new ResponseParser(definition, templateEngine, filterEngine, selectorEngine);
+		return parser.parse(content, undefined, context).releases.map((release) => release.categories);
+	}
+
+	const row = '<ul><li><b>Release</b><i>hd</i><i class="tv">5000</i></li></ul>';
+
+	it('maps every one of them in an XML response', () => {
+		expect(parse('xml', row, { selector: 'i' })).toEqual([[2040, 5000]]);
+	});
+
+	it('reads only the first one in an HTML response', () => {
+		expect(parse('html', row, { selector: 'i' })).toEqual([[2040]]);
+	});
+
+	it('goes by the start of the page when the definition declares no response type', () => {
+		expect(parse(undefined, row, { selector: 'i' })).toEqual([[2040]]);
+		expect(parse(undefined, `<?xml version="1.0"?>${row}`, { selector: 'i' })).toEqual([
+			[2040, 5000]
+		]);
+	});
+
+	it('leaves the ids of a JSON list as they are', () => {
+		const json = '[{"title":"Release","category":[2000,8000,102000]}]';
+
+		expect(parse('json', json, { selector: 'category' })).toEqual([[2000, 8000, 102000]]);
+	});
+
+	it.each([
+		['a namespaced tag', { selector: 'media|category' }],
+		['an invalid selector', { selector: 'i[' }],
+		['an invalid case selector', { selector: 'i', case: { 'a|b': '5000' } }]
+	])('keeps the release when its category cannot be read: %s', (_case, category) => {
+		expect(parse('xml', row, category)).toEqual([[]]);
+		expect(parse('xml', row, { ...category, optional: true })).toEqual([[]]);
+	});
+
+	it('keeps the first category when only a later one cannot be read', () => {
+		const category = { selector: 'i', case: { ':not(.tv)': '2000', 'a|b': '5000' } };
+
+		expect(parse('xml', row, category)).toEqual([[2000]]);
+	});
+});
+
+describe('ResponseParser - the entries an answer held', () => {
+	function parse(type: 'xml' | 'json', content: string, rows?: object) {
+		const definition = {
+			id: 'test-entries-indexer',
+			name: 'Test Entries Indexer',
+			type: 'private',
+			protocol: 'torrent',
+			links: ['https://example.test'],
+			caps: {},
+			search: {
+				paths: [{ path: '/api', method: 'get', inputs: {} }],
+				response: { type },
+				rows: rows ?? { selector: type === 'json' ? '$' : 'li' },
+				fields: {
+					title: { selector: type === 'json' ? 'title' : 'b' },
+					download: { text: 'https://example.test/1.torrent' }
+				}
+			}
+		} as unknown as YamlDefinition;
+
+		const templateEngine = createTemplateEngine();
+		const filterEngine = createFilterEngine(templateEngine);
+		const selectorEngine = createSelectorEngine(templateEngine, filterEngine);
+		const parser = new ResponseParser(definition, templateEngine, filterEngine, selectorEngine);
+		const { releases, entries } = parser.parse(content, undefined, context);
+		return { releases: releases.length, entries };
+	}
+
+	// The second entry has no title, so no release can be read from it.
+	const list = '<ul><li><b>One</b></li><li><i>Two</i></li><li><b>Three</b></li></ul>';
+	const json = '[{"title":"One"},{"size":2},{"title":"Three"}]';
+
+	it('counts the entries no release could be read from', () => {
+		expect(parse('xml', list)).toEqual({ releases: 2, entries: 3 });
+		expect(parse('json', json)).toEqual({ releases: 2, entries: 3 });
+		expect(parse('json', json, {})).toEqual({ releases: 2, entries: 3 });
+	});
+
+	it('counts the rows a definition filters out', () => {
+		const filters = [{ name: 're_replace', args: ['^.*Two.*$', ''] }];
+		const titled = '<ul><li><b>One</b></li><li><b>Two</b></li><li><b>Three</b></li></ul>';
+		const titledJson = '[{"title":"One"},{"title":"Two"},{"title":"Three"}]';
+
+		expect(parse('xml', titled, { selector: 'li', filters })).toEqual({ releases: 2, entries: 3 });
+		expect(parse('json', titledJson, { selector: '$', filters })).toEqual({
+			releases: 2,
+			entries: 3
+		});
+	});
+
+	it('leaves out the rows a definition skips at the top', () => {
+		expect(parse('xml', list, { selector: 'li', after: 1 })).toEqual({ releases: 1, entries: 2 });
+		expect(parse('json', json, { selector: '$', after: 1 })).toEqual({ releases: 1, entries: 2 });
+	});
+
+	it('is 0 for an answer without entries, and for one that cannot be parsed', () => {
+		expect(parse('xml', '<ul></ul>')).toEqual({ releases: 0, entries: 0 });
+		expect(parse('json', '[]')).toEqual({ releases: 0, entries: 0 });
+		expect(parse('json', '{')).toEqual({ releases: 0, entries: 0 });
+	});
+});

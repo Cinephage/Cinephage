@@ -99,3 +99,8 @@ export function hasCodecInfo(title: string): boolean {
 export function hasBitDepthInfo(title: string): boolean {
 	return BIT_DEPTH_PATTERNS.some(({ pattern }) => pattern.test(title));
 }
+
+/** Every pattern above that names a codec or a bit depth. */
+export const CODEC_TAG_PATTERNS: RegExp[] = [...CODEC_PATTERNS, ...BIT_DEPTH_PATTERNS].map(
+	({ pattern }) => pattern
+);

@@ -23,6 +23,8 @@ export type RequestNotificationEvent =
 /** Reports share the feed with requests: the same bell, the same two sides. */
 export type ReportNotificationEvent = 'report_opened' | 'report_resolved' | 'report_dismissed';
 export type CleanupNotificationEvent = 'cleanup_scheduled';
+/** Tells a user that an administrator changed their watchlist link. */
+export type WatchlistNotificationEvent = 'watchlist_changed';
 
 export class RequestNotificationService {
 	async adminIds(): Promise<string[]> {
@@ -33,7 +35,11 @@ export class RequestNotificationService {
 	/** Writes a feed row per user and refreshes their bell. */
 	async addToFeed(
 		userIds: string[],
-		event: RequestNotificationEvent | ReportNotificationEvent | CleanupNotificationEvent,
+		event:
+			| RequestNotificationEvent
+			| ReportNotificationEvent
+			| CleanupNotificationEvent
+			| WatchlistNotificationEvent,
 		payload: Record<string, unknown>,
 		requestId?: string
 	): Promise<void> {

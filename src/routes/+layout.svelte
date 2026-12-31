@@ -2,9 +2,9 @@
 	import { stripBase, withBase } from '#lib/paths.js';
 	import './layout.css';
 	import { browser } from '$app/env';
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto, onNavigate, refreshAll } from '$app/navigation';
 	import type { ReadonlyURL } from '$app/state';
-	import { ThemeSelector, LanguageSelector, UserAvatar } from '#lib/components/ui/index.js';
+	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import ScrollToTopButton from '#lib/components/ui/ScrollToTopButton.svelte';
 	import Toasts from '#lib/components/ui/Toasts.svelte';
@@ -14,6 +14,7 @@
 	import { createSSE } from '#lib/sse/index.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { theme } from '#lib/theme.svelte.js';
+	import { posterTransition } from '#lib/components/scene/poster-transition.js';
 
 	import { page, navigating } from '$app/state';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -38,7 +39,6 @@
 		ChevronDown,
 		Compass,
 		Library,
-		User,
 		List,
 		Radio,
 		Calendar,
@@ -51,17 +51,13 @@
 		Wifi,
 		WifiOff,
 		Loader2,
-		Puzzle,
-		FolderCog,
-		Ban,
 		Users,
-		Globe,
-		Palette,
 		Pin,
 		Inbox,
 		Bug
 	} from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { adminSectionForPath } from '#lib/components/settings/index.js';
 
 	const GITHUB_URL = 'https://github.com/Cinephage/Cinephage';
 	const DISCORD_URL = 'https://discord.gg/scGCBTSWEt';
@@ -83,6 +79,7 @@
 		icon: typeof Home;
 		children?: MenuChildItem[];
 		badge?: () => NavBadge | null;
+		match?: (url: ReadonlyURL) => boolean;
 	};
 
 	type LibraryNavItem = {
@@ -143,6 +140,7 @@
 	}
 
 	function isItemActive(item: MenuItem): boolean {
+		if (item.match) return item.match(page.url);
 		if (item.children) {
 			return item.children.some((child) => isChildActive(child));
 		}
@@ -193,34 +191,23 @@
 		}
 	}
 
-	function openFooterDropdownOnExpand(type: 'language' | 'theme'): void {
-		layoutState.isSidebarExpanded = true;
-		const triggerId = type === 'language' ? 'sidebar-language-trigger' : 'sidebar-theme-trigger';
-		const tryOpen = (attempt = 0) => {
-			const trigger = document.getElementById(triggerId) as HTMLElement | null;
-			if (!trigger) {
-				if (attempt < 5) {
-					setTimeout(() => tryOpen(attempt + 1), 40);
-				}
-				return;
-			}
-			trigger.focus();
-			trigger.click();
-		};
-		setTimeout(() => tryOpen(), 60);
-	}
-
 	async function handleLogout(): Promise<void> {
 		if (isLoggingOut) return;
 		isLoggingOut = true;
 		try {
-			await authClient.signOut();
+			const { error } = await authClient.signOut();
+			if (error) {
+				// The auth client reports a refusal here instead of throwing. The
+				// session is still open, so stay on the page and say why.
+				toasts.error(error.message || m.action_logoutFailed());
+				return;
+			}
 			// Drop all server-loaded state (the root layout carries user
 			// identity) before leaving the app.
 			await refreshAll();
 			await goto(resolvePath('/login'));
 		} catch {
-			// Error handled by auth client
+			toasts.error(m.action_logoutFailed());
 		} finally {
 			isLoggingOut = false;
 		}
@@ -322,11 +309,17 @@
 				: [])
 		];
 
+		// Nothing to open under a kind whose every library is hidden from this account.
+		const hiddenPaths = (data.libraryNav?.hiddenKinds ?? []).map((kind) =>
+			kind === 'movie' ? '/library/movies' : `/library/${kind}`
+		);
+		const shownLibraryChildren = libraryChildren.filter(({ href }) => !hiddenPaths.includes(href));
+
 		const discoverItem: MenuItem = { href: '/discover', label: m.nav_discover, icon: Compass };
 		const libraryItem: MenuItem = {
 			label: m.nav_library,
 			icon: Library,
-			children: libraryChildren
+			children: shownLibraryChildren
 		};
 		const calendarItem: MenuItem = { href: '/calendar', label: m.nav_calendar, icon: Calendar };
 		const requestsItem: MenuItem = {
@@ -336,7 +329,12 @@
 		};
 
 		if (!isAdmin) {
-			return [discoverItem, libraryItem, calendarItem, requestsItem];
+			return [
+				discoverItem,
+				...(shownLibraryChildren.length > 0 ? [libraryItem] : []),
+				calendarItem,
+				requestsItem
+			];
 		}
 
 		return [
@@ -352,51 +350,31 @@
 				children: [
 					{ href: '/livetv/channels', label: m.nav_channels, icon: Tv },
 					{ href: '/livetv/epg', label: m.nav_epg, icon: Calendar },
-					{ href: '/livetv/recordings', label: m.nav_recordings, icon: CircleDot },
-					{ href: '/livetv/accounts', label: m.nav_accounts, icon: User }
+					{ href: '/livetv/recordings', label: m.nav_recordings, icon: CircleDot }
 				]
 			},
 			{ href: '/smartlists', label: m.nav_smartLists, icon: List },
 			{
-				label: m.nav_settings,
+				label: m.nav_administration,
 				icon: Settings,
 				children: [
 					{
-						href: '/settings/library/libraries',
-						label: m.nav_libraryStorage,
-						icon: FolderCog,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/library')
+						href: '/settings',
+						label: m.nav_settings,
+						icon: Settings,
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'settings'
 					},
 					{
-						href: '/settings/integrations/indexers',
-						label: m.nav_integrations,
-						icon: Puzzle,
-						match: (url: ReadonlyURL) =>
-							stripBase(url.pathname).startsWith('/settings/integrations')
+						href: '/settings/system',
+						label: m.nav_system,
+						icon: Server,
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'system'
 					},
 					{
 						href: '/settings/users',
 						label: m.nav_users,
 						icon: Users,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/users')
-					},
-					{
-						href: '/settings/system/general',
-						label: m.nav_system,
-						icon: Server,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/system')
-					},
-					{
-						href: '/settings/blocklist/releases',
-						label: m.nav_blocklist,
-						icon: Ban,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/blocklist')
-					},
-					{
-						href: '/settings/monitoring/status',
-						label: m.nav_monitoring,
-						icon: Activity,
-						match: (url: ReadonlyURL) => stripBase(url.pathname).startsWith('/settings/monitoring')
+						match: (url: ReadonlyURL) => adminSectionForPath(url.pathname) === 'users'
 					}
 				]
 			}
@@ -665,6 +643,8 @@
 		}
 	);
 
+	onNavigate(posterTransition);
+
 	// An installed app has no browser bar: its status bar follows the header.
 	let headerColor = $state('');
 	$effect(() => {
@@ -673,13 +653,23 @@
 			.getPropertyValue('--color-base-200')
 			.trim();
 	});
+
+	// The manifest link is added after mount so it is not in the served HTML.
+	// AdGuard's "Mobile App Banners" filter strips it from that HTML, which
+	// breaks the page's styling.
+	let mounted = $state(false);
+	$effect(() => {
+		mounted = true;
+	});
 </script>
 
 <svelte:head>
 	<link rel="icon" type="image/png" href={withBase('/logo.png')} />
 	<link rel="apple-touch-icon" href={withBase('/apple-touch-icon.png')} />
-	<!-- With cookies, for the instances behind a proxy that asks for a sign-in. -->
-	<link rel="manifest" href={withBase('/manifest.webmanifest')} crossorigin="use-credentials" />
+	{#if mounted}
+		<!-- With cookies, for the instances behind a proxy that asks for a sign-in. -->
+		<link rel="manifest" href={withBase('/manifest.webmanifest')} crossorigin="use-credentials" />
+	{/if}
 	{#if headerColor}
 		<meta name="theme-color" content={headerColor} />
 	{/if}
@@ -706,7 +696,14 @@
 			class="drawer-toggle"
 			bind:checked={isMobileDrawerOpen}
 		/>
-		<div class="drawer-content flex min-h-screen flex-col bg-base-100 text-base-content">
+		<div
+			class={[
+				'relative drawer-content flex min-h-screen flex-col bg-base-100 text-base-content',
+				{ 'film-tint': layoutState.filmColor }
+			]}
+			style:--film-hue={layoutState.filmColor?.hue}
+			style:--film-strength={layoutState.filmColor?.strength}
+		>
 			<!-- Both headers render and swap via CSS (SSR ships the right one
 			     with no hydration flash); the notification bell mounts in each
 			     but only the breakpoint-active instance opens its SSE stream. -->
@@ -722,19 +719,21 @@
 						<Menu class="h-6 w-6" />
 					</label>
 				</div>
-				<div class="mx-2 flex min-w-0 flex-1 items-center gap-2 px-2">
-					<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
-					<div class="relative min-w-0">
-						<span class="block truncate pr-10 text-xl leading-tight font-bold">
-							{m.common_appName()}
-						</span>
+				<div class="flex min-w-0 flex-1 items-center sm:mx-2 sm:px-2">
+					<a href={resolvePath('/')} class="flex min-w-0 items-center gap-2" title={m.nav_home()}>
+						<img src={withBase('/logo.png')} alt="" class="h-8 w-8 rounded" />
+						<div class="relative min-w-0">
+							<span class="block truncate pr-10 text-lg leading-tight font-bold sm:text-xl">
+								{m.common_appName()}
+							</span>
 
-						<span
-							class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
-						>
-							{m.common_alpha()}
-						</span>
-					</div>
+							<span
+								class="absolute -top-1 right-0 badge h-4 min-h-4 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
+							>
+								{m.common_alpha()}
+							</span>
+						</div>
+					</a>
 				</div>
 				<div class="flex flex-none items-center gap-2 pr-2">
 					<button
@@ -781,20 +780,30 @@
 			<aside
 				data-sveltekit-preload-code="viewport"
 				data-dismiss-passthrough
-				class:sidebar-collapsed={!layoutState.isSidebarExpanded}
-				class="relative z-40 flex h-dvh flex-col overflow-x-visible bg-base-200 transition-[width] duration-300 ease-in-out
-		            {layoutState.isSidebarExpanded ? 'w-64' : 'w-20'}"
+				class={[
+					`relative z-40 flex h-dvh flex-col overflow-x-visible bg-base-200 transition-[width] duration-300 ease-in-out ${layoutState.isSidebarExpanded ? 'w-64' : 'w-20'}`,
+					{ 'sidebar-collapsed': !layoutState.isSidebarExpanded }
+				]}
 			>
 				<!-- Sidebar Header -->
 				<div
-					class="relative flex h-16 items-center border-b border-base-300"
-					class:px-4={layoutState.isSidebarExpanded}
-					class:px-2={!layoutState.isSidebarExpanded}
-					class:justify-between={layoutState.isSidebarExpanded}
-					class:justify-center={!layoutState.isSidebarExpanded}
+					class={[
+						'relative flex h-16 items-center border-b border-base-300',
+						{
+							'px-4': layoutState.isSidebarExpanded,
+							'px-2': !layoutState.isSidebarExpanded,
+							'justify-between': layoutState.isSidebarExpanded,
+							'justify-center': !layoutState.isSidebarExpanded
+						}
+					]}
 				>
 					{#if layoutState.isSidebarExpanded}
-						<div class="flex min-w-0 items-center gap-2">
+						<a
+							href={resolvePath('/')}
+							class="flex min-w-0 items-center gap-2"
+							title={m.nav_home()}
+							onclick={closeMobileDrawer}
+						>
 							<img src={withBase('/logo.png')} alt="" class="h-7 w-7 rounded" />
 							<div class="relative min-w-0">
 								<span class="block truncate pr-10 text-xl leading-tight font-bold">
@@ -802,14 +811,19 @@
 								</span>
 
 								<span
-									class="absolute -top-1 right-0 badge h-4 min-h-4 px-1 badge-xs font-semibold badge-warning"
+									class="absolute -top-1 right-0 badge h-4 min-h-4 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
 								>
 									{m.common_alpha()}
 								</span>
 							</div>
-						</div>
+						</a>
 					{:else}
-						<div class="relative -mr-1 -ml-3">
+						<a
+							href={resolvePath('/')}
+							class="relative -mr-1 -ml-3"
+							title={m.nav_home()}
+							onclick={closeMobileDrawer}
+						>
 							<div class="grid h-11 w-11 place-items-center rounded-lg bg-base-100/70">
 								<img
 									src={withBase('/logo.png')}
@@ -818,11 +832,11 @@
 								/>
 							</div>
 							<span
-								class="absolute bottom-[-0.35rem] left-1/2 badge h-4 min-h-4 -translate-x-1/2 px-1 badge-xs font-semibold badge-warning"
+								class="absolute bottom-[-0.35rem] left-1/2 badge h-4 min-h-4 -translate-x-1/2 border-none bg-warning px-1 badge-xs font-semibold text-warning-content"
 							>
 								{m.common_alphaShort()}
 							</span>
-						</div>
+						</a>
 					{/if}
 					<button
 						class="absolute top-1/2 right-0 z-50 hidden h-6.5 w-6.5 translate-x-1/2 -translate-y-1/2 items-center justify-center overflow-visible rounded-full border border-black/35 bg-base-100/95 shadow-sm transition-colors hover:border-black/45 hover:bg-base-100 lg:flex"
@@ -842,10 +856,14 @@
 				     mobile header already has its own search button, and the
 				     Ctrl/Cmd+K hint here is meaningless without a keyboard. -->
 				<div
-					class="pt-2 max-lg:hidden"
-					class:px-2={layoutState.isSidebarExpanded}
-					class:flex={!layoutState.isSidebarExpanded}
-					class:justify-center={!layoutState.isSidebarExpanded}
+					class={[
+						'pt-2 max-lg:hidden',
+						{
+							'px-2': layoutState.isSidebarExpanded,
+							flex: !layoutState.isSidebarExpanded,
+							'justify-center': !layoutState.isSidebarExpanded
+						}
+					]}
 				>
 					{#if layoutState.isSidebarExpanded}
 						<button
@@ -872,15 +890,19 @@
 
 				<!-- Navigation -->
 				<div
-					class="min-h-0 grow overflow-y-auto"
-					class:px-2={layoutState.isSidebarExpanded}
-					class:pl-2={!layoutState.isSidebarExpanded}
-					class:pr-0={!layoutState.isSidebarExpanded}
-					class:pt-2={layoutState.isSidebarExpanded}
-					class:pt-1={!layoutState.isSidebarExpanded}
+					class={[
+						'min-h-0 grow overflow-y-auto',
+						{
+							'px-2': layoutState.isSidebarExpanded,
+							'pl-2': !layoutState.isSidebarExpanded,
+							'pr-0': !layoutState.isSidebarExpanded,
+							'pt-2': layoutState.isSidebarExpanded,
+							'pt-1': !layoutState.isSidebarExpanded
+						}
+					]}
 				>
 					<ul
-						class="menu flex-nowrap gap-1 {layoutState.isSidebarExpanded
+						class="menu w-full flex-nowrap gap-1 {layoutState.isSidebarExpanded
 							? ''
 							: 'sidebar-collapsed-shell px-1 py-2'}"
 					>
@@ -888,15 +910,17 @@
 							<li class={layoutState.isSidebarExpanded ? 'w-full' : 'mx-auto w-11'}>
 								{#if item.children}
 									{#if layoutState.isSidebarExpanded}
-										{@const sectionKey = getMenuSectionKey(item)}
-										{@const isPinned = pinnedMenuSections.has(sectionKey)}
+										{const sectionKey = $derived(getMenuSectionKey(item))}
+										{const isPinned = $derived(pinnedMenuSections.has(sectionKey))}
 										<details
 											open={isItemActive(item) || expandedMenuSection === sectionKey || isPinned}
 											class="group/nav-section"
 										>
 											<summary
-												class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5"
-												class:active-nav={isItemActive(item)}
+												class={[
+													'flex w-full items-center gap-3 rounded-lg px-3 py-2.5',
+													{ 'active-nav': isItemActive(item) }
+												]}
 												onclick={(event) => {
 													event.preventDefault();
 													handleSubmenuToggle(item);
@@ -909,7 +933,7 @@
 													class="ml-auto rounded p-0.5 transition-all {isPinned
 														? 'text-primary opacity-90'
 														: 'opacity-0 group-hover/nav-section:opacity-40 hover:opacity-70!'}"
-													title={isPinned ? 'Unpin menu' : 'Pin menu open'}
+													title={isPinned ? m.nav_unpinMenu() : m.nav_pinMenu()}
 													onclick={(event) => {
 														event.stopPropagation();
 														togglePinnedSection(sectionKey);
@@ -923,21 +947,23 @@
 														: ''}"
 												/>
 											</summary>
-											<ul>
+											<!-- Keeps the parent's highlight off the first child's -->
+											<ul class="mt-1">
 												{#each item.children as child (child.href)}
 													<li>
 														<a
 															href={buildNavHref(child.href)}
-															class="flex w-full items-center gap-3 rounded-lg px-3 py-2"
-															class:pl-8={child.isSubtype}
-															class:active={isChildActive(child)}
+															class={[
+																'flex w-full items-center gap-3 rounded-lg px-3 py-2',
+																{ 'pl-8': child.isSubtype, active: isChildActive(child) }
+															]}
 															onclick={(event) => handleNavClick(event, child.href)}
 														>
 															{#if child.icon}
 																<child.icon class="h-4.25 w-4.25 shrink-0" />
 															{/if}
 															{#if child.isSubtype}
-																<span class="font-mono text-xs text-base-content/40">|-</span>
+																<span class="font-mono text-xs text-base-content/60">|-</span>
 															{/if}
 															<span class="truncate">{child.label()}</span>
 														</a>
@@ -947,8 +973,10 @@
 										</details>
 									{:else}
 										<button
-											class="flex w-full items-center justify-center rounded-lg px-3 py-3"
-											class:active-nav={isItemActive(item)}
+											class={[
+												'flex w-full items-center justify-center rounded-lg px-3 py-3',
+												{ 'active-nav': isItemActive(item) }
+											]}
 											onclick={() => handleCollapsedParentClick(item)}
 											title={item.label()}
 										>
@@ -956,13 +984,17 @@
 										</button>
 									{/if}
 								{:else}
-									{@const badge = item.badge?.() ?? null}
+									{const badge = $derived(item.badge?.() ?? null)}
 									<a
 										href={buildNavHref(item.href!)}
-										class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5"
-										class:justify-center={!layoutState.isSidebarExpanded}
-										class:py-3={!layoutState.isSidebarExpanded}
-										class:active={isItemActive(item)}
+										class={[
+											'flex w-full items-center gap-3 rounded-lg px-3 py-2.5',
+											{
+												'justify-center': !layoutState.isSidebarExpanded,
+												'py-3': !layoutState.isSidebarExpanded,
+												active: isItemActive(item)
+											}
+										]}
 										title={!layoutState.isSidebarExpanded ? item.label() : ''}
 										onclick={(event) => handleNavClick(event, item.href!)}
 									>
@@ -974,8 +1006,8 @@
 												<span
 													class="absolute -top-2 -right-2.5 badge h-4 min-h-4 px-1 badge-xs font-semibold {badge.tone ===
 													'error'
-														? 'badge-error'
-														: 'badge-primary'}"
+														? 'border-none bg-error text-error-content'
+														: 'border-none bg-primary text-primary-content'}"
 												>
 													{badge.count}
 												</span>
@@ -986,8 +1018,8 @@
 											{#if badge}
 												<span
 													class="ml-auto badge badge-sm font-semibold {badge.tone === 'error'
-														? 'badge-error'
-														: 'badge-primary'}"
+														? 'border-none bg-error text-error-content'
+														: 'border-none bg-primary text-primary-content'}"
 												>
 													{badge.count}
 												</span>
@@ -1005,13 +1037,13 @@
 					{#if layoutState.isSidebarExpanded}
 						<div class="rounded-xl border border-base-300/70 bg-base-100/70 p-2 shadow-sm">
 							<div class="flex items-center justify-between px-2 pb-2">
-								<span class="text-xs tracking-wide text-base-content/50">{appVersion ?? ''}</span>
+								<span class="text-xs text-base-content/60">{appVersion ?? ''}</span>
 								<div class="flex items-center gap-1.5">
 									<div class="flex items-center gap-0.5 lg:hidden">
 										{#if isAdminUser}
 											<button
 												type="button"
-												class="btn btn-ghost px-1 text-base-content/40 btn-xs hover:text-base-content/70"
+												class="btn btn-ghost px-1 text-base-content/60 btn-xs hover:text-base-content"
 												title={m.bugreport_title()}
 												onclick={() => bugReport.openReport()}
 											>
@@ -1022,7 +1054,7 @@
 											href={DISCORD_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-1 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-1 text-base-content/60 btn-xs hover:text-base-content"
 											title="Discord"
 										>
 											<svg
@@ -1054,7 +1086,7 @@
 											href={GITHUB_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-1 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-1 text-base-content/60 btn-xs hover:text-base-content"
 											title="GitHub"
 										>
 											<svg
@@ -1089,18 +1121,6 @@
 									</div>
 								</div>
 							</div>
-							<div class="space-y-1 border-t border-base-300/70 pt-2">
-								<LanguageSelector
-									triggerId="sidebar-language-trigger"
-									class="dropdown-top w-full"
-									showLabel={true}
-								/>
-								<ThemeSelector
-									triggerId="sidebar-theme-trigger"
-									class="dropdown-top w-full"
-									showLabel={true}
-								/>
-							</div>
 							<div class="mt-2 border-t border-base-300/70 pt-2">
 								{#if data.user}
 									<a
@@ -1121,7 +1141,7 @@
 												{data.user.displayUsername || data.user.username}
 											</span>
 											{#if data.user.sidebarShowUsername && data.user.username}
-												<span class="block truncate text-xs text-base-content/50">
+												<span class="block truncate text-xs text-base-content/60">
 													{data.user.username}
 												</span>
 											{/if}
@@ -1146,7 +1166,7 @@
 										{#if isAdminUser}
 											<button
 												type="button"
-												class="btn btn-ghost px-2 text-base-content/40 btn-xs hover:text-base-content/70"
+												class="btn btn-ghost px-2 text-base-content/60 btn-xs hover:text-base-content"
 												title={m.bugreport_title()}
 												onclick={() => bugReport.openReport()}
 											>
@@ -1157,7 +1177,7 @@
 											href={DISCORD_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-2 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-2 text-base-content/60 btn-xs hover:text-base-content"
 											title="Discord"
 										>
 											<svg
@@ -1189,7 +1209,7 @@
 											href={GITHUB_URL}
 											target="_blank"
 											rel="noopener noreferrer"
-											class="btn btn-ghost px-2 text-base-content/40 btn-xs hover:text-base-content/70"
+											class="btn btn-ghost px-2 text-base-content/60 btn-xs hover:text-base-content"
 											title="GitHub"
 										>
 											<svg
@@ -1212,20 +1232,6 @@
 							class="-mx-0.8 w-full rounded-xl border border-base-300/70 bg-base-100/70 p-2 shadow-sm"
 						>
 							<div class="flex flex-col items-center gap-1">
-								<button
-									class="btn w-full justify-center btn-ghost btn-sm"
-									title={m.ui_selectLanguage()}
-									onclick={() => openFooterDropdownOnExpand('language')}
-								>
-									<Globe class="h-5 w-5" />
-								</button>
-								<button
-									class="btn w-full justify-center btn-ghost btn-sm"
-									title={m.ui_selectTheme()}
-									onclick={() => openFooterDropdownOnExpand('theme')}
-								>
-									<Palette class="h-5 w-5" />
-								</button>
 								<button
 									class="btn w-full justify-center btn-ghost text-error btn-sm hover:bg-error/10"
 									onclick={handleLogout}

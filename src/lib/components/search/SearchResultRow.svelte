@@ -105,6 +105,8 @@
 		rejected?: boolean;
 		rejections?: string[];
 		rejectionReason?: string;
+		/** Music only: the folder and name of a single Soulseek file, as the peer has them. */
+		peerFile?: string;
 	}
 
 	interface Props {
@@ -359,10 +361,15 @@
 						{#if release.rejections.length > 1}+{release.rejections.length - 1}{/if}
 					</span>
 				{/if}
+				{#if release.peerFile}
+					<span class="max-w-full text-xs break-all text-base-content/60" title={release.peerFile}>
+						{release.peerFile}
+					</span>
+				{/if}
 			</div>
 
 			<!-- Line 3: metadata + secondary actions -->
-			<div class="mt-1 flex items-center gap-2 text-xs text-base-content/50">
+			<div class="mt-1 flex items-center gap-2 text-xs text-base-content/60">
 				<span class="h-1.5 w-1.5 shrink-0 rounded-full {getProtocolColor()}"></span>
 				<span class="truncate">{release.indexerName}</span>
 				{#if release.size > 0}<span class="shrink-0">{formatBytes(release.size)}</span>{/if}
@@ -373,7 +380,7 @@
 				<div class="ml-auto flex shrink-0 items-center gap-0.5 border-l border-base-300 pl-2">
 					{#if onBlock && !blocked}
 						<button
-							class="btn btn-ghost text-error/70 btn-xs hover:text-error"
+							class="btn btn-ghost text-error btn-xs"
 							onclick={() => onBlock(release)}
 							title={m.search_blockRelease()}
 						>
@@ -433,6 +440,14 @@
 							{/if}
 						</span>
 					{/if}
+					{#if release.peerFile}
+						<span
+							class="max-w-full text-xs break-all text-base-content/60"
+							title={release.peerFile}
+						>
+							{release.peerFile}
+						</span>
+					{/if}
 				</div>
 			</div>
 
@@ -459,12 +474,12 @@
 
 				<!-- Seeders/Leechers -->
 				{#if release.protocol === 'torrent'}
-					{@const availability = getTorrentAvailabilityText()}
+					{const availability = $derived(getTorrentAvailabilityText())}
 					{#if availability}
 						<div class="flex items-center gap-1">
 							<ArrowUpCircle size={12} class="text-success" />
 							<span class="text-success">{availability.seeders}</span>
-							<span class="text-base-content/30">/</span>
+							<span class="text-base-content/60">/</span>
 							<ArrowDownCircle size={12} class="text-error" />
 							<span class="text-error">{availability.leechers}</span>
 						</div>
@@ -568,22 +583,27 @@
 	{#if expanded}
 		<div class="border-t border-base-300 bg-base-100 p-4">
 			<p class="mb-3 text-xs break-all text-base-content/70 sm:hidden">{release.title}</p>
+			{#if release.peerFile}
+				<p class="mb-3 text-xs break-all text-base-content/70 sm:hidden">{release.peerFile}</p>
+			{/if}
 			<!-- Score breakdown section -->
 			{#if release.scoringResult?.breakdown}
 				<div class="mb-4">
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-base-content/50 uppercase">
+					<h4 class="mb-2 text-xs font-medium text-base-content/60">
 						{m.search_scoreBreakdown()}
 					</h4>
 					<div class="flex flex-wrap gap-2">
 						{#each Object.entries(release.scoringResult.breakdown) as [key, cat] (key)}
 							{#if cat && cat.score !== 0}
-								{@const label =
+								{const label = $derived(
 									key === 'releaseGroupTier'
 										? m.search_group()
-										: key.charAt(0).toUpperCase() + key.slice(1)}
-								{@const scoreClass =
-									cat.score > 0 ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}
-								{@const prefix = cat.score > 0 ? '+' : ''}
+										: key.charAt(0).toUpperCase() + key.slice(1)
+								)}
+								{const scoreClass = $derived(
+									cat.score > 0 ? 'bg-success/10 text-success' : 'bg-error/10 text-error'
+								)}
+								{const prefix = $derived(cat.score > 0 ? '+' : '')}
 								<span
 									class="rounded-full px-2 py-1 text-xs {scoreClass}"
 									title={cat.formats?.length ? cat.formats.join(', ') : undefined}
@@ -620,24 +640,26 @@
 			<!-- Rejection reasons -->
 			{#if release.rejected && release.rejections?.length}
 				<div class="mb-4">
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-error uppercase">
-						Rejection reasons
+					<h4 class="mb-2 text-xs font-medium text-error">
+						{m.search_rejectionReasons()}
+						<div class="flex flex-wrap gap-1">
+							{#each release.rejections as reason (reason)}
+								<span class="badge badge-sm badge-error">{reason}</span>
+							{/each}
+						</div>
+						{#if release.scoringResult?.isBanned}
+							<div class="mt-2 text-xs text-error">
+								{m.search_bannedFormats({
+									formats: release.scoringResult.bannedReasons?.join(', ') ?? ''
+								})}
+							</div>
+						{/if}
+						{#if release.scoringResult?.sizeRejected}
+							<div class="mt-1 text-xs text-error">
+								{release.scoringResult.sizeRejectionReason}
+							</div>
+						{/if}
 					</h4>
-					<div class="flex flex-wrap gap-1">
-						{#each release.rejections as reason (reason)}
-							<span class="badge badge-sm badge-error">{reason}</span>
-						{/each}
-					</div>
-					{#if release.scoringResult?.isBanned}
-						<div class="mt-2 text-xs text-error">
-							Banned formats: {release.scoringResult.bannedReasons?.join(', ')}
-						</div>
-					{/if}
-					{#if release.scoringResult?.sizeRejected}
-						<div class="mt-1 text-xs text-error">
-							{release.scoringResult.sizeRejectionReason}
-						</div>
-					{/if}
 				</div>
 			{/if}
 
@@ -645,7 +667,7 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				<!-- Left: technical details -->
 				<div>
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-base-content/50 uppercase">
+					<h4 class="mb-2 text-xs font-medium text-base-content/60">
 						{m.search_technicalDetails()}
 					</h4>
 					<dl class="space-y-1.5 text-sm">
@@ -708,7 +730,7 @@
 
 				<!-- Right: torrent/indexer info -->
 				<div>
-					<h4 class="mb-2 text-xs font-medium tracking-wide text-base-content/50 uppercase">
+					<h4 class="mb-2 text-xs font-medium text-base-content/60">
 						{m.search_indexerAndTorrent()}
 					</h4>
 					<dl class="space-y-1.5 text-sm">

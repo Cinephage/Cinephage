@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { albums, downloadHistory } from '#lib/server/db/schema.js';
@@ -44,7 +45,8 @@ export interface MusicStreamGrabResult {
 export class MusicStreamGrabService {
 	async grabAlbumStream(
 		album: MusicStreamTarget,
-		candidate: MusicReleaseCandidate
+		candidate: MusicReleaseCandidate,
+		grabReason?: GrabReason
 	): Promise<MusicStreamGrabResult> {
 		if (candidate.protocol !== 'streaming') {
 			throw new Error(`Not a streaming release: ${candidate.protocol ?? 'unknown'}`);
@@ -85,6 +87,7 @@ export class MusicStreamGrabService {
 				indexerName: candidate.indexerName ?? undefined,
 				protocol: 'streaming',
 				status: 'streaming',
+				grabReason,
 				mediaItemId: album.mediaItemId,
 				// The release only carries the size sentinel that keeps the
 				// protocol validator happy; the real payload size is unknown

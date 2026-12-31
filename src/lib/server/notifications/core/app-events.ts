@@ -203,7 +203,10 @@ export function publishImport(params: {
 	releaseName?: string | null;
 	quality?: QualityLike | null;
 	wasUpgrade?: boolean;
+	/** What the user should know about this import, as in its history entry. */
+	note?: string;
 }): void {
+	const withNote = (summary: string) => (params.note ? `${summary}\n${params.note}` : summary);
 	swallow(
 		params.wasUpgrade ? 'upgrade' : 'import',
 		(async () => {
@@ -222,7 +225,7 @@ export function publishImport(params: {
 				releaseName: params.releaseName ?? null,
 				quality: formatQuality(params.quality),
 				link: media ? await buildLink(libraryPath(params.mediaType, params.mediaId)) : null,
-				summary:
+				summary: withNote(
 					params.mediaType === 'movie'
 						? params.wasUpgrade
 							? 'Movie upgraded in the library'
@@ -234,6 +237,7 @@ export function publishImport(params: {
 							: params.wasUpgrade
 								? 'Episodes upgraded in the library'
 								: 'Episodes imported into the library'
+				)
 			});
 		})()
 	);
@@ -489,8 +493,8 @@ const HEALTH_SOURCE_PATHS: Record<NotificationHealthSource, string> = {
 	indexer: '/settings/integrations/indexers',
 	download_client: '/settings/integrations/download-clients',
 	media_server: '/settings/integrations/media-browsers',
-	subtitle_provider: '/settings/integrations/subtitle-providers',
-	livetv_account: '/livetv/accounts'
+	subtitle_provider: '/settings/library/languages?tab=providers',
+	livetv_account: '/settings/integrations/livetv?tab=accounts'
 };
 
 /** An integration crossed into an unhealthy state. */
@@ -532,7 +536,7 @@ export function publishLowDiskSpace(params: {
 					totalBytes: params.totalBytes ?? null,
 					thresholdBytes: params.thresholdBytes
 				},
-				link: await buildLink('/settings/library/root-folders'),
+				link: await buildLink('/settings/library/libraries?tab=folders'),
 				summary: `Root folder ${params.label ?? params.path} is running out of space`
 			});
 		})()

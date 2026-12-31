@@ -118,7 +118,9 @@ describe('GrabService - failed grab persists a real download_history record', ()
 			status: 'failed',
 			statusReason: 'No enabled torrent download client configured',
 			indexerName: 'DigitalCore',
-			protocol: 'torrent'
+			protocol: 'torrent',
+			grabReason: 'missing',
+			isUpgrade: false
 		});
 		expect(rows[0].downloadId).toBeNull();
 	});

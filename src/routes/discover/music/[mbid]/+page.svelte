@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { withBase } from '#lib/paths.js';
 	import { invalidateAll } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -191,7 +192,9 @@
 
 <svelte:head><title>{group.title} · Cinephage</title></svelte:head>
 
-<div class="w-full px-4 pt-4 pb-20 md:px-6 lg:px-8">
+<TitleScene covers={[coverUrl]} />
+
+<div class="relative w-full px-4 pt-4 pb-20 md:px-6 lg:px-8">
 	<AlbumHero
 		{album}
 		{coverUrl}
@@ -209,7 +212,8 @@
 		<PendingRequestActions requestId={data.pendingRequestId} />
 	{/if}
 
-	{#if !data.libraryAlbumId && !data.isAdmin}
+	<!-- With the album in the library only an own request shows, with its state. -->
+	{#if !data.isAdmin}
 		<div class="mt-3 flex justify-end">
 			<RequestButton
 				mediaType="music"
@@ -219,6 +223,7 @@
 				title={group.title}
 				year={album.year}
 				{coverUrl}
+				requestable={data.libraryAlbumId ? false : undefined}
 			/>
 		</div>
 	{/if}
@@ -229,7 +234,7 @@
 		</div>
 	{:else}
 		<div
-			class="mt-5 rounded-xl border border-dashed border-base-content/15 px-6 py-12 text-center text-sm text-base-content/55"
+			class="mt-5 rounded-xl border border-dashed border-base-content/15 px-6 py-12 text-center text-sm text-base-content/60"
 		>
 			{m.music_noTracks()}
 		</div>

@@ -34,6 +34,20 @@ describe('evaluatePushLanguageGate', () => {
 		expect(evaluatePushLanguageGate('Movie.2026.MULTi.1080p.WEB-DL.x264', require)).toBeNull();
 	});
 
+	it('does not take a word of the film name for a language tag', () => {
+		const require = preference({ mode: 'require' });
+		// Untagged release of a film whose name holds a language word
+		expect(
+			evaluatePushLanguageGate('The.Italian.Job.2003.1080p.BluRay.x264-GROUP', require)
+		).toBeNull();
+		// The same film, tagged with an unwanted language
+		const reasons = evaluatePushLanguageGate(
+			'The.Italian.Job.2003.GERMAN.1080p.BluRay.x264-GROUP',
+			require
+		);
+		expect(reasons![0]).toContain('release languages [de]');
+	});
+
 	it('passes titles evidencing a wanted language', () => {
 		expect(
 			evaluatePushLanguageGate(

@@ -14,6 +14,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import crypto from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { resolveAppVersion } from '#lib/server/version.js';
 
 const mockLogger = vi.hoisted(() => ({
@@ -43,9 +44,17 @@ const harness = await import('./auth-test-harness.js').then((m) =>
 	m.createAuthTestHarness({ withHooks: true })
 );
 const { db } = await import('#lib/server/db/index.js');
-const { user, authRateLimits, channelLineupItems, livetvAccounts, livetvChannels } =
-	await import('#lib/server/db/schema.js');
-const { ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
+const {
+	user,
+	authRateLimits,
+	channelLineupItems,
+	libraries,
+	livetvAccounts,
+	livetvChannels,
+	movies,
+	userHiddenLibraries
+} = await import('#lib/server/db/schema.js');
+const { ensureArrApiKey, ensureDefaultApiKeysForUser, regenerateRecoverableApiKey } =
 	await import('#lib/server/auth/api-keys.js');
 const { getSystemSettingsService } = await import('#lib/server/settings/SystemSettingsService.js');
 const { channelLineupService } = await import('#lib/server/livetv/lineup/ChannelLineupService.js');
@@ -252,6 +261,66 @@ describe('hooks chain - API key authentication (arr-compatible)', () => {
 		const response = await harness.callHandle(event);
 		expect(response.status).toBe(401);
 		expect(event.locals.user).toBeNull();
+	});
+});
+
+describe('hooks chain - API key of the Radarr/Sonarr layer', () => {
+	let arrKey = '';
+	const send = async (path: string, isSubRequest = false, key = arrKey) => {
+		const { event } = harness.makeEvent('GET', path, { headers: { 'x-api-key': key } });
+		Object.assign(event, { isSubRequest });
+		const { status } = await harness.callHandle(event);
+		return { status, userId: event.locals.user?.id ?? null };
+	};
+
+	it('is created once', async () => {
+		const headers = new Headers({ cookie: harness.cookieHeader(sessionCookies) });
+		const created = await ensureArrApiKey(adminUserId, headers);
+		arrKey = created!.key;
+		expect(arrKey).toMatch(/^cinephage_/);
+		expect((await ensureArrApiKey(adminUserId, headers))?.key).toBe(arrKey);
+	});
+
+	it('acts for its owner on the layer, from the header or the query', async () => {
+		const allowed = { status: 200, userId: adminUserId };
+		expect(await send('/api/radarr/api/v3/movie')).toEqual(allowed);
+		expect(await send('/api/sonarr/api/v3/series')).toEqual(allowed);
+		const { event } = harness.makeEvent('GET', `/api/sonarr/api/v3/queue?apikey=${arrKey}`);
+		expect((await harness.callHandle(event)).status).toBe(200);
+	});
+
+	it.each([
+		'/api/activity',
+		'/api/settings/system/api-keys',
+		'/api/library/movies',
+		'/api/search',
+		'/api/settings/blocklist',
+		'/api/streaming/library/movie/some-file',
+		'/api/calendar/feed.ics',
+		'/api/auth/list-sessions'
+	])('is refused on %s', async (path) => {
+		expect(await send(path)).toEqual({ status: 401, userId: null });
+	});
+
+	it('lets the layer call the routes it needs, and no other', async () => {
+		expect((await send('/api/library/movies', true)).userId).toBe(adminUserId);
+		expect((await send('/api/settings/blocklist', true)).userId).toBe(adminUserId);
+		expect((await send('/api/settings/system/api-keys', true)).status).toBe(401);
+	});
+
+	it('does not open the layer to a streaming key', async () => {
+		expect((await send('/api/radarr/api/v3/movie', false, streamingKey)).status).toBe(401);
+		expect((await send('/api/library/movies', true, streamingKey)).status).toBe(401);
+	});
+
+	it('keeps its limits when it is made again', async () => {
+		const headers = new Headers({ cookie: harness.cookieHeader(sessionCookies) });
+		const old = arrKey;
+		const { id } = (await ensureArrApiKey(adminUserId, headers))!;
+		arrKey = (await regenerateRecoverableApiKey({ keyId: id, userId: adminUserId, headers }))!.key;
+		expect((await send('/api/radarr/api/v3/movie', false, old)).status).toBe(401);
+		expect((await send('/api/radarr/api/v3/movie')).status).toBe(200);
+		expect((await send('/api/activity')).status).toBe(401);
 	});
 });
 
@@ -569,6 +638,48 @@ describe('hooks chain - viewer API gate', () => {
 		}
 	});
 
+	it('answers a title in a library hidden from the viewer like one that is not there', async () => {
+		const viewer = db.select().from(user).where(eq(user.username, 'hookviewer')).get()!;
+		db.insert(libraries)
+			.values({ id: 'lib-hidden', name: 'Hidden', slug: 'hidden', mediaType: 'movie' })
+			.run();
+		db.insert(movies)
+			.values({ id: 'm-hidden', tmdbId: 990, title: 'Hidden', path: 'h', libraryId: 'lib-hidden' })
+			.run();
+		const open = (path: string, routeId: string, cookies: Record<string, string>) => {
+			const { event } = harness.makeEvent('GET', path, {
+				headers: { cookie: harness.cookieHeader(cookies) }
+			});
+			Object.assign(event, { route: { id: routeId }, params: { id: 'm-hidden' } });
+			return harness.callHandle(event);
+		};
+		const api = ['/api/library/movies/m-hidden', '/api/library/movies/[id]'] as const;
+		const page = ['/library/movie/m-hidden', '/library/movie/[id]'] as const;
+
+		try {
+			expect((await open(...api, viewerCookies)).status).toBe(200);
+
+			db.insert(userHiddenLibraries)
+				.values([
+					{ userId: viewer.id, libraryId: 'lib-hidden' },
+					{ userId: adminUserId, libraryId: 'lib-hidden' }
+				])
+				.run();
+
+			const refused = await open(...api, viewerCookies);
+			expect(refused.status).toBe(404);
+			expect(await refused.json()).toMatchObject({ code: 'NOT_FOUND' });
+			await expect(open(...page, viewerCookies)).rejects.toSatisfy(
+				(error: unknown) => isHttpError(error) && error.status === 404
+			);
+			expect((await open(...api, sessionCookies)).status).toBe(200);
+			expect((await open(...page, sessionCookies)).status).toBe(200);
+		} finally {
+			db.delete(movies).where(eq(movies.id, 'm-hidden')).run();
+			db.delete(libraries).where(eq(libraries.id, 'lib-hidden')).run();
+		}
+	});
+
 	it('lets a viewer negotiate playback and read playback capabilities', async () => {
 		const caps = harness.makeEvent('GET', '/api/playback/capabilities', {
 			headers: { cookie: harness.cookieHeader(viewerCookies) }
@@ -782,9 +893,22 @@ describe('hooks chain - viewer API gate', () => {
 		expect((await harness.callHandle(adminRoute.event)).status).toBe(403);
 	});
 
-	it('lets a viewer manage their own sessions', async () => {
-		for (const method of ['GET', 'DELETE'] as const) {
-			const { event } = harness.makeEvent(method, '/api/user/sessions', {
+	it('lets a viewer manage their own devices and playback contexts', async () => {
+		const cases = [
+			['GET', '/api/devices'],
+			['PATCH', '/api/devices/dev-1'],
+			['POST', '/api/devices/dev-1/sign-out'],
+			['DELETE', '/api/devices/dev-1'],
+			['GET', '/api/stream?device=device-key-1234'],
+			['GET', '/api/time'],
+			['GET', '/api/playbacks'],
+			['POST', '/api/playbacks'],
+			['GET', '/api/playbacks/pb-1'],
+			['POST', '/api/playbacks/pb-1/intents'],
+			['POST', '/api/playbacks/pb-1/renderer']
+		] as const;
+		for (const [method, path] of cases) {
+			const { event } = harness.makeEvent(method, path, {
 				headers: {
 					cookie: harness.cookieHeader(viewerCookies),
 					'content-type': 'application/json'
@@ -792,7 +916,21 @@ describe('hooks chain - viewer API gate', () => {
 				body: method === 'GET' ? undefined : JSON.stringify({})
 			});
 			const response = await harness.callHandle(event);
-			expect(response.status, method).toBe(200);
+			expect(response.status, `${method} ${path}`).toBe(200);
+		}
+		// Wrong methods on the stream and clock stay admin-only.
+		for (const [method, path] of [
+			['POST', '/api/stream?device=device-key-1234'],
+			['POST', '/api/time']
+		] as const) {
+			const { event } = harness.makeEvent(method, path, {
+				headers: {
+					cookie: harness.cookieHeader(viewerCookies),
+					'content-type': 'application/json'
+				},
+				body: JSON.stringify({})
+			});
+			expect((await harness.callHandle(event)).status, `${method} ${path}`).toBe(403);
 		}
 		// But session writes outside the self-service path stay admin-only.
 		const adminPath = harness.makeEvent('POST', '/api/auth/admin/list-user-sessions', {
@@ -842,8 +980,8 @@ describe('hooks chain - viewer API gate', () => {
 		// /settings/.../__data.json?x-sveltekit-invalidated=0001. The pipeline
 		// gate must reject both the page and the data request.
 		const paths = [
-			'/settings/integrations/subtitle-providers',
-			'/settings/integrations/subtitle-providers/__data.json?x-sveltekit-invalidated=0001',
+			'/settings/integrations/livetv',
+			'/settings/integrations/livetv/__data.json?x-sveltekit-invalidated=0001',
 			'/livetv/channels/__data.json?x-sveltekit-invalidated=0001'
 		];
 		for (const path of paths) {

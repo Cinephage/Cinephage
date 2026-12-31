@@ -12,23 +12,20 @@
 		Ban,
 		KeyRound,
 		Trash2,
-		Monitor,
-		Smartphone,
-		Tablet,
 		Loader2,
-		LogOut,
 		RotateCcw,
 		Tv,
 		Unlink
 	} from '@lucide/svelte';
 	import { authClient } from '#lib/auth/client.js';
-	import { ApiError, apiGet, apiPost, apiDelete } from '#lib/api/client.js';
+	import { ApiError, apiGet, apiPost, apiPut, apiDelete } from '#lib/api/client.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import { formatDisplayDate } from '#lib/utils/format.js';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
 	import { UserAvatar } from '#lib/components/ui/index.js';
 	import { ToggleSetting } from '#lib/components/ui/modal/index.js';
 	import { UserQualityLimits } from '#lib/components/requests/index.js';
+	import AdminWatchlists from '#lib/components/watchlists/AdminWatchlists.svelte';
 	import {
 		getUserRequestSettings,
 		saveUserRequestSettings,
@@ -85,25 +82,26 @@
 		}
 	}
 
-	function describeDevice(userAgent: string | null): { icon: typeof Monitor; label: string } {
-		const ua = (userAgent ?? '').toLowerCase();
-		if (ua.includes('mobile') || ua.includes('android')) {
-			return { icon: Smartphone, label: m.users_sessionDevicePhone() };
+	let savingLibraries = $state(false);
+
+	async function setLibraryVisible(libraryId: string, visible: boolean) {
+		const others = data.hiddenLibraryIds.filter((id) => id !== libraryId);
+		savingLibraries = true;
+		try {
+			await apiPut(`/api/settings/users/${data.profile.id}/hidden-libraries`, {
+				libraryIds: visible ? others : [...others, libraryId]
+			});
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : m.users_actionFailed());
+		} finally {
+			// After a refusal too, so that the switch shows what is stored.
+			await refreshAll();
+			savingLibraries = false;
 		}
-		if (ua.includes('ipad') || ua.includes('tablet')) {
-			return { icon: Tablet, label: m.users_sessionDeviceTablet() };
-		}
-		return { icon: Monitor, label: m.users_sessionDeviceDesktop() };
 	}
 
-	function describeBrowser(userAgent: string | null): string {
-		const ua = userAgent ?? '';
-		if (ua.includes('Firefox/')) return 'Firefox';
-		if (ua.includes('Edg/')) return 'Edge';
-		if (ua.includes('Chrome/')) return 'Chrome';
-		if (ua.includes('Safari/') && !ua.includes('Chrome')) return 'Safari';
-		return ua.slice(0, 40) || m.users_sessionUnknownClient();
-	}
+	const libraryKindLabel = (mediaType: string) =>
+		mediaType === 'movie' ? m.nav_movies() : mediaType === 'tv' ? m.nav_tvShows() : m.nav_music();
 
 	async function runAction(
 		action: () => Promise<{ error?: { message?: string } | null }>
@@ -245,44 +243,6 @@
 			toasts.error(error instanceof Error ? error.message : m.users_actionFailed());
 		} finally {
 			removingTwoFactor = false;
-		}
-	}
-
-	// =====================
-	// Sessions
-	// =====================
-	let revokingSessionId = $state<string | null>(null);
-
-	async function handleRevokeSession(target: { id: string }) {
-		revokingSessionId = target.id;
-		try {
-			// Revocation resolves the session token server-side by id - the
-			// raw token is a live bearer credential and never ships to the
-			// browser.
-			const ok = await runAction(() =>
-				fetch(withBase(`/api/settings/users/${data.profile.id}/sessions/${target.id}/revoke`), {
-					method: 'POST'
-				}).then((response): { error?: { message?: string } | null } =>
-					response.ok ? {} : { error: { message: `HTTP ${response.status}` } }
-				)
-			);
-			if (ok) toasts.success(m.users_sessionRevoked());
-		} finally {
-			revokingSessionId = null;
-		}
-	}
-
-	let revokingAllSessions = $state(false);
-
-	async function handleRevokeAllSessions() {
-		revokingAllSessions = true;
-		try {
-			const ok = await runAction(() =>
-				authClient.admin.revokeUserSessions({ userId: data.profile.id })
-			);
-			if (ok) toasts.success(m.users_sessionsRevoked({ username: data.profile.username ?? '' }));
-		} finally {
-			revokingAllSessions = false;
 		}
 	}
 
@@ -467,29 +427,29 @@
 					</div>
 					<dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
 						<div class="flex items-center gap-2">
-							<dt class="w-28 shrink-0 text-base-content/50">{m.users_columnEmail()}</dt>
+							<dt class="w-28 shrink-0 text-base-content/60">{m.users_columnEmail()}</dt>
 							<dd class="min-w-0 truncate">{data.profile.email}</dd>
 						</div>
 						<div class="flex items-center gap-2">
-							<dt class="w-28 shrink-0 text-base-content/50">{m.users_columnCreated()}</dt>
+							<dt class="w-28 shrink-0 text-base-content/60">{m.users_columnCreated()}</dt>
 							<dd>{data.profile.createdAt ? formatDisplayDate(data.profile.createdAt) : '-'}</dd>
 						</div>
 						{#if data.profile.username}
 							<div class="flex items-center gap-2">
-								<dt class="w-28 shrink-0 text-base-content/50">{m.users_formUsername()}</dt>
+								<dt class="w-28 shrink-0 text-base-content/60">{m.users_formUsername()}</dt>
 								<dd class="min-w-0 truncate">@{data.profile.username}</dd>
 							</div>
 						{/if}
-						{#if data.sessions.length === 0 && data.profile.lastActiveAt}
+						{#if data.profile.lastActiveAt}
 							<div class="flex items-center gap-2">
-								<dt class="w-28 shrink-0 text-base-content/50">{m.profile_lastActive()}</dt>
+								<dt class="w-28 shrink-0 text-base-content/60">{m.profile_lastActive()}</dt>
 								<dd>{formatDisplayDate(data.profile.lastActiveAt)}</dd>
 							</div>
 						{/if}
 
 						{#if data.profile.banned && data.profile.banReason}
 							<div class="flex items-center gap-2">
-								<dt class="w-28 shrink-0 text-base-content/50">{m.users_banReasonLabel()}</dt>
+								<dt class="w-28 shrink-0 text-base-content/60">{m.users_banReasonLabel()}</dt>
 								<dd class="min-w-0 truncate">{data.profile.banReason}</dd>
 							</div>
 						{/if}
@@ -556,79 +516,13 @@
 		</div>
 	</SettingsSection>
 
-	<!-- Sessions -->
-	<SettingsSection
-		title={m.users_sessionsTitle()}
-		description={m.users_sessionsDescription({ count: data.sessions.length })}
-	>
-		{#snippet actions()}
-			{#if data.sessions.length > 0}
-				<button
-					class="btn gap-1.5 btn-ghost btn-sm"
-					disabled={revokingAllSessions}
-					onclick={handleRevokeAllSessions}
-				>
-					{#if revokingAllSessions}
-						<Loader2 class="h-4 w-4 animate-spin" />
-					{:else}
-						<LogOut class="h-4 w-4" />
-					{/if}
-					{m.users_revokeSessionsAction()}
-				</button>
-			{/if}
-		{/snippet}
-
-		{#if data.sessions.length === 0}
-			<p class="text-sm text-base-content/60">{m.users_noSessions()}</p>
-		{:else}
-			<ul class="divide-y divide-base-content/10">
-				{#each data.sessions as userSession (userSession.id)}
-					{@const device = describeDevice(userSession.userAgent ?? null)}
-					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<device.icon class="h-5 w-5 shrink-0 text-base-content/40" />
-						<div class="min-w-0 flex-1">
-							<div class="flex flex-wrap items-center gap-2">
-								<span class="text-sm font-medium">{device.label}</span>
-								<span class="text-sm text-base-content/50">
-									{describeBrowser(userSession.userAgent ?? null)}
-								</span>
-								{#if userSession.current}
-									<span class="badge badge-xs badge-primary">{m.users_sessionCurrent()}</span>
-								{/if}
-							</div>
-							<div class="mt-0.5 text-xs text-base-content/50">
-								{#if userSession.ipAddress}
-									{userSession.ipAddress} ·
-								{/if}
-								{userSession.createdAt ? formatDisplayDate(userSession.createdAt) : ''}
-							</div>
-						</div>
-						{#if !userSession.current}
-							<button
-								class="btn btn-ghost text-error btn-xs"
-								disabled={revokingSessionId === userSession.id}
-								onclick={() => handleRevokeSession(userSession)}
-							>
-								{#if revokingSessionId === userSession.id}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									{m.users_sessionRevoke()}
-								{/if}
-							</button>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</SettingsSection>
-
 	<!-- Media server link -->
 	<SettingsSection title={m.link_sectionTitle()} description={m.link_sectionDescription()}>
 		{#if mediaLinks.length > 0}
 			<ul class="divide-y divide-base-content/10">
 				{#each mediaLinks as mediaLink (mediaLink.serverId)}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<Tv class="h-5 w-5 shrink-0 text-base-content/40" />
+						<Tv class="h-5 w-5 shrink-0 text-base-content/60" />
 						<div class="min-w-0 flex-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-medium">{mediaLink.serverUsername}</span>
@@ -689,13 +583,35 @@
 					<span class="text-sm text-base-content/60">{m.link_noServerUsers()}</span>
 				{/if}
 			</div>
-			<p class="mt-2 text-xs text-base-content/50">{m.link_adminHint()}</p>
+			<p class="mt-2 text-xs text-base-content/60">{m.link_adminHint()}</p>
 		{/if}
 	</SettingsSection>
+
+	<!-- Linked watchlists -->
+	<AdminWatchlists userId={data.profile.id} />
+
+	<!-- Admins see every library -->
+	{#if data.profile.role !== 'admin' && data.libraries.length > 0}
+		<SettingsSection title={m.users_librariesTitle()} description={m.users_librariesDescription()}>
+			<div class="space-y-4">
+				{#each data.libraries as library (library.id)}
+					{const visible = $derived(!data.hiddenLibraryIds.includes(library.id))}
+					<ToggleSetting
+						checked={visible}
+						label={library.name}
+						description={libraryKindLabel(library.mediaType)}
+						disabled={savingLibraries}
+						onchange={() => void setLibraryVisible(library.id, !visible)}
+					/>
+				{/each}
+			</div>
+		</SettingsSection>
+	{/if}
 
 	<!-- Request settings (admin overrides) -->
 	{#if requestSettingsLoaded && requestSettings}
 		<SettingsSection
+			startsSecondColumn
 			title={m.requestsSettings_title()}
 			description={m.requestsSettings_userDisableHint()}
 		>
@@ -737,7 +653,7 @@
 						<p class="text-sm font-medium">{m.requestsSettings_userQuotaOverride()}</p>
 						<button
 							type="button"
-							class="btn gap-1 btn-ghost text-base-content/50 btn-xs"
+							class="btn gap-1 btn-ghost text-base-content/60 btn-xs"
 							disabled={savingRequestSettings}
 							onclick={() => {
 								void updateRequestSettings({
@@ -768,7 +684,7 @@
 												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
 										})}
 								/>
-								<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+								<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 								<input
 									type="number"
 									min="1"
@@ -798,7 +714,7 @@
 												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
 										})}
 								/>
-								<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+								<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 								<input
 									type="number"
 									min="1"
@@ -828,7 +744,7 @@
 												e.currentTarget.value === '' ? null : Number(e.currentTarget.value)
 										})}
 								/>
-								<span class="text-xs text-base-content/45">{m.requestsSettings_quotaPer()}</span>
+								<span class="text-xs text-base-content/60">{m.requestsSettings_quotaPer()}</span>
 								<input
 									type="number"
 									min="1"
@@ -861,11 +777,11 @@
 	<!-- Danger zone: hidden when the target is the sole admin -->
 	{#if !isLastAdmin}
 		<SettingsSection
+			startsSecondColumn={!requestSettingsLoaded || !requestSettings}
 			title={m.users_dangerZoneTitle()}
 			description={m.users_dangerZoneDescription()}
-			class="border border-error/20"
 		>
-			<button class="btn gap-1.5 btn-outline btn-error btn-sm" onclick={openDeleteModal}>
+			<button class="btn gap-1.5 self-start btn-outline btn-error btn-sm" onclick={openDeleteModal}>
 				<Trash2 class="h-4 w-4" />
 				{m.users_deleteAction()}
 			</button>
@@ -901,7 +817,7 @@
 				bind:value={banReason}
 				placeholder={m.users_defaultBanReason()}
 			/>
-			<p class="mt-1 text-xs text-base-content/50">{m.users_banHint()}</p>
+			<p class="mt-1 text-xs text-base-content/60">{m.users_banHint()}</p>
 		</div>
 	</div>
 	<ModalFooter
@@ -934,7 +850,7 @@
 					{m.users_generatePassword()}
 				</button>
 			</div>
-			<p class="mt-1 text-xs text-base-content/50">{m.users_setPasswordHint()}</p>
+			<p class="mt-1 text-xs text-base-content/60">{m.users_setPasswordHint()}</p>
 		</div>
 	</div>
 	<ModalFooter
@@ -952,7 +868,7 @@
 	onConfirm={handleDelete}
 	loading={deletingUser}
 	title={m.users_deleteTitle({ username: data.profile.username ?? '' })}
-	message={m.users_deleteMessage({ username: data.profile.username ?? '' })}
+	message={m.users_deleteMessage()}
 	confirmLabel={m.action_delete()}
 	confirmVariant="error"
 />

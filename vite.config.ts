@@ -55,7 +55,8 @@ export default defineConfig({
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
-			strategy: ['cookie', 'globalVariable', 'baseLocale']
+			// Without a choice of the user, the language of the browser.
+			strategy: ['cookie', 'globalVariable', 'preferredLanguage', 'baseLocale']
 		}),
 		tailwindcss(),
 		sveltekit({
@@ -103,7 +104,7 @@ export default defineConfig({
 			// SvelteKit's csrf.trustedOrigins uses Array.includes() - exact string match only,
 			// wildcards like 'http://10.*:*' are never expanded and have no effect.
 			// We disable the built-in check via '*' and implement proper origin validation in
-			// hooks.server.ts using isLocalNetworkOrigin + BETTER_AUTH_TRUSTED_ORIGINS.
+			// lib/server/hooks/origin-guard.ts (environment + External URL).
 			csrf: { trustedOrigins: ['*'] }
 		}),
 		eagerInitPlugin()
@@ -115,7 +116,9 @@ export default defineConfig({
 		transformer: 'postcss'
 	},
 	build: {
-		cssMinify: 'lightningcss'
+		cssMinify: 'lightningcss',
+		// The CSP allows font files of this site, not fonts written into the stylesheet.
+		assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined)
 	},
 	ssr: {
 		// Externalize native modules that don't work with Vite's SSR bundling

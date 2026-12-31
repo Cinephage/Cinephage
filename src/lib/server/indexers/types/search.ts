@@ -68,6 +68,17 @@ export interface BaseSearchCriteria {
 	 * in-flight work - notably closing headless browsers promptly.
 	 */
 	signal?: AbortSignal;
+	/**
+	 * When the search is given up, with only what has come in by then (epoch ms).
+	 * Optional extra requests must not run into it.
+	 */
+	deadline?: number;
+	/**
+	 * Told how many entries the answer to each request held, also those no release
+	 * could be read from: what a server counts the offset of a further page in.
+	 * The further pages a search fetches by itself are not told.
+	 */
+	onEntries?: (count: number) => void;
 }
 
 // =============================================================================
@@ -156,6 +167,11 @@ export interface BasicSearchCriteria extends Omit<BaseSearchCriteria, 'query'> {
 	searchType: 'basic';
 	/** Text query (required for basic search) */
 	query: string;
+	/**
+	 * Ask for the newest films and TV releases instead of searching (with an empty
+	 * query). Only a definition that declares `features.newestReleases` answers it.
+	 */
+	newest?: boolean;
 }
 
 /**
@@ -201,10 +217,10 @@ export function isBookSearch(criteria: SearchCriteria): criteria is BookSearchCr
 }
 
 /**
- * Check if criteria is basic text search
+ * Check if criteria asks for the newest releases rather than for a search term
  */
-export function isBasicSearch(criteria: SearchCriteria): criteria is BasicSearchCriteria {
-	return criteria.searchType === 'basic';
+export function isNewestReleasesRequest(criteria: SearchCriteria): boolean {
+	return criteria.searchType === 'basic' && criteria.newest === true && !criteria.query;
 }
 
 // =============================================================================
@@ -312,12 +328,20 @@ export function createTextOnlyCriteria<T extends SearchCriteria>(criteria: T): T
 }
 
 /**
- * Create criteria for ID-based search.
- * Keeps query text alongside IDs for indexers that need both (Newznab).
- * IDs and query work as complementary filters, not alternatives.
+ * Create criteria with the title text removed (for a search by IDs alone).
+ * The year goes with it for movies, where it is only ever a part of the text query.
  */
 export function createIdOnlyCriteria<T extends SearchCriteria>(criteria: T): T {
-	return { ...criteria };
+	const copy = { ...criteria };
+
+	if (isMovieSearch(copy)) {
+		delete copy.query;
+		delete copy.year;
+	} else if (isTvSearch(copy)) {
+		delete copy.query;
+	}
+
+	return copy;
 }
 
 /**
@@ -355,32 +379,4 @@ export function criteriaToString(criteria: SearchCriteria): string {
 	if (criteria.isAdult) parts.push('adult=true');
 
 	return parts.join(' ');
-}
-
-/**
- * Create a movie search criteria
- */
-export function createMovieSearchCriteria(
-	options: Omit<MovieSearchCriteria, 'searchType'>
-): MovieSearchCriteria {
-	return { searchType: 'movie', ...options };
-}
-
-/**
- * Create a TV search criteria
- */
-export function createTvSearchCriteria(
-	options: Omit<TvSearchCriteria, 'searchType'>
-): TvSearchCriteria {
-	return { searchType: 'tv', ...options };
-}
-
-/**
- * Create a basic search criteria
- */
-export function createBasicSearchCriteria(
-	query: string,
-	options: Omit<BasicSearchCriteria, 'searchType' | 'query'> = {}
-): BasicSearchCriteria {
-	return { searchType: 'basic', query, ...options };
 }

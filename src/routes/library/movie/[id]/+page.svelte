@@ -1,4 +1,7 @@
 <script lang="ts">
+	import RecommendationsRow from '#lib/components/library/RecommendationsRow.svelte';
+	import TitleScene from '#lib/components/scene/TitleScene.svelte';
+	import { formatBytes } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
 	import type { PageData } from './$types';
 	import type { LibraryMovie, MovieFile } from '#lib/types/library.js';
@@ -15,6 +18,8 @@
 	import { SubtitleSearchModal } from '#lib/components/subtitles/index.js';
 	import SubtitleSyncModal from '#lib/components/subtitles/SubtitleSyncModal.svelte';
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
+	import CancelDownloadsModal from '#lib/components/library/CancelDownloadsModal.svelte';
+	import { downloadsInProgress } from '#lib/utils/unwanted-downloads.js';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
 	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
 	import MovieDetailsPanel from '#lib/components/library/MovieDetailsPanel.svelte';
@@ -291,12 +296,12 @@
 				})
 			});
 			const result = await res.json();
-			if (!res.ok) throw new Error(result.error ?? 'Failed to add movie');
-			toasts.success(`${addingPart.title} added to library`);
+			if (!res.ok) throw new Error(result.error ?? m.errors_addMovie());
+			toasts.success(m.smartlists_detail_addedToLibrary({ title: addingPart.title }));
 			addingPart = null;
 			await refreshAll();
 		} catch (err) {
-			showActionError('Failed to add movie', err);
+			showActionError(m.errors_addMovie(), err);
 		} finally {
 			addingPartLoading = false;
 		}
@@ -320,14 +325,14 @@
 				}
 			);
 			const result = await res.json();
-			if (!res.ok) throw new Error(result.error ?? 'Failed to add collection');
+			if (!res.ok) throw new Error(result.error ?? m.errors_addCollection());
 			if (result.added > 0) {
-				toasts.success(`Added ${result.added} movie${result.added === 1 ? '' : 's'} to library`);
+				toasts.success(m.library_movieDetail_addedCount({ count: result.added }));
 				trackPanelOpen = false;
 				await refreshAll();
 			}
 		} catch (err) {
-			showActionError('Failed to add collection', err);
+			showActionError(m.errors_addCollection(), err);
 		} finally {
 			tracking = false;
 		}
@@ -396,9 +401,9 @@
 			} as unknown as Record<string, unknown>);
 			closeProviderLinkModal();
 			await refreshMovieFromApi();
-			toasts.success('Provider link updated');
+			toasts.success(m.library_providerLink_updated());
 		} catch (error) {
-			showActionError('Failed to update provider link', error);
+			showActionError(m.errors_updateProviderLink(), error);
 		} finally {
 			isSavingProviderRef = false;
 		}
@@ -421,11 +426,19 @@
 		}
 	}
 
+	// The download in progress of a movie that was just switched off, to ask about
+	let downloadsToCancel = $state<NonNullable<PageData['queueItem']>[]>([]);
+
+	function askAboutDownload() {
+		downloadsToCancel = downloadsInProgress(queueItem ? [queueItem] : []);
+	}
+
 	async function handleMonitorToggle(newValue: boolean) {
 		isSaving = true;
 		try {
 			await updateMovie(movie.id, { monitored: newValue });
 			movie.monitored = newValue;
+			if (!newValue) askAboutDownload();
 		} catch (error) {
 			showActionError(m.toast_library_movieDetail_failedToUpdateMonitor(), error);
 		} finally {
@@ -459,7 +472,7 @@
 			});
 			if (!response.ok) {
 				const body = (await response.json().catch(() => ({}))) as { error?: string };
-				throw new Error(body.error ?? 'Failed to save subtitle languages');
+				throw new Error(body.error ?? m.errors_subtitleLanguages());
 			}
 			await refreshAll();
 		} finally {
@@ -476,11 +489,11 @@
 			});
 			if (!response.ok) {
 				const body = (await response.json().catch(() => ({}))) as { error?: string };
-				throw new Error(body.error ?? 'Search failed');
+				throw new Error(body.error ?? m.discover_searchFailed());
 			}
 			await refreshAll();
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Subtitle search failed');
+			toasts.error(error instanceof Error ? error.message : m.errors_subtitleSearch());
 		}
 	}
 
@@ -572,6 +585,7 @@
 			const result = await updateMovie(movie.id, editData as unknown as Record<string, unknown>);
 
 			// Update local state
+			const switchedOff = movie.monitored && !editData.monitored;
 			movie.monitored = editData.monitored;
 			movie.scoringProfileId = editData.scoringProfileId;
 			movie.desiredQualities = editData.desiredQualities;
@@ -596,6 +610,7 @@
 			if (collectionChanged) {
 				isRenameModalOpen = true;
 			}
+			if (switchedOff) askAboutDownload();
 		} catch (error) {
 			showActionError(m.toast_library_movieDetail_failedToUpdate(), error);
 		} finally {
@@ -775,10 +790,10 @@
 					)
 			);
 			if (searched > 0) {
-				toasts.success(`Triggered search for ${searched} movie${searched > 1 ? 's' : ''}`);
+				toasts.success(m.library_movieDetail_searchTriggered({ count: searched }));
 			}
 		} catch (error) {
-			showActionError('Failed to trigger search', error);
+			showActionError(m.errors_triggerSearch(), error);
 		} finally {
 			collectionSearching = false;
 		}
@@ -891,7 +906,11 @@
 	/>
 </svelte:head>
 
-<div class="flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8">
+<TitleScene backdropPath={movie.backdropPath} posterPath={movie.posterPath} />
+
+<div
+	class="relative flex w-full flex-col gap-4 overflow-x-hidden px-4 pb-20 md:gap-6 md:px-6 lg:px-8"
+>
 	<!-- Header -->
 	<LibraryMovieHeader
 		{movie}
@@ -920,27 +939,22 @@
 		readOnly={!isAdminUser}
 	/>
 
-	<!-- Subtitle requirements (per-item override editing) -->
-	<SubtitleRequirementsSection
-		requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
-		missingKeys={missingRequirementKeys}
-		embeddedOnlyKeys={embeddedOnlyRequirementKeys}
-		source={data.effectiveSubtitleRequirements?.source ?? null}
-		profileName={data.effectiveLanguageProfile?.profile.name ?? null}
-		audioShortfall={data.movie.languageShortfall ?? false}
-		editable={isAdminUser}
-		saving={savingRequirements}
-		onSave={handleRequirementsSave}
-		onSearch={handleRequirementSearch}
-	/>
-
 	<!-- Main Content -->
-	<div class="grid gap-4 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3">
-		<!-- Files Section (takes 2 columns on large screens) -->
-		<div class="min-w-0 md:col-span-2 lg:col-span-2">
-			<div class="min-w-0 overflow-hidden rounded-xl bg-base-200 p-4 md:p-6">
-				<div class="mb-4 flex items-center justify-between">
-					<h2 class="text-lg font-semibold">{m.library_movieDetail_filesHeading()}</h2>
+	<div class="grid gap-4 md:gap-6 xl:grid-cols-3 xl:grid-rows-[auto_1fr]">
+		<!-- Files Section -->
+		<div class="min-w-0 xl:col-span-2">
+			<div class="min-w-0">
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<h2 class="text-lg font-semibold">
+						{m.library_movieDetail_filesHeading()}
+						{#if movie.files.length > 0}
+							<span class="ml-1 text-sm font-normal text-base-content/60">
+								{movie.files.length} · {formatBytes(
+									movie.files.reduce((sum, file) => sum + (file.size ?? 0), 0)
+								)}
+							</span>
+						{/if}
+					</h2>
 					<div class="flex flex-wrap items-center gap-2">
 						{#if isAdminUser && !isStreamerProfile && (movie.subtitles?.length ?? 0) > 0}
 							<button class="btn gap-1 btn-ghost btn-sm" onclick={handleSubtitleSync}>
@@ -969,7 +983,7 @@
 					{subtitleAutoSearching}
 				/>
 				{#if data.searchRejections.total > 0}
-					<div class="mt-4 rounded-lg bg-base-300/40 p-3">
+					<div class="mt-4 rounded-lg bg-base-200 p-4">
 						<div class="mb-2 flex items-center justify-between gap-2">
 							<h3 class="text-sm font-semibold">
 								{m.library_movieDetail_searchRejectionsHeading()}
@@ -991,7 +1005,7 @@
 						<ul class="space-y-1 text-xs text-base-content/70">
 							{#each data.searchRejections.latest as row (row.title + row.rejectedAt)}
 								<li class="truncate" title={row.detail ?? row.reason ?? ''}>
-									<span class="text-base-content/50">{row.reason}</span>
+									<span class="text-base-content/60">{row.reason}</span>
 									· {row.title}
 								</li>
 							{/each}
@@ -1001,14 +1015,14 @@
 			</div>
 
 			{#if data.collection}
-				{@const col = data.collection}
+				{const col = $derived(data.collection)}
 				<div class="mt-4 hidden rounded-xl bg-base-200 md:mt-6 md:block">
 					<!-- Header -->
 					<div class="flex items-center justify-between p-4 pb-3 md:p-6">
 						<div class="flex items-center gap-2">
 							<Layers class="h-4 w-4 shrink-0 text-primary" />
 							<h2 class="text-lg font-semibold">
-								Part of <span class="text-primary">{col.name}</span>
+								{m.library_movieDetail_partOf()} <span class="text-primary">{col.name}</span>
 							</h2>
 						</div>
 						<div class="flex items-center gap-1">
@@ -1017,7 +1031,7 @@
 									class="btn gap-2 btn-ghost btn-sm"
 									onclick={handleCollectionSearch}
 									disabled={collectionSearching}
-									title="Search for missing movies in this collection"
+									title={m.library_movieDetail_searchMissingHint()}
 								>
 									{#if collectionSearching}
 										<Loader2 size={16} class="animate-spin" />
@@ -1031,7 +1045,7 @@
 									class="btn gap-2 btn-ghost btn-sm"
 									onclick={handleCollectionSubtitleAutoSearch}
 									disabled={collectionSubtitleAutoSearching}
-									title="Auto-download missing subtitles for movies in this collection"
+									title={m.library_movieDetail_subtitlesHint()}
 								>
 									{#if collectionSubtitleAutoSearching}
 										<Loader2 size={16} class="animate-spin" />
@@ -1085,7 +1099,7 @@
 										<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
 											{part.title}
 										</span>
-										{#if part.year}<span class="text-[10px] text-base-content/50">
+										{#if part.year}<span class="text-[10px] text-base-content/60">
 												{part.year}
 											</span>{/if}
 									</a>
@@ -1119,7 +1133,7 @@
 												<button
 													type="button"
 													class="rounded-full bg-primary p-1.5 text-primary-content shadow-lg hover:bg-primary/80"
-													title="Add to library"
+													title={m.hero_addToLibrary()}
 													onclick={() => {
 														addingPart = { tmdbId: part.tmdbId, title: part.title };
 														addPartAction = 'monitor-search';
@@ -1131,18 +1145,18 @@
 												<a
 													href={resolvePath(`/discover/movie/${part.tmdbId}`)}
 													class="rounded-full bg-base-100/80 p-1.5 text-base-content shadow-lg hover:bg-base-100"
-													title="View in Discover"
+													title={m.library_movieDetail_viewInDiscover()}
 												>
 													<Info class="h-3.5 w-3.5" />
 												</a>
 											</div>
 										</div>
 										<span
-											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
+											class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/60"
 										>
 											{part.title}
 										</span>
-										{#if part.year}<span class="text-[10px] text-base-content/40">
+										{#if part.year}<span class="text-[10px] text-base-content/60">
 												{part.year}
 											</span>{/if}
 									</div>
@@ -1159,14 +1173,14 @@
 								<div class="space-y-4">
 									<div class="flex items-center justify-between">
 										<p class="text-sm font-medium">
-											Add <span class="text-primary">{addingPart.title}</span>
+											{m.action_add()} <span class="text-primary">{addingPart.title}</span>
 										</p>
 										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
 											✕
 										</button>
 									</div>
 									<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & Search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor Only', desc: 'Add and monitor for releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add Unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
+										{#each [{ value: 'monitor-search', Icon: Zap, label: m.library_track_monitorSearch(), desc: m.library_track_monitorSearchDesc() }, { value: 'monitor', Icon: Eye, label: m.library_track_monitorOnly(), desc: m.library_track_monitorOnlyDesc() }, { value: 'add', Icon: EyeOff, label: m.library_track_unmonitored(), desc: m.library_track_unmonitoredDesc() }] as opt (opt)}
 											<button
 												type="button"
 												class="flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-colors {addPartAction ===
@@ -1178,13 +1192,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {addPartAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1198,10 +1212,10 @@
 											{#if addingPartLoading}<Loader2
 													class="h-3.5 w-3.5 animate-spin"
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
-											Confirm
+											{m.action_confirm()}
 										</button>
 										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
-											Cancel
+											{m.action_cancel()}
 										</button>
 									</div>
 								</div>
@@ -1211,21 +1225,19 @@
 									onclick={() => (trackPanelOpen = true)}
 								>
 									<Plus class="h-4 w-4" />
-									Add collection
+									{m.library_movieDetail_addCollection()}
 									<span class="badge-primary-content badge badge-sm">
-										{missingParts.length} missing
+										{m.dashboard_stats_missingCount({ count: missingParts.length })}
 									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
 									<p class="text-sm text-base-content/70">
-										{missingParts.length} movie{missingParts.length === 1 ? '' : 's'} from this collection
-										{missingParts.length === 1 ? 'is' : 'are'} not in your library. How would you like
-										to add {missingParts.length === 1 ? 'it' : 'them'}?
+										{m.library_movieDetail_missingParts({ count: missingParts.length })}
 									</p>
 
 									<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & Search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor Only', desc: 'Add and monitor for releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add Unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
+										{#each [{ value: 'monitor-search', Icon: Zap, label: m.library_track_monitorSearch(), desc: m.library_track_monitorSearchDesc() }, { value: 'monitor', Icon: Eye, label: m.library_track_monitorOnly(), desc: m.library_track_monitorOnlyDesc() }, { value: 'add', Icon: EyeOff, label: m.library_track_unmonitored(), desc: m.library_track_unmonitoredDesc() }] as opt (opt)}
 											<button
 												type="button"
 												class="flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-colors {trackAction ===
@@ -1237,13 +1249,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {trackAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1257,14 +1269,14 @@
 										>
 											{#if tracking}
 												<Loader2 class="h-3.5 w-3.5 animate-spin" />
-												Adding...
+												{m.discover_bulkAdd_adding()}
 											{:else}
 												<Plus class="h-3.5 w-3.5" />
-												Confirm
+												{m.action_confirm()}
 											{/if}
 										</button>
 										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}>
-											Cancel
+											{m.action_cancel()}
 										</button>
 									</div>
 								</div>
@@ -1275,8 +1287,10 @@
 			{/if}
 		</div>
 
-		<!-- Sidebar -->
-		<div class="min-w-0 space-y-4 md:space-y-6">
+		<!-- Details and subtitle languages: beside the files on wide screens, else below -->
+		<div
+			class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:row-span-2 xl:grid-cols-1"
+		>
 			<MovieDetailsPanel
 				{movie}
 				{qualityProfileName}
@@ -1284,14 +1298,28 @@
 				onResolveProviderRef={openProviderLinkModal}
 			/>
 
+			<!-- Subtitle requirements (per-item override editing) -->
+			<SubtitleRequirementsSection
+				requirements={data.effectiveSubtitleRequirements?.requirements ?? []}
+				missingKeys={missingRequirementKeys}
+				embeddedOnlyKeys={embeddedOnlyRequirementKeys}
+				source={data.effectiveSubtitleRequirements?.source ?? null}
+				profileName={data.effectiveLanguageProfile?.profile.name ?? null}
+				audioShortfall={data.movie.languageShortfall ?? false}
+				editable={isAdminUser}
+				saving={savingRequirements}
+				onSave={handleRequirementsSave}
+				onSearch={handleRequirementSearch}
+			/>
+
 			{#if data.collection}
-				{@const col = data.collection}
+				{const col = $derived(data.collection)}
 				<div class="rounded-xl bg-base-200 md:hidden">
 					<div class="flex items-center justify-between p-4 pb-3">
 						<div class="flex min-w-0 items-center gap-2">
 							<Layers class="h-4 w-4 shrink-0 text-primary" />
 							<h2 class="truncate text-base font-semibold">
-								Part of <span class="text-primary">{col.name}</span>
+								{m.library_movieDetail_partOf()} <span class="text-primary">{col.name}</span>
 							</h2>
 						</div>
 						<div class="flex shrink-0 items-center gap-1">
@@ -1300,7 +1328,7 @@
 									class="btn gap-2 btn-ghost btn-sm"
 									onclick={handleCollectionSearch}
 									disabled={collectionSearching}
-									title="Search for missing movies in this collection"
+									title={m.library_movieDetail_searchMissingHint()}
 								>
 									{#if collectionSearching}
 										<Loader2 size={16} class="animate-spin" />
@@ -1314,7 +1342,7 @@
 									class="btn gap-2 btn-ghost btn-sm"
 									onclick={handleCollectionSubtitleAutoSearch}
 									disabled={collectionSubtitleAutoSearching}
-									title="Auto-download missing subtitles for movies in this collection"
+									title={m.library_movieDetail_subtitlesHint()}
 								>
 									{#if collectionSubtitleAutoSearching}
 										<Loader2 size={16} class="animate-spin" />
@@ -1363,7 +1391,7 @@
 									<span class="line-clamp-2 text-center text-xs leading-tight font-medium">
 										{part.title}
 									</span>
-									{#if part.year}<span class="text-[10px] text-base-content/50">
+									{#if part.year}<span class="text-[10px] text-base-content/60">
 											{part.year}
 										</span>{/if}
 								</a>
@@ -1402,25 +1430,25 @@
 													addPartAction = 'monitor-search';
 													trackPanelOpen = false;
 												}}
-												title="Add to library"
+												title={m.hero_addToLibrary()}
 											>
 												<Plus class="h-3 w-3" />
 											</button>
 											<a
 												href={resolvePath(`/discover/movie/${part.tmdbId}`)}
 												class="rounded-full bg-base-100/80 p-1.5 text-base-content shadow-lg hover:bg-base-100"
-												title="View in Discover"
+												title={m.library_movieDetail_viewInDiscover()}
 											>
 												<Info class="h-3 w-3" />
 											</a>
 										</div>
 									</div>
 									<span
-										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/50"
+										class="line-clamp-2 text-center text-xs leading-tight font-medium text-base-content/60"
 									>
 										{part.title}
 									</span>
-									{#if part.year}<span class="text-[10px] text-base-content/40">
+									{#if part.year}<span class="text-[10px] text-base-content/60">
 											{part.year}
 										</span>{/if}
 								</div>
@@ -1435,14 +1463,14 @@
 								<div class="space-y-4">
 									<div class="flex items-center justify-between">
 										<p class="text-sm font-medium">
-											Add <span class="text-primary">{addingPart.title}</span>
+											{m.action_add()} <span class="text-primary">{addingPart.title}</span>
 										</p>
 										<button class="btn btn-ghost btn-xs" onclick={() => (addingPart = null)}>
 											✕
 										</button>
 									</div>
 									<div class="flex flex-col gap-2">
-										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor only', desc: 'Add and wait for future releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
+										{#each [{ value: 'monitor-search', Icon: Zap, label: m.library_track_monitorSearch(), desc: m.library_track_monitorSearchDesc() }, { value: 'monitor', Icon: Eye, label: m.library_track_monitorOnly(), desc: m.library_track_monitorOnlyDesc() }, { value: 'add', Icon: EyeOff, label: m.library_track_unmonitored(), desc: m.library_track_unmonitoredDesc() }] as opt (opt)}
 											<button
 												type="button"
 												class="flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-colors {addPartAction ===
@@ -1454,13 +1482,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {addPartAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1474,10 +1502,10 @@
 											{#if addingPartLoading}<Loader2
 													class="h-3.5 w-3.5 animate-spin"
 												/>{:else}<Plus class="h-3.5 w-3.5" />{/if}
-											Confirm
+											{m.action_confirm()}
 										</button>
 										<button class="btn btn-ghost btn-sm" onclick={() => (addingPart = null)}>
-											Cancel
+											{m.action_cancel()}
 										</button>
 									</div>
 								</div>
@@ -1487,20 +1515,18 @@
 									onclick={() => (trackPanelOpen = true)}
 								>
 									<Plus class="h-4 w-4" />
-									Add collection
+									{m.library_movieDetail_addCollection()}
 									<span class="badge-primary-content badge badge-sm">
-										{missingParts.length} missing
+										{m.dashboard_stats_missingCount({ count: missingParts.length })}
 									</span>
 								</button>
 							{:else}
 								<div class="space-y-4">
 									<p class="text-sm text-base-content/70">
-										{missingParts.length} movie{missingParts.length === 1 ? '' : 's'} from this collection
-										{missingParts.length === 1 ? 'is' : 'are'} not in your library. How would you like
-										to add {missingParts.length === 1 ? 'it' : 'them'}?
+										{m.library_movieDetail_missingParts({ count: missingParts.length })}
 									</p>
 									<div class="flex flex-col gap-2">
-										{#each [{ value: 'monitor-search', Icon: Zap, label: 'Monitor & search', desc: 'Add and start searching for releases immediately' }, { value: 'monitor', Icon: Eye, label: 'Monitor only', desc: 'Add and wait for future releases automatically' }, { value: 'add', Icon: EyeOff, label: 'Add unmonitored', desc: 'Add without automatic searching or monitoring' }] as opt (opt)}
+										{#each [{ value: 'monitor-search', Icon: Zap, label: m.library_track_monitorSearch(), desc: m.library_track_monitorSearchDesc() }, { value: 'monitor', Icon: Eye, label: m.library_track_monitorOnly(), desc: m.library_track_monitorOnlyDesc() }, { value: 'add', Icon: EyeOff, label: m.library_track_unmonitored(), desc: m.library_track_unmonitoredDesc() }] as opt (opt)}
 											<button
 												type="button"
 												class="flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-colors {trackAction ===
@@ -1512,13 +1538,13 @@
 												<div
 													class="mt-0.5 shrink-0 rounded-lg p-1.5 {trackAction === opt.value
 														? 'bg-primary/15 text-primary'
-														: 'bg-base-300 text-base-content/50'}"
+														: 'bg-base-300 text-base-content/60'}"
 												>
 													<opt.Icon class="h-4 w-4" />
 												</div>
 												<div class="min-w-0">
 													<p class="text-sm leading-tight font-semibold">{opt.label}</p>
-													<p class="mt-0.5 text-xs leading-snug text-base-content/55">{opt.desc}</p>
+													<p class="mt-0.5 text-xs leading-snug text-base-content/60">{opt.desc}</p>
 												</div>
 											</button>
 										{/each}
@@ -1532,10 +1558,10 @@
 											{#if tracking}<Loader2 class="h-3.5 w-3.5 animate-spin" />{:else}<Plus
 													class="h-3.5 w-3.5"
 												/>{/if}
-											Confirm
+											{m.action_confirm()}
 										</button>
 										<button class="btn btn-ghost btn-sm" onclick={() => (trackPanelOpen = false)}>
-											Cancel
+											{m.action_cancel()}
 										</button>
 									</div>
 								</div>
@@ -1544,6 +1570,11 @@
 					{/if}
 				</div>
 			{/if}
+		</div>
+
+		<!-- Under the left column on wide screens, else at the end of the page -->
+		<div class="min-w-0 xl:col-span-2">
+			<RecommendationsRow mediaType="movie" tmdbId={movie.tmdbId} />
 		</div>
 	</div>
 </div>
@@ -1614,6 +1645,14 @@
 	}}
 />
 
+<CancelDownloadsModal
+	downloads={downloadsToCancel}
+	onCancelled={(id) => {
+		if (queueItem?.id === id) queueItemState = null;
+	}}
+	onClose={() => (downloadsToCancel = [])}
+/>
+
 <!-- Delete Confirmation Modal -->
 <DeleteConfirmationModal
 	open={isDeleteModalOpen}
@@ -1647,12 +1686,16 @@
 	labelledBy="movie-provider-link-modal-title"
 >
 	<ModalHeader
-		title={`Link ${resolvingProvider === 'anilist' ? 'AniList' : 'MAL'} ID`}
+		title={m.library_providerLink_title({
+			provider: resolvingProvider === 'anilist' ? 'AniList' : 'MAL'
+		})}
 		onClose={closeProviderLinkModal}
 	/>
 	<div class="space-y-4">
 		<p class="text-sm text-base-content/70">
-			This item is not linked for {resolvingProvider === 'anilist' ? 'AniList' : 'MAL'}.
+			{m.library_providerLink_notLinked({
+				provider: resolvingProvider === 'anilist' ? 'AniList' : 'MAL'
+			})}
 		</p>
 		<div class="rounded-lg bg-base-200 p-3 text-sm">
 			<a
@@ -1661,12 +1704,14 @@
 				rel="noopener noreferrer"
 				class="link link-primary"
 			>
-				Open provider search
+				{m.library_providerLink_openSearch()}
 			</a>
 		</div>
 		<label class="form-control w-full">
 			<span class="label-text mb-1 text-sm">
-				{resolvingProvider === 'anilist' ? 'AniList ID' : 'MAL ID'}
+				{m.library_providerLink_id({
+					provider: resolvingProvider === 'anilist' ? 'AniList' : 'MAL'
+				})}
 			</span>
 			<input
 				type="text"
@@ -1681,6 +1726,6 @@
 		onSave={() => void saveProviderRef()}
 		saving={isSavingProviderRef}
 		saveDisabled={!providerRefInput.trim()}
-		saveLabel="Save Link"
+		saveLabel={m.library_providerLink_save()}
 	/>
 </ModalWrapper>

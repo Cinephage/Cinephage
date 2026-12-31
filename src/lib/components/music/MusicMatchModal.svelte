@@ -107,12 +107,12 @@
 					results?: Array<ArtistHit | AlbumHit>;
 					error?: string;
 				};
-				if (!response.ok) throw new Error(body.error ?? 'Search failed');
+				if (!response.ok) throw new Error(body.error ?? m.discover_searchFailed());
 				if (id !== requestId) return;
 				results = body.results ?? [];
 			} catch (err) {
 				if (id !== requestId) return;
-				error = err instanceof Error ? err.message : 'Search failed';
+				error = err instanceof Error ? err.message : m.discover_searchFailed();
 				results = [];
 			} finally {
 				if (id === requestId) searching = false;
@@ -174,7 +174,7 @@
 			const body = (await response.json().catch(() => ({}))) as {
 				error?: string;
 			};
-			if (!response.ok) throw new Error(body.error ?? 'Could not change the match');
+			if (!response.ok) throw new Error(body.error ?? m.errors_changeMatch());
 
 			toasts.success(
 				kind === 'artist'
@@ -184,7 +184,7 @@
 			onSuccess();
 			onClose();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not change the match';
+			error = err instanceof Error ? err.message : m.errors_changeMatch();
 		} finally {
 			submitting = false;
 		}
@@ -222,13 +222,13 @@
 				{/if}
 			</div>
 			<div class="min-w-0 flex-1">
-				<p class="text-sm text-base-content/50">{currentTitle}</p>
+				<p class="text-sm text-base-content/60">{currentTitle}</p>
 				<p class="font-semibold">{label(selected)}</p>
 				<p class="text-sm text-base-content/60">{detail(selected)}</p>
 			</div>
 		</div>
 
-		<div class="mt-4 flex gap-2 rounded-lg bg-warning/10 p-4 text-sm text-warning-content">
+		<div class="mt-4 flex gap-2 rounded-lg bg-warning/10 p-4 text-sm text-base-content">
 			<AlertTriangle class="h-5 w-5 shrink-0 text-warning" />
 			<p>
 				{kind === 'artist' ? m.music_linkWarning() : m.music_changeMatch_albumWarning()}
@@ -364,7 +364,7 @@
 </ModalWrapper>
 
 {#snippet empty()}
-	<p class="py-8 text-center text-sm text-base-content/50">
+	<p class="py-8 text-center text-sm text-base-content/60">
 		{searching
 			? kind === 'artist'
 				? m.music_linkSearching()

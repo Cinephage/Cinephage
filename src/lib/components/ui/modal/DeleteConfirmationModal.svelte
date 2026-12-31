@@ -17,7 +17,7 @@
 
 	let {
 		open,
-		title = 'Delete',
+		title = m.action_delete(),
 		itemName,
 		allowRemoveFromLibrary = true,
 		hasFiles = true,
@@ -113,9 +113,10 @@
 	</p>
 
 	<label
-		class="mt-4 flex items-center gap-3 py-2"
-		class:cursor-pointer={hasFiles}
-		class:opacity-50={!hasFiles}
+		class={[
+			'mt-4 flex items-center gap-3 py-2',
+			{ 'cursor-pointer': hasFiles, 'opacity-50': !hasFiles }
+		]}
 	>
 		<input
 			type="checkbox"
@@ -125,7 +126,7 @@
 		/>
 		<span class="text-sm">
 			{m.ui_deleteModal_deleteFilesFromDisk()}{#if !hasFiles}
-				<span class="text-base-content/50">&nbsp({m.ui_deleteModal_noFilesOnDisk()})</span>{/if}
+				<span class="text-base-content/60">&nbsp({m.ui_deleteModal_noFilesOnDisk()})</span>{/if}
 		</span>
 	</label>
 

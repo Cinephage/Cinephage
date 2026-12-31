@@ -28,19 +28,7 @@ export {
 	type ProtocolSettings,
 	type TorrentResultFields,
 	type UsenetResultFields,
-	type StreamingResultFields,
-	// Constants
-	IndexerProtocols,
-	ALL_PROTOCOLS,
-	// Functions
-	createDefaultTorrentSettings,
-	createDefaultUsenetSettings,
-	createDefaultStreamingSettings,
-	getDefaultProtocolSettings,
-	isTorrentSettings,
-	isUsenetSettings,
-	isStreamingSettings,
-	isValidProtocol
+	type StreamingResultFields
 } from './protocol';
 
 // =============================================================================
@@ -49,18 +37,7 @@ export {
 export {
 	// Types
 	type AuthMethod,
-	type BaseAuthConfig,
-	type NoAuthConfig,
-	type CookieAuthConfig,
-	type ApiKeyAuthConfig,
-	type FormAuthConfig,
-	type PasskeyAuthConfig,
-	type BasicAuthConfig,
-	type AuthConfig,
-	type AuthState,
-	type StoredAuthSession,
 	type AuthResult,
-	type AuthTestResult,
 	// Definition-level auth configs
 	type DefinitionAuthConfigBase,
 	type DefinitionCookieAuthConfig,
@@ -68,27 +45,7 @@ export {
 	type DefinitionPasskeyAuthConfig,
 	type DefinitionFormAuthConfig,
 	type DefinitionAuthConfig,
-	// Constants
-	AuthMethods,
-	ALL_AUTH_METHODS,
-	// Functions
-	isCookieAuth,
-	isApiKeyAuth,
-	isFormAuth,
-	isPasskeyAuth,
-	isBasicAuth,
-	isNoAuth,
-	requiresCredentials,
-	isValidAuthMethod,
-	createNoAuthConfig,
-	createCookieAuthConfig,
-	createApiKeyAuthConfig,
-	createFormAuthConfig,
-	createPasskeyAuthConfig,
-	createBasicAuthConfig,
-	settingsToAuthConfig,
-	parseCookieString,
-	serializeCookies
+	requiresCredentials
 } from './auth';
 
 // =============================================================================
@@ -97,15 +54,8 @@ export {
 export {
 	// Types
 	type IndexerAccessType,
-	// Constants
-	IndexerAccessTypes,
-	ALL_ACCESS_TYPES,
 	// Functions
-	requiresAuthentication,
-	isRestricted,
-	isValidAccessType,
-	getAccessTypeLabel,
-	getAccessTypeDescription
+	requiresAuthentication
 } from './accessType';
 
 // =============================================================================
@@ -122,8 +72,6 @@ export {
 	TV_CATEGORIES,
 	AUDIO_CATEGORIES,
 	BOOK_CATEGORIES,
-	PC_CATEGORIES,
-	CONSOLE_CATEGORIES,
 	XXX_CATEGORIES,
 	// Functions
 	isMovieCategory,
@@ -134,11 +82,7 @@ export {
 	isConsoleCategory,
 	isXxxCategory,
 	getCategoryContentType,
-	getCategoriesForContentType,
 	expandCategoriesForClassification,
-	getCategoryName,
-	buildCategoryMap,
-	hasCategoriesForContentType,
 	// Legacy compatibility functions
 	getCategoriesForSearchType,
 	categoryMatchesSearchType,
@@ -168,17 +112,9 @@ export {
 	type YamlSearchConfig,
 	type YamlSearchPath,
 	type YamlFieldSelector,
-	type DefinitionUIHints,
-	// Functions
-	isNativeDefinition,
-	isYamlDefinition,
-	computeDefinitionUIHints,
-	createDefaultCapabilities,
 	// Capability utilities
 	getSearchMode,
 	supportsParam,
-	supportsMovieIdSearch,
-	supportsTvIdSearch,
 	canHandleSearchType
 } from './definition';
 
@@ -188,17 +124,11 @@ export {
 export {
 	// Types
 	type IndexerConfig,
-	type CreateIndexerData,
-	type UpdateIndexerData,
 	type HealthStatus,
 	type IndexerStatus,
-	type IndexerStatusSnapshot,
 	type IndexerWithStatus,
 	type IndexerFilters,
-	type IndexerSort,
-	// Functions
-	convertLegacyConfig,
-	convertToFlatConfig
+	type IndexerSort
 } from './config';
 
 // =============================================================================
@@ -216,17 +146,11 @@ export {
 	type SearchResult,
 	type EnhancedSearchResult,
 	type ReleaseInfo,
-	// Functions
-	toReleaseInfo,
-	hasDownloadInfo,
-	getBestDownloadUrl,
 	formatSize,
 	parseSize,
-	normalizeReleaseResult,
 	// Episode info helpers
 	getEpisodeInfo,
-	isSeasonPack,
-	releaseContainsSeason
+	isSeasonPack
 } from './release';
 
 // =============================================================================
@@ -247,14 +171,11 @@ export {
 	isTvSearch,
 	isMusicSearch,
 	isBookSearch,
-	isBasicSearch,
+	isNewestReleasesRequest,
 	hasSearchableIds,
 	createTextOnlyCriteria,
 	createIdOnlyCriteria,
 	criteriaToString,
-	createMovieSearchCriteria,
-	createTvSearchCriteria,
-	createBasicSearchCriteria,
 	// Episode token helpers (legacy - prefer SearchFormatProvider for new code)
 	generateEpisodeTokenFormats,
 	/**
@@ -277,13 +198,6 @@ export {
 	type IIndexer,
 	type DownloadTorrentOptions,
 	type IndexerDownloadResult,
-	type IndexerRequest,
-	type IIndexerRequestGenerator,
-	type IIndexerResponseParser,
-	type IHttpIndexer,
-	type ITorrentIndexer,
-	type IUsenetIndexer,
-	type IStreamingIndexer,
 	type IIndexerFactory
 } from './interfaces';
 

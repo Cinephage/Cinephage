@@ -131,16 +131,34 @@ export class ImportWorker extends TaskWorker<ImportWorkerMetadata> {
 
 	/**
 	 * Mark the import as failed.
+	 *
+	 * @param options.expected - the import was refused on purpose, which is a
+	 *   routine outcome and not logged as an error
 	 */
-	fail(error: string): void {
+	fail(error: string, options: { expected?: boolean } = {}): void {
 		if (!this.isActive) return;
 
-		this.log('error', `Import failed: ${error}`);
+		if (options.expected) this.failureLevel = 'info';
+		this.log(
+			this.failureLevel,
+			options.expected ? `Import refused: ${error}` : `Import failed: ${error}`
+		);
 		this.resolveReject?.(new Error(error));
 	}
 
 	/**
-	 * Execute the worker - waits for complete() or fail() to be called.
+	 * End this attempt without a result: the import comes back later, nothing failed.
+	 * Only at debug level, as ImportService logs every deferral itself.
+	 */
+	defer(reason: string): void {
+		if (!this.isActive) return;
+
+		this.log('debug', `Import deferred: ${reason}`);
+		this.resolveResolve?.();
+	}
+
+	/**
+	 * Execute the worker - waits for complete(), fail() or defer() to be called.
 	 */
 	protected async execute(): Promise<void> {
 		await this.resolvePromise;

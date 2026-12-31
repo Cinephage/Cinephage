@@ -7,8 +7,15 @@
  * - M3U Playlists
  */
 
-export type LiveTvProviderType =
-	'stalker' | 'xstream' | 'm3u' | 'cinephage-iptv' | 'cinephage-live';
+export const LIVETV_PROVIDER_TYPES = [
+	'stalker',
+	'xstream',
+	'm3u',
+	'cinephage-iptv',
+	'cinephage-live'
+] as const;
+
+export type LiveTvProviderType = (typeof LIVETV_PROVIDER_TYPES)[number];
 
 // ============================================================================
 // PROVIDER INTERFACE TYPES (for provider implementations)
@@ -572,14 +579,6 @@ export interface ChannelLineupItemWithBackups extends ChannelLineupItemWithDetai
 }
 
 /**
- * Request to add a backup link to a lineup item
- */
-export interface AddBackupLinkRequest {
-	accountId: string;
-	channelId: string;
-}
-
-/**
  * Request to reorder backup links for a lineup item
  */
 export interface ReorderBackupsRequest {
@@ -822,33 +821,6 @@ export interface StreamError extends Error {
 	channelId?: string;
 	attempts?: number;
 	providerType?: LiveTvProviderType;
-}
-
-// ============================================================================
-// M3U IMPORT TYPES
-// ============================================================================
-
-/**
- * M3U channel parsed from playlist
- */
-export interface M3uChannelParsed {
-	tvgId?: string;
-	tvgName?: string;
-	tvgLogo?: string;
-	groupTitle?: string;
-	name: string;
-	url: string;
-	attributes: Record<string, string>;
-}
-
-/**
- * M3U import result
- */
-export interface M3uImportResult {
-	success: boolean;
-	channelsImported: number;
-	categoriesCreated: number;
-	errors: string[];
 }
 
 // ============================================================================

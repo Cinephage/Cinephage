@@ -21,6 +21,7 @@
  * acquisition.
  */
 
+import type { ParsedRelease } from '#lib/server/indexers/parser/types.js';
 import { calculateTitleSimilarity } from '#lib/server/library/title-matching.js';
 
 const LEADING_ARTICLES = new Set(['the', 'a', 'an']);
@@ -64,6 +65,8 @@ export interface ReleaseIdentityInput {
 	/** Movie release year or series first-air year. */
 	targetYear?: number;
 	yearMode?: IdentityYearMode;
+	/** See hasReleaseEvidence(): lets more forms of a second name count. */
+	hasEvidence?: boolean;
 	/** Levenshtein similarity threshold (default 0.7). */
 	minimumSimilarity?: number;
 }
@@ -90,6 +93,147 @@ function yearsAgree(
 	return Math.abs(releaseYear - targetYear) <= 1;
 }
 
+const DEFAULT_MINIMUM_SIMILARITY = 0.7;
+
+function titleSimilarity(a: string, b: string): number {
+	const left = normalizeIdentityTitle(a);
+	const right = normalizeIdentityTitle(b);
+	if (left.length === 0 || right.length === 0) return 0;
+	return left === right ? 1 : calculateTitleSimilarity(left, right);
+}
+
+const MOVIE_WORDS = new Set(['movie', 'film', 'gekijouban', 'gekijoban']);
+
+/** Release details at the end of a name: "Your Name [Dual Audio][x265]", "Your Name (". */
+function dropTrailingDetails(name: string): string {
+	return name
+		.trim()
+		.replace(/(?<=.)(?:(?:\[[^[\]]*(?:\]\s*)?)+|\([^()]*)$/, '')
+		.trim();
+}
+
+/** "Demon Slayer Infinity Castle" continues "Demon Slayer": another work, not another name. */
+function continuesTitle(name: string, title: string): boolean {
+	const nameTokens = titleTokens(name);
+	const tokens = titleTokens(title);
+	return (
+		tokens.length > 0 &&
+		nameTokens.length > tokens.length &&
+		tokens.every((token, index) => nameTokens[index] === token)
+	);
+}
+
+/** "Shokugeki no Souma: Shin no Sara": a known title, then a subtitle of its own. */
+function addsSubtitle(name: string, targetTitles: string[]): boolean {
+	const main = name.split(/:\s|\s[-–—]\s/)[0];
+	return (
+		main !== name &&
+		targetTitles.some((title) => normalizeIdentityTitle(main) === normalizeIdentityTitle(title))
+	);
+}
+
+const ROMAJI_WORD =
+	/^(?:(?:[kstp](?=[kstpc]))?(?:[kgnhbpmrj]y|sh|ch|ts|[kgsztdnhbpmyrwjf])?[aeiou]|n(?![aeiouy]))+$/;
+const ROMAJI_SPELLING = /ts|sh|ch|[kgnhbpmr]y|ou|uu/;
+const ROMAJI_PARTICLES = new Set(['no', 'ni', 'wa', 'wo', 'ga', 'kara']);
+
+/**
+ * Whether a name reads as a Japanese title in Latin letters ("Shingeki no
+ * Kyojin"), hence as a translation of the English name beside it and not as a
+ * qualifier. An arc ("Mugen Ressha-hen") is a qualifier in Japanese too.
+ */
+function isRomajiTitle(name: string): boolean {
+	const tokens = titleTokens(name);
+	if (tokens.length < 2 || tokens.includes('hen')) return false;
+	const joinedByParticle = tokens.some(
+		(token, index) =>
+			index > 0 &&
+			index < tokens.length - 1 &&
+			ROMAJI_PARTICLES.has(token) &&
+			tokens[index - 1].length > 2 &&
+			ROMAJI_WORD.test(tokens[index - 1])
+	);
+	if (joinedByParticle) return true;
+
+	// Japanese titles borrow words too: "Tensei Shitara Slime Datta Ken".
+	const romaji = tokens.filter((token) => ROMAJI_WORD.test(token));
+	const enough =
+		romaji.length === tokens.length ||
+		(romaji.length >= 3 && romaji.length * 3 >= tokens.length * 2);
+	return enough && romaji.some((token) => ROMAJI_SPELLING.test(token));
+}
+
+/**
+ * Whether a release says more than a title about what it is: a season or an
+ * episode for a series (a film of the franchise has none), a year for a movie.
+ */
+export function hasReleaseEvidence(
+	parsed: Pick<ParsedRelease, 'episode' | 'year'>,
+	mediaType: 'movie' | 'tv'
+): boolean {
+	if (mediaType === 'movie') return parsed.year !== undefined;
+	const episode = parsed.episode;
+	return episode?.season !== undefined || !!episode?.seasons?.length || !!episode?.episodes?.length;
+}
+
+/**
+ * The names a release title gives the media, the whole title first.
+ *
+ * Releases often carry two names: "Оригинал / Original", "Romaji | English",
+ * "Original AKA English" or "Romaji (English)". A library title is usually only
+ * one of them, so comparing the joined string fails on the other name.
+ *
+ * What stands in parentheses is not always a second name, so:
+ *   - the name before them counts only when they hold a known title of the target
+ *     too: "Ghost in the Shell (Stand Alone Complex)" is not "Ghost in the Shell".
+ *     A romaji title counts as one when the release has evidence of its own:
+ *     "Attack on Titan (Shingeki no Kyojin) S01";
+ *   - a single word inside them ("Detective Conan (Halloween)") counts only when
+ *     the name before them is a known title of the target too;
+ *   - neither counts when the name before them continues a known title: "Attack on
+ *     Titan The Last Attack (Shingeki no Kyojin)" is a film of that series. A
+ *     season can have a subtitle too, and then the release has a season or an
+ *     episode: "Shokugeki no Souma: Shin no Sara (Food Wars!) S04".
+ * And when one name says it is a movie, a name that does not say so is only the
+ * franchise: "Kimetsu no Yaiba the Movie (Demon Slayer)".
+ */
+export function releaseTitleNames(
+	releaseTitle: string,
+	targetTitles: string[],
+	{ hasEvidence = false, minimumSimilarity = DEFAULT_MINIMUM_SIMILARITY } = {}
+): string[] {
+	const names: string[] = [];
+
+	const joined = releaseTitle.split(/\s+(?:\/|\||aka)\s+/i);
+	if (joined.length > 1) names.push(...joined.map(dropTrailingDetails));
+
+	const parenthesized = dropTrailingDetails(releaseTitle).match(/^([^()]+)\(([^()]+)\)$/);
+	if (parenthesized) {
+		const [before, inside] = [parenthesized[1].trim(), parenthesized[2].trim()];
+		const isTargetTitle = (name: string) =>
+			targetTitles.some((target) => titleSimilarity(name, target) >= minimumSimilarity);
+		const beforeIsTarget = isTargetTitle(before);
+
+		if (
+			beforeIsTarget ||
+			(hasEvidence && addsSubtitle(before, targetTitles)) ||
+			!targetTitles.some((target) => continuesTitle(before, target))
+		) {
+			if (beforeIsTarget || titleTokens(inside).length > 1) names.push(inside);
+			if (isTargetTitle(inside) || (hasEvidence && isRomajiTitle(inside))) names.push(before);
+		}
+	}
+
+	const saysMovie = (name: string) => titleTokens(name).some((token) => MOVIE_WORDS.has(token));
+	const wholeSaysMovie = saysMovie(releaseTitle);
+	return [
+		...new Set([
+			releaseTitle.trim(),
+			...names.filter((name) => name.length > 0 && (!wholeSaysMovie || saysMovie(name)))
+		])
+	].filter((name) => name.length > 0);
+}
+
 /**
  * Decide whether a release title refers to the target media.
  *
@@ -106,18 +250,21 @@ export function matchReleaseToTarget(input: ReleaseIdentityInput): ReleaseIdenti
 		return { matched: false, method: 'none', bestSimilarity: 0, reason: 'no_candidates' };
 	}
 
-	// Dual-language releases often join the primary and alternate titles with
-	// " / " ("Оригинал / Original Title"). The library's target title is
-	// usually single-language, so comparing the whole joined string drags
-	// similarity down with tokens that were never meant to match; comparing
-	// each segment too lets a clean match on either side decide identity
-	// without weakening the full-string comparison (still tried first).
+	const minimumSimilarity = input.minimumSimilarity ?? DEFAULT_MINIMUM_SIMILARITY;
+
+	// Each name of a dual-named release is compared on its own, after the whole
+	// title. A "/" without spaces around it splits here too ("Сталкер/Stalker").
 	const releaseCandidates = Array.from(
-		new Set(
-			[input.releaseTitle, ...input.releaseTitle.split(/\s*\/\s*/)]
+		new Set([
+			...releaseTitleNames(input.releaseTitle, candidates, {
+				hasEvidence: input.hasEvidence,
+				minimumSimilarity
+			}),
+			...input.releaseTitle
+				.split('/')
 				.map((segment) => segment.trim())
 				.filter((segment) => segment.length > 0)
-		)
+		])
 	);
 
 	let best: ReleaseIdentityMatch = {
@@ -154,7 +301,7 @@ export function matchReleaseToTarget(input: ReleaseIdentityInput): ReleaseIdenti
 					reason: 'title_mismatch'
 				};
 			}
-			if (similarity >= (input.minimumSimilarity ?? 0.7)) {
+			if (similarity >= minimumSimilarity) {
 				const yearMode = input.yearMode ?? 'strict';
 				if (!yearsAgree(input.releaseYear, input.targetYear, yearMode)) {
 					return {

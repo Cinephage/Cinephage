@@ -36,6 +36,7 @@ export interface TaskCompletedEvent {
 		itemsProcessed: number;
 		itemsGrabbed: number;
 		errors: number;
+		waitingForImport?: boolean;
 	};
 	historyEntry?: TaskHistoryEntry;
 }
@@ -115,6 +116,7 @@ async function getFailedHistoryEntry(
 	return undefined;
 }
 
+/** Tasks starting and finishing, as it happens (server-sent events). */
 export const GET: RequestHandler = async () => {
 	return createSSEStream(async (send) => {
 		// --- Scheduled task event handlers ---
@@ -140,7 +142,8 @@ export const GET: RequestHandler = async () => {
 				result: {
 					itemsProcessed: result.itemsProcessed,
 					itemsGrabbed: result.itemsGrabbed,
-					errors: result.errors
+					errors: result.errors,
+					waitingForImport: result.waitingForImport
 				},
 				historyEntry
 			};
@@ -191,7 +194,8 @@ export const GET: RequestHandler = async () => {
 				result: {
 					itemsProcessed: result.itemsProcessed,
 					itemsGrabbed: result.itemsGrabbed,
-					errors: result.errors
+					errors: result.errors,
+					waitingForImport: result.waitingForImport
 				},
 				historyEntry
 			};

@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import { strmService, StrmService, getStreamingBaseUrl } from '#lib/server/streaming/index.js';
 import { getOwnerStreamingApiKey } from '#lib/server/auth/index.js';
 import { ReleaseParser } from '#lib/server/indexers/parser/ReleaseParser.js';
@@ -7,6 +8,7 @@ import { monitoringScheduler } from '#lib/server/monitoring/MonitoringScheduler.
 import { searchSubtitlesForNewMedia } from '#lib/server/subtitles/services/SubtitleImportService.js';
 import { fileExists, importService } from '#lib/server/downloadClients/import/index.js';
 import { deletePhysicalFile } from '#lib/server/downloadClients/import/FileTransfer.js';
+import { deleteSubtitlesOfRemovedVideo } from '#lib/server/subtitles/removed-video-subtitles.js';
 import { getFileManagementSettings } from '#lib/server/settings/file-management.js';
 import { eventBuffer } from '#lib/server/sse/EventBuffer.js';
 import { libraryMediaEvents } from '#lib/server/library/LibraryMediaEvents.js';
@@ -114,7 +116,7 @@ export class StreamingHandler {
 
 		const parsed = StrmService.parseStreamUrl(release.downloadUrl ?? '');
 		if (!parsed) {
-			return { success: false, error: `Invalid streaming URL: ${release.downloadUrl}` };
+			return { success: false, error: 'Invalid streaming URL' };
 		}
 
 		const baseUrl = await getStreamingBaseUrl('http://localhost:5173');
@@ -181,7 +183,8 @@ export class StreamingHandler {
 					mediaInfo,
 					quality,
 					parsedRelease,
-					isUpgrade
+					isUpgrade,
+					grabReason: options.grabReason
 				});
 			} else if (
 				mediaType === 'tv' &&
@@ -198,7 +201,8 @@ export class StreamingHandler {
 					mediaInfo,
 					quality,
 					parsedRelease,
-					isUpgrade
+					isUpgrade,
+					grabReason: options.grabReason
 				});
 			}
 
@@ -219,9 +223,19 @@ export class StreamingHandler {
 			quality: { resolution: string; source: string; codec: string; hdr: undefined };
 			parsedRelease: ReturnType<typeof parser.parse>;
 			isUpgrade?: boolean;
+			grabReason?: GrabReason;
 		}
 	): Promise<HandlerResult> {
-		const { movieId, filePath, fileSize, mediaInfo, quality, parsedRelease, isUpgrade } = options;
+		const {
+			movieId,
+			filePath,
+			fileSize,
+			mediaInfo,
+			quality,
+			parsedRelease,
+			isUpgrade,
+			grabReason
+		} = options;
 
 		const movie = await db.query.movies.findFirst({
 			where: eq(movies.id, movieId),
@@ -296,6 +310,8 @@ export class StreamingHandler {
 			protocol: 'streaming',
 			movieId,
 			status: 'streaming',
+			isUpgrade: isUpgrade ?? false,
+			grabReason,
 			size: fileSize,
 			quality,
 			importedPath: filePath,
@@ -349,6 +365,7 @@ export class StreamingHandler {
 			quality: { resolution: string; source: string; codec: string; hdr: undefined };
 			parsedRelease: ReturnType<typeof parser.parse>;
 			isUpgrade?: boolean;
+			grabReason?: GrabReason;
 		}
 	): Promise<HandlerResult> {
 		const {
@@ -360,7 +377,8 @@ export class StreamingHandler {
 			mediaInfo,
 			quality,
 			parsedRelease,
-			isUpgrade
+			isUpgrade,
+			grabReason
 		} = options;
 
 		const show = await db.query.series.findFirst({
@@ -419,6 +437,8 @@ export class StreamingHandler {
 			episodeIds: [episodeRow.id],
 			seasonNumber: season,
 			status: 'streaming',
+			isUpgrade: isUpgrade ?? false,
+			grabReason,
 			size: fileSize,
 			quality,
 			importedPath: filePath,
@@ -683,6 +703,8 @@ export class StreamingHandler {
 					episodeIds: createdEpisodeIds,
 					seasonNumber,
 					status: 'streaming',
+					isUpgrade: isUpgrade ?? false,
+					grabReason: options.grabReason,
 					size: totalSize,
 					quality: fallbackQuality,
 					episodeFileIds: createdFileIds,
@@ -781,6 +803,12 @@ export class StreamingHandler {
 				);
 				continue;
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath,
+				recycleEnabled,
+				owner: { movieId }
+			});
 			await db.delete(movieFiles).where(eq(movieFiles.id, oldFile.id));
 		}
 	}
@@ -811,6 +839,8 @@ export class StreamingHandler {
 		);
 		if (replaceIds.size === 0) return;
 
+		const { recycleEnabled } = await getFileManagementSettings();
+
 		for (const oldFile of allSeriesFiles) {
 			if (!replaceIds.has(oldFile.id)) continue;
 			const oldFilePath = join(rootFolderPath, seriesPath, oldFile.relativePath);
@@ -825,6 +855,12 @@ export class StreamingHandler {
 				);
 				continue;
 			}
+			await deleteSubtitlesOfRemovedVideo({
+				videoPath: oldFilePath,
+				rootFolderPath,
+				recycleEnabled,
+				owner: { episodeIds: oldFile.episodeIds ?? [] }
+			});
 			await db.delete(episodeFiles).where(eq(episodeFiles.id, oldFile.id));
 		}
 	}

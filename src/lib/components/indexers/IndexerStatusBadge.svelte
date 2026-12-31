@@ -10,6 +10,8 @@
 		disabledUntil?: string;
 		disabledReason?: 'consecutive_failures' | 'quota_exceeded' | 'manual';
 		lastFailureMessage?: string;
+		/** Set while the user's own daily limit is used up: when it starts over */
+		dailyLimitUntil?: string;
 		jackettManaged?: boolean;
 	}
 
@@ -20,11 +22,12 @@
 		disabledUntil,
 		disabledReason,
 		lastFailureMessage,
+		dailyLimitUntil,
 		jackettManaged = false
 	}: Props = $props();
 
 	const flaresolverrHint = $derived(
-		jackettManaged ? ' If FlareSolverr is involved, click Test to reset.' : ''
+		jackettManaged ? ` ${m.settings_indexers_flaresolverrHint()}` : ''
 	);
 
 	const hasFailures = $derived(consecutiveFailures > 0);
@@ -55,6 +58,21 @@
 				tooltip: m.settings_indexers_tooltip_quotaExceeded({
 					until,
 					message: lastFailureMessage ?? m.common_unknown()
+				})
+			};
+		}
+		if (dailyLimitUntil && new Date(dailyLimitUntil) > new Date()) {
+			return {
+				text: m.settings_indexers_status_quotaExceeded(),
+				class: 'badge-warning',
+				icon: AlertTriangle,
+				tooltip: m.settings_indexers_tooltip_dailyLimitReached({
+					until: formatDisplayDate(dailyLimitUntil, {
+						month: 'short',
+						day: 'numeric',
+						hour: 'numeric',
+						minute: '2-digit'
+					})
 				})
 			};
 		}

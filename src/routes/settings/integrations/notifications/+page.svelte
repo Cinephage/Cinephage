@@ -1,19 +1,9 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
-	import {
-		Bell,
-		CheckCircle2,
-		Clock,
-		HardDrive,
-		Loader2,
-		Pencil,
-		Plus,
-		Send,
-		Trash2,
-		XCircle
-	} from '@lucide/svelte';
+	import { Bell, CheckCircle2, Loader2, Pencil, Plus, Send, Trash2, XCircle } from '@lucide/svelte';
 	import type { PageData } from './$types';
-	import { SettingsPage } from '#lib/components/ui/settings/index.js';
+	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import MailServerSection from '#lib/components/settings/MailServerSection.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import NotificationConnectionModal from '#lib/components/notifications/NotificationConnectionModal.svelte';
 	import { eventLabel, formatTime, statusOf } from '#lib/components/notifications/labels.js';
@@ -186,6 +176,7 @@
 					<table class="table table-sm">
 						<thead>
 							<tr>
+								<th class="w-12"><span class="sr-only">{m.notifications_fieldEnabled()}</span></th>
 								<th>{m.notifications_colName()}</th>
 								<th>{m.notifications_colProvider()}</th>
 								<th class="hidden md:table-cell">{m.notifications_colEvents()}</th>
@@ -195,7 +186,7 @@
 						</thead>
 						<tbody>
 							{#each data.connections as connection (connection.id)}
-								{@const status = statusOf(connection)}
+								{const status = $derived(statusOf(connection))}
 								<tr>
 									<td>
 										<input
@@ -280,125 +271,121 @@
 		</div>
 	</div>
 
-	<div class="card border border-base-300 bg-base-100">
-		<div class="card-body gap-3">
-			<div class="flex items-center gap-2">
-				<HardDrive class="h-4 w-4 text-base-content/60" />
-				<h2 class="font-semibold">{m.notifications_lowDiskTitle()}</h2>
-			</div>
-			<p class="text-sm text-base-content/60">{m.notifications_lowDiskHelp()}</p>
-			<form
-				class="flex flex-wrap items-end gap-2"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void saveThreshold();
-				}}
-			>
-				<label class="form-control w-40">
-					<span class="label-text mb-1 text-xs">{m.notifications_lowDiskThreshold()}</span>
-					<input
-						type="number"
-						min="0"
-						step="1"
-						class="input-bordered input input-sm"
-						class:input-error={thresholdError !== null}
-						bind:value={lowDiskThreshold}
-					/>
-				</label>
-				<button type="submit" class="btn btn-primary btn-sm" disabled={savingThreshold}>
-					{#if savingThreshold}<Loader2 class="h-4 w-4 animate-spin" />{/if}
-					{m.notifications_lowDiskSave()}
-				</button>
-			</form>
-			{#if thresholdError}
-				<p class="text-xs text-error">{thresholdError}</p>
-			{/if}
-		</div>
-	</div>
+	<MailServerSection
+		mailServer={data.mailServer}
+		resetLinkReady={data.resetLinkReady}
+		adminEmail={data.adminEmail}
+	/>
 
-	<div class="card border border-base-300 bg-base-100">
-		<div class="card-body gap-3">
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="flex items-center gap-2">
-					<Clock class="h-4 w-4 text-base-content/60" />
-					<h2 class="font-semibold">{m.notifications_recentDeliveries()}</h2>
-				</div>
-				{#if data.connections.length > 1}
-					<select
-						class="select-bordered select w-56 select-xs"
-						aria-label={m.notifications_filterLabel()}
-						value={filterConnection}
-						onchange={(event) => changeFilter((event.currentTarget as HTMLSelectElement).value)}
-					>
-						<option value="">{m.notifications_filterAll()}</option>
-						{#each data.connections as connection (connection.id)}
-							<option value={connection.id}>{connection.name}</option>
-						{/each}
-					</select>
-				{/if}
-			</div>
-			{#if data.deliveries.length === 0}
-				<p class="text-sm text-base-content/60">{m.notifications_deliveriesEmpty()}</p>
-			{:else}
-				<div class="overflow-x-auto">
-					<table class="table table-xs">
-						<thead>
-							<tr>
-								<th>{m.notifications_colWhen()}</th>
-								<th>{m.notifications_colName()}</th>
-								<th>{m.notifications_colEvent()}</th>
-								<th>{m.notifications_colResult()}</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each data.deliveries as delivery (delivery.id)}
-								<tr>
-									<td class="whitespace-nowrap text-base-content/70">
-										{formatTime(delivery.createdAt)}
-									</td>
-									<td>
-										{delivery.connectionName ?? '-'}
-										<span class="text-xs text-base-content/50">
-											{delivery.connectionProvider ?? ''}
-										</span>
-									</td>
-									<td>{eventLabel(delivery.event)}</td>
-									<td>
-										{#if delivery.ok}
-											<span class="inline-flex items-center gap-1 text-success">
-												<CheckCircle2 class="h-3.5 w-3.5" />
-												{m.notifications_deliveryOk()}
-												{#if delivery.durationMs !== null}
-													<span class="text-base-content/50">{delivery.durationMs} ms</span>
-												{/if}
-											</span>
-										{:else}
-											<span class="inline-flex items-center gap-1 text-error">
-												<XCircle class="h-3.5 w-3.5" />
-												<span class="max-w-md truncate" title={delivery.error ?? ''}>
-													{delivery.error ?? m.notifications_deliveryFailed()}
-												</span>
-												<button
-													class="btn gap-1 btn-ghost btn-xs"
-													disabled={retryingId === delivery.id}
-													onclick={() => retryDelivery(delivery)}
-												>
-													{#if retryingId === delivery.id}
-														<Loader2 class="h-3 w-3 animate-spin" />
-													{/if}
-													{m.notifications_actionRetry()}
-												</button>
-											</span>
-										{/if}
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
+	<SettingsSection
+		startsSecondColumn
+		title={m.notifications_lowDiskTitle()}
+		description={m.notifications_lowDiskHelp()}
+	>
+		<form
+			class="flex flex-wrap items-end gap-2"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void saveThreshold();
+			}}
+		>
+			<label class="form-control w-40">
+				<span class="label-text mb-1 text-xs">{m.notifications_lowDiskThreshold()}</span>
+				<input
+					type="number"
+					min="0"
+					step="1"
+					class={['input-bordered input input-sm', { 'input-error': thresholdError !== null }]}
+					bind:value={lowDiskThreshold}
+				/>
+			</label>
+			<button type="submit" class="btn btn-primary btn-sm" disabled={savingThreshold}>
+				{#if savingThreshold}<Loader2 class="h-4 w-4 animate-spin" />{/if}
+				{m.notifications_lowDiskSave()}
+			</button>
+		</form>
+		{#if thresholdError}
+			<p class="text-xs text-error">{thresholdError}</p>
+		{/if}
+	</SettingsSection>
+
+	<SettingsSection title={m.notifications_recentDeliveries()}>
+		{#snippet actions()}
+			{#if data.connections.length > 1}
+				<select
+					class="select-bordered select w-56 select-xs"
+					aria-label={m.notifications_filterLabel()}
+					value={filterConnection}
+					onchange={(event) => changeFilter((event.currentTarget as HTMLSelectElement).value)}
+				>
+					<option value="">{m.notifications_filterAll()}</option>
+					{#each data.connections as connection (connection.id)}
+						<option value={connection.id}>{connection.name}</option>
+					{/each}
+				</select>
 			{/if}
-		</div>
-	</div>
+		{/snippet}
+		{#if data.deliveries.length === 0}
+			<p class="text-sm text-base-content/60">{m.notifications_deliveriesEmpty()}</p>
+		{:else}
+			<div class="overflow-x-auto">
+				<table class="table table-xs">
+					<thead>
+						<tr>
+							<th>{m.notifications_colWhen()}</th>
+							<th>{m.notifications_colName()}</th>
+							<th>{m.notifications_colEvent()}</th>
+							<th>{m.notifications_colResult()}</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each data.deliveries as delivery (delivery.id)}
+							<tr>
+								<td class="whitespace-nowrap text-base-content/70">
+									{formatTime(delivery.createdAt)}
+								</td>
+								<td>
+									{delivery.connectionName ?? '-'}
+									<span class="text-xs text-base-content/60">
+										{delivery.connectionProvider ?? ''}
+									</span>
+								</td>
+								<td>{eventLabel(delivery.event)}</td>
+								<td>
+									{#if delivery.ok}
+										<span class="inline-flex items-center gap-1 text-success">
+											<CheckCircle2 class="h-3.5 w-3.5" />
+											{m.notifications_deliveryOk()}
+											{#if delivery.durationMs !== null}
+												<span class="text-base-content/60">{delivery.durationMs} ms</span>
+											{/if}
+										</span>
+									{:else}
+										<span class="inline-flex items-center gap-1 text-error">
+											<XCircle class="h-3.5 w-3.5" />
+											<span class="max-w-48 truncate" title={delivery.error ?? ''}>
+												{delivery.error ?? m.notifications_deliveryFailed()}
+											</span>
+											<button
+												class="btn gap-1 btn-ghost btn-xs"
+												disabled={retryingId === delivery.id}
+												onclick={() => retryDelivery(delivery)}
+											>
+												{#if retryingId === delivery.id}
+													<Loader2 class="h-3 w-3 animate-spin" />
+												{/if}
+												{m.notifications_actionRetry()}
+											</button>
+										</span>
+									{/if}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</SettingsSection>
 </SettingsPage>
 
 <NotificationConnectionModal

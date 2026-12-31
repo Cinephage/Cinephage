@@ -281,43 +281,9 @@ sync_bundled_data "$BUNDLED_DATA_DIR/external-lists" "$DATA_DIR/external-lists" 
 
 mkdir -p "$INDEXER_CUSTOM_DEFINITIONS_PATH" "$EXTERNAL_LISTS_CUSTOM_PRESETS_PATH"
 
-# Ensure the browser build paired with the launcher in this image is installed.
-# `list installed` is a local check (~0.1s), so a normal restart skips the
-# download and an image update with a new launcher provisions the matching
-# browser automatically. Checking the installed list rather than the active
-# build leaves a deliberate `camoucat set` choice alone.
-# CAMOUFOX_AUTO_FETCH=false skips provisioning (air-gapped installs);
-# GITHUB_TOKEN avoids GitHub API rate limits.
-mkdir -p "$CAMOUFOX_TMP_DIR" 2>/dev/null || true
-CAMOUFOX_PIN_TAG="$(node -e "try { console.log(require('./node_modules/camoucat/camoucat_pin/browser-pin.json').tag); } catch {}" 2>/dev/null || true)"
-CAMOUFOX_PIN_TAG="${CAMOUFOX_PIN_TAG#v}"
-CAMOUFOX_INSTALLED="$(HOME="$HOME" ./node_modules/.bin/camoucat list installed 2>/dev/null | head -24 || true)"
-
-if [ "${CAMOUFOX_AUTO_FETCH:-true}" = "false" ]; then
-  echo "Camoucat auto-fetch disabled (CAMOUFOX_AUTO_FETCH=false); using the installed browser if any."
-elif [ -n "$CAMOUFOX_PIN_TAG" ] && printf '%s' "$CAMOUFOX_INSTALLED" | grep -qF "$CAMOUFOX_PIN_TAG"; then
-  echo "Camoucat browser paired with this release is installed"
-else
-  if has_contents "$CAMOUFOX_CACHE_DIR"; then
-    echo "Updating Camoucat to the build paired with this release (large download, may take several minutes)..."
-  else
-    echo "Downloading Camoucat (first run only; large download, may take several minutes)..."
-  fi
-  mkdir -p "$CAMOUFOX_CACHE_DIR"
-
-  # Stage into the persisted cache volume instead of the container overlay: an
-  # install killed mid-extraction leaves its staging files behind, and
-  # sweep-on-boot keeps that bounded. Extraction runs silently after the
-  # download progress bar finishes.
-  FETCH_START="$(date +%s)"
-  echo "Fetching Camoucat (extraction runs silently after the download bar finishes)..."
-  if HOME="$HOME" TMPDIR="$CAMOUFOX_TMP_DIR" ./node_modules/.bin/camoucat fetch; then
-    FETCH_END="$(date +%s)"
-    echo "Camoucat ready in $((FETCH_END - FETCH_START))s ($(HOME="$HOME" ./node_modules/.bin/camoucat active 2>/dev/null | head -1))"
-  else
-    echo "Warning: Failed to provision the Camoucat browser. Captcha solving will retry when a solve needs it."
-  fi
-fi
+# The captcha browser is fetched by the server itself, in the background
+# (src/lib/server/captcha/browser/browserProvisioning.ts): fetching it here kept
+# the web page unreachable for the whole download on a first start.
 
 echo "Starting Cinephage..."
 if [ -n "${APP_VERSION:-}" ]; then

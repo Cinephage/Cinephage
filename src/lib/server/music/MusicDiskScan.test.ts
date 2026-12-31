@@ -62,6 +62,8 @@ vi.mock('./deezerCatalogAlbum.js', () => ({
 
 const { searchMusic } = await import('#lib/server/catalog/deezerSearch.js');
 const { musicFileService } = await import('./MusicFileService.js');
+const { musicImportService } = await import('./MusicImportService.js');
+const { musicBrainz } = await import('./musicbrainz.js');
 const { acceptMusicMatch } = await import('./unmatched-music-linker.js');
 const { scanMusicRootFolder, isDuplicateAdoption } = await import('./MusicDiskScan.js');
 
@@ -477,5 +479,127 @@ describe('MusicDiskScan matching', () => {
 		expect(track?.title).toBe('Closing');
 		await expect(fs.stat(path.join(albumFolder, 'mystery.wav'))).resolves.toBeTruthy();
 		await expect(fs.stat(elsewhere)).rejects.toThrow();
+	});
+});
+
+describe('MusicDiskScan during an import', () => {
+	const IMPORT_ROOT = 'rf-music-import';
+	let root: string;
+	let folder: string;
+
+	const scan = () =>
+		scanMusicRootFolder({
+			rootFolderId: IMPORT_ROOT,
+			rootPath: root,
+			libraryId: 'lib-music-import'
+		});
+	const unmatched = () => testDb.db.select().from(schema.unmatchedFiles).all();
+	const scanIssues = () => testDb.db.select().from(schema.musicScanIssues).all();
+	/** What an import does last: record the files and clear their entries. */
+	const record = () =>
+		musicImportService.adoptFolder('al-import', folder, { rootFolderId: IMPORT_ROOT });
+
+	beforeEach(async () => {
+		clearTestDb(testDb);
+		root = await fs.mkdtemp(path.join(os.tmpdir(), 'cine-scan-import-'));
+		folder = path.join(root, 'Test Band', 'Night Drive');
+		const db = testDb.db;
+		db.insert(schema.rootFolders)
+			.values({ id: IMPORT_ROOT, name: 'Imports', path: root, mediaType: 'music' })
+			.onConflictDoNothing()
+			.run();
+		db.insert(schema.libraries)
+			.values({ id: 'lib-music-import', name: 'Imports', slug: 'imports', mediaType: 'music' })
+			.onConflictDoNothing()
+			.run();
+		db.insert(schema.mediaItems)
+			.values({ id: 'mi-import', kind: 'album', title: 'Night Drive' })
+			.onConflictDoNothing()
+			.run();
+		db.insert(schema.artists)
+			.values({ id: 'ar-import', name: 'Test Band' })
+			.onConflictDoNothing()
+			.run();
+		db.insert(schema.albums)
+			.values({
+				id: 'al-import',
+				mediaItemId: 'mi-import',
+				artistId: 'ar-import',
+				title: 'Night Drive',
+				rootFolderId: IMPORT_ROOT,
+				libraryId: 'lib-music-import'
+			})
+			.onConflictDoNothing()
+			.run();
+		db.insert(schema.tracks)
+			.values({
+				id: 'tr-import',
+				albumId: 'al-import',
+				title: 'Opening',
+				discNumber: 1,
+				trackNumber: 1,
+				position: 1
+			})
+			.onConflictDoNothing()
+			.run();
+	});
+
+	afterEach(async () => {
+		vi.restoreAllMocks();
+		await fs.rm(root, { recursive: true, force: true });
+	});
+
+	async function writeTrack(directory: string) {
+		await fs.mkdir(directory, { recursive: true });
+		const file = path.join(directory, '01 - Opening.wav');
+		await fs.writeFile(file, wavBytes());
+		return file;
+	}
+
+	it('drops an entry whose file is tracked', async () => {
+		const file = await writeTrack(folder);
+		await record();
+		testDb.db
+			.insert(schema.unmatchedFiles)
+			.values({ path: file, rootFolderId: IMPORT_ROOT, mediaType: 'music', reason: 'no_match' })
+			.run();
+
+		await scan();
+
+		expect(unmatched()).toEqual([]);
+	});
+
+	it('does not list files recorded while it was looking the album up', async () => {
+		await writeTrack(folder);
+		vi.mocked(musicBrainz.searchReleaseGroups).mockImplementationOnce(async () => {
+			await record();
+			return [];
+		});
+
+		const summary = await scan();
+
+		expect(unmatched()).toEqual([]);
+		expect(scanIssues()).toEqual([]);
+		expect(summary).toMatchObject({ unmatched: 0, skipped: 1 });
+	});
+
+	it('leaves a folder alone while an import copies into it', async () => {
+		const download = path.join(root, '..', `${path.basename(root)}-download`);
+		await writeTrack(download);
+		const copyFile = fs.copyFile;
+		let during: Awaited<ReturnType<typeof scan>> | undefined;
+		vi.spyOn(fs, 'copyFile').mockImplementationOnce(async (source, target, mode) => {
+			await copyFile(source, target, mode);
+			during = await scan();
+		});
+
+		try {
+			await musicImportService.importFolder('al-import', download);
+		} finally {
+			await fs.rm(download, { recursive: true, force: true });
+		}
+
+		expect(during).toMatchObject({ filesScanned: 1, imported: 0, unmatched: 0, skipped: 1 });
+		expect(unmatched()).toEqual([]);
 	});
 });

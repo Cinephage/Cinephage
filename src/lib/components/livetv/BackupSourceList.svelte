@@ -46,13 +46,13 @@
 	{/if}
 	<div class="min-w-0 flex-1">
 		<span class="block truncate text-xs font-medium">{channel.name}</span>
-		<span class="text-xs text-base-content/50">
+		<span class="text-xs text-base-content/60">
 			{[accountName, channel.cinephageLive?.countryCode].filter(Boolean).join(' · ')}
 		</span>
 	</div>
 {/snippet}
 
-<div class="collapse mt-2 rounded-lg bg-base-200" class:collapse-open={open}>
+<div class={['collapse mt-2 rounded-lg bg-base-200', { 'collapse-open': open }]}>
 	<button
 		type="button"
 		class="collapse-title flex min-h-0 items-center justify-between px-3 py-2 text-sm font-medium"
@@ -76,10 +76,10 @@
 
 		{#if loading}
 			<div class="flex justify-center py-3">
-				<Loader2 class="h-5 w-5 animate-spin text-base-content/50" />
+				<Loader2 class="h-5 w-5 animate-spin text-base-content/60" />
 			</div>
 		{:else if backups.length === 0}
-			<p class="py-2 text-xs text-base-content/50">
+			<p class="py-2 text-xs text-base-content/60">
 				{m.livetv_channelEditModal_noBackups()}
 			</p>
 		{:else}

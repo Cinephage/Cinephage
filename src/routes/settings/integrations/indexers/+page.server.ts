@@ -2,6 +2,8 @@ import type { PageServerLoad } from './$types';
 import { getIndexerManager } from '#lib/server/indexers/IndexerManager.js';
 import { toUIDefinition } from '#lib/server/indexers/loader/index.js';
 import { getPersistentStatusTracker } from '#lib/server/indexers/status/index.js';
+import { nextUtcMidnight } from '#lib/server/indexers/status/types.js';
+import { isDailyLimitReached } from '#lib/server/indexers/ratelimit/index.js';
 import { CINEPHAGE_STREAM_DEFINITION_ID } from '#lib/server/indexers/types/index.js';
 import {
 	getSensitiveIndexerSettingsPresence,
@@ -67,11 +69,15 @@ export const load: PageServerLoad = async () => {
 			baseUrl: displayBaseUrl,
 			alternateUrls: config.alternateUrls,
 			priority: config.priority,
+			rateLimitPerMinute: config.rateLimitPerMinute,
+			dailyRequestLimit: config.dailyRequestLimit,
+			dailyGrabLimit: config.dailyGrabLimit,
 			protocol: config.protocol,
 			settings,
 			sensitiveSettings,
 			enableAutomaticSearch: config.enableAutomaticSearch,
 			enableInteractiveSearch: config.enableInteractiveSearch,
+			enableReleaseFeed: config.enableReleaseFeed,
 			minimumSeeders: config.minimumSeeders,
 			seedRatio: config.seedRatio,
 			seedTime: config.seedTime,
@@ -90,7 +96,12 @@ export const load: PageServerLoad = async () => {
 						disabledUntil: status.disabledUntil?.toISOString(),
 						disabledReason: status.disabledReason,
 						lastFailureMessage: status.recentFailures[0]?.message,
-						averageResponseTime: status.avgResponseTime
+						averageResponseTime: status.avgResponseTime,
+						dailyLimitUntil:
+							isDailyLimitReached(config.id, 'requests', config.dailyRequestLimit) ||
+							isDailyLimitReached(config.id, 'grabs', config.dailyGrabLimit)
+								? nextUtcMidnight().toISOString()
+								: undefined
 					}
 				: undefined
 		};

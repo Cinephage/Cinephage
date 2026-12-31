@@ -25,6 +25,7 @@ export interface MonitoringStatusResponse {
 		upgrade: MonitoringTaskStatus;
 		newEpisode: MonitoringTaskStatus;
 		cutoffUnmet: MonitoringTaskStatus;
+		releaseFeedSync: MonitoringTaskStatus;
 		pendingRelease: MonitoringTaskStatus;
 		missingSubtitles: MonitoringTaskStatus;
 		subtitleUpgrade: MonitoringTaskStatus;
@@ -56,6 +57,7 @@ export interface MonitoringSettings {
 	deadTorrentNoProgressMinutes: number;
 	deadTorrentStrikes: number;
 	deadTorrentPrivateAction: 'warn' | 'remove';
+	importRecoveryEnabled: boolean;
 }
 
 /** The dead-torrent fields of the monitoring settings (download client modal). */
@@ -91,8 +93,8 @@ export interface MonitoringTaskResult {
 
 /**
  * Response of the manual search/processing trigger endpoints (missing,
- * new-episodes, cutoff-unmet, pending-releases, missing-subtitles,
- * subtitle-upgrade, and the non-dry-run upgrade search).
+ * new-episodes, cutoff-unmet, release-feed, pending-releases,
+ * missing-subtitles, subtitle-upgrade, and the non-dry-run upgrade search).
  */
 export interface MonitoringSearchResponse {
 	message: string;
@@ -150,12 +152,6 @@ export interface CaptchaSolverSettingsUpdateResponse {
 	settings: CaptchaSolverSettings;
 }
 
-/** Response of DELETE /api/captcha-solver (reset to defaults). */
-export interface CaptchaSolverSettingsResetResponse {
-	message: string;
-	settings: CaptchaSolverSettings;
-}
-
 /** Response of GET /api/captcha-solver/health. */
 export interface CaptchaSolverHealthResponse {
 	health: CaptchaSolverHealth;
@@ -190,14 +186,6 @@ export interface CaptchaSolverCacheClearResponse {
 // Wrappers
 // ---------------------------------------------------------------------------
 
-export async function getMonitoringStatus() {
-	return apiGet<MonitoringStatusResponse>('/api/monitoring/status');
-}
-
-export async function getMonitoringSettings() {
-	return apiGet<MonitoringSettingsResponse>('/api/monitoring/settings');
-}
-
 export async function updateMonitoringSettings(payload: MonitoringSettingsUpdate) {
 	return apiPut<MonitoringSettingsUpdateResponse>('/api/monitoring/settings', payload);
 }
@@ -210,10 +198,6 @@ export async function updateCaptchaSolverSettings(payload: CaptchaSolverSettings
 	return apiPut<CaptchaSolverSettingsUpdateResponse>('/api/captcha-solver', payload);
 }
 
-export async function resetCaptchaSolverSettings() {
-	return apiDelete<CaptchaSolverSettingsResetResponse>('/api/captcha-solver');
-}
-
 export async function testCaptchaSolver(payload?: CaptchaSolverTestRequest) {
 	return apiPost<CaptchaSolverTestResponse>('/api/captcha-solver/test', payload);
 }
@@ -222,33 +206,8 @@ export async function getCaptchaSolverHealth() {
 	return apiGet<CaptchaSolverHealthResponse>('/api/captcha-solver/health');
 }
 
-export async function getMissingSearch() {
-	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/missing');
-}
-
-export async function getUpgradeSearch() {
-	// The route also serves a ?dryRun=true variant, but this wrapper never sends it.
-	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/upgrade');
-}
-
-export async function getNewEpisodesSearch() {
-	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/new-episodes');
-}
-
-export async function getCutoffUnmetSearch() {
-	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/cutoff-unmet');
-}
-
 export async function getPendingReleases() {
 	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/pending-releases');
-}
-
-export async function getMissingSubtitles() {
-	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/missing-subtitles');
-}
-
-export async function getSubtitleUpgrade() {
-	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/subtitle-upgrade');
 }
 
 export async function clearCaptchaSolverCache() {

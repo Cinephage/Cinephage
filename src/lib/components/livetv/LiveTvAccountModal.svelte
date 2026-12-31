@@ -542,7 +542,7 @@
 		<div class="modal-action flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-center">
 			{#if mode === 'edit' && onDelete}
 				<button class="btn w-full btn-outline btn-error sm:mr-auto sm:w-auto" onclick={onDelete}>
-					Delete
+					{m.common_delete()}
 				</button>
 			{/if}
 
@@ -554,10 +554,10 @@
 				{#if testing}
 					<Loader2 class="h-4 w-4 animate-spin" />
 				{/if}
-				Test
+				{m.action_test()}
 			</button>
 
-			<button class="btn w-full btn-ghost sm:w-auto" onclick={onClose}>Cancel</button>
+			<button class="btn w-full btn-ghost sm:w-auto" onclick={onClose}>{m.action_cancel()}</button>
 
 			<button
 				class="btn w-full btn-primary sm:w-auto"
@@ -567,7 +567,7 @@
 				{#if saving}
 					<Loader2 class="h-4 w-4 animate-spin" />
 				{/if}
-				Save
+				{m.action_save()}
 			</button>
 		</div>
 	{/if}

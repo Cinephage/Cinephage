@@ -23,6 +23,7 @@ const adminLinkSchema = z.object({
 	serverUserId: z.string().min(1)
 });
 
+/** The media server accounts linked to a user, and the servers that can be linked. */
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -41,6 +42,7 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ success: true, links, servers, users });
 };
 
+/** Link a media server account to a user. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -67,6 +69,7 @@ export const POST: RequestHandler = async (event) => {
 	}
 };
 
+/** Unlink a media server account from a user. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

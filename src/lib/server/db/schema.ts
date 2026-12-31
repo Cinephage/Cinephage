@@ -1,5 +1,6 @@
 /** Defines the application's SQLite tables and relations for Drizzle. */
 
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import {
 	blob,
 	integer,
@@ -90,10 +91,37 @@ export const session = sqliteTable(
 		updatedAt: text('updatedAt').notNull(),
 		// Updated on a throttle (see touchLastActive in session-helpers.ts), unlike
 		// updatedAt which better-auth only refreshes once per session.updateAge.
-		lastActiveAt: text('lastActiveAt')
+		lastActiveAt: text('lastActiveAt'),
+		// Device row (devices.id) this login belongs to; null until a request
+		// carries the client device key.
+		deviceId: text('deviceId')
 	},
 	(table) => [index('idx_session_user').on(table.userId)]
 );
+
+export const devices = sqliteTable(
+	'devices',
+	{
+		id: text('id').primaryKey(),
+		userId: text('userId')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		deviceKey: text('deviceKey').notNull(),
+		name: text('name').notNull(),
+		type: text('type').notNull().default('web'),
+		platform: text('platform'),
+		appVersion: text('appVersion'),
+		createdAt: text('createdAt').notNull(),
+		lastSeenAt: text('lastSeenAt').notNull()
+	},
+	(table) => [
+		uniqueIndex('idx_devices_user_device').on(table.userId, table.deviceKey),
+		index('idx_devices_user').on(table.userId)
+	]
+);
+
+export type DeviceRecord = typeof devices.$inferSelect;
+export type NewDeviceRecord = typeof devices.$inferInsert;
 
 export const account = sqliteTable(
 	'account',
@@ -309,6 +337,8 @@ export const indexers = sqliteTable(
 		enableInteractiveSearch: integer('enable_interactive_search', { mode: 'boolean' }).default(
 			true
 		),
+		// Whether the release feed sync asks this indexer for its newest releases.
+		enableReleaseFeed: integer('enable_release_feed', { mode: 'boolean' }).default(true),
 		// User-provided settings values (apiKey, cookie, custom fields, etc.)
 		settings: text('settings', { mode: 'json' }).$type<Record<string, string | boolean | number>>(),
 		// Protocol-specific settings (JSON - one of the protocol settings types)
@@ -324,6 +354,9 @@ export const indexers = sqliteTable(
 		// definition/default behavior. Protects real account API quotas (especially
 		// Usenet indexers) from being exceeded by a large automatic/manual search.
 		rateLimitPerMinute: integer('rate_limit_per_minute'),
+		// Most requests and grabs a day (UTC) for this indexer. Null = no limit.
+		dailyRequestLimit: integer('daily_request_limit'),
+		dailyGrabLimit: integer('daily_grab_limit'),
 		// Timestamps
 		createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 		updatedAt: text('updated_at').$defaultFn(() => new Date().toISOString())
@@ -366,6 +399,11 @@ export const indexerStatus = sqliteTable(
 		// Lets the UI distinguish "the indexer told us its quota is exhausted" (expected,
 		// self-clearing) from "we can't reach it" (a real health problem).
 		disabledReason: text('disabled_reason'),
+
+		// What was used of the daily limits on usageDay (YYYY-MM-DD, UTC).
+		usageDay: text('usage_day'),
+		requestsToday: integer('requests_today').notNull().default(0),
+		grabsToday: integer('grabs_today').notNull().default(0),
 
 		// Last activity
 		lastSuccess: text('last_success'),
@@ -452,6 +490,8 @@ export const scoringProfiles = sqliteTable('scoring_profiles', {
 	// Format score overrides (only stored if different from base profile)
 	// Record<formatId, score>
 	formatScores: text('format_scores', { mode: 'json' }).$type<Record<string, number>>(),
+	// Formats whose score came with an app update the admin accepted
+	acceptedFormatIds: text('accepted_format_ids', { mode: 'json' }).$type<string[]>(),
 	// Allowed protocols for this profile (torrent, usenet, streaming)
 	// Default: ['torrent', 'usenet'] - streaming only allowed in streaming profile
 	allowedProtocols: text('allowed_protocols', { mode: 'json' }).$type<
@@ -1098,6 +1138,11 @@ export const seasons = sqliteTable(
 		seasonNumber: integer('season_number').notNull(),
 		// Whether to monitor this season
 		monitored: integer('monitored', { mode: 'boolean' }).default(true),
+		// Only on for single episodes a Radarr/Sonarr API client asked for. Sonarr
+		// leaves the season off then, and the API reports it that way.
+		monitoredByEpisode: integer('monitored_by_episode', { mode: 'boolean' })
+			.notNull()
+			.default(false),
 		// TMDB metadata
 		name: text('name'),
 		overview: text('overview'),
@@ -1662,6 +1707,9 @@ export const downloadQueue = sqliteTable(
 		isAutomatic: integer('is_automatic', { mode: 'boolean' }).default(false),
 		// Whether this is an upgrade for existing file
 		isUpgrade: integer('is_upgrade', { mode: 'boolean' }).default(false),
+		// Why the release was grabbed. NULL for rows that no grab created and for
+		// grabs from before it was recorded.
+		grabReason: text('grab_reason').$type<GrabReason>(),
 		// Set when markFailed() is called due to exhausted import attempts.
 		// Prevents the polling loop from treating the download client's
 		// persistent 'completed' status as a client-side recovery.
@@ -1885,6 +1933,10 @@ export const importOperations = sqliteTable(
 /**
  * When a movie or episode was last searched automatically because its
  * download died (`movie:<id>` / `episode:<id>`): at most once per item per day.
+ * A failed usenet download is allowed a few, and adds one row per download with
+ * the queue id behind an `@` to count them.
+ * The recovery of a failed import adds one row per replaced download, with the
+ * queue id behind a `#` (see import-recovery.ts), and counts them.
  */
 export const deadDownloadSearches = sqliteTable('dead_download_searches', {
 	targetKey: text('target_key').primaryKey(),
@@ -1904,6 +1956,18 @@ export const stalledOrphanTracking = sqliteTable(
 	},
 	(table) => [primaryKey({ columns: [table.downloadClientId, table.infoHash] })]
 );
+
+/** One file of a completed import, as download_history.imported_files stores it. */
+export interface DownloadHistoryFile {
+	/** Absolute path in the download folder. */
+	sourcePath: string;
+	/** Absolute path in the library. */
+	destPath: string;
+	/** The movie_files or episode_files row. */
+	fileId: string;
+	/** Episodes the file covers; absent for a movie. */
+	episodeIds?: string[];
+}
 
 /**
  * Download History - Permanent record of completed/failed downloads
@@ -1962,9 +2026,16 @@ export const downloadHistory = sqliteTable('download_history', {
 	// 'move' | 'symlink'.
 	transferMode: text('transfer_mode'),
 
+	// Copied from the queue row, or set directly by grabs that have none
+	isUpgrade: integer('is_upgrade', { mode: 'boolean' }).default(false),
+	grabReason: text('grab_reason').$type<GrabReason>(),
+
 	// Created file IDs (for tracking what was imported)
 	movieFileId: text('movie_file_id').references(() => movieFiles.id, { onDelete: 'set null' }),
 	episodeFileIds: text('episode_file_ids', { mode: 'json' }).$type<string[]>(),
+	// Where each imported file came from and went to. NULL on rows from before
+	// this was recorded, and on imports that do not go through ImportService.
+	importedFiles: text('imported_files', { mode: 'json' }).$type<DownloadHistoryFile[]>(),
 
 	// Timestamps
 	grabbedAt: text('grabbed_at'),
@@ -2177,7 +2248,9 @@ export const pendingReleases = sqliteTable('pending_releases', {
 	processAt: text('process_at').notNull(), // When to process this release
 	// Status
 	status: text('status').notNull().default('pending'), // 'pending', 'superseded', 'grabbed', 'expired'
-	supersededBy: text('superseded_by') // ID of release that superseded this one
+	supersededBy: text('superseded_by'), // ID of release that superseded this one
+	// Why the search that found it wanted it, for the grab after the wait
+	grabReason: text('grab_reason').$type<GrabReason>()
 });
 
 export const monitoringHistory = sqliteTable(
@@ -3335,6 +3408,8 @@ export const nntpServers = sqliteTable(
 		host: text('host').notNull(),
 		port: integer('port').notNull().default(563),
 		useSsl: integer('use_ssl', { mode: 'boolean' }).default(true),
+		// Most news providers have a valid certificate; self-signed servers opt out.
+		allowInvalidCerts: integer('allow_invalid_certs', { mode: 'boolean' }).notNull().default(false),
 		username: text('username'),
 		password: text('password'),
 		maxConnections: integer('max_connections').default(10),
@@ -4670,7 +4745,7 @@ export const importFailures = sqliteTable(
 		destinationPath: text('destination_path'),
 		// 'path_resolution' | 'dangerous_files' | 'disk_space' | 'root_folder' | 'library_entity' | 'transfer' | 'max_retries'
 		failureStage: text('failure_stage').notNull(),
-		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only'
+		// 'path_unavailable' | 'library_entity_missing' | 'root_folder_unavailable' | 'insufficient_disk_space' | 'dangerous_files_detected' | 'transfer_failed' | 'max_retries_exceeded' | 'archive_only' | 'audio_language_loss' | 'release_fault'
 		reason: text('reason').notNull(),
 		reasonDetail: text('reason_detail'),
 		dangerousFiles: text('dangerous_files', { mode: 'json' }).$type<
@@ -4871,6 +4946,23 @@ export const requests = sqliteTable(
 		index('idx_requests_requester_created').on(table.requestedBy, table.createdAt),
 		index('idx_requests_pending').on(table.status)
 	]
+);
+
+/**
+ * Libraries an admin hides from an account. Only what is hidden is stored, so a
+ * new library is visible. Read through `src/lib/server/library/visibility.ts`.
+ */
+export const userHiddenLibraries = sqliteTable(
+	'user_hidden_libraries',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		libraryId: text('library_id')
+			.notNull()
+			.references(() => libraries.id, { onDelete: 'cascade' })
+	},
+	(table) => [primaryKey({ columns: [table.userId, table.libraryId] })]
 );
 
 /**
@@ -5480,7 +5572,15 @@ export const trackFiles = sqliteTable(
 		channels: integer('channels'),
 		/** Seconds, from the audio stream. */
 		duration: integer('duration'),
-		added: text('added').$defaultFn(() => new Date().toISOString())
+		added: text('added').$defaultFn(() => new Date().toISOString()),
+		/** EBU R128 integrated loudness in LUFS, filled by the loudness analysis task. */
+		integratedLufs: real('integrated_lufs'),
+		/** EBU R128 true peak in dBFS (same pass). */
+		truePeakDbfs: real('true_peak_dbfs'),
+		/** EBU R128 loudness range in LU (same pass). */
+		loudnessRangeLu: real('loudness_range_lu'),
+		/** Epoch ms of the analysis pass; set even when ffmpeg failed, so a bad file is not retried forever. */
+		analyzedAt: integer('analyzed_at')
 	},
 	(table) => [
 		uniqueIndex('idx_track_files_album_path').on(table.albumId, table.relativePath),
@@ -5553,6 +5653,27 @@ export const musicImportJobs = sqliteTable(
 				resolvedTracks: number;
 				unmatched: Array<{ title: string; artist: string | null; reason: string }>;
 				truncated: boolean;
+				/** Source playlist of a resolved job, for naming a mirrored playlist. */
+				playlist?: {
+					provider: string;
+					id: string;
+					url: string;
+					title: string;
+					description: string | null;
+					owner: string | null;
+					coverUrl: string | null;
+					trackCount: number;
+				} | null;
+				/** Source entries in playlist order, linked to the album each matched. */
+				entries?: Array<{ title: string; artist: string | null; releaseGroupMbid: string | null }>;
+				/** The server playlist an import was saved as, so asking twice is safe. */
+				mirror?: {
+					playlistId: string | null;
+					name: string;
+					added: number;
+					total: number;
+					missed: Array<{ title: string; artist: string | null; reason: string }>;
+				} | null;
 			}>()
 			.default({ trackTotal: 0, resolvedTracks: 0, unmatched: [], truncated: false }),
 		/** Per-album outcome, kept so a returning user can see what happened. */
@@ -5660,3 +5781,117 @@ export const musicCatalogAlbums = sqliteTable(
 	},
 	(table) => [index('idx_music_catalog_albums_artist').on(table.artistMbid)]
 );
+
+/**
+ * Lyrics for one track, cached from LRCLIB (see `music/lyrics.ts`).
+ *
+ * `source = 'none'` is a cached miss: the lookup answered but the provider had
+ * nothing, and the row stops every play from asking again inside the retry
+ * window. `synced` holds the LRC text with time tags; `plain` the untimed
+ * version when the provider has one.
+ */
+export const musicLyrics = sqliteTable('music_lyrics', {
+	trackId: text('track_id')
+		.primaryKey()
+		.references(() => tracks.id, { onDelete: 'cascade' }),
+	source: text('source').notNull(),
+	plain: text('plain'),
+	synced: text('synced'),
+	instrumental: integer('instrumental', { mode: 'boolean' }).notNull().default(false),
+	fetchedAt: integer('fetched_at').notNull()
+});
+
+export type MusicLyricsRecord = typeof musicLyrics.$inferSelect;
+
+/**
+ * Per-user music listening state, one row per (user, track).
+ *
+ * The aggregate the 2026-12-25 discovery research asked for: play count, last
+ * played, resume position. It replaces a play-event log for v1, so the player
+ * reports progress against this row instead of appending events.
+ */
+export const musicPlayState = sqliteTable(
+	'music_play_state',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		trackId: text('track_id')
+			.notNull()
+			.references(() => tracks.id, { onDelete: 'cascade' }),
+		positionMs: integer('position_ms').notNull().default(0),
+		durationMs: integer('duration_ms').notNull().default(0),
+		completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
+		playCount: integer('play_count').notNull().default(0),
+		firstPlayedAt: text('first_played_at'),
+		lastPlayedAt: text('last_played_at').notNull(),
+		clientSessionId: text('client_session_id'),
+		reportSeq: integer('report_seq').notNull().default(0)
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.trackId] }),
+		index('idx_music_play_state_user_last').on(table.userId, table.lastPlayedAt),
+		index('idx_music_play_state_user_track').on(table.userId, table.trackId)
+	]
+);
+
+export type MusicPlayStateRecord = typeof musicPlayState.$inferSelect;
+
+/**
+ * User playlists, server-owned (owner decision 2026-12-21).
+ *
+ * A playlist is a playlist: ordered tracks, an owner, and optional rule fields
+ * for generated playlists. `rule_json` is reserved for rule-bearing (smart or
+ * mix) playlists; v1 stores and serves static lists. The player renders and
+ * queues them and keeps no playlist store of its own.
+ */
+export const musicPlaylists = sqliteTable(
+	'music_playlists',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		ownerUserId: text('owner_user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		description: text('description'),
+		ruleJson: text('rule_json'),
+		refreshCadence: text('refresh_cadence'),
+		lastRefreshedAt: integer('last_refreshed_at'),
+		nextRefreshAt: integer('next_refresh_at'),
+		/** private (owner only) | household | public_link; v1 serves owner playlists. */
+		visibility: text('visibility', { enum: ['private', 'household', 'public_link'] })
+			.notNull()
+			.default('private'),
+		coverAlbumId: text('cover_album_id'),
+		createdAt: text('created_at').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(table) => [index('idx_music_playlists_owner_updated').on(table.ownerUserId, table.updatedAt)]
+);
+
+export const musicPlaylistItems = sqliteTable(
+	'music_playlist_items',
+	{
+		playlistId: text('playlist_id')
+			.notNull()
+			.references(() => musicPlaylists.id, { onDelete: 'cascade' }),
+		position: integer('position').notNull(),
+		trackId: text('track_id')
+			.notNull()
+			.references(() => tracks.id, { onDelete: 'cascade' }),
+		addedBy: text('added_by'),
+		addedAt: text('added_at').notNull(),
+		locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
+		explanation: text('explanation'),
+		source: text('source')
+	},
+	(table) => [
+		primaryKey({ columns: [table.playlistId, table.position] }),
+		index('idx_music_playlist_items_track').on(table.trackId)
+	]
+);
+
+export type MusicPlaylistRecord = typeof musicPlaylists.$inferSelect;
+export type MusicPlaylistItemRecord = typeof musicPlaylistItems.$inferSelect;

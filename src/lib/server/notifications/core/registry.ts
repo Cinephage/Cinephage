@@ -36,7 +36,3 @@ export function getNotificationAgent(id: string): NotificationAgent | undefined 
 export function listNotificationAgents(): readonly NotificationAgent[] {
 	return NOTIFICATION_AGENTS;
 }
-
-export function isNotificationProviderId(id: string): boolean {
-	return BY_ID.has(id);
-}

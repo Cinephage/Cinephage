@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ACTIVITY_PAGE_SIZE } from './activity-constants.js';
 import type { UnifiedActivity } from '#lib/types/activity.js';
 import {
 	buildActivityApiQueryString,
@@ -117,11 +118,11 @@ describe('upsertActivityInList', () => {
 	it('adds a new active row and asks for the counts to be re-read', () => {
 		const list = [activity('queue-1')];
 
-		const result = upsertActivityInList(list, 1, activity('queue-2'), filters, 'active');
+		const result = upsertActivityInList(list, 1, activity('queue-2'), filters, 'active', true);
 
 		expect(result.activities.map((a) => a.id)).toEqual(['queue-2', 'queue-1']);
 		expect(result.total).toBe(2);
-		expect(result.membershipChanged).toBe(true);
+		expect(result.needsRefresh).toBe(true);
 	});
 
 	it('updates a known row in place without a refresh', () => {
@@ -138,7 +139,40 @@ describe('upsertActivityInList', () => {
 		expect(result.activities).toBe(list);
 		expect(result.activities[0].status).toBe('importing');
 		expect(result.total).toBe(1);
-		expect(result.membershipChanged).toBe(false);
+		expect(result.needsRefresh).toBe(false);
+	});
+
+	it('does not add a download of another page, and asks for a refresh', () => {
+		const list = [activity('queue-1')];
+
+		const result = upsertActivityInList(list, 1618, activity('queue-900'), filters, 'active');
+
+		expect(result.activities).toBe(list);
+		expect(result.total).toBe(1618);
+		expect(result.needsRefresh).toBe(true);
+	});
+
+	it('keeps the page at its size when a download is added', () => {
+		const list = Array.from({ length: ACTIVITY_PAGE_SIZE }, (_, i) => activity(`queue-${i}`));
+
+		const result = upsertActivityInList(list, 1618, activity('queue-new'), filters, 'active', true);
+
+		expect(result.activities).toHaveLength(ACTIVITY_PAGE_SIZE);
+		expect(result.activities[0].id).toBe('queue-new');
+		expect(result.total).toBe(1619);
+	});
+
+	it('asks for the counts when a row moves to another tile', () => {
+		const result = upsertActivityInList(
+			[activity('queue-1')],
+			1,
+			activity('queue-1', { status: 'seeding' }),
+			filters,
+			'active'
+		);
+
+		expect(result.activities[0].status).toBe('seeding');
+		expect(result.needsRefresh).toBe(true);
 	});
 
 	it('drops a row that leaves the tab and asks for a refresh', () => {
@@ -154,7 +188,7 @@ describe('upsertActivityInList', () => {
 
 		expect(result.activities.map((a) => a.id)).toEqual(['queue-2']);
 		expect(result.total).toBe(1);
-		expect(result.membershipChanged).toBe(true);
+		expect(result.needsRefresh).toBe(true);
 	});
 
 	it('ignores a new row that does not belong to the tab', () => {
@@ -170,7 +204,7 @@ describe('upsertActivityInList', () => {
 
 		expect(result.activities).toBe(list);
 		expect(result.total).toBe(1);
-		expect(result.membershipChanged).toBe(false);
+		expect(result.needsRefresh).toBe(false);
 	});
 
 	it('removes history rows the queue row now stands for', () => {
@@ -189,6 +223,24 @@ describe('upsertActivityInList', () => {
 
 		expect(result.activities.map((a) => a.id)).toEqual(['queue-q-1']);
 		expect(result.total).toBe(1);
-		expect(result.membershipChanged).toBe(true);
+		expect(result.needsRefresh).toBe(true);
+	});
+});
+
+describe('grab reason filter', () => {
+	const filters = { ...createDefaultFilters(), grabReason: 'new_episode' as const };
+
+	it('keeps only rows grabbed for that reason', () => {
+		expect(
+			matchesActivityFilters(activity('a', { grabReason: 'new_episode' }), filters, 'active')
+		).toBe(true);
+		expect(
+			matchesActivityFilters(activity('b', { grabReason: 'missing' }), filters, 'active')
+		).toBe(false);
+		expect(matchesActivityFilters(activity('c'), filters, 'active')).toBe(false);
+	});
+
+	it('is sent to the API', () => {
+		expect(buildActivityApiQueryString(filters, 'history')).toContain('grabReason=new_episode');
 	});
 });

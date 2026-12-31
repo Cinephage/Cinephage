@@ -4,6 +4,8 @@
 	import FolderBrowser from '#lib/components/library/FolderBrowser.svelte';
 	import TagInput from '#lib/components/ui/TagInput.svelte';
 	import { SettingsPage, SettingsSection } from '#lib/components/ui/settings/index.js';
+	import ExtractionCacheSettings from '#lib/components/settings/ExtractionCacheSettings.svelte';
+	import MusicImportSettings from '#lib/components/settings/MusicImportSettings.svelte';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import { formatBytes } from '#lib/utils/format.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -97,9 +99,7 @@
 			const stripped = extraFileExtensions.filter((e) => BLOCKED_EXTS.has(e.toLowerCase()));
 			if (stripped.length > 0) {
 				extraFileExtensions = extraFileExtensions.filter((e) => !BLOCKED_EXTS.has(e.toLowerCase()));
-				toasts.warning(
-					`Removed blocked extensions: ${stripped.join(', ')} - these are dangerous or executable file types that can never be imported.`
-				);
+				toasts.warning(m.fileManagement_strippedExtensions({ extensions: stripped.join(', ') }));
 			}
 			const preservePermissions = permissionsMode === 'preserve';
 			const chmodFile = permissionsMode === 'custom' ? chmodInput : '';
@@ -222,13 +222,15 @@
 		title={m.settings_fileManagement_sectionTitle()}
 		description={m.settings_fileManagement_sectionDescription()}
 	>
-		<div class="flex flex-col gap-3">
+		<div
+			class="divide-y divide-base-content/10 overflow-hidden rounded-lg border border-base-content/10"
+		>
 			<!-- Move option -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors
-					{importMode === 'move'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {importMode ===
+				'move'
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -240,7 +242,7 @@
 				<div class="min-w-0 flex-1">
 					<div class="flex items-center gap-2">
 						<span class="font-medium">{m.settings_fileManagement_moveLabel()}</span>
-						<span class="badge badge-sm badge-primary">Recommended</span>
+						<span class="badge badge-sm badge-primary">{m.fileManagement_recommended()}</span>
 					</div>
 					<p class="mt-1 text-sm text-base-content/60">
 						{m.settings_fileManagement_moveDesc()}
@@ -250,10 +252,10 @@
 
 			<!-- Copy option -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors
-					{importMode === 'copy'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {importMode ===
+				'copy'
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -272,10 +274,10 @@
 
 			<!-- Symlink option -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors
-					{importMode === 'symlink'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {importMode ===
+				'symlink'
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -296,13 +298,11 @@
 					</p>
 				</div>
 			</label>
+		</div>
 
+		<div>
 			<!-- Hardlink toggle -->
-			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border border-base-300 p-4 transition-colors hover:border-base-content/30 {preferHardlink
-					? 'border-primary bg-primary/5'
-					: ''}"
-			>
+			<label class="flex cursor-pointer items-start gap-4">
 				<input
 					type="checkbox"
 					class="checkbox mt-0.5 shrink-0 checkbox-primary"
@@ -346,6 +346,8 @@
 		</div>
 	</SettingsSection>
 
+	<MusicImportSettings initialSkipSongs={data.skipSongsAlreadyInLibrary} />
+
 	<SettingsSection
 		title={m.settings_fileManagement_diskSpaceSectionTitle()}
 		description={m.settings_fileManagement_diskSpaceSectionDescription()}
@@ -377,11 +379,7 @@
 		title={m.settings_fileManagement_folderCleanupSectionTitle()}
 		description={m.settings_fileManagement_folderCleanupSectionDescription()}
 	>
-		<label
-			class="flex cursor-pointer items-start gap-4 rounded-lg border border-base-300 p-4 transition-colors hover:border-base-content/30 {deleteEmptyFolders
-				? 'border-primary bg-primary/5'
-				: ''}"
-		>
+		<label class="flex cursor-pointer items-start gap-4">
 			<input
 				type="checkbox"
 				class="checkbox mt-0.5 shrink-0 checkbox-primary"
@@ -400,11 +398,7 @@
 		title={m.settings_fileManagement_recycleBinSectionTitle()}
 		description={m.settings_fileManagement_recycleBinSectionDescription()}
 	>
-		<label
-			class="flex cursor-pointer items-start gap-4 rounded-lg border border-base-300 p-4 transition-colors hover:border-base-content/30 {recycleEnabled
-				? 'border-primary bg-primary/5'
-				: ''}"
-		>
+		<label class="flex cursor-pointer items-start gap-4">
 			<input
 				type="checkbox"
 				class="checkbox mt-0.5 shrink-0 checkbox-primary"
@@ -462,13 +456,14 @@
 	</SettingsSection>
 
 	<SettingsSection
+		startsSecondColumn
 		title={m.settings_fileManagement_extraFilesSectionTitle()}
 		description={m.settings_fileManagement_extraFilesSectionDescription()}
 	>
 		<TagInput
 			bind:values={extraFileExtensions}
 			label={m.settings_fileManagement_extraFilesLabel()}
-			placeholder="e.g. .srt"
+			placeholder={m.fileManagement_extensionPlaceholder()}
 			hint={m.settings_fileManagement_extraFilesHint()}
 			normalize={(v) => {
 				const t = v.trim().toLowerCase();
@@ -593,10 +588,10 @@
 		<div class="flex flex-col gap-3">
 			<!-- Default -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors {permissionsMode ===
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {permissionsMode ===
 				'default'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -615,10 +610,10 @@
 
 			<!-- Preserve source -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors {permissionsMode ===
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {permissionsMode ===
 				'preserve'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -637,10 +632,10 @@
 
 			<!-- Custom chmod -->
 			<label
-				class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors {permissionsMode ===
+				class="flex cursor-pointer items-start gap-4 px-4 py-3 transition-colors hover:bg-base-200/60 {permissionsMode ===
 				'custom'
-					? 'border-primary bg-primary/5'
-					: 'border-base-300 hover:border-base-content/30'}"
+					? 'bg-primary/8'
+					: ''}"
 			>
 				<input
 					type="radio"
@@ -774,6 +769,8 @@
 		</div>
 	</SettingsSection>
 
+	<ExtractionCacheSettings cacheStats={data.cacheStats} />
+
 	<div class="flex justify-end">
 		<button class="btn btn-primary" onclick={save} disabled={saving || !canSave}>
 			{#if saving}
@@ -781,7 +778,7 @@
 			{:else}
 				<FolderSync class="h-4 w-4" />
 			{/if}
-			Save
+			{m.action_save()}
 		</button>
 	</div>
 </SettingsPage>

@@ -175,15 +175,3 @@ export class TaskExecutionContext {
 		}
 	}
 }
-
-/**
- * Create a TaskExecutionContext for a task.
- * This is the preferred way to create a context.
- */
-export function createTaskContext(
-	taskId: string,
-	historyId: string,
-	signal: AbortSignal
-): TaskExecutionContext {
-	return new TaskExecutionContext(taskId, historyId, signal);
-}

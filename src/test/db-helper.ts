@@ -31,6 +31,7 @@ const STORAGE_TABLES = [
 ] as const;
 
 const CORE_TABLES = [
+	'devices',
 	'livetvRecordings',
 	'livetvRecordingRules',
 	'cleanupItems',
@@ -43,6 +44,10 @@ const CORE_TABLES = [
 	'musicCatalogArtists',
 	'mediaSegments',
 	'playbackProgress',
+	'musicPlaylistItems',
+	'musicPlaylists',
+	'musicPlayState',
+	'musicLyrics',
 	'trackStreamCache',
 	'trackFiles',
 	'tracks',

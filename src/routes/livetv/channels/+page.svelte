@@ -475,20 +475,14 @@
 	function buildCleanNameToast(result: BulkApplyCleanNamesResult): string {
 		const parts: string[] = [];
 
-		parts.push(
-			`Applied cleaned names to ${result.updated} channel${result.updated === 1 ? '' : 's'}`
-		);
+		parts.push(m.livetv_cleanNames_applied({ count: result.updated }));
 
 		if (result.skippedExistingCustom > 0) {
-			parts.push(
-				`${result.skippedExistingCustom} already had custom name${result.skippedExistingCustom === 1 ? '' : 's'}`
-			);
+			parts.push(m.livetv_cleanNames_custom({ count: result.skippedExistingCustom }));
 		}
 
 		if (result.skippedUnchanged > 0) {
-			parts.push(
-				`${result.skippedUnchanged} already looked clean${result.skippedUnchanged === 1 ? '' : 's'}`
-			);
+			parts.push(m.livetv_cleanNames_clean({ count: result.skippedUnchanged }));
 		}
 
 		return parts.join(' - ');
@@ -881,7 +875,7 @@
 	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 		<div>
 			<h1 class="text-2xl font-bold">{m.livetv_channels_heading()}</h1>
-			<p class="mt-1 text-base-content/60">{m.livetv_channels_subtitle()}</p>
+			<p class="mt-1 text-sm text-base-content/70">{m.livetv_channels_subtitle()}</p>
 		</div>
 		<div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
 			<button
@@ -927,7 +921,7 @@
 				</div>
 			{:else}
 				<button
-					class="btn gap-1 btn-primary btn-sm"
+					class="btn gap-1 btn-ghost btn-sm"
 					onclick={downloadLogos}
 					disabled={downloadingLogos}
 					title={m.livetv_channels_downloadLogosTitle()}
@@ -969,7 +963,7 @@
 							<div class="text-sm font-medium">{m.livetv_channels_playlistUrlsHeading()}</div>
 
 							{#each exportFields as { type, label, copy } (type)}
-								{@const url = data.exportUrls[type]}
+								{const url = $derived(data.exportUrls[type])}
 								{#if url}
 									<div class="space-y-1">
 										<label for={`export-${type}`} class="text-xs font-medium text-base-content/70">
@@ -1000,7 +994,7 @@
 								{/if}
 							{/each}
 
-							<div class="text-xs text-base-content/50">
+							<div class="text-xs text-base-content/60">
 								{data.exportUrls.tuner
 									? m.livetv_channels_exportHint()
 									: m.livetv_channels_tunerKeyUnavailable()}
@@ -1023,14 +1017,14 @@
 	</div>
 
 	<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-		<div class="relative w-full sm:max-w-sm">
+		<div class="group relative w-full sm:max-w-sm">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+				class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"
 				placeholder={m.livetv_channels_searchPlaceholder()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-9 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				bind:value={channelSearch}
 			/>
 		</div>
@@ -1052,11 +1046,14 @@
 			<button class="btn btn-ghost btn-sm" onclick={loadData}>{m.common_retry()}</button>
 		</div>
 	{:else if lineup.length === 0}
-		<div class="flex flex-col items-center justify-center py-12 text-base-content/50">
+		<div class="flex flex-col items-center justify-center py-12 text-base-content/60">
 			<Tv class="mb-4 h-12 w-12" />
 			<p class="text-lg font-medium">{m.livetv_channels_emptyHeading()}</p>
 			<p class="text-sm">{m.livetv_channels_emptyDescription()}</p>
-			<a href={resolvePath('/livetv/accounts')} class="btn mt-4 btn-primary">
+			<a
+				href={resolvePath('/settings/integrations/livetv?tab=accounts')}
+				class="btn mt-4 btn-primary"
+			>
 				{m.livetv_channels_manageAccounts()}
 			</a>
 		</div>

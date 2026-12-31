@@ -66,9 +66,10 @@
 </script>
 
 <div
-	class="group relative rounded-xl border border-base-300 bg-base-100 transition-all duration-200"
-	class:border-primary={isFocused}
-	class:shadow-sm={isFocused}
+	class={[
+		'group relative rounded-xl border border-base-300 bg-base-100 transition-all duration-200',
+		{ 'border-primary': isFocused, 'shadow-sm': isFocused }
+	]}
 >
 	<!-- Header -->
 	<div class="flex items-center justify-between border-b border-base-200 px-4 py-3">
@@ -81,7 +82,7 @@
 			class="btn gap-1 btn-ghost opacity-100 transition-opacity btn-xs sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
 			onclick={onReset}
 			disabled={!onReset}
-			aria-label={`Reset ${label}`}
+			aria-label={m.naming_resetField({ label })}
 		>
 			<RotateCcw class="h-3 w-3" />
 			{m.naming_reset()}
@@ -127,7 +128,7 @@
 			<div class="flex items-start gap-2">
 				<Eye class="mt-0.5 h-4 w-4 shrink-0 text-success" />
 				<div class="min-w-0 flex-1">
-					<span class="mb-1 block text-xs font-medium text-base-content/50">
+					<span class="mb-1 block text-xs font-medium text-base-content/60">
 						{m.naming_preview()}
 					</span>
 					<code class="font-mono text-sm break-all text-success">{preview}</code>

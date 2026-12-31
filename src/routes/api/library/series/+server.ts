@@ -11,6 +11,7 @@ import {
 import { ValidationError, isAppError } from '#lib/errors/index.js';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor, visibleSeries } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'LibrarySeriesApi', logDomain: 'scans' });
 
@@ -55,7 +56,8 @@ export const GET: RequestHandler = async (event) => {
 				episodeFileCount: series.episodeFileCount
 			})
 			.from(series)
-			.leftJoin(rootFolders, eq(series.rootFolderId, rootFolders.id));
+			.leftJoin(rootFolders, eq(series.rootFolderId, rootFolders.id))
+			.where(visibleSeries(hiddenLibrariesFor(event.locals.user)));
 
 		// Calculate percentages and format data
 		const seriesWithStats = allSeries.map((s) => ({
@@ -105,7 +107,8 @@ export const POST: RequestHandler = async (event) => {
 			});
 		}
 
-		const addResult = await addSeriesToLibrary(result.data);
+		// Seasons are picked from the list of TMDB.
+		const addResult = await addSeriesToLibrary(result.data, { selectionNumbering: 'tmdb' });
 
 		if (addResult.outcome === 'exists') {
 			return Response.json(
@@ -121,13 +124,16 @@ export const POST: RequestHandler = async (event) => {
 		if (result.data.streamNow) {
 			// Placeholder scope mirrors the monitored selection: explicit episodes,
 			// then explicit seasons, then whole-library monitors. 'future' / 'pilot' /
-			// 'recent' without an explicit season list stay download-only.
+			// 'recent' want only some episodes of a season and stay download-only.
 			const data = result.data;
+			const partOfSeasons = ['future', 'pilot', 'recent'].includes(data.monitorType);
 			let scope: StreamPlaceholderScope | null = null;
 			if (data.monitoredEpisodes && data.monitoredEpisodes.length > 0) {
 				scope = { seasons: data.monitoredSeasons ?? [], episodes: data.monitoredEpisodes };
-			} else if (data.monitoredSeasons && data.monitoredSeasons.length > 0) {
-				scope = { seasons: data.monitoredSeasons };
+			} else if (data.monitoredSeasons) {
+				if (data.monitoredSeasons.length > 0 && !partOfSeasons) {
+					scope = { seasons: data.monitoredSeasons };
+				}
 			} else if (data.monitorType === 'all' || data.monitorType === 'missing') {
 				scope = { all: true };
 			}

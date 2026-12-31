@@ -13,7 +13,7 @@
 	} from '@lucide/svelte';
 	import type { RenamePreviewResult } from '#lib/server/library/naming/RenamePreviewService.js';
 	import { createFocusTrap, lockBodyScroll } from '#lib/utils/focus.js';
-	import { mediaTypeLabel, type MediaType } from '#lib/utils/media-type.js';
+	import type { MediaType } from '#lib/utils/media-type.js';
 	import {
 		getMovieRenamePreview,
 		getSeriesRenamePreview,
@@ -108,7 +108,7 @@
 			if (!res.ok) throw new Error(await res.text());
 			await loadPreview();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to refresh metadata';
+			error = e instanceof Error ? e.message : m.library_rename_refreshFailed();
 		} finally {
 			refreshing = false;
 		}
@@ -276,11 +276,13 @@
 
 	// Computed
 	const hasChanges = $derived((preview?.totalWillChange || 0) > 0);
+	const hasProblems = $derived(Boolean(preview?.totalCollisions || preview?.totalErrors));
+	// Problems come before the files that need nothing
 	const allItems = $derived([
 		...(preview?.willChange || []),
-		...(preview?.alreadyCorrect || []),
 		...(preview?.collisions || []),
-		...(preview?.errors || [])
+		...(preview?.errors || []),
+		...(preview?.alreadyCorrect || [])
 	]);
 </script>
 
@@ -370,10 +372,9 @@
 						<div class="mb-4 alert alert-warning">
 							<AlertTriangle class="h-4 w-4 shrink-0" />
 							<div class="min-w-0 flex-1 text-sm">
-								<p class="font-medium">No collection data</p>
-								<p class="text-warning-content/80">
-									Your folder template uses <code class="font-mono">{'{Collection}'}</code> but this movie
-									has no collection data - paths may be incorrect. Refresh metadata to fetch it from TMDB.
+								<p class="font-medium">{m.library_rename_noCollection()}</p>
+								<p class="text-base-content/70">
+									{m.library_rename_noCollectionDesc({ token: '{Collection}' })}
 								</p>
 							</div>
 							<button
@@ -384,10 +385,10 @@
 							>
 								{#if refreshing}
 									<RefreshCw class="h-3 w-3 animate-spin" />
-									Refreshing...
+									{m.library_rename_refreshing()}
 								{:else}
 									<RefreshCw class="h-3 w-3" />
-									Refresh Metadata
+									{m.library_rename_refresh()}
 								{/if}
 							</button>
 						</div>
@@ -395,11 +396,9 @@
 
 					{#if preview.totalFiles === 0}
 						<div class="py-10 text-center text-base-content/60">
-							{m.library_renamePreview_noFilesFound({
-								type: mediaType === 'music' ? 'album' : mediaTypeLabel(mediaType)
-							})}.
+							{m.library_renamePreview_noFilesFound()}.
 						</div>
-					{:else if !hasChanges}
+					{:else if !hasChanges && !hasProblems}
 						<div class="py-10 text-center text-base-content/60">
 							<CheckCircle class="mx-auto mb-2 h-8 w-8 text-success" />
 							{m.library_renamePreview_allCorrect()}
@@ -410,9 +409,13 @@
 							{#each allItems as item (item.fileId)}
 								{#if item.status === 'will_change'}
 									<div
-										class="card cursor-pointer bg-base-200"
-										class:ring-2={selectedIds.has(item.fileId)}
-										class:ring-primary={selectedIds.has(item.fileId)}
+										class={[
+											'card cursor-pointer bg-base-200',
+											{
+												'ring-2': selectedIds.has(item.fileId),
+												'ring-primary': selectedIds.has(item.fileId)
+											}
+										]}
 										onclick={() => toggleSelect(item.fileId)}
 										onkeydown={(e) => e.key === 'Enter' && toggleSelect(item.fileId)}
 										role="checkbox"
@@ -438,7 +441,7 @@
 															</code>
 														</div>
 														<div class="flex items-center gap-2">
-															<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
+															<ArrowRight class="h-3 w-3 shrink-0 text-base-content/60" />
 															<code
 																class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
 															>
@@ -460,8 +463,10 @@
 									</div>
 								{:else}
 									<div
-										class="card bg-base-200"
-										class:opacity-50={item.status === 'already_correct'}
+										class={[
+											'card bg-base-200',
+											{ 'opacity-50': item.status === 'already_correct' }
+										]}
 									>
 										<div class="card-body p-3">
 											<div class="flex items-start gap-3">
@@ -476,7 +481,7 @@
 																</code>
 															</div>
 															<div class="flex items-center gap-2">
-																<ArrowRight class="h-3 w-3 shrink-0 text-base-content/40" />
+																<ArrowRight class="h-3 w-3 shrink-0 text-base-content/60" />
 																<code
 																	class="rounded bg-base-300 px-1.5 py-0.5 text-xs break-all text-success"
 																>

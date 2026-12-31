@@ -4,6 +4,7 @@ import { indexers, scoringProfiles } from '#lib/server/db/schema.js';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { DEFAULT_PROFILES, getProfile, isBuiltInProfile } from '#lib/server/scoring/index.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
+import { acceptedAfterSave, builtInScoresToStore } from '#lib/server/quality/built-in-scores.js';
 import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { toNullableNumber } from '#lib/utils/number.js';
 import { AppError, NotFoundError, ValidationError, isAppError } from '#lib/errors/index.js';
@@ -90,6 +91,7 @@ async function resolveAllowedIndexerIds(
 	return unique;
 }
 
+/** The quality profiles, or the music profiles with `mediaKind=music`. */
 export const GET: RequestHandler = async ({ url }) => {
 	// The assignment surfaces ask for one kind at a time: a music library and a
 	// music add flow must never be offered a video profile, and the video pages
@@ -175,6 +177,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	});
 };
 
+/** Create a quality profile. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -290,6 +293,7 @@ export const POST: RequestHandler = async (event) => {
 	});
 };
 
+/** Change a quality profile. Some fields of the built-in ones are fixed. */
 export const PUT: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
@@ -328,8 +332,26 @@ export const PUT: RequestHandler = async (event) => {
 				updateFields.upgradeUntilScore = updateData.upgradeUntilScore;
 			if (updateData.minScoreIncrement !== undefined)
 				updateFields.minScoreIncrement = updateData.minScoreIncrement;
-			if (updateData.formatScores !== undefined)
-				updateFields.formatScores = updateData.formatScores;
+			if (updateData.formatScores !== undefined) {
+				const stored = await db
+					.select({
+						formatScores: scoringProfiles.formatScores,
+						acceptedFormatIds: scoringProfiles.acceptedFormatIds
+					})
+					.from(scoringProfiles)
+					.where(eq(scoringProfiles.id, id))
+					.get();
+				const before = stored?.formatScores ?? {};
+				const after = builtInScoresToStore(builtIn.formatScores, before, updateData.formatScores);
+				updateFields.formatScores = after;
+				updateFields.acceptedFormatIds = acceptedAfterSave(
+					stored?.acceptedFormatIds,
+					builtIn.formatScores,
+					before,
+					after,
+					Object.keys(updateData.formatScores).length === 0
+				);
+			}
 			if (updateData.requiredFormats !== undefined)
 				updateFields.requiredFormats = updateData.requiredFormats;
 			if (updateData.allowedIndexerIds !== undefined)
@@ -472,6 +494,7 @@ export const PUT: RequestHandler = async (event) => {
 	});
 };
 
+/** Delete a quality profile. The built-in ones cannot be deleted. */
 export const DELETE: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

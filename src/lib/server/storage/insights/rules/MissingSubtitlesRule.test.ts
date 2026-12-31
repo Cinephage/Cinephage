@@ -7,6 +7,8 @@ import {
 } from '../../../../../test/db-helper.js';
 import { episodes, movies, rootFolders, series } from '#lib/server/db/schema.js';
 import { createEpisode, createMovie, createSeries } from '../../../../../test/fixtures/index.js';
+import { longestRunWithinOneTurn, startTurnCounter } from '../../../../../test/event-loop.js';
+import { EVENT_LOOP_BUDGET_MS } from '#lib/server/utils/event-loop.js';
 
 const testDb: TestDatabase = createTestDb();
 
@@ -152,6 +154,55 @@ describe('MissingSubtitlesRule', () => {
 		expect(profiles.getSeriesEpisodesMissingSubtitles).toHaveBeenCalledTimes(1);
 		expect(profiles.getSeriesEpisodesMissingSubtitles).toHaveBeenCalledWith('s-mixed');
 		expect(finding.itemCount).toBe(1);
+	});
+
+	it('never works past the budget without giving the event loop a turn', async () => {
+		const movieRows = Array.from({ length: 200 }, (_, i) =>
+			createMovie({ id: `m-${i}`, tmdbId: i + 1, hasFile: true })
+		);
+		const seriesRows = Array.from({ length: 200 }, (_, i) =>
+			createSeries({ id: `s-${i}`, tmdbId: i + 1 })
+		);
+		await testDb.db.insert(movies).values(movieRows);
+		await testDb.db.insert(series).values(seriesRows);
+
+		// Every status costs 1 ms and resolves at once, as the real queries do.
+		let clock = 0;
+		vi.spyOn(performance, 'now').mockImplementation(() => clock);
+		const counter = startTurnCounter();
+		const turnOfItem: number[] = [];
+		const step = () => {
+			clock += 1;
+			turnOfItem.push(counter.turns);
+		};
+		profiles.getMovieSubtitleStatus.mockImplementation(async () => {
+			step();
+			return missing('fr');
+		});
+		profiles.getSeriesEpisodesMissingSubtitles.mockImplementation(async () => {
+			step();
+			return [];
+		});
+
+		let findings;
+		try {
+			findings = await rule.evaluate(ctx());
+		} finally {
+			counter.stop();
+			vi.restoreAllMocks();
+		}
+
+		expect(turnOfItem).toHaveLength(400);
+		expect(longestRunWithinOneTurn(turnOfItem.slice(0, 200))).toBeLessThanOrEqual(
+			EVENT_LOOP_BUDGET_MS
+		);
+		expect(longestRunWithinOneTurn(turnOfItem.slice(200))).toBeLessThanOrEqual(
+			EVENT_LOOP_BUDGET_MS
+		);
+		const [finding] = findings;
+		expect((finding.details as { items: MissingSubtitlesItem[] }).items.map((i) => i.id)).toEqual(
+			movieRows.map((movie) => movie.id)
+		);
 	});
 });
 

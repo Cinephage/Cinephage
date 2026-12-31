@@ -191,12 +191,12 @@ describe('throttles', () => {
 });
 
 describe('deliverPasswordResetEmail', () => {
-	const resetUser = (id: string) => ({
+	const resetUser = (id: string, language = 'pt') => ({
 		id,
 		email: 'alice@example.com',
 		name: 'alice',
 		username: 'alice',
-		language: 'fr'
+		language
 	});
 
 	it('mails the reset link to the account, through the system mail server', async () => {
@@ -219,8 +219,22 @@ describe('deliverPasswordResetEmail', () => {
 		expect(to).toBe('alice@example.com');
 		expect(message.url).toBe('https://cinephage.example/login/reset?token=tok');
 		expect(message.body).toContain('alice');
-		// 'fr' is not a shipped locale, so the email falls back to English.
+		// 'pt' is not a shipped locale, so the email falls back to English.
 		expect(options).toMatchObject({ lang: 'en', hideSettingsLink: true });
+	});
+
+	it('writes to the account in its own language', async () => {
+		await setMailServer();
+		publicBaseUrl = 'https://cinephage.example';
+
+		await deliverPasswordResetEmail({
+			user: resetUser(unique('u'), 'fr'),
+			url: betterAuthUrl,
+			token: 'tok'
+		});
+
+		const [, , , options] = sendSmtpEmail.mock.calls[0];
+		expect(options).toMatchObject({ lang: 'fr' });
 	});
 
 	it('sends nothing without a configured address, whatever the request claims', async () => {

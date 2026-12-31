@@ -117,3 +117,17 @@ describe('ActivityTable phone touch targets', () => {
 		expect(removeButton.classList.contains('ml-auto')).toBe(true);
 	});
 });
+
+describe('ActivityTable reason column', () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	it('shows why a release was grabbed', () => {
+		render(ActivityTable, {
+			props: { activities: [{ ...activity, grabReason: 'new_episode' }] }
+		});
+		expect(screen.getByRole('columnheader', { name: m.activity_table_reason() })).toBeTruthy();
+		expect(screen.getByText(m.activity_reason_newEpisode())).toBeTruthy();
+	});
+});

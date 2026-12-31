@@ -160,6 +160,7 @@ export class NntpManager implements BackgroundService {
 				host: server.host,
 				port: server.port,
 				useSsl: server.useSsl ?? true,
+				allowInvalidCerts: server.allowInvalidCerts ?? false,
 				username: server.username ?? undefined,
 				password: server.password ?? undefined,
 				maxConnections: server.maxConnections ?? 10,
@@ -480,14 +481,4 @@ export function getNntpManager(): NntpManager {
 		instance = new NntpManager();
 	}
 	return instance;
-}
-
-/**
- * Reset the singleton (for testing).
- */
-export function resetNntpManager(): void {
-	if (instance) {
-		instance.stop().catch(() => {});
-		instance = null;
-	}
 }

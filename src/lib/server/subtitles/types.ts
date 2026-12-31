@@ -4,6 +4,7 @@
 
 import type { LanguageTag } from '#lib/shared/languages.js';
 import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
+import type { ReleaseFacts } from './release-match';
 
 /**
  * Canonical language code.
@@ -38,14 +39,6 @@ export const PROVIDER_IMPLEMENTATIONS = [
 /** Provider implementation type (derived from the const array) */
 export type ProviderImplementation = (typeof PROVIDER_IMPLEMENTATIONS)[number];
 
-/** Sync options for alass */
-export interface SyncOptionsType {
-	referenceType?: 'video' | 'subtitle';
-	referencePath?: string;
-	splitPenalty?: number;
-	noSplits?: boolean;
-}
-
 /** Subtitle history action types */
 export type SubtitleAction =
 	'downloaded' | 'deleted' | 'synced' | 'upgraded' | 'manual_upload' | 'discovered' | 'extracted';
@@ -62,6 +55,8 @@ export interface SubtitleSearchCriteria {
 	fileSize?: number;
 	videoHash?: string; // OpenSubtitles hash
 	fps?: number; // Video frame rate
+	/** Release facts of the video file on disk, for release-aware scoring. */
+	videoRelease?: ReleaseFacts;
 
 	// Media identification
 	imdbId?: string;
@@ -100,6 +95,8 @@ export interface SubtitleScoreBreakdown {
 	codecMatch: number;
 	hiPenalty: number;
 	forcedBonus: number;
+	/** Negative when the subtitle was made for a different cut. */
+	cutMismatch?: number;
 }
 
 /**

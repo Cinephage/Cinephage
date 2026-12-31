@@ -4,21 +4,24 @@ import type { KindId } from '#lib/media-kinds/registry.js';
  * Types for download client and root folder management UI
  */
 
-export type DownloadClientImplementation =
-	| 'qbittorrent'
-	| 'transmission'
-	| 'deluge'
-	| 'rtorrent'
-	| 'aria2'
-	| 'sabnzbd'
-	| 'nzbget'
-	| 'nntp'
-	| 'slskd'
-	| 'realdebrid'
-	| 'torbox'
-	| 'debridlink'
-	| 'alldebrid'
-	| 'premiumize';
+export const DOWNLOAD_CLIENT_IMPLEMENTATIONS = [
+	'qbittorrent',
+	'transmission',
+	'deluge',
+	'rtorrent',
+	'aria2',
+	'sabnzbd',
+	'nzbget',
+	'nntp',
+	'slskd',
+	'realdebrid',
+	'torbox',
+	'debridlink',
+	'alldebrid',
+	'premiumize'
+] as const;
+
+export type DownloadClientImplementation = (typeof DOWNLOAD_CLIENT_IMPLEMENTATIONS)[number];
 export type DownloadClientHealth = 'healthy' | 'warning' | 'failing';
 export type DownloadPriority = 'normal' | 'high' | 'force';
 export type DownloadInitialState = 'start' | 'pause' | 'force';
@@ -262,6 +265,15 @@ export interface RootFolderFormData {
 /**
  * Connection test result with details
  */
+/** Where a client will save films, series or albums, when Cinephage cannot find that folder. */
+export interface UnreachableFolder {
+	media: 'movie' | 'tv' | 'music';
+	/** As the client sees it. */
+	path: string;
+	/** The category has a folder of its own that the client does not use. */
+	ignoredCategory?: { name: string; path: string };
+}
+
 export interface ConnectionTestResult {
 	success: boolean;
 	error?: string;
@@ -276,6 +288,7 @@ export interface ConnectionTestResult {
 		apiVersion?: string;
 		savePath?: string;
 		categories?: string[];
+		unreachableFolders?: UnreachableFolder[];
 		// qBittorrent-specific settings
 		maxRatioEnabled?: boolean;
 		maxRatio?: number;

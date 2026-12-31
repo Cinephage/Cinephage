@@ -233,6 +233,16 @@ import { migration_v232 } from './232-add-rejected-releases-album.js';
 import { migration_v233 } from './233-add-download-client-allow-music.js';
 import { migration_v234 } from './234-add-request-album-identity.js';
 import { migration_v235 } from './235-add-request-deezer-album.js';
+import { migration_v236 } from './236-grab-reason.js';
+import { migration_v237 } from './237-user-hidden-libraries.js';
+import { migration_v238 } from './238-accepted-format-scores.js';
+import { migration_v239 } from './239-music-listening.js';
+import { migration_v240 } from './240-download-history-imported-files.js';
+import { migration_v241 } from './241-seasons-monitored-by-episode.js';
+import { migration_v242 } from './242-nntp-allow-invalid-certs.js';
+import { migration_v243 } from './243-indexer-daily-limits.js';
+import { migration_v244 } from './244-indexer-release-feed.js';
+import { migration_v245 } from './245-devices.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -466,5 +476,15 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v232,
 	migration_v233,
 	migration_v234,
-	migration_v235
+	migration_v235,
+	migration_v236,
+	migration_v237,
+	migration_v238,
+	migration_v239,
+	migration_v240,
+	migration_v241,
+	migration_v242,
+	migration_v243,
+	migration_v244,
+	migration_v245
 ];

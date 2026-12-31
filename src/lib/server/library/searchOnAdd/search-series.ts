@@ -168,7 +168,9 @@ export async function searchForSeries(
 					skipBlocklist: false,
 					allowSidegrade: false,
 					isAutomatic: true,
-					isUpgrade: true
+					isUpgrade: true,
+					grabReason: params.grabReason,
+					requireMonitored: !bypassMonitoring
 				}
 			});
 

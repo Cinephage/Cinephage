@@ -9,9 +9,8 @@ import { settings } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { getMetadataProviderConfig } from '#lib/server/metadata/provider-settings.js';
 import { isArrCompatEnabled } from '#lib/server/arr/arrCompatSettings.js';
-import { getMailServerPublic } from '#lib/server/settings/mail-server.js';
+import { getInstallCountStatus } from '#lib/server/install-count/InstallCountService.js';
 import { getTraktApp } from '#lib/server/trakt/TraktClient.js';
-import { getResetBaseUrl } from '#lib/server/auth/password-reset.js';
 
 const logger = createChildLogger({ module: 'SystemSettingsLayout', logDomain: 'system' });
 
@@ -22,7 +21,9 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 	}
 
 	try {
-		const { mainApiKey, streamingApiKey } = await getManagedApiKeysForRequest(request.headers);
+		const { mainApiKey, streamingApiKey, arrApiKey } = await getManagedApiKeysForRequest(
+			request.headers
+		);
 
 		// Get external URL setting
 		const settingsService = getSystemSettingsService();
@@ -47,17 +48,15 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 		const traktApp = await getTraktApp();
 
 		const metadataConfig = await getMetadataProviderConfig();
-		const mailServer = await getMailServerPublic();
-		// Reset links need a configured address; the mail section says when it is missing.
-		const resetLinkReady = (await getResetBaseUrl()) !== null;
+
+		const installCount = await getInstallCountStatus();
 
 		return {
+			installCount,
 			mainApiKey,
 			streamingApiKey,
+			arrApiKey,
 			externalUrl,
-			mailServer,
-			resetLinkReady,
-			adminEmail: locals.user.email ?? '',
 			arrCompatEnabled: isArrCompatEnabled(),
 			tmdb: {
 				hasApiKey: !!apiKeySetting,
@@ -80,12 +79,11 @@ export const load: LayoutServerLoad = async ({ request, locals }) => {
 	} catch (err) {
 		logger.error({ err, component: 'SystemSettingsPage' }, 'Error loading system settings');
 		return {
+			installCount: null,
 			mainApiKey: null,
 			streamingApiKey: null,
+			arrApiKey: null,
 			externalUrl: null,
-			mailServer: null,
-			resetLinkReady: false,
-			adminEmail: locals.user.email ?? '',
 			arrCompatEnabled: false,
 			tmdb: { hasApiKey: false, configured: false },
 			metadataProviders: {

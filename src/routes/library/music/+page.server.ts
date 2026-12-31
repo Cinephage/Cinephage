@@ -7,6 +7,7 @@ import { musicTrackService } from '#lib/server/music/MusicTrackService.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { musicScanIssueService } from '#lib/server/music/MusicScanIssueService.js';
 import type { ArtistListSort, AlbumListSort } from '#lib/server/music/library-query.js';
+import { hiddenLibrariesFor, type HiddenLibraries } from '#lib/server/library/visibility.js';
 
 const PAGE_SIZE = 90;
 const ARTIST_SORTS: ArtistListSort[] = ['name-asc', 'name-desc', 'albums-desc', 'missing-desc'];
@@ -30,7 +31,7 @@ const SONG_SORTS = ['title-asc', 'artist-asc', 'album-asc', 'duration-desc'] as 
  * change) still goes through `/api/music/{artists,albums,songs}`, so the list
  * stays windowed rather than serving the whole library here.
  */
-function loadInitialRows(url: URL, libraries: ScopedLibrary[]) {
+function loadInitialRows(url: URL, libraries: ScopedLibrary[], hidden: HiddenLibraries) {
 	const browse = url.searchParams.get('type');
 	const tab = browse === 'albums' || browse === 'songs' ? browse : 'artists';
 
@@ -57,6 +58,7 @@ function loadInitialRows(url: URL, libraries: ScopedLibrary[]) {
 			file: file as 'all' | 'downloaded' | 'missing',
 			monitor: monitor as 'all' | 'monitored' | 'unmonitored',
 			libraryId,
+			hidden,
 			quality,
 			sort,
 			offset: 0,
@@ -74,6 +76,7 @@ function loadInitialRows(url: URL, libraries: ScopedLibrary[]) {
 			file: file as 'all' | 'downloaded' | 'missing',
 			monitor: monitor as 'all' | 'monitored' | 'unmonitored',
 			libraryId,
+			hidden,
 			quality,
 			release,
 			sort,
@@ -94,6 +97,7 @@ function loadInitialRows(url: URL, libraries: ScopedLibrary[]) {
 		q,
 		file: file as 'all' | 'downloaded' | 'missing',
 		libraryId,
+		hidden,
 		albumIds,
 		sort,
 		offset: 0,
@@ -112,11 +116,14 @@ function loadInitialRows(url: URL, libraries: ScopedLibrary[]) {
  * library. Nothing here touches the filesystem: `hasFile` is the cache the
  * importer maintains, exactly like `movies.has_file`.
  */
-export const load: PageServerLoad = async ({ url }) => {
-	const libraries = await getLibraryEntityService().listLibraries({ mediaType: 'music' });
+export const load: PageServerLoad = async ({ locals, url }) => {
+	const hidden = hiddenLibrariesFor(locals.user);
+	const libraries = (await getLibraryEntityService().listLibraries({ mediaType: 'music' })).filter(
+		(entry) => !hidden.has(entry.id)
+	);
 	const library = libraries.find((entry) => entry.isDefault) ?? libraries[0] ?? null;
-	const counts = musicAlbumService.countLibrary();
-	const initialRows = loadInitialRows(url, libraries);
+	const counts = musicAlbumService.countLibrary(hidden);
+	const initialRows = loadInitialRows(url, libraries, hidden);
 
 	return {
 		initialRows,
@@ -144,7 +151,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			isBuiltIn: profile.isBuiltIn,
 			isDefault: profile.isDefault
 		})),
-		scanIssueCount: musicScanIssueService.countPending(),
+		scanIssueCount: hidden.size > 0 ? 0 : musicScanIssueService.countPending(),
 		counts: {
 			albums: counts.albums
 		}

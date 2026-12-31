@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
 		Bell,
@@ -10,7 +11,8 @@
 		PackageCheck,
 		Inbox,
 		Flag,
-		Trash2
+		Trash2,
+		ListChecks
 	} from '@lucide/svelte';
 	import type { RequestNotification } from '#lib/api/requests.js';
 	import { notifications } from '#lib/stores/notifications.svelte.js';
@@ -24,6 +26,9 @@
 
 	/** Where an item is dealt with; problem reports are a tab of the requests page. */
 	function targetOf(event: string) {
+		if (event === 'watchlist_changed') {
+			return { route: '/profile', view: null, query: '' };
+		}
 		if (event === 'cleanup_scheduled') {
 			return { route: '/settings/library/cleanup', view: null, query: '' };
 		}
@@ -57,9 +62,9 @@
 			case 'request_approved_auto':
 				return { icon: CheckCircle2, cls: 'bg-info/15 text-info' };
 			case 'request_declined':
-				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/60' };
 			case 'request_expired':
-				return { icon: TimerOff, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: TimerOff, cls: 'bg-base-content/5 text-base-content/60' };
 			case 'request_failed':
 				return { icon: XCircle, cls: 'bg-error/15 text-error' };
 			case 'request_fulfilled':
@@ -69,11 +74,13 @@
 			case 'report_resolved':
 				return { icon: CheckCircle2, cls: 'bg-success/15 text-success' };
 			case 'report_dismissed':
-				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: XCircle, cls: 'bg-base-content/5 text-base-content/60' };
 			case 'cleanup_scheduled':
 				return { icon: Trash2, cls: 'bg-warning/15 text-warning' };
+			case 'watchlist_changed':
+				return { icon: ListChecks, cls: 'bg-info/15 text-info' };
 			default:
-				return { icon: Bell, cls: 'bg-base-content/5 text-base-content/50' };
+				return { icon: Bell, cls: 'bg-base-content/5 text-base-content/60' };
 		}
 	};
 
@@ -101,6 +108,8 @@
 				return m.problems_notifDismissed();
 			case 'cleanup_scheduled':
 				return m.cleanup_notifScheduled();
+			case 'watchlist_changed':
+				return m.watchlists_notifAdminChanged();
 			default:
 				return notification.event;
 		}
@@ -141,7 +150,7 @@
 		<!-- The bell sits outside this node: a tap on it closes the panel and the
 		     swallowed click keeps toggle() from opening it again. -->
 		<div
-			use:dismissable={{ onDismiss: close, outside: true }}
+			{@attach fromAction(dismissable, () => ({ onDismiss: close, outside: true }))}
 			class="absolute top-11 right-0 z-60 w-85 overflow-hidden rounded-xl border border-base-content/10 bg-base-100 shadow-xl"
 		>
 			<div class="flex items-center justify-between border-b border-base-content/10 px-4 py-2.5">
@@ -174,12 +183,12 @@
 				{#if notifications.feed.length === 0}
 					<div class="flex flex-col items-center gap-2 py-10 text-center">
 						<Inbox class="h-8 w-8 text-base-content/20" />
-						<p class="text-sm text-base-content/50">{m.requests_notifEmpty()}</p>
+						<p class="text-sm text-base-content/60">{m.requests_notifEmpty()}</p>
 					</div>
 				{:else}
 					{#each notifications.feed.slice(0, UNREAD_PREVIEW_LIMIT * 3) as notification (notification.id)}
-						{@const visual = eventVisual(notification.event)}
-						{@const Icon = visual.icon}
+						{const visual = $derived(eventVisual(notification.event))}
+						{const Icon = $derived(visual.icon)}
 						<button
 							type="button"
 							class="flex w-full items-start gap-3 border-b border-base-content/5 px-4 py-2.5 text-left transition-colors last:border-0 {isHere(
@@ -207,12 +216,12 @@
 								</span>
 								<span class="block text-xs text-base-content/60">{eventText(notification)}</span>
 								{#if notification.payload?.reason}
-									<span class="block truncate text-xs text-base-content/40">
+									<span class="block truncate text-xs text-base-content/60">
 										{String(notification.payload.reason)}
 									</span>
 								{/if}
 							</span>
-							<span class="shrink-0 pt-0.5 text-xs text-base-content/40">
+							<span class="shrink-0 pt-0.5 text-xs text-base-content/60">
 								{formatDisplayDateShort(notification.createdAt)}
 							</span>
 							<!-- One dot per item the badge counts. -->

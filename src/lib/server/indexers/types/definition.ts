@@ -93,6 +93,8 @@ export interface SearchMode {
 	supportedParams: SearchParam[];
 	/** Optional: specific search path for this mode */
 	searchPath?: string;
+	/** True when the server's own capabilities answer offers this mode, not just the definition */
+	confirmedByServer?: boolean;
 }
 
 /**
@@ -307,76 +309,6 @@ export interface YamlFieldSelector {
 }
 
 // =============================================================================
-// DEFINITION UTILITIES
-// =============================================================================
-
-/**
- * Check if a definition is native TypeScript
- */
-export function isNativeDefinition(
-	definition: IndexerDefinition
-): definition is NativeIndexerDefinition {
-	return definition.source === 'native';
-}
-
-/**
- * Check if a definition is YAML-based
- */
-export function isYamlDefinition(
-	definition: IndexerDefinition
-): definition is YamlIndexerDefinition {
-	return definition.source === 'yaml';
-}
-
-/**
- * Get UI hints for a definition
- */
-export interface DefinitionUIHints {
-	/** Whether authentication is required */
-	requiresAuth: boolean;
-	/** Whether to show torrent-specific settings */
-	showTorrentSettings: boolean;
-	/** Whether to show usenet-specific settings */
-	showUsenetSettings: boolean;
-	/** Whether this is a streaming indexer */
-	isStreaming: boolean;
-}
-
-/**
- * Compute UI hints for a definition
- */
-export function computeDefinitionUIHints(definition: BaseIndexerDefinition): DefinitionUIHints {
-	const hasAuthSettings = definition.settings.some(
-		(s) =>
-			s.type === 'password' || s.name === 'cookie' || s.name === 'apikey' || s.name === 'username'
-	);
-
-	return {
-		requiresAuth: definition.authMethod !== 'none' && hasAuthSettings,
-		showTorrentSettings: definition.protocol === 'torrent',
-		showUsenetSettings: definition.protocol === 'usenet',
-		isStreaming: definition.protocol === 'streaming'
-	};
-}
-
-/**
- * Create default capabilities
- */
-export function createDefaultCapabilities(): IndexerCapabilities {
-	return {
-		search: {
-			available: true,
-			supportedParams: ['q']
-		},
-		categories: new Map(),
-		supportsPagination: false,
-		supportsInfoHash: true,
-		limitMax: 100,
-		limitDefault: 100
-	};
-}
-
-// =============================================================================
 // CAPABILITY UTILITIES
 // =============================================================================
 
@@ -413,26 +345,6 @@ export function supportsParam(
 ): boolean {
 	const mode = getSearchMode(capabilities, searchType);
 	return mode?.available === true && mode.supportedParams.includes(param);
-}
-
-/**
- * Check if indexer supports ID-based search for movies
- */
-export function supportsMovieIdSearch(capabilities: IndexerCapabilities): boolean {
-	return (
-		supportsParam(capabilities, 'movie', 'imdbId') || supportsParam(capabilities, 'movie', 'tmdbId')
-	);
-}
-
-/**
- * Check if indexer supports ID-based search for TV
- */
-export function supportsTvIdSearch(capabilities: IndexerCapabilities): boolean {
-	return (
-		supportsParam(capabilities, 'tv', 'imdbId') ||
-		supportsParam(capabilities, 'tv', 'tmdbId') ||
-		supportsParam(capabilities, 'tv', 'tvdbId')
-	);
 }
 
 /**

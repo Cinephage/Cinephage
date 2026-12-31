@@ -131,6 +131,33 @@ describe('SearchOrchestrator audio-preference boost', () => {
 		expect(byTitle.get('Some.Movie.2026.1080p.WEB-DL.x264-GROUP')).toBe(10);
 	});
 
+	it('rank path: a word of the film name is not language evidence', async () => {
+		const orchestrator = new SearchOrchestrator();
+		const releases = [
+			createRelease('The.Italian.Job.2003.1080p.WEB-DL.x264-GROUP'),
+			createRelease('The.Italian.Job.2003.iTALiAN.1080p.WEB-DL.x264-GROUP')
+		];
+		const indexer = buildIndexer(releases);
+
+		const result = await orchestrator.search([indexer], {
+			searchType: 'movie',
+			query: 'The Italian Job',
+			imdbId: 'tt0000001',
+			audioPreference: {
+				preferOriginal: false,
+				languages: ['it'],
+				originalLanguage: null,
+				mode: 'prefer'
+			}
+		});
+
+		// Only the release tagged iTALiAN is preferred; the untagged one keeps
+		// its seeders although the name it carries holds the word "Italian".
+		const byTitle = new Map(result.releases.map((r) => [r.title, r.seeders]));
+		expect(byTitle.get('The.Italian.Job.2003.iTALiAN.1080p.WEB-DL.x264-GROUP')).toBe(10 * 30);
+		expect(byTitle.get('The.Italian.Job.2003.1080p.WEB-DL.x264-GROUP')).toBe(10);
+	});
+
 	it('enhanced path: graded totalScore bonus with languageBonus component', async () => {
 		const orchestrator = new SearchOrchestrator();
 		mockEnrichment();

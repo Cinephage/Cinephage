@@ -138,6 +138,56 @@ describe('MediaInfoService stream inventory persistence', () => {
 		]);
 	});
 
+	it('keeps untagged audio tracks in the inventory, not in the summary list', async () => {
+		runFFprobeMock.mockResolvedValue({
+			...probeOutput,
+			streams: [
+				...probeOutput.streams,
+				// No language tag at all: what ffprobe reports for a Matroska
+				// track tagged `und` and for containers without language metadata.
+				{
+					index: 4,
+					codec_type: 'audio',
+					codec_name: 'ac3',
+					channels: 6,
+					disposition: { default: 0 }
+				},
+				// MP4 reports the undetermined language as an explicit `und` tag.
+				{
+					index: 5,
+					codec_type: 'audio',
+					codec_name: 'aac',
+					channels: 2,
+					disposition: { default: 0 },
+					tags: { language: 'und' }
+				},
+				// An empty tag is handled like a missing one.
+				{
+					index: 6,
+					codec_type: 'audio',
+					codec_name: 'aac',
+					channels: 2,
+					disposition: { default: 0 },
+					tags: { language: '' }
+				}
+			]
+		});
+
+		const info = await mediaInfoService.extractMediaInfo('/movies/Film.mkv');
+
+		// The summary drops the tracks without a tag, so it cannot tell "two
+		// tagged tracks" from "two tagged tracks and more of unknown language".
+		expect(info?.audioLanguages).toEqual(['eng', 'jpn', 'und']);
+		// The inventory has one entry per track.
+		expect(info?.streams?.audio.map((track) => track.language)).toEqual([
+			'eng',
+			'jpn',
+			undefined,
+			'und',
+			undefined
+		]);
+	});
+
 	it('returns null when ffprobe fails', async () => {
 		runFFprobeMock.mockResolvedValue(null);
 

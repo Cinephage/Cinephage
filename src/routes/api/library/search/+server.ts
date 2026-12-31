@@ -7,6 +7,7 @@ import {
 	QUICK_SEARCH_MAX_LIMIT
 } from '#lib/server/library/quick-search.js';
 import { createChildLogger } from '#lib/logging/index.js';
+import { hiddenLibrariesFor } from '#lib/server/library/visibility.js';
 
 const logger = createChildLogger({ module: 'LibrarySearchApi', logDomain: 'system' });
 
@@ -38,7 +39,11 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	try {
-		const result = await searchLibraryTitles(parsed.data.q, parsed.data.limit);
+		const result = await searchLibraryTitles(
+			parsed.data.q,
+			parsed.data.limit,
+			hiddenLibrariesFor(event.locals.user)
+		);
 		return Response.json(result);
 	} catch (err) {
 		logger.error({ err }, 'Library title search failed');

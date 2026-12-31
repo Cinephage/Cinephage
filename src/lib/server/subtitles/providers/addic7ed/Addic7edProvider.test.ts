@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubtitleSearchCriteria } from '../../types';
 import { Addic7edProvider } from './Addic7edProvider';
 
+vi.mock('#lib/server/http/ssrf-protection.js', () => ({
+	fetchWithTimeout: vi.fn(async (url: string, init?: RequestInit) => fetch(url, init)),
+	resolveAndValidateUrl: vi.fn().mockResolvedValue({ safe: true }),
+	UnsafeUrlError: class UnsafeUrlError extends Error {}
+}));
+
 const SITE = 'https://www.addic7ed.com';
 
 interface Row {

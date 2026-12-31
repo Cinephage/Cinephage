@@ -14,6 +14,7 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { getOidcConfig, isOidcUsable } from '#lib/server/auth/oidc-config.js';
 import { getProviderConfiguration, resetOidcDiscoveryCache } from '#lib/server/auth/oidc-client.js';
 
+/** Check the saved single sign-on settings with the provider. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

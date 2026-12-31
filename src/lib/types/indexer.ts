@@ -107,6 +107,8 @@ export interface IndexerDefinition {
 	 * it on create; the add form shows it so the field is not blank first.
 	 */
 	seedDefaults?: { ratio?: string; seedTimeMinutes?: number };
+	/** The release feed sync can ask it for its newest releases */
+	newestReleases?: boolean;
 }
 
 /**
@@ -149,6 +151,10 @@ export interface Indexer {
 	priority: number;
 	/** User override for max requests/minute sent to this indexer. Null = use definition/default. */
 	rateLimitPerMinute?: number | null;
+	/** Most requests a day (UTC). Null = no limit. */
+	dailyRequestLimit?: number | null;
+	/** Most grabs a day (UTC). Null = no limit. */
+	dailyGrabLimit?: number | null;
 	protocol: IndexerProtocol;
 	settings?: Record<string, string> | null;
 	sensitiveSettings?: Record<string, boolean>;
@@ -156,6 +162,8 @@ export interface Indexer {
 	// Search capability toggles
 	enableAutomaticSearch: boolean;
 	enableInteractiveSearch: boolean;
+	/** Whether the release feed sync asks this indexer. Undefined = yes. */
+	enableReleaseFeed?: boolean;
 
 	// Torrent seeding settings (only applicable when protocol === 'torrent')
 	minimumSeeders?: number;
@@ -189,6 +197,8 @@ export interface IndexerStatus {
 	/** Message from the most recent failure, e.g. the indexer's own quota-exceeded text */
 	lastFailureMessage?: string;
 	averageResponseTime?: number;
+	/** Set while a daily limit of this indexer is used up: when it starts over */
+	dailyLimitUntil?: string;
 }
 
 /**
@@ -215,6 +225,10 @@ export interface IndexerFormData {
 	priority: number;
 	/** User override for max requests/minute sent to this indexer. Null = use definition/default. */
 	rateLimitPerMinute?: number | null;
+	/** Most requests a day (UTC). Null = no limit. */
+	dailyRequestLimit?: number | null;
+	/** Most grabs a day (UTC). Null = no limit. */
+	dailyGrabLimit?: number | null;
 	/**
 	 * Protocol derived from definition - used client-side for UI hints.
 	 * Server ignores this and gets protocol from the YAML definition.
@@ -225,6 +239,8 @@ export interface IndexerFormData {
 	// Search capability toggles
 	enableAutomaticSearch: boolean;
 	enableInteractiveSearch: boolean;
+	/** Whether the release feed sync asks this indexer. Undefined = yes. */
+	enableReleaseFeed?: boolean;
 
 	// Torrent seeding settings
 	minimumSeeders: number;

@@ -8,6 +8,7 @@ import { requireAdmin } from '#lib/server/auth/authorization.js';
 import { getRequestService } from '#lib/server/requests/RequestService.js';
 import { toRequestErrorResponse } from '#lib/server/requests/http.js';
 
+/** Mark a request as fulfilled by hand. */
 export const POST: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;

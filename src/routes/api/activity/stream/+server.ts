@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { RequestHandler } from './$types';
 import { createSSEStream } from '#lib/server/sse.js';
 import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js';
@@ -18,6 +19,7 @@ interface QueueItem {
 	seriesId?: string | null;
 	episodeIds?: string[] | null;
 	seasonNumber?: number | null;
+	mediaItemId?: string | null;
 	status: string;
 	progress?: number;
 	size?: number | null;
@@ -32,6 +34,7 @@ interface QueueItem {
 	lastAttemptAt?: string | null;
 	errorMessage?: string | null;
 	isUpgrade?: boolean;
+	grabReason?: GrabReason | null;
 }
 
 function isQueueItem(value: unknown): value is QueueItem {
@@ -75,7 +78,8 @@ export const GET: RequestHandler = async () => {
 				movieId: item.movieId,
 				seriesId: item.seriesId,
 				episodeIds: item.episodeIds,
-				seasonNumber: item.seasonNumber
+				seasonNumber: item.seasonNumber,
+				mediaItemId: item.mediaItemId
 			});
 
 			return projectQueueActivity(item, mediaInfo);

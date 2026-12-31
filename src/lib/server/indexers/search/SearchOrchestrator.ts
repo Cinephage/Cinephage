@@ -15,6 +15,7 @@ import type {
 import {
 	hasSearchableIds,
 	createIdOnlyCriteria,
+	getSearchMode,
 	createTextOnlyCriteria,
 	criteriaToString,
 	supportsParam,
@@ -36,6 +37,7 @@ import {
 	type EpisodeFormat
 } from './SearchFormatProvider';
 import { getPersistentStatusTracker, type PersistentStatusTracker } from '../status';
+import { DailyLimitReachedError } from '../ratelimit/daily-usage';
 import { isQuotaExceededMessage } from '../status/types';
 import { getRateLimitRegistry, type RateLimitRegistry } from '../ratelimit';
 import { getHostRateLimiter, type HostRateLimiter } from '../ratelimit/HostRateLimiter';
@@ -68,6 +70,7 @@ import {
 import { resolveAudioPreferenceForItem } from '#lib/server/languages/audio-preference-resolver.js';
 import { normalizeLanguageCode } from '#lib/shared/languages.js';
 import { CloudflareProtectedError } from '../http/CloudflareDetection';
+import { getRetryAfterMs, RequestFailedError } from '../http/IndexerHttp';
 import {
 	releaseEnricher,
 	type EnrichmentOptions,
@@ -84,7 +87,11 @@ import { isAiredEpisode } from '#lib/server/library/aired-episodes.js';
 import { formatEpisodePointerToken } from '#lib/server/downloads/episode-pointer.js';
 import { blocklistService } from '#lib/server/blocklist/BlocklistService.js';
 import { DANGEROUS_EXTENSIONS, EXECUTABLE_EXTENSIONS } from '#lib/config/constants.js';
-import { matchTitleContainment } from '#lib/server/releases/release-identity.js';
+import {
+	hasReleaseEvidence,
+	matchTitleContainment,
+	releaseTitleNames
+} from '#lib/server/releases/release-identity.js';
 import { resolveAllowedIndexerIds } from './profile-indexer-filter.js';
 
 /** Options for search orchestration */
@@ -110,7 +117,26 @@ export interface SearchOrchestratorOptions {
 	 * allowedIndexerIds). Empty/null means all indexers.
 	 */
 	allowedIndexerIds?: string[] | null;
+	/**
+	 * Releases that were already fetched, to run `searchEnhanced` on. No indexer is
+	 * asked and no cache is used; candidates from an indexer this search may not
+	 * use are left out, and everything after the fetch is the same as for a search.
+	 */
+	candidates?: ReleaseResult[];
 }
+
+/** Which page of the newest releases to fetch, and from which indexers. */
+export interface NewestReleasesOptions {
+	/** Only these indexers (default: every suitable one) */
+	indexerIds?: string[];
+	/** Number of releases to skip (default: 0) */
+	offset?: number;
+	/** Timeout per indexer in ms (default: as for a search) */
+	timeout?: number;
+}
+
+/** Releases to ask an indexer for per page, unless it allows fewer. */
+const NEWEST_RELEASES_PAGE_SIZE = 100;
 
 /** Enhanced search result with enriched releases */
 export interface FilterBreakdown {
@@ -170,19 +196,20 @@ class FoundReleases {
 type ResolvedSearchOptions = Required<
 	Omit<
 		SearchOrchestratorOptions,
-		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds'
+		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds' | 'candidates'
 	>
 > & {
 	enrichment?: EnrichmentOptions;
 	searchSource?: 'interactive' | 'automatic';
 	protocolFilter?: string[];
 	allowedIndexerIds?: string[] | null;
+	candidates?: ReleaseResult[];
 };
 
 const DEFAULT_OPTIONS: Required<
 	Omit<
 		SearchOrchestratorOptions,
-		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds'
+		'enrichment' | 'searchSource' | 'protocolFilter' | 'allowedIndexerIds' | 'candidates'
 	>
 > = {
 	respectEnabled: true,
@@ -482,6 +509,11 @@ export class SearchOrchestrator {
 	): Promise<EnhancedSearchResult> {
 		const startTime = Date.now();
 		const opts = { ...DEFAULT_OPTIONS, ...options };
+		if (opts.candidates) {
+			// Nothing is asked of the indexers, so their back-off does not matter.
+			opts.useCache = false;
+			opts.respectBackoff = false;
+		}
 		const indexerResults: IndexerSearchResult[] = [];
 		const criteriaWithSource = opts.searchSource
 			? { ...criteria, searchSource: opts.searchSource }
@@ -537,7 +569,10 @@ export class SearchOrchestrator {
 			}
 		}
 
-		if (!fromCache) {
+		if (opts.candidates) {
+			const eligibleIds = new Set(eligibleIndexers.map((indexer) => indexer.id));
+			allReleases = opts.candidates.filter((release) => eligibleIds.has(release.indexerId));
+		} else if (!fromCache) {
 			if (eligibleIndexers.length === 0) {
 				logger.warn(
 					{
@@ -810,6 +845,52 @@ export class SearchOrchestrator {
 	}
 
 	/**
+	 * Fetch one page of the newest releases of every suitable indexer: enabled for
+	 * automatic search and the release feed, based on a definition that answers such a request, and not
+	 * restricted to other categories than films and TV. Each indexer is asked like in
+	 * a search (rate limit, back-off, status), but never through a cache. A result
+	 * with an `error` is a failed page, and an indexer in back-off has none.
+	 */
+	async fetchNewestReleases(
+		indexers: IIndexer[],
+		options: NewestReleasesOptions = {}
+	): Promise<IndexerSearchResult[]> {
+		const criteria: SearchCriteria = {
+			searchType: 'basic',
+			query: '',
+			newest: true,
+			searchSource: 'automatic',
+			indexerIds: options.indexerIds,
+			offset: options.offset
+		};
+		const timeout = options.timeout ?? DEFAULT_OPTIONS.timeout;
+
+		const { eligible } = this.filterIndexers(indexers, criteria, {
+			...DEFAULT_OPTIONS,
+			searchSource: 'automatic'
+		});
+		const features = await getFeaturesByIndexerId(eligible.map((indexer) => indexer.id));
+		const suitable = eligible.filter(
+			(indexer) =>
+				indexer.protocol !== 'streaming' &&
+				indexer.enableReleaseFeed !== false &&
+				features.get(indexer.id)?.newestReleases === true &&
+				(restrictionAllowsSearchType(indexer.additionalCategories, 'movie') ||
+					restrictionAllowsSearchType(indexer.additionalCategories, 'tv'))
+		);
+
+		return Promise.all(
+			suitable.map(async (indexer) => {
+				const limit = Math.min(NEWEST_RELEASES_PAGE_SIZE, indexer.capabilities.limitMax);
+				let entries: number | undefined;
+				const onEntries = (count: number) => (entries = (entries ?? 0) + count);
+				const page = { ...criteria, limit, onEntries };
+				return { ...(await this.searchIndexer(indexer, page, timeout, false)), entries };
+			})
+		);
+	}
+
+	/**
 	 * Extra cache-key components for anything that changes which indexers were
 	 * queried. Raw indexer results are cached, so a broader scope's results must
 	 * never be served for a narrower one.
@@ -917,6 +998,23 @@ export class SearchOrchestrator {
 					);
 					continue;
 				}
+			}
+
+			// Check the user's daily limits. An automatic search also skips an indexer
+			// that has no grab left: it could not use what it finds there.
+			const reachedLimit = indexer.isDailyLimitReached?.('requests')
+				? 'request'
+				: options.searchSource === 'automatic' && indexer.isDailyLimitReached?.('grabs')
+					? 'grab'
+					: null;
+			if (reachedLimit) {
+				rejected.push({
+					indexerId: indexer.id,
+					indexerName: indexer.name,
+					reason: 'dailyLimit',
+					message: `Daily ${reachedLimit} limit reached`
+				});
+				continue;
 			}
 
 			// Check specific indexer filter
@@ -1029,6 +1127,7 @@ export class SearchOrchestrator {
 					rejectedBySearchSource: rejectedByReason.searchSource,
 					rejectedByDisabled: rejectedByReason.disabled,
 					rejectedByBackoff: rejectedByReason.backoff,
+					rejectedByDailyLimit: rejectedByReason.dailyLimit,
 					rejectedByFilter: rejectedByReason.indexerFilter,
 					rejectedByProtocol: rejectedByReason.protocol,
 					eligibleIndexers: eligible.map((i) => i.name)
@@ -1146,7 +1245,11 @@ export class SearchOrchestrator {
 			// any headless browser it spawned) when the timeout wins the race, instead of
 			// leaving it running while the host slot is handed to the next search.
 			const abortController = new AbortController();
-			const searchCriteria: SearchCriteria = { ...criteria, signal: abortController.signal };
+			const searchCriteria: SearchCriteria = {
+				...criteria,
+				signal: abortController.signal,
+				deadline: Date.now() + timeout
+			};
 
 			const found = new FoundReleases();
 			const searchPromise = useTieredSearch
@@ -1189,6 +1292,17 @@ export class SearchOrchestrator {
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 
+			// The user's own limit ran out during the search: not a fault of the indexer.
+			if (error instanceof DailyLimitReachedError) {
+				return {
+					indexerId: indexer.id,
+					indexerName: indexer.name,
+					results: [],
+					searchTimeMs: Date.now() - startTime,
+					error: message
+				};
+			}
+
 			// Handle Cloudflare protection specifically
 			if (error instanceof CloudflareProtectedError) {
 				logger.warn(
@@ -1227,7 +1341,7 @@ export class SearchOrchestrator {
 			// authoritative, not flaky - disable it until the quota is expected to
 			// reset rather than treating it like an ordinary transient failure.
 			if (isQuotaExceededMessage(message)) {
-				await this.statusTracker.recordQuotaExceeded(indexer.id, message);
+				await this.statusTracker.recordQuotaExceeded(indexer.id, message, getRetryAfterMs(error));
 				return {
 					indexerId: indexer.id,
 					indexerName: indexer.name,
@@ -1271,28 +1385,25 @@ export class SearchOrchestrator {
 		// If the ID query returns no results, fall back to text search for providers
 		// with incomplete ID mapping (common on some Newznab instances).
 		if (hasSearchableIds(criteria) && indexerSupportsIds) {
-			const idCriteria = createIdOnlyCriteria(criteria);
+			const searchByIdAlone = this.canSearchByIdAlone(indexer, criteria);
+			const idCriteria = searchByIdAlone ? createIdOnlyCriteria(criteria) : criteria;
 			let idReleases = await indexer.search(idCriteria);
 
 			const hasTextFallbackSource =
 				!!criteria.query || !!(criteria.searchTitles && criteria.searchTitles.length > 0);
 
-			// Some Newznab providers over-constrain movie ID searches when q/year
+			// Some providers over-constrain movie ID searches when q/year
 			// are present together. Retry once with IDs only before text fallback.
-			// Prowlarr ID searches already send only the ID tokens, so the retry
-			// would repeat the same request.
+			// Native Newznab and Prowlarr ID searches already send only the IDs,
+			// so the retry would repeat the same request.
 			if (
 				idReleases.length === 0 &&
+				!searchByIdAlone &&
 				isMovieSearch(criteria) &&
 				(criteria.query || criteria.year) &&
 				indexer.definitionId !== 'prowlarr'
 			) {
-				const movieIdOnlyCriteria = {
-					...criteria,
-					query: undefined,
-					year: undefined
-				};
-				const movieIdOnlyReleases = await indexer.search(movieIdOnlyCriteria);
+				const movieIdOnlyReleases = await indexer.search(createIdOnlyCriteria(criteria));
 				if (movieIdOnlyReleases.length > 0) {
 					logger.debug(
 						{
@@ -1389,7 +1500,8 @@ export class SearchOrchestrator {
 	 *
 	 * Architecture note: Episode format handling is now driven by:
 	 * 1. Indexer's searchFormats.episode capability (if specified in YAML)
-	 * 2. Default fallback to all common formats (standard, european, compact)
+	 * 2. Default fallback to all common formats (standard, european, compact),
+	 *    only the standard one for usenet
 	 *
 	 * The query passed downstream is CLEAN (just the title). TemplateEngine is the
 	 * sole component responsible for composing the final search keywords by adding
@@ -1433,9 +1545,10 @@ export class SearchOrchestrator {
 			if (!hasEpisode && !hasPositiveSeason) {
 				episodeFormats = [];
 			} else {
+				// Usenet releases are named S01E05; the title alone still follows for the rest.
 				const formatTypes = getEffectiveEpisodeFormats(
 					indexer.capabilities.searchFormats?.episode,
-					true
+					indexer.protocol !== 'usenet'
 				);
 				// Anime uses absolute episode numbering (01, 02...) in addition to standard
 				// S01E05. Merge absolute into the format list so both query variants are tried.
@@ -1525,9 +1638,17 @@ export class SearchOrchestrator {
 		const seenGuids = new Set<string>();
 		let successfulVariants = 0;
 		const variantErrors: string[] = [];
+		let retryAfterMs: number | undefined;
 		const BATCH_SIZE = 3;
+		// Usenet indexers count every request against a daily limit, and the first
+		// variant is nearly always the one that finds something: it goes alone there.
+		const firstBatchSize = indexer.protocol === 'usenet' ? 1 : BATCH_SIZE;
 
-		for (let i = 0; i < variantCriteria.length; i += BATCH_SIZE) {
+		for (
+			let i = 0, size = firstBatchSize;
+			i < variantCriteria.length;
+			i += size, size = BATCH_SIZE
+		) {
 			// Early exit: a matching release from a previous batch means an earlier
 			// title already answered the search - skip remaining variants to avoid
 			// redundant requests. This prevents FlareSolverr-backed indexers from being
@@ -1538,7 +1659,7 @@ export class SearchOrchestrator {
 				break;
 			}
 
-			const batch = variantCriteria.slice(i, i + BATCH_SIZE);
+			const batch = variantCriteria.slice(i, i + size);
 			// Movie variants are redundant reformulations of the same query
 			// (title±year), so the first variant that returns a matching release
 			// answers the search - don't block on slower siblings stuck in Cloudflare
@@ -1573,6 +1694,7 @@ export class SearchOrchestrator {
 					const message =
 						result.reason instanceof Error ? result.reason.message : String(result.reason);
 					variantErrors.push(message);
+					retryAfterMs = getRetryAfterMs(result.reason) ?? retryAfterMs;
 					logger.debug(
 						{
 							indexer: indexer.name,
@@ -1588,7 +1710,10 @@ export class SearchOrchestrator {
 
 		if (variantCriteria.length > 0 && successfulVariants === 0 && variantErrors.length > 0) {
 			const uniqueErrors = [...new Set(variantErrors.filter(Boolean))];
-			throw new Error(uniqueErrors.slice(0, 2).join('; ') || 'All text search attempts failed');
+			throw new RequestFailedError(
+				uniqueErrors.slice(0, 2).join('; ') || 'All text search attempts failed',
+				retryAfterMs
+			);
 		}
 
 		if (allReleases.length > 0) {
@@ -1810,6 +1935,49 @@ export class SearchOrchestrator {
 			return false;
 		}
 
+		return false;
+	}
+
+	/**
+	 * Whether an ID search on this indexer leaves the title out.
+	 *
+	 * A Newznab server combines `q` and the IDs with AND, so a title next to the
+	 * ID hides every release that is named differently (a translated or original
+	 * title). Other definitions are left as they are: what they do with a title
+	 * beside an ID is up to each tracker's template.
+	 *
+	 * The title stays when the rest of the request might not identify the item:
+	 * - The server's capabilities could not be read or do not offer the search
+	 *   mode. It may ignore the ID then and answer with its newest releases.
+	 * - None of the IDs the definition sends is supported (TMDB and TVMaze IDs
+	 *   are not sent for TV).
+	 * - The server takes no season/episode parameter and needs "S01E05" as text.
+	 * - The search is for specials. Servers differ in what `season=0` means
+	 *   (some read it as "no season"), and the title keeps the answer on topic.
+	 */
+	private canSearchByIdAlone(indexer: IIndexer, criteria: SearchCriteria): boolean {
+		if (indexer.definitionId !== 'newznab') return false;
+
+		const caps = indexer.capabilities;
+		if (!getSearchMode(caps, criteria.searchType)?.confirmedByServer) return false;
+
+		if (isMovieSearch(criteria)) {
+			return (
+				(!!criteria.imdbId && supportsParam(caps, 'movie', 'imdbId')) ||
+				(!!criteria.tmdbId && supportsParam(caps, 'movie', 'tmdbId'))
+			);
+		}
+		if (isTvSearch(criteria)) {
+			const sendsId =
+				(!!criteria.imdbId && supportsParam(caps, 'tv', 'imdbId')) ||
+				(!!criteria.tvdbId && supportsParam(caps, 'tv', 'tvdbId'));
+			return (
+				sendsId &&
+				criteria.season !== 0 &&
+				(criteria.season === undefined || supportsParam(caps, 'tv', 'season')) &&
+				(criteria.episode === undefined || supportsParam(caps, 'tv', 'ep'))
+			);
+		}
 		return false;
 	}
 
@@ -2792,9 +2960,12 @@ export class SearchOrchestrator {
 	}
 
 	/**
-	 * Whether a release title asserts the preferred language.
+	 * Whether a release title asserts the preferred language as audio.
 	 * Shared by both the rank and enhanced paths so language preference
 	 * behaves identically regardless of which pipeline scores the release.
+	 *
+	 * Reads the same evidence as the audio preference and the language gates:
+	 * subtitle tags and words of the media title assert no audio language.
 	 */
 	private titleMatchesPreferredLanguage(title: string, preferredBase: string): boolean {
 		const { languages } = extractAudioLanguages(title);
@@ -3294,9 +3465,16 @@ export class SearchOrchestrator {
 					// ("Title (Director) [year, country, genre…]") the parser
 					// cannot reduce to a clean title.
 					const allowContainment = isInteractiveSearch || releasePrefersNativeCyrillic;
+					// A dual-named release ("Romaji (English)") matches on either name.
+					const releaseNames = releaseTitleNames(parsedRelease.cleanTitle, titleCandidates, {
+						hasEvidence: hasReleaseEvidence(parsedRelease, isMovieSearch(criteria) ? 'movie' : 'tv')
+					})
+						.map((name) => this.normalizeForComparison(name))
+						.filter((name) => name.length > 0);
 					titleMatch = normalizedCandidates.some((expectedName) => {
-						const similarity = this.calculateTitleSimilarity(releaseName, expectedName);
-						if (similarity >= 0.7) {
+						if (
+							releaseNames.some((name) => this.calculateTitleSimilarity(name, expectedName) >= 0.7)
+						) {
 							return true;
 						}
 						if (!allowContainment) {
@@ -3768,11 +3946,6 @@ export function getSearchOrchestrator(): SearchOrchestrator {
 		orchestratorInstance = new SearchOrchestrator();
 	}
 	return orchestratorInstance;
-}
-
-/** Reset the singleton (for testing) */
-export function resetSearchOrchestrator(): void {
-	orchestratorInstance = null;
 }
 
 /** Clear all cached search results (call when indexer config changes). */

@@ -20,6 +20,7 @@ import { resolveCsvImport } from '#lib/server/smartlists/import/resolve.js';
 
 const logger = createChildLogger({ module: 'SmartListsCsvImportApi', logDomain: 'monitoring' });
 
+/** Read titles from an uploaded CSV file. */
 export const POST: RequestHandler = async ({ request }) => {
 	let formData: FormData;
 	try {

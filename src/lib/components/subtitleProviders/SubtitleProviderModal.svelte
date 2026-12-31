@@ -88,7 +88,7 @@
 			default:
 				return {
 					icon: Globe,
-					iconClass: 'text-base-content/50',
+					iconClass: 'text-base-content/60',
 					badge: m.subtitleProviders_modal_accessUnknown(),
 					badgeClass: 'badge-ghost'
 				};
@@ -376,11 +376,13 @@
 		<div class="space-y-4">
 			<!-- Search -->
 			<div class="form-control">
-				<div class="relative">
-					<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/50" />
+				<div class="group relative">
+					<Search
+						class="absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
+					/>
 					<input
 						type="text"
-						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+						class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 						placeholder={m.subtitleProviders_modal_searchPlaceholder()}
 						bind:value={searchQuery}
 					/>
@@ -390,8 +392,8 @@
 			<!-- Provider List -->
 			<div class="max-h-100 overflow-y-auto rounded-lg border border-base-300">
 				{#each filteredDefinitions() as def (def.implementation)}
-					{@const accessInfo = getAccessTypeInfo(def)}
-					{@const AccessIcon = accessInfo.icon}
+					{const accessInfo = $derived(getAccessTypeInfo(def))}
+					{const AccessIcon = $derived(accessInfo.icon)}
 					<button
 						type="button"
 						class="flex w-full items-center gap-3 border-b border-base-200 p-3 text-left transition-colors last:border-b-0 hover:bg-base-200 sm:gap-4 sm:p-4"
@@ -423,13 +425,13 @@
 						</div>
 					</button>
 				{:else}
-					<div class="p-8 text-center text-base-content/50">
+					<div class="p-8 text-center text-base-content/60">
 						{m.subtitleProviders_modal_noMatches({ query: searchQuery })}
 					</div>
 				{/each}
 			</div>
 
-			<p class="text-center text-sm text-base-content/50">
+			<p class="text-center text-sm text-base-content/60">
 				{m.subtitleProviders_modal_providersAvailable({ count: definitions.length })}
 			</p>
 		</div>
@@ -440,8 +442,8 @@
 	{:else}
 		<!-- Selected provider header (in add mode) -->
 		{#if mode === 'add' && selectedDefinition}
-			{@const selectedAccessInfo = getAccessTypeInfo(selectedDefinition)}
-			{@const SelectedAccessIcon = selectedAccessInfo.icon}
+			{const selectedAccessInfo = $derived(getAccessTypeInfo(selectedDefinition))}
+			{const SelectedAccessIcon = $derived(selectedAccessInfo.icon)}
 			<div class="mb-6 flex items-center justify-between rounded-lg bg-base-200 px-4 py-3">
 				<div class="flex items-center gap-3">
 					<div class="rounded-lg bg-base-300 p-2">
@@ -484,7 +486,7 @@
 						class="input-bordered input input-sm"
 						bind:value={name}
 						maxlength={MAX_NAME_LENGTH}
-						placeholder={selectedDefinition?.name ?? 'My Provider'}
+						placeholder={selectedDefinition?.name ?? m.subtitleProviders_namePlaceholder()}
 					/>
 					<div class="label py-1">
 						<span
@@ -690,7 +692,7 @@
 		<TestResult
 			result={testResult}
 			successDetails={testResult?.responseTime
-				? `Response time: ${testResult.responseTime}ms`
+				? m.subtitleProviders_responseTime({ ms: testResult.responseTime })
 				: undefined}
 		/>
 

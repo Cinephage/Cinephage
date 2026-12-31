@@ -1,3 +1,4 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
 import type { UnifiedActivity } from '#lib/types/activity.js';
 import type { MonitoringHistoryRecord } from './types';
 import type { SwarmHealth } from '#lib/types/queue.js';
@@ -36,6 +37,7 @@ interface QueueActivityProjectionInput {
 	errorMessage?: string | null;
 	lastAttemptAt?: string | null;
 	isUpgrade?: boolean | null;
+	grabReason?: GrabReason | null;
 	swarmHealth?: SwarmHealth | null;
 }
 
@@ -169,6 +171,7 @@ export function projectQueueActivity(
 		swarmHealth: download.swarmHealth ?? undefined,
 		downloadProgress: Math.round((Number(download.progress) || 0) * 100),
 		isUpgrade: download.isUpgrade ?? false,
+		grabReason: download.grabReason ?? null,
 		timeline,
 		startedAt,
 		completedAt: download.importedAt ?? download.completedAt ?? null,

@@ -265,10 +265,10 @@
 				success: false,
 				error:
 					e instanceof ApiError
-						? getServerErrorMessage(e.response, 'Connection test failed')
+						? getServerErrorMessage(e.response, m.errors_connectionTest())
 						: e instanceof Error
 							? e.message
-							: 'Unknown error'
+							: m.activity_importJobsCardUnknownError()
 			};
 		}
 	}
@@ -295,9 +295,9 @@
 			closeModal();
 		} catch (error) {
 			if (error instanceof ApiError) {
-				saveError = getServerErrorMessage(error.response, 'Failed to save server');
+				saveError = getServerErrorMessage(error.response, m.errors_saveServer());
 			} else {
-				saveError = error instanceof Error ? error.message : 'An unexpected error occurred';
+				saveError = error instanceof Error ? error.message : m.login_unexpectedError();
 			}
 		} finally {
 			saving = false;
@@ -318,7 +318,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete server'
+					m.errors_deleteServer()
 				)
 			);
 		}
@@ -381,7 +381,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to delete server'
+					m.errors_deleteServer()
 				)
 			);
 		}
@@ -399,7 +399,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Failed to update server state'
+					m.errors_serverState()
 				)
 			);
 		}
@@ -410,7 +410,7 @@
 		try {
 			const result = await testMediaBrowserNotification(server.id);
 			if (!result || !result.success) {
-				toasts.error(getServerErrorMessage(result, 'Connection test failed'));
+				toasts.error(getServerErrorMessage(result, m.errors_connectionTest()));
 			} else {
 				toasts.success(m.settings_integrations_connectionSuccessful());
 			}
@@ -422,7 +422,7 @@
 						: error instanceof Error
 							? error.message
 							: null,
-					'Connection test failed'
+					m.errors_connectionTest()
 				)
 			);
 		} finally {
@@ -444,10 +444,10 @@
 		} catch (error) {
 			toasts.error(
 				error instanceof ApiError
-					? getServerErrorMessage(error.response, 'Failed to enable selected servers')
+					? getServerErrorMessage(error.response, m.errors_enableServers())
 					: error instanceof Error
 						? error.message
-						: 'Failed to enable selected servers'
+						: m.errors_enableServers()
 			);
 		} finally {
 			bulkLoading = false;
@@ -467,10 +467,10 @@
 		} catch (error) {
 			toasts.error(
 				error instanceof ApiError
-					? getServerErrorMessage(error.response, 'Failed to disable selected servers')
+					? getServerErrorMessage(error.response, m.errors_disableServers())
 					: error instanceof Error
 						? error.message
-						: 'Failed to disable selected servers'
+						: m.errors_disableServers()
 			);
 		} finally {
 			bulkLoading = false;
@@ -500,10 +500,10 @@
 		} catch (error) {
 			toasts.error(
 				error instanceof ApiError
-					? getServerErrorMessage(error.response, 'Failed to delete selected servers')
+					? getServerErrorMessage(error.response, m.errors_deleteServers())
 					: error instanceof Error
 						? error.message
-						: 'Failed to delete selected servers'
+						: m.errors_deleteServers()
 			);
 		} finally {
 			bulkLoading = false;
@@ -537,7 +537,7 @@
 				})
 			);
 		} catch (error) {
-			toasts.error(error instanceof Error ? error.message : 'Failed to test selected servers');
+			toasts.error(error instanceof Error ? error.message : m.errors_testServers());
 		} finally {
 			bulkLoading = false;
 		}
@@ -560,14 +560,14 @@
 	{/snippet}
 
 	<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-		<div class="form-control relative w-full sm:w-56">
+		<div class="group form-control relative w-full sm:w-56">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-base-content/40"
+				class="pointer-events-none absolute top-1/2 left-3 z-1 h-4 w-4 -translate-y-1/2 text-base-content/60 transition-colors group-focus-within:text-primary"
 			/>
 			<input
 				type="text"
 				placeholder={m.settings_integrations_mediaBrowsers_searchPlaceholder()}
-				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/40 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
+				class="input w-full rounded-full border-base-content/20 bg-base-200/60 pr-4 pl-10 transition-all duration-200 input-sm placeholder:text-base-content/60 hover:bg-base-200 focus:border-primary/50 focus:bg-base-200 focus:ring-1 focus:ring-primary/20 focus:outline-none"
 				value={filters.search}
 				oninput={(e) => updateFilter('search', e.currentTarget.value)}
 			/>
@@ -575,29 +575,37 @@
 
 		<div class="join w-full sm:w-auto">
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'all'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-selected': filters.type === 'all' }
+				]}
 				onclick={() => updateFilter('type', 'all')}
 			>
 				{m.common_all()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'jellyfin'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-selected': filters.type === 'jellyfin' }
+				]}
 				onclick={() => updateFilter('type', 'jellyfin')}
 			>
 				Jellyfin
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'emby'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-selected': filters.type === 'emby' }
+				]}
 				onclick={() => updateFilter('type', 'emby')}
 			>
 				Emby
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.type === 'plex'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-selected': filters.type === 'plex' }
+				]}
 				onclick={() => updateFilter('type', 'plex')}
 			>
 				Plex
@@ -606,22 +614,28 @@
 
 		<div class="join w-full sm:w-auto">
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'all'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-selected': filters.status === 'all' }
+				]}
 				onclick={() => updateFilter('status', 'all')}
 			>
 				{m.common_all()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'enabled'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-selected': filters.status === 'enabled' }
+				]}
 				onclick={() => updateFilter('status', 'enabled')}
 			>
 				{m.common_enabled()}
 			</button>
 			<button
-				class="btn join-item flex-1 btn-sm sm:flex-none"
-				class:btn-active={filters.status === 'disabled'}
+				class={[
+					'btn join-item flex-1 btn-sm sm:flex-none',
+					{ 'btn-selected': filters.status === 'disabled' }
+				]}
 				onclick={() => updateFilter('status', 'disabled')}
 			>
 				{m.common_disabled()}

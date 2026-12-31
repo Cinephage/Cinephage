@@ -47,6 +47,8 @@ export class LibrarySchedulerService extends EventEmitter implements BackgroundS
 
 	private constructor() {
 		super();
+		// One listener or two per open tab; the default 10-cap would spam warnings.
+		this.setMaxListeners(0);
 	}
 
 	get status(): ServiceStatus {
@@ -545,11 +547,6 @@ export class LibrarySchedulerService extends EventEmitter implements BackgroundS
 // Singleton getter - preferred way to access the service
 export function getLibraryScheduler(): LibrarySchedulerService {
 	return LibrarySchedulerService.getInstance();
-}
-
-// Reset singleton (for testing)
-export async function resetLibraryScheduler(): Promise<void> {
-	await LibrarySchedulerService.resetInstance();
 }
 
 // Backward-compatible export (prefer getLibraryScheduler())

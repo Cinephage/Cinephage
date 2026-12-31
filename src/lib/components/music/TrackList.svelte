@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import LockedEye from '#lib/components/ui/LockedEye.svelte';
 	import LockedEyeOff from '#lib/components/ui/LockedEyeOff.svelte';
 	import {
@@ -163,7 +164,7 @@
 		return `${mins}:${String(secs).padStart(2, '0')}`;
 	}
 
-	/** "FLAC · 16-bit · 1411 kbps" - the mobile summary line's single compact string. */
+	/** "FLAC · 16-bit · 1411 kbps" */
 	function qualityLabel(file: NonNullable<TrackListTrack['file']>): string {
 		return (
 			[
@@ -174,19 +175,6 @@
 				.filter(Boolean)
 				.join(' · ') || '–'
 		);
-	}
-
-	/** Format/bit-depth/bitrate as three separate badges - the same primary/
-	 *  secondary/accent slotting QualityBadge gives an episode's resolution/
-	 *  source/HDR, so a track's status column reads the same way. */
-	function qualityTags(
-		file: NonNullable<TrackListTrack['file']>
-	): { label: string; variant: 'primary' | 'secondary' | 'accent' }[] {
-		const tags: { label: string; variant: 'primary' | 'secondary' | 'accent' }[] = [];
-		if (file.format) tags.push({ label: file.format.toUpperCase(), variant: 'primary' });
-		if (file.bitDepth) tags.push({ label: `${file.bitDepth}-bit`, variant: 'secondary' });
-		if (file.bitrateKbps) tags.push({ label: `${file.bitrateKbps} kbps`, variant: 'accent' });
-		return tags;
 	}
 
 	/** "44.1 kHz" - trims the trailing zero a plain `/1000` would leave on it. */
@@ -241,7 +229,7 @@
 </script>
 
 {#snippet playButton(track: TrackListTrack)}
-	{@const isFullTrack = fullTrackId(track) !== null}
+	{const isFullTrack = $derived(fullTrackId(track) !== null)}
 	<button
 		type="button"
 		class="btn btn-circle shrink-0 btn-ghost btn-xs"
@@ -263,7 +251,7 @@
 {/snippet}
 
 {#snippet rowActions(track: TrackListTrack, busy: boolean)}
-	{@const trackMonitorLocked = isMonitorLocked(track)}
+	{const trackMonitorLocked = $derived(isMonitorLocked(track))}
 	{#if acrossAlbums}
 		<a
 			href={resolvePath(`/library/music/${track.albumId}`)}
@@ -278,9 +266,9 @@
 		<button
 			class="btn btn-ghost btn-xs disabled:pointer-events-auto disabled:cursor-not-allowed {track.monitored ===
 			false
-				? 'text-base-content/40'
+				? 'text-base-content/60'
 				: trackMonitorLocked
-					? 'text-success/60'
+					? 'text-success/70'
 					: 'text-success'}"
 			onclick={() => onTrackMonitorToggle(track, track.monitored === false)}
 			disabled={trackMonitorLocked}
@@ -305,12 +293,11 @@
 	{/if}
 	{#if onAutoSearch || onOpenSearch}
 		<!-- The episode row's search control: auto-grab or pick a release. -->
-		<div class="dropdown dropdown-end" use:viewportDropdown>
+		<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 			<div
 				tabindex={busy ? -1 : 0}
 				role="button"
-				class="btn btn-ghost btn-xs"
-				class:btn-disabled={busy}
+				class={['btn btn-ghost btn-xs', { 'btn-disabled': busy }]}
 				title={m.music_searchTrack()}
 				aria-label={m.music_searchTrack()}
 				aria-haspopup="menu"
@@ -350,7 +337,7 @@
 	<!-- File info - placeholder until post-import/download audio probing
 	     lands; shows whatever format/bitrate fields the file row already has. -->
 	{#if track.file}
-		<div class="dropdown dropdown-end" use:viewportDropdown>
+		<div class="dropdown dropdown-end" {@attach fromAction(viewportDropdown)}>
 			<div
 				tabindex="0"
 				role="button"
@@ -390,7 +377,7 @@
 						</div>
 					{/if}
 					{#if !track.file.format && !track.file.bitrateKbps && !track.file.bitDepth && !track.file.sampleRateHz}
-						<div class="text-base-content/50">
+						<div class="text-base-content/60">
 							{m.music_trackInfo_notYetProbed()}
 						</div>
 					{/if}
@@ -415,8 +402,8 @@
 	{#each discs as [disc, discTracks] (disc)}
 		{#if multiDisc}
 			<div class="flex items-center gap-2 bg-base-200/60 px-4 py-1.5">
-				<Clock class="h-3 w-3 text-base-content/40" />
-				<span class="text-[11px] font-semibold tracking-wide text-base-content/50 uppercase">
+				<Clock class="h-3 w-3 text-base-content/60" />
+				<span class="text-[11px] font-semibold text-base-content/60">
 					{m.music_disc({ number: disc })}
 				</span>
 			</div>
@@ -426,12 +413,12 @@
 				<thead>
 					<tr class="text-xs text-base-content/60">
 						<th class="w-10 px-1 text-center sm:w-12 sm:px-3">#</th>
-						<th>{m.common_title()}</th>
+						<th class="w-full sm:min-w-44">{m.common_title()}</th>
 						{#if acrossAlbums}
 							<th class="hidden w-48 md:table-cell">{m.music_tabArtist()}</th>
 							<th class="hidden w-56 lg:table-cell">{m.music_albumColumn()}</th>
 						{/if}
-						<th class="hidden w-36 sm:table-cell">{m.music_durationLabel()}</th>
+						<th class="hidden w-20 sm:table-cell">{m.music_durationLabel()}</th>
 						{#if showFileState}
 							<th class="hidden w-32 sm:table-cell">{m.common_status()}</th>
 							<th class="hidden w-20 sm:table-cell">{m.common_size()}</th>
@@ -443,9 +430,9 @@
 				</thead>
 				<tbody>
 					{#each discTracks as track (track.id)}
-						{@const busy = busyTrackIds.has(track.id)}
-						{@const availability = trackAvailability(track)}
-						{@const src = trackSrc(track)}
+						{const busy = $derived(busyTrackIds.has(track.id))}
+						{const availability = $derived(trackAvailability(track))}
+						{const src = $derived(trackSrc(track))}
 						<tr class="hover">
 							<td class="px-1 text-center font-mono text-xs sm:w-12 sm:px-3 sm:text-sm">
 								{numberLabel(track)}
@@ -472,11 +459,11 @@
 											{/if}
 										</p>
 										{#if track.artistCredit && track.artistCredit !== (track.artistName ?? artistName)}
-											<p class="truncate text-xs text-base-content/50">{track.artistCredit}</p>
+											<p class="truncate text-xs text-base-content/60">{track.artistCredit}</p>
 										{/if}
 										{#if track.file}
 											<p
-												class="text-xs wrap-break-word text-base-content/50 {acrossAlbums
+												class="text-xs wrap-break-word text-base-content/60 {acrossAlbums
 													? 'hidden sm:block'
 													: ''}"
 												title={track.file.relativePath}
@@ -486,7 +473,7 @@
 										{/if}
 										{#if acrossAlbums}
 											<!-- Narrow screens have no artist/album columns. -->
-											<p class="truncate text-xs text-base-content/50 lg:hidden">
+											<p class="truncate text-xs text-base-content/60 lg:hidden">
 												<span class="md:hidden">{track.artistName} · </span>{track.albumTitle}
 											</p>
 										{/if}
@@ -502,7 +489,7 @@
 													aria-label={m.music_seek()}
 												/>
 												<span
-													class="shrink-0 font-mono text-[11px] text-base-content/50 tabular-nums"
+													class="shrink-0 font-mono text-[11px] text-base-content/60 tabular-nums"
 												>
 													{clock(Math.floor(currentTime))} / {clock(playingDuration)}
 												</span>
@@ -535,10 +522,10 @@
 												<XCircle class="h-3 w-3" />{m.common_missing()}
 											</span>
 										{/if}
-										<span class="text-base-content/40">•</span>
+										<span class="text-base-content/60">•</span>
 										<span>{clock(track.duration)}</span>
 										{#if track.file?.sizeBytes}
-											<span class="text-base-content/40">•</span>
+											<span class="text-base-content/60">•</span>
 											<span>{formatBytes(track.file.sizeBytes)}</span>
 										{/if}
 									</div>
@@ -583,11 +570,9 @@
 										<div class="flex items-center gap-1.5">
 											<CheckCircle class="h-4 w-4 shrink-0 text-success" />
 											{#if track.file}
-												{#each qualityTags(track.file) as tag (tag.label)}
-													<span class="badge badge-{tag.variant} badge-sm whitespace-nowrap">
-														{tag.label}
-													</span>
-												{/each}
+												<span class="text-sm whitespace-nowrap text-base-content/70">
+													{qualityLabel(track.file)}
+												</span>
 											{:else}
 												<span class="badge badge-ghost badge-sm whitespace-nowrap">
 													{m.common_downloaded()}
@@ -595,9 +580,9 @@
 											{/if}
 										</div>
 									{:else if availability === 'streaming'}
-										<div class="flex items-center gap-1.5">
+										<div class="flex flex-wrap items-center gap-1.5">
 											<CheckCircle class="h-4 w-4 shrink-0 text-success" />
-											<span class="badge badge-sm badge-secondary">
+											<span class="badge badge-ghost badge-sm">
 												{m.library_fileCard_streaming()}
 											</span>
 										</div>
@@ -615,13 +600,13 @@
 								</td>
 							{/if}
 							{#if showFileState}
-								<td class="hidden text-sm text-base-content/70 sm:table-cell">
+								<td class="hidden text-sm whitespace-nowrap text-base-content/70 sm:table-cell">
 									{track.file?.sizeBytes ? formatBytes(track.file.sizeBytes) : '-'}
 								</td>
 							{/if}
 							{#if hasActionsColumn}
 								<td class="hidden sm:table-cell">
-									<div class="flex flex-wrap items-center gap-1">
+									<div class="flex items-center gap-1">
 										{@render rowActions(track, busy)}
 									</div>
 								</td>
@@ -648,9 +633,9 @@
 				onclick={() => (isOpen = !isOpen)}
 			>
 				{#if isOpen}
-					<ChevronDown size={20} class="text-base-content/50" />
+					<ChevronDown size={20} class="text-base-content/60" />
 				{:else}
-					<ChevronRight size={20} class="text-base-content/50" />
+					<ChevronRight size={20} class="text-base-content/60" />
 				{/if}
 				<div class="min-w-0">
 					<h3 class="font-semibold">{title}</h3>
@@ -658,11 +643,11 @@
 						<span class="whitespace-nowrap">
 							{m.music_tracksShort({ count: tracks.length })}
 							{#if totalRuntime > 0}
-								<span class="text-base-content/40">·</span>
+								<span class="text-base-content/60">·</span>
 								{clock(totalRuntime)}
 							{/if}
 							{#if totalSize > 0}
-								<span class="text-base-content/40">·</span>
+								<span class="text-base-content/60">·</span>
 								{formatBytes(totalSize)}
 							{/if}
 						</span>
@@ -672,7 +657,7 @@
 									{m.library_seasonAccordion_completeBadge()}
 								</span>
 							{:else if progress.percent >= 0}
-								<span class="badge badge-xs badge-primary">{progress.percent}%</span>
+								<span class="badge badge-ghost badge-xs">{progress.percent}%</span>
 							{/if}
 						{/if}
 					</div>
@@ -686,14 +671,14 @@
 							class="btn btn-ghost btn-sm disabled:pointer-events-auto disabled:cursor-not-allowed {isArtistLocked()
 								? monitored
 									? partiallyMonitored
-										? 'text-warning/60'
-										: 'text-success/60'
-									: 'text-base-content/40'
+										? 'text-warning'
+										: 'text-success'
+									: 'text-base-content/60'
 								: monitored
 									? partiallyMonitored
 										? 'text-warning'
 										: 'text-success'
-									: 'text-base-content/40'}"
+									: 'text-base-content/60'}"
 							onclick={() => onMonitorToggle(!monitored)}
 							disabled={monitorBusy || isArtistLocked()}
 							title={isArtistLocked()

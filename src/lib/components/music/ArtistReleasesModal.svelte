@@ -63,7 +63,14 @@
 		rejectedIndexers?: Array<{
 			indexerId: string;
 			indexerName: string;
-			reason: 'searchType' | 'searchSource' | 'disabled' | 'backoff' | 'indexerFilter' | 'protocol';
+			reason:
+				| 'searchType'
+				| 'searchSource'
+				| 'disabled'
+				| 'backoff'
+				| 'dailyLimit'
+				| 'indexerFilter'
+				| 'protocol';
 			message: string;
 		}>;
 	}
@@ -149,7 +156,7 @@
 			leechers: candidate.leechers ?? undefined,
 			publishDate: candidate.publishDate,
 			indexerId: candidate.indexerId ?? '',
-			indexerName: candidate.indexerName ?? 'Unknown',
+			indexerName: candidate.indexerName ?? m.common_unknown(),
 			protocol,
 			totalScore: candidate.score,
 			rejected: candidate.accepted === false,

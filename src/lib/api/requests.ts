@@ -15,6 +15,8 @@ export type RequestStatus =
 	| 'cancelled'
 	| 'fulfilled';
 
+export type RequestDerivedStatus = 'downloading' | 'partially_available';
+
 export type RequestMediaType = 'movie' | 'series' | 'music';
 
 export interface RequestEpisodeEntry {
@@ -37,6 +39,10 @@ export interface MediaRequest {
 	movieId: string | null;
 	seriesId: string | null;
 	status: RequestStatus;
+	/** What is happening to an approved request right now (list endpoint only). */
+	derivedStatus?: RequestDerivedStatus | null;
+	/** Coarse percent while downloading (list endpoint only). */
+	downloadProgress?: number | null;
 	seasons: number[] | null;
 	episodes: RequestEpisodeEntry[] | null;
 	/** Quality profile the requester picked; null = library/default profile. */
@@ -49,7 +55,10 @@ export interface MediaRequest {
 	streamNow?: boolean;
 	/** Name of that profile (list endpoint only); null when unset or deleted. */
 	scoringProfileName?: string | null;
-	requestedBy: string;
+	/** Null on somebody else's request as a non-admin reads it. */
+	requestedBy: string | null;
+	/** Only in the shared view (scope=all): whether this is the caller's row. */
+	own?: boolean;
 	decidedBy: string | null;
 	autoApproved: boolean;
 	declineReason: string | null;
@@ -132,24 +141,52 @@ export interface RequestNotification {
 // API calls
 // ---------------------------------------------------------------------------
 
-export async function listRequests(
-	options: {
-		filter?: string;
-		mediaType?: RequestMediaType;
-		take?: number;
-		skip?: number;
-		sort?: 'added' | 'modified';
-	} = {}
-): Promise<MediaRequest[]> {
+export interface ListRequestsOptions {
+	filter?: string;
+	mediaType?: RequestMediaType;
+	take?: number;
+	skip?: number;
+	sort?: 'added' | 'modified';
+	/** One requester's rows; admins only. */
+	requestedBy?: string;
+	/** Everybody's rows, for non-admins when the instance shares requests. */
+	scope?: 'all';
+}
+
+export interface RequestPage {
+	requests: MediaRequest[];
+	/** Rows matching the filters, across all pages. */
+	total: number;
+	hasMore: boolean;
+}
+
+export async function listRequests(options: ListRequestsOptions = {}): Promise<MediaRequest[]> {
+	return (await listRequestPage(options)).requests;
+}
+
+export async function listRequestPage(options: ListRequestsOptions = {}): Promise<RequestPage> {
 	const params = new URLSearchParams();
 	if (options.filter && options.filter !== 'all') params.set('filter', options.filter);
 	if (options.mediaType) params.set('mediaType', options.mediaType);
 	if (options.take !== undefined) params.set('take', String(options.take));
 	if (options.skip !== undefined) params.set('skip', String(options.skip));
 	if (options.sort) params.set('sort', options.sort);
+	if (options.requestedBy) params.set('requestedBy', options.requestedBy);
+	if (options.scope) params.set('scope', options.scope);
 	const qs = params.toString();
-	const response = await apiGet<{ requests: MediaRequest[] }>(`/api/requests${qs ? `?${qs}` : ''}`);
-	return response.requests ?? [];
+	const response = await apiGet<Partial<RequestPage>>(`/api/requests${qs ? `?${qs}` : ''}`);
+	return {
+		requests: response.requests ?? [],
+		total: response.total ?? 0,
+		hasMore: response.hasMore ?? false
+	};
+}
+
+export async function listRequesters(): Promise<Array<{ id: string; name: string }>> {
+	const response = await apiGet<{ requesters: Array<{ id: string; name: string }> }>(
+		'/api/requests/requesters'
+	);
+	return response.requesters ?? [];
 }
 
 export async function getRequestCounts(): Promise<RequestCountResponse> {
@@ -168,6 +205,12 @@ export interface RequestMediaStatus {
 	monitored: boolean;
 	/** "SxEy" keys of episodes that already have files. */
 	availableEpisodes: string[];
+	/** Series: "SxEy" keys of missing episodes that are already monitored. */
+	monitoredEpisodes?: string[];
+	/** Series: seasons with a file for every episode. */
+	completeSeasons?: number[];
+	/** Series: seasons whose missing episodes are all monitored already. */
+	monitoredSeasons?: number[];
 }
 
 export async function getRequestMediaStatus(
@@ -289,6 +332,8 @@ export interface RequestSettings {
 	tvQuotaUnit: 'episodes' | 'seasons';
 	pendingTtlDays: number;
 	reRequestCooldownDays: number;
+	/** Non-admins may read everybody's requests. */
+	viewersSeeAllRequests: boolean;
 	/** Quality profiles non-admins may pick; empty = no choice offered. */
 	selectableScoringProfileIds: string[];
 	/** Resolutions non-admins may pick; empty = no choice offered. */

@@ -1,3 +1,5 @@
+import type { GrabReason } from '#lib/types/grab-reason.js';
+import type { AudioGap, ProbedMediaInfo } from '#lib/server/languages/language-shortfall.js';
 import type { ScoringProfile, ScoringResult } from '#lib/server/scoring/types.js';
 import type { Resolution } from '#lib/server/indexers/parser/types.js';
 import type { DesiredQuality } from '#lib/types/library.js';
@@ -20,7 +22,8 @@ export type RejectionType =
 	| 'upgrades_disabled'
 	| 'pending_delay'
 	| 'missing_required_format'
-	| 'desired_quality';
+	| 'desired_quality'
+	| 'not_monitored';
 
 export interface ReleaseInfo {
 	title: string;
@@ -54,6 +57,15 @@ export interface ExistingFile {
 	quality?: { resolution?: string; source?: string; codec?: string; hdr?: string } | null;
 	releaseGroup?: string | null;
 	episodeIds?: string[] | null;
+	/** Set for a file whose title makes a disproved audio claim, see `markMislabelledFiles`. */
+	probedAudioLanguages?: string[];
+	/** Result of the last probe; none for a file that was never probed. */
+	mediaInfo?: ProbedMediaInfo;
+	isPlaceholder?: boolean | null;
+	/** Set for a file that is proven to lack a wanted audio language. */
+	audioGap?: AudioGap;
+	/** Why this grab may not close the gap although the release would. */
+	audioGapIgnored?: string;
 }
 
 export interface MovieTarget {
@@ -121,6 +133,17 @@ export interface GrabDecisionOptions {
 	 */
 	overrideHardStages?: boolean;
 	isUpgrade?: boolean;
+	/** Why the search wants this release; GrabService derives it when absent. */
+	grabReason?: GrabReason;
+	/** Why to judge by score alone, also when the existing file lacks a wanted audio language. */
+	ignoreAudioGap?: string;
+	/**
+	 * Take nothing for a title or for episodes that are not monitored at the
+	 * moment of the grab. A search knows what was monitored when it started, and
+	 * can run for minutes. Not set by the searches a person starts by hand, which
+	 * may be for something that is not monitored.
+	 */
+	requireMonitored?: boolean;
 	/** Skip the delay stage - used when processing a release that has already waited its delay period */
 	skipDelay?: boolean;
 }
@@ -135,13 +158,23 @@ export interface GrabDecisionContext {
 	desiredQualities?: Resolution[];
 	/** The title's resolution ceiling; nothing above it is grabbed. */
 	maxResolution?: DesiredQuality | null;
+	/** Ceiling of the people whose open requests this grab is for. */
+	requestMaxResolution?: DesiredQuality | null;
 	/** Identity facts about the target; drives the hard IdentityStage. */
 	targetInfo?: TargetIdentityInfo;
+	/** Episodes of a pack that keep the file they have, whatever the release brings. */
+	keptEpisodeIds?: ReadonlySet<string>;
+	/**
+	 * Library files of the episodes that come together in one file, a list for each.
+	 * Set when the import takes or leaves that file by what the library has.
+	 */
+	filesOfOneRelease?: ExistingFile[][];
 	computed: {
 		scoringResult?: ScoringResult;
 		candidateScore?: number;
 		existingScore?: number;
 		upgradeStatus?: UpgradeStatus;
+		takenForLanguages?: string[];
 		isBanned?: boolean;
 		bannedReasons?: string[];
 		sizeRejected?: boolean;
@@ -166,5 +199,7 @@ export interface GrabDecision {
 	upgradeStatus: UpgradeStatus;
 	scores: { candidate: number; existing?: number; improvement?: number };
 	upgradeStats?: UpgradeStats;
+	/** The missing audio languages, when only they make the release an upgrade. */
+	takenForLanguages?: string[];
 	audit: DecisionAudit;
 }

@@ -28,6 +28,9 @@ const DEFAULT_TASK_SETTINGS: Record<
 	upgrade: { intervalHours: 168, minIntervalHours: 0.25, enabled: true },
 	newEpisode: { intervalHours: 1, minIntervalHours: 0.25, enabled: true },
 	cutoffUnmet: { intervalHours: 24, minIntervalHours: 0.25, enabled: true },
+	// Off until switched on: every run asks each indexer again, which an account
+	// with a daily request limit has to be able to afford.
+	releaseFeedSync: { intervalHours: 0.25, minIntervalHours: 0.25, enabled: false },
 	pendingRelease: { intervalHours: 0.25, minIntervalHours: 0.25, enabled: true },
 	missingSubtitles: { intervalHours: 6, minIntervalHours: 0.25, enabled: true },
 	subtitleUpgrade: { intervalHours: 24, minIntervalHours: 0.25, enabled: true },
@@ -38,6 +41,7 @@ const DEFAULT_TASK_SETTINGS: Record<
 	'request-sweep': { intervalHours: 1, minIntervalHours: 1, enabled: true },
 	'music-stream-match': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	'music-catalog-refresh': { intervalHours: 1, minIntervalHours: 1, enabled: true },
+	'music-loudness': { intervalHours: 24, minIntervalHours: 1, enabled: true },
 	// Also carries task_settings defaults for the scheduled Media Player task,
 	// so first boot/upgrade creates its enable + interval row.
 	'generate-trickplay': { intervalHours: 24, minIntervalHours: 1, enabled: true },
@@ -223,8 +227,8 @@ class TaskSettingsService {
 	 */
 	async isTaskEnabled(taskId: string): Promise<boolean> {
 		const settings = await this.getTaskSettings(taskId);
-		// Default to enabled if not set
-		return settings?.enabled ?? true;
+		// Without a stored choice the default of the task counts
+		return settings?.enabled ?? DEFAULT_TASK_SETTINGS[taskId]?.enabled ?? true;
 	}
 
 	/**

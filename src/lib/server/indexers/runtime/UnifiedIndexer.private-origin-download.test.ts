@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexerRecord } from '#lib/server/db/schema.js';
 import { yamlDefinitionSchema } from '../schema/yamlDefinition';
+import { clearLookupAnswersForTests } from '#lib/server/http/ssrf-protection.js';
 import { UnifiedIndexer } from './UnifiedIndexer';
 
 const { dnsLookup, undiciFetch } = vi.hoisted(() => ({
@@ -32,7 +33,11 @@ const definition = yamlDefinitionSchema.parse({
 	search: {}
 });
 
-function createIndexer(configuredUrl = origin): UnifiedIndexer {
+function createIndexer(
+	configuredUrl = origin,
+	settings: Record<string, string> = {},
+	indexerDefinition = definition
+): UnifiedIndexer {
 	const record: IndexerRecord = {
 		id: crypto.randomUUID(),
 		name: 'NZBHydra2',
@@ -46,19 +51,23 @@ function createIndexer(configuredUrl = origin): UnifiedIndexer {
 		priority: 25,
 		enableAutomaticSearch: true,
 		enableInteractiveSearch: true,
+		enableReleaseFeed: true,
 		settings: null,
 		protocolSettings: null,
 		cachedCategories: null,
 		additionalCategories: null,
 		rateLimitPerMinute: null,
+		dailyRequestLimit: null,
+		dailyGrabLimit: null,
 		createdAt: null,
 		updatedAt: null
 	};
-	return new UnifiedIndexer({ record, definition, settings: {} });
+	return new UnifiedIndexer({ record, definition: indexerDefinition, settings });
 }
 
 describe('Self-hosted (non-Prowlarr) indexer private-origin download policy', () => {
 	beforeEach(() => {
+		clearLookupAnswersForTests();
 		undiciFetch.mockReset();
 		dnsLookup.mockReset().mockResolvedValue([{ address: '172.19.0.14', family: 4 }]);
 	});
@@ -73,6 +82,47 @@ describe('Self-hosted (non-Prowlarr) indexer private-origin download policy', ()
 			downloadUrl,
 			expect.objectContaining({ method: 'GET', redirect: 'manual' })
 		);
+	});
+
+	it.each(['100.101.102.103', 'fd12:3456::5', '127.0.1.1'])(
+		'fetches a download from the configured origin at %s',
+		async (address) => {
+			clearLookupAnswersForTests();
+			dnsLookup.mockResolvedValue([{ address, family: address.includes(':') ? 6 : 4 }]);
+			undiciFetch.mockResolvedValueOnce(new Response('fixture NZB'));
+
+			expect(await createIndexer().downloadTorrent(downloadUrl)).toMatchObject({ success: true });
+		}
+	);
+
+	it('reads the page of a release on the configured origin to find its file', async () => {
+		undiciFetch.mockImplementation(async (url) =>
+			url.endsWith('/details/1')
+				? new Response('<a class="dl" href="/file.torrent">get</a>')
+				: new Response('d8:announce3:url4:infod4:name1:aee')
+		);
+		const withPage = yamlDefinitionSchema.parse({
+			...definition,
+			protocol: 'torrent',
+			download: { selectors: [{ selector: 'a.dl', attribute: 'href' }] }
+		});
+
+		await createIndexer(origin, {}, withPage).downloadTorrent(`${origin}/details/1`);
+
+		expect(undiciFetch.mock.calls.slice(0, 2).map(([url]) => url)).toEqual([
+			`${origin}/details/1`,
+			`${origin}/file.torrent`
+		]);
+	});
+
+	it('never writes the indexer key into a link it is given', async () => {
+		undiciFetch.mockResolvedValue(new Response('fixture NZB'));
+		const indexer = createIndexer(origin, { apikey: 'SECRET' });
+
+		await indexer.downloadTorrent(`${origin}/getnzb/fixture.nzb?x=[REDACTED]`);
+
+		expect(undiciFetch).toHaveBeenCalled();
+		expect(String(undiciFetch.mock.calls[0][0])).not.toContain('SECRET');
 	});
 
 	it('does not trust a different origin even when it also resolves privately', async () => {

@@ -39,7 +39,21 @@ async function loadDefinition(id: string) {
 describe('indexer features declared by definitions', () => {
 	it('RuTracker declares living season packs and forum download links', async () => {
 		const features = resolveFeatures(await loadDefinition('rutracker'));
-		expect(features).toEqual({ livingSeasonPacks: true, forumDownloadLinks: true });
+		expect(features).toEqual({
+			livingSeasonPacks: true,
+			forumDownloadLinks: true,
+			newestReleases: false
+		});
+	});
+
+	it('only definitions with a Newznab API offer their newest releases', async () => {
+		const loader = new YamlDefinitionLoader(definitionsDir);
+		await loader.loadAll();
+		const declaring = loader
+			.getAll()
+			.filter((definition) => resolveFeatures(definition).newestReleases)
+			.map((definition) => definition.id);
+		expect(declaring.sort()).toEqual(['newznab', 'torznab', 'usenet-crawler']);
 	});
 
 	it.each(['kinozal', 'kinozal-magnet'])('%s declares living season packs', async (id) => {
@@ -72,7 +86,8 @@ describe('getIndexerFeatures', () => {
 
 		await expect(getIndexerFeatures('instance-1')).resolves.toEqual({
 			livingSeasonPacks: true,
-			forumDownloadLinks: true
+			forumDownloadLinks: true,
+			newestReleases: false
 		});
 		expect(getDefinition).toHaveBeenCalledWith('rutracker');
 	});

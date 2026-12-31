@@ -96,7 +96,11 @@
 </svelte:head>
 
 <SettingsPage title={m.cleanup_title()} subtitle={m.cleanup_subtitle()}>
-	<SettingsSection title={m.cleanup_rules()} description={m.cleanup_rulesDescription()}>
+	<SettingsSection
+		variant="flat"
+		title={m.cleanup_rules()}
+		description={m.cleanup_rulesDescription()}
+	>
 		{#snippet actions()}
 			<button
 				class="btn gap-1.5 btn-primary btn-sm"
@@ -252,7 +256,7 @@
 {/if}
 
 {#if previewing}
-	{@const { rule, enable: canEnable } = previewing}
+	{const { rule, enable: canEnable } = $derived(previewing)}
 	<CleanupPreviewModal
 		{rule}
 		saving={busy}

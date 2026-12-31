@@ -16,9 +16,11 @@ const getEntityIdForArrId = vi
 	);
 const dbDelete = vi.fn().mockReturnValue(Promise.resolve());
 const dbGet = vi.fn().mockResolvedValue({ rootFolderId: 'root-1' });
+const dbRows = vi.fn().mockResolvedValue([]);
 const searchForMovie = vi.fn().mockResolvedValue(undefined);
 const searchForSeries = vi.fn().mockResolvedValue(undefined);
 const searchForEpisode = vi.fn().mockResolvedValue(undefined);
+const searchForMissingEpisodes = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('#lib/logging/index.js', () => ({
 	createChildLogger: () => ({ warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() })
@@ -46,7 +48,8 @@ vi.mock('#lib/server/db/index.js', () => ({
 		select: () => ({
 			from: () => ({
 				where: () => ({
-					get: dbGet
+					get: dbGet,
+					then: (...callbacks: Parameters<Promise<unknown>['then']>) => dbRows().then(...callbacks)
 				})
 			})
 		})
@@ -54,7 +57,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 }));
 vi.mock('./ArrIdMappingService.js', () => ({ getEntityIdForArrId }));
 vi.mock('#lib/server/library/searchOnAdd/index.js', () => ({
-	searchOnAdd: { searchForMovie, searchForSeries, searchForEpisode }
+	searchOnAdd: { searchForMovie, searchForSeries, searchForEpisode, searchForMissingEpisodes }
 }));
 
 const { handleCommand, listCommands, getCommand } = await import('./command.js');
@@ -147,6 +150,116 @@ describe('handleCommand', () => {
 		expect(dbDelete).not.toHaveBeenCalled();
 	});
 
+	describe('MissingEpisodeSearch for one series', () => {
+		it('searches the monitored missing episodes of that series only', async () => {
+			handleCommand('Sonarr', { name: 'MissingEpisodeSearch', seriesId: 7 });
+			await flush();
+
+			expect(getEntityIdForArrId).toHaveBeenCalledWith('series', 7);
+			// Called without options: monitoring is not bypassed.
+			expect(searchForMissingEpisodes.mock.calls).toEqual([['uuid-7']]);
+			// Not the series-wide search, which goes after every missing episode
+			// whether it is monitored or not, and not the library-wide sweep.
+			expect(searchForSeries).not.toHaveBeenCalled();
+			expect(searchMissingEpisodes).not.toHaveBeenCalled();
+		});
+
+		it('covers every series of a seriesIds list', async () => {
+			handleCommand('Sonarr', { name: 'MissingEpisodeSearch', seriesIds: [7, '8'] });
+			await flush();
+
+			expect(searchForMissingEpisodes.mock.calls).toEqual([['uuid-7'], ['uuid-8']]);
+		});
+
+		it('does nothing for a series id that does not resolve', async () => {
+			handleCommand('Sonarr', { name: 'MissingEpisodeSearch', seriesId: 999999 });
+			await flush();
+
+			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
+			expect(searchForSeries).not.toHaveBeenCalled();
+			expect(searchMissingEpisodes).not.toHaveBeenCalled();
+		});
+
+		it('leaves SeriesSearch on the series-wide search', async () => {
+			handleCommand('Sonarr', { name: 'SeriesSearch', seriesId: 7 });
+			await flush();
+
+			expect(searchForSeries).toHaveBeenCalledTimes(1);
+			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('SeasonSearch', () => {
+		const episode = { monitored: true, hasFile: false, airDate: '2020-01-01' };
+
+		it('searches the missing episodes of that season only', async () => {
+			dbRows.mockResolvedValueOnce([
+				{ ...episode, id: 'e1' },
+				{ ...episode, id: 'e2' }
+			]);
+			const result = handleCommand('Sonarr', {
+				name: 'SeasonSearch',
+				seriesId: 7,
+				seasonNumber: 2
+			});
+			expect(result.status).toBe('started');
+			await flush();
+
+			// Monitoring is not bypassed.
+			expect(searchForMissingEpisodes.mock.calls).toEqual([
+				['uuid-7', undefined, { episodeIds: new Set(['e1', 'e2']) }]
+			]);
+			expect(searchForSeries).not.toHaveBeenCalled();
+		});
+
+		it('searches the episodes with a file as well, for an upgrade', async () => {
+			dbRows.mockResolvedValueOnce([
+				{ ...episode, id: 'missing' },
+				{ ...episode, id: 'on-disk', hasFile: true },
+				{ ...episode, id: 'unmonitored', hasFile: true, monitored: false }
+			]);
+			handleCommand('Sonarr', { name: 'SeasonSearch', seriesId: 7, seasonNumber: 2 });
+			await flush();
+
+			expect(searchForMissingEpisodes.mock.calls).toEqual([
+				// A pack may hold the wanted episode with a file as well.
+				['uuid-7', undefined, { episodeIds: new Set(['missing', 'on-disk']) }]
+			]);
+			expect(searchForEpisode.mock.calls).toEqual([[{ episodeId: 'on-disk', withoutPacks: true }]]);
+		});
+
+		it('takes season 0 for a season and searches its specials one by one', async () => {
+			dbRows.mockResolvedValueOnce([
+				{ ...episode, id: 'wanted' },
+				{ ...episode, id: 'on-disk', hasFile: true },
+				{ ...episode, id: 'unmonitored', monitored: false },
+				{ ...episode, id: 'unaired', airDate: '2999-01-01' },
+				{ ...episode, id: 'undated', airDate: null }
+			]);
+			handleCommand('Sonarr', { name: 'SeasonSearch', seriesId: 7, seasonNumber: 0 });
+			await flush();
+
+			expect(searchForEpisode.mock.calls).toEqual([
+				[{ episodeId: 'wanted', withoutPacks: true }],
+				[{ episodeId: 'on-disk', withoutPacks: true }]
+			]);
+			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['no season', { seriesId: 7 }],
+			['no series', { seasonNumber: 1 }],
+			['an unknown series', { seriesId: 999999, seasonNumber: 1 }]
+		])('searches nothing with %s', async (_case, ids) => {
+			handleCommand('Sonarr', { name: 'SeasonSearch', ...ids });
+			await flush();
+
+			expect(searchForMissingEpisodes).not.toHaveBeenCalled();
+			expect(searchForEpisode).not.toHaveBeenCalled();
+			expect(searchMissingEpisodes).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('numeric-string ids (a client that serializes ids as strings)', () => {
 		it('still scopes RescanMovie to the given movie instead of silently no-op-ing', async () => {
 			handleCommand('Radarr', { name: 'RescanMovie', movieId: '42' });
@@ -169,7 +282,13 @@ describe('handleCommand', () => {
 			handleCommand('Sonarr', { name: 'EpisodeSearch', episodeId: '9' });
 			await flush();
 			expect(getEntityIdForArrId).toHaveBeenCalledWith('episode', 9);
-			expect(searchForEpisode).toHaveBeenCalledTimes(1);
+			// Stored as started by a person: its import may replace the file of an
+			// episode that is not monitored.
+			expect(searchForEpisode).toHaveBeenCalledExactlyOnceWith({
+				episodeId: 'uuid-9',
+				bypassMonitoring: true,
+				grabReason: 'manual'
+			});
 			expect(searchMissingEpisodes).not.toHaveBeenCalled();
 		});
 	});
@@ -199,6 +318,19 @@ describe('handleCommand', () => {
 
 			expect(getCommand(id)?.status).toBe('failed');
 			expect(getCommand(id)?.exception).toContain('indexer unreachable');
+		});
+
+		it('reports what a command acts on, as numbers and without what it does not name', () => {
+			const bodyOf = (body: Record<string, unknown>) => handleCommand('Sonarr', body).body;
+			expect(bodyOf({ name: 'EpisodeSearch', episodeIds: ['5', 6], seriesId: null })).toEqual({
+				episodeIds: [5, 6]
+			});
+			expect(bodyOf({ name: 'SeasonSearch', seriesId: 9, seasonNumber: 0 })).toEqual({
+				seriesId: 9,
+				seasonNumber: 0
+			});
+			expect(bodyOf({ name: 'MoviesSearch', movieIds: [3] })).toEqual({ movieIds: [3] });
+			expect(bodyOf({ name: 'SomeUnknownCommand' })).toEqual({});
 		});
 
 		it('reports commands with nothing to dispatch as completed immediately', () => {

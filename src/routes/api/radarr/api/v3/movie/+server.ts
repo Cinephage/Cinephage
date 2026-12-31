@@ -5,7 +5,10 @@ import { buildMovies } from '#lib/server/arr/movies.js';
 import { addMovieFromArr, updateMovieFromArr } from '#lib/server/arr/libraryWrite.js';
 import { withForwardedApiKey } from '#lib/server/arr/internalFetch.js';
 
-/** GET /api/radarr/api/v3/movie */
+/**
+ * GET /api/radarr/api/v3/movie?tmdbId=...
+ * The movies of the library, or only the one with this `tmdbId`.
+ */
 export const GET: RequestHandler = async (event) => {
 	const disabledError = requireArrCompatEnabled();
 	if (disabledError) return disabledError;
@@ -13,7 +16,8 @@ export const GET: RequestHandler = async (event) => {
 	const authError = requireAdmin(event);
 	if (authError) return authError;
 
-	return Response.json(await buildMovies());
+	const tmdbId = event.url.searchParams.get('tmdbId');
+	return Response.json(await buildMovies(tmdbId ? Number.parseInt(tmdbId, 10) : undefined));
 };
 
 /**

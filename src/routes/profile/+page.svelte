@@ -6,7 +6,6 @@
 	import { onMount } from 'svelte';
 	import {
 		User,
-		Lock,
 		Tv,
 		Unlink,
 		KeyRound,
@@ -30,7 +29,7 @@
 	import { authClient } from '#lib/auth/client.js';
 	import { runPlexPopupFlow, type PlexPinStart } from '#lib/auth/plex-popup.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
-	import { ApiError, apiGet, apiPost, apiPut, apiDelete } from '#lib/api/client.js';
+	import { ApiError, apiGet, apiPost, apiPatch, apiPut, apiDelete } from '#lib/api/client.js';
 	import { getRequestCounts, type RequestCountResponse } from '#lib/api/requests.js';
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
 	import PersonalNotifications from '#lib/components/notifications/PersonalNotifications.svelte';
@@ -43,13 +42,14 @@
 	import { LanguageSelector, ThemeSelector, UserAvatar } from '#lib/components/ui/index.js';
 	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 
-	type OwnSession = {
+	type OwnDevice = {
 		id: string;
-		userAgent: string | null;
-		ipAddress: string | null;
-		createdAt: string | null;
-		lastActiveAt: string | null;
-		expiresAt: string | null;
+		name: string;
+		type: string;
+		platform: string | null;
+		appVersion: string | null;
+		lastSeenAt: string;
+		online: boolean;
 		current: boolean;
 	};
 
@@ -204,7 +204,7 @@
 			confirmPassword = '';
 			saved = true;
 			toasts.success(m.profile_passwordUpdated());
-			await refreshSessions();
+			await refreshDevices();
 		} catch (error) {
 			toasts.error(error instanceof Error ? error.message : m.common_failedToSave());
 		} finally {
@@ -213,61 +213,76 @@
 	}
 
 	// =====================
-	// Sessions
+	// Devices
 	// =====================
-	let sessions = $state<OwnSession[]>([]);
-	let sessionsLoading = $state(false);
-	let revokingSessionId = $state<string | null>(null);
-	let revokingAll = $state(false);
+	let devices = $state<OwnDevice[]>([]);
+	let devicesLoading = $state(false);
+	let renamingDeviceId = $state<string | null>(null);
+	let renameDraft = $state('');
+	let savingDeviceRename = $state(false);
+	let signingOutDeviceId = $state<string | null>(null);
 
-	async function refreshSessions() {
+	async function refreshDevices() {
 		if (!browser) return;
-		sessionsLoading = true;
+		devicesLoading = true;
 		try {
-			const response = await apiGet<{ sessions: OwnSession[] }>('/api/user/sessions');
-			sessions = response.sessions ?? [];
+			const response = await apiGet<{ devices: OwnDevice[] }>('/api/devices');
+			devices = response.devices ?? [];
 		} catch {
 			// The section simply stays empty; nothing here is critical.
-			sessions = [];
+			devices = [];
 		} finally {
-			sessionsLoading = false;
+			devicesLoading = false;
 		}
 	}
 
 	$effect(() => {
-		void refreshSessions();
+		void refreshDevices();
 	});
 
-	function describeDevice(userAgent: string | null): { icon: typeof Monitor; label: string } {
-		const ua = (userAgent ?? '').toLowerCase();
-		if (ua.includes('mobile') || ua.includes('android')) {
-			return { icon: Smartphone, label: m.users_sessionDevicePhone() };
-		}
-		if (ua.includes('ipad') || ua.includes('tablet')) {
-			return { icon: Tablet, label: m.users_sessionDeviceTablet() };
-		}
-		return { icon: Monitor, label: m.users_sessionDeviceDesktop() };
+	function deviceTypeLabel(type: string): string {
+		if (type === 'tv') return m.profile_devicesTypeTv();
+		if (type === 'phone') return m.profile_devicesTypePhone();
+		if (type === 'tablet') return m.profile_devicesTypeTablet();
+		return m.profile_devicesTypeWeb();
 	}
 
-	function describeBrowser(userAgent: string | null): string {
-		const ua = userAgent ?? '';
-		if (ua.includes('Firefox/')) return 'Firefox';
-		if (ua.includes('Edg/')) return 'Edge';
-		if (ua.includes('Chrome/')) return 'Chrome';
-		if (ua.includes('Safari/') && !ua.includes('Chrome')) return 'Safari';
-		return ua.slice(0, 40) || m.users_sessionUnknownClient();
+	function startRename(device: OwnDevice) {
+		renamingDeviceId = device.id;
+		renameDraft = device.name;
 	}
 
-	async function revokeSession(sessionId: string) {
-		revokingSessionId = sessionId;
+	function cancelRename() {
+		renamingDeviceId = null;
+		renameDraft = '';
+	}
+
+	async function saveDeviceRename(device: OwnDevice) {
+		const name = renameDraft.trim();
+		if (!name || savingDeviceRename) return;
+		savingDeviceRename = true;
 		try {
-			await apiDelete('/api/user/sessions', { sessionId });
-			toasts.success(m.profile_sessionRevoked());
-			await refreshSessions();
-		} catch {
-			toasts.error(m.users_actionFailed());
+			await apiPatch(`/api/devices/${device.id}`, { name });
+			toasts.success(m.profile_devicesRenamed());
+			renamingDeviceId = null;
+			await refreshDevices();
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : m.profile_devicesRenameFailed());
 		} finally {
-			revokingSessionId = null;
+			savingDeviceRename = false;
+		}
+	}
+
+	async function signOutDevice(device: OwnDevice) {
+		signingOutDeviceId = device.id;
+		try {
+			await apiPost(`/api/devices/${device.id}/sign-out`, {});
+			toasts.success(m.profile_devicesSignedOut());
+			await refreshDevices();
+		} catch (error) {
+			toasts.error(error instanceof Error ? error.message : m.profile_devicesSignOutFailed());
+		} finally {
+			signingOutDeviceId = null;
 		}
 	}
 
@@ -543,19 +558,6 @@
 		}
 	}
 
-	async function revokeOtherSessions() {
-		revokingAll = true;
-		try {
-			await apiDelete('/api/user/sessions', {});
-			toasts.success(m.profile_otherSessionsRevoked());
-			await refreshSessions();
-		} catch {
-			toasts.error(m.users_actionFailed());
-		} finally {
-			revokingAll = false;
-		}
-	}
-
 	// =====================
 	// Danger zone: delete account
 	// =====================
@@ -712,12 +714,12 @@
 			</div>
 			<dl class="grid w-full grid-cols-1 gap-x-6 gap-y-2 text-sm sm:w-auto sm:min-w-72">
 				<div class="flex items-center gap-2">
-					<dt class="w-28 shrink-0 text-base-content/50">{m.users_columnEmail()}</dt>
+					<dt class="w-28 shrink-0 text-base-content/60">{m.users_columnEmail()}</dt>
 					<dd class="min-w-0 truncate">{data.user?.email}</dd>
 				</div>
 				{#if memberSince}
 					<div class="flex items-center gap-2">
-						<dt class="w-28 shrink-0 text-base-content/50">{m.profile_memberSince()}</dt>
+						<dt class="w-28 shrink-0 text-base-content/60">{m.profile_memberSince()}</dt>
 						<dd>{memberSince}</dd>
 					</div>
 				{/if}
@@ -732,26 +734,26 @@
 	>
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
-				<Globe class="h-4 w-4 text-base-content/50" />
+				<Globe class="h-4 w-4 text-base-content/60" />
 				{m.profile_interfaceLanguage()}
 			</div>
 			<LanguageSelector class="dropdown-end dropdown-top" showLabel={false} />
 		</div>
 		<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
-				<Palette class="h-4 w-4 text-base-content/50" />
+				<Palette class="h-4 w-4 text-base-content/60" />
 				{m.ui_themeLabel()}
 			</div>
 			<ThemeSelector class="dropdown-end dropdown-top" showLabel={false} />
 		</div>
 		<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2 text-sm">
-				<AtSign class="h-4 w-4 text-base-content/50" />
+				<AtSign class="h-4 w-4 text-base-content/60" />
 				{m.profile_sidebarShowUsername()}
 			</div>
 			<input
 				type="checkbox"
-				class="toggle toggle-sm"
+				class="toggle toggle-primary toggle-sm"
 				checked={sidebarShowUsername}
 				onchange={(e) => toggleSidebarShowUsername(e.currentTarget.checked)}
 			/>
@@ -764,14 +766,14 @@
 			<ul class="divide-y divide-base-content/10">
 				{#each mediaLinks as mediaLink (mediaLink.serverId)}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<Tv class="h-5 w-5 shrink-0 text-base-content/40" />
+						<Tv class="h-5 w-5 shrink-0 text-base-content/60" />
 						<div class="min-w-0 flex-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-medium">{mediaLink.serverUsername}</span>
 								<span class="badge badge-ghost badge-xs">{mediaLink.serverName}</span>
 							</div>
 							{#if mediaLink.linkedAt}
-								<div class="mt-0.5 text-xs text-base-content/50">
+								<div class="mt-0.5 text-xs text-base-content/60">
 									{m.link_linkedSince({ date: formatDisplayDate(mediaLink.linkedAt) })}
 								</div>
 							{/if}
@@ -799,7 +801,7 @@
 						<p class="max-w-md text-center text-sm text-base-content/70">
 							{m.link_pairingInstructions()}
 						</p>
-						<div class="flex items-center gap-2 text-xs text-base-content/50">
+						<div class="flex items-center gap-2 text-xs text-base-content/60">
 							<Loader2 class="h-3.5 w-3.5 animate-spin" />
 							{m.link_pairingWaiting()}
 						</div>
@@ -900,8 +902,8 @@
 							/>
 							<button
 								type="button"
-								class="btn absolute top-1/2 right-1 -translate-y-1/2 btn-ghost btn-xs"
-								aria-label={embyShowPassword ? 'Hide password' : 'Show password'}
+								class="btn absolute top-1/2 right-1 z-1 -translate-y-1/2 btn-ghost btn-xs"
+								aria-label={embyShowPassword ? m.common_hidePassword() : m.common_showPassword()}
 								aria-pressed={embyShowPassword}
 								onclick={() => (embyShowPassword = !embyShowPassword)}
 							>
@@ -1005,8 +1007,8 @@
 						/>
 						<button
 							type="button"
-							class="btn absolute top-1/2 right-2 -translate-y-1/2 btn-ghost btn-sm"
-							aria-label={showPasswords ? 'Hide password' : 'Show password'}
+							class="btn absolute top-1/2 right-2 z-1 -translate-y-1/2 btn-ghost btn-sm"
+							aria-label={showPasswords ? m.common_hidePassword() : m.common_showPassword()}
 							aria-pressed={showPasswords}
 							onclick={() => (showPasswords = !showPasswords)}
 						>
@@ -1078,75 +1080,116 @@
 		username={data.user?.username ?? ''}
 		onChange={async () => {
 			await refreshAll();
-			await refreshSessions();
+			await refreshDevices();
 		}}
 	/>
 
-	<!-- Sessions -->
-	<SettingsSection title={m.profile_sessionsTitle()} description={m.profile_sessionsDescription()}>
-		{#snippet actions()}
-			{#if sessions.filter((s) => !s.current).length > 0}
-				<button
-					class="btn gap-1.5 btn-ghost btn-sm"
-					disabled={revokingAll}
-					onclick={revokeOtherSessions}
-				>
-					{#if revokingAll}
-						<Loader2 class="h-4 w-4 animate-spin" />
-					{:else}
-						<LogOut class="h-4 w-4" />
-					{/if}
-					{m.users_revokeSessionsAction()}
-				</button>
-			{/if}
-		{/snippet}
-
-		{#if sessionsLoading}
+	<!-- Devices -->
+	<SettingsSection title={m.profile_devicesTitle()} description={m.profile_devicesDescription()}>
+		{#if devicesLoading}
 			<div class="flex items-center gap-2 text-sm text-base-content/60">
 				<Loader2 class="h-4 w-4 animate-spin" />
 				{m.common_loading()}
 			</div>
-		{:else if sessions.length === 0}
-			<p class="text-sm text-base-content/60">{m.users_noSessions()}</p>
+		{:else if devices.length === 0}
+			<p class="text-sm text-base-content/60">{m.profile_devicesEmpty()}</p>
 		{:else}
 			<ul class="divide-y divide-base-content/10">
-				{#each sessions as ownSession (ownSession.id)}
-					{@const device = describeDevice(ownSession.userAgent)}
+				{#each devices as ownDevice (ownDevice.id)}
 					<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-						<device.icon class="h-5 w-5 shrink-0 text-base-content/40" />
+						{#if ownDevice.type === 'tv'}
+							<Tv class="h-5 w-5 shrink-0 text-base-content/60" />
+						{:else if ownDevice.type === 'phone'}
+							<Smartphone class="h-5 w-5 shrink-0 text-base-content/60" />
+						{:else if ownDevice.type === 'tablet'}
+							<Tablet class="h-5 w-5 shrink-0 text-base-content/60" />
+						{:else}
+							<Monitor class="h-5 w-5 shrink-0 text-base-content/60" />
+						{/if}
 						<div class="min-w-0 flex-1">
-							<div class="flex flex-wrap items-center gap-2">
-								<span class="text-sm font-medium">{device.label}</span>
-								<span class="text-sm text-base-content/50">
-									{describeBrowser(ownSession.userAgent)}
-								</span>
-								{#if ownSession.current}
-									<span class="badge badge-xs badge-primary">{m.users_sessionCurrent()}</span>
-								{/if}
-							</div>
-							<div class="mt-0.5 text-xs text-base-content/50">
-								{#if ownSession.ipAddress}
-									{ownSession.ipAddress} ·
-								{/if}
-								{ownSession.createdAt ? formatDisplayDate(ownSession.createdAt) : ''}
-								{#if ownSession.lastActiveAt}
-									· {m.profile_lastActive()} {formatDisplayDate(ownSession.lastActiveAt)}
-								{/if}
-							</div>
+							{#if renamingDeviceId === ownDevice.id}
+								<form
+									class="flex flex-wrap items-center gap-2"
+									onsubmit={(event) => {
+										event.preventDefault();
+										void saveDeviceRename(ownDevice);
+									}}
+								>
+									<input
+										class="input-bordered input w-48 max-w-full input-sm"
+										maxlength="60"
+										aria-label={m.profile_devicesNameLabel()}
+										bind:value={renameDraft}
+										disabled={savingDeviceRename}
+									/>
+									<button
+										type="submit"
+										class="btn btn-primary btn-xs"
+										disabled={savingDeviceRename || !renameDraft.trim()}
+									>
+										{#if savingDeviceRename}
+											<Loader2 class="h-3 w-3 animate-spin" />
+										{:else}
+											<Check class="h-3 w-3" />
+										{/if}
+										{m.action_save()}
+									</button>
+									<button
+										type="button"
+										class="btn btn-ghost btn-xs"
+										onclick={cancelRename}
+										disabled={savingDeviceRename}
+									>
+										<X class="h-3 w-3" />
+										{m.action_cancel()}
+									</button>
+								</form>
+							{:else}
+								<div class="flex flex-wrap items-center gap-2">
+									<span class="text-sm font-medium">{ownDevice.name}</span>
+									<span class="text-xs text-base-content/60">
+										{deviceTypeLabel(ownDevice.type)}
+									</span>
+									{#if ownDevice.current}
+										<span class="badge badge-xs badge-primary">
+											{m.profile_devicesThisDevice()}
+										</span>
+									{/if}
+									<span class="inline-flex items-center gap-1 text-xs text-base-content/60">
+										<span
+											class="inline-block h-2 w-2 rounded-full {ownDevice.online
+												? 'bg-success'
+												: 'bg-base-content'}"
+										></span>
+										{ownDevice.online ? m.profile_devicesOnline() : m.profile_devicesOffline()}
+									</span>
+								</div>
+								<div class="mt-0.5 text-xs text-base-content/60">
+									{m.profile_devicesLastSeen({ date: formatDisplayDate(ownDevice.lastSeenAt) })}
+								</div>
+							{/if}
 						</div>
-						{#if !ownSession.current}
-							<button
-								class="btn btn-ghost text-error btn-xs"
-								disabled={revokingSessionId === ownSession.id}
-								onclick={() => revokeSession(ownSession.id)}
-							>
-								{#if revokingSessionId === ownSession.id}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
-								{:else}
-									<Lock class="h-3.5 w-3.5" />
-									{m.users_sessionRevoke()}
+						{#if renamingDeviceId !== ownDevice.id}
+							<div class="flex items-center gap-1">
+								<button class="btn btn-ghost btn-xs" onclick={() => startRename(ownDevice)}>
+									<Pencil class="h-3.5 w-3.5" />
+									{m.profile_devicesRename()}
+								</button>
+								{#if !ownDevice.current}
+									<button
+										class="btn btn-ghost text-error btn-xs"
+										disabled={signingOutDeviceId === ownDevice.id}
+										onclick={() => signOutDevice(ownDevice)}
+									>
+										{#if signingOutDeviceId === ownDevice.id}
+											<Loader2 class="h-3.5 w-3.5 animate-spin" />
+										{:else}
+											<LogOut class="h-3.5 w-3.5" />
+										{/if}
+										{m.profile_devicesSignOut()}
+									</button>
 								{/if}
-							</button>
+							</div>
 						{/if}
 					</li>
 				{/each}
@@ -1159,9 +1202,8 @@
 		<SettingsSection
 			title={m.profile_dangerZoneTitle()}
 			description={m.profile_dangerZoneDescription()}
-			class="border border-error/20"
 		>
-			<button class="btn gap-1.5 btn-outline btn-error btn-sm" onclick={openDeleteModal}>
+			<button class="btn gap-1.5 self-start btn-outline btn-error btn-sm" onclick={openDeleteModal}>
 				<Trash2 class="h-4 w-4" />
 				{m.profile_deleteAccount()}
 			</button>
