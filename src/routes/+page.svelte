@@ -244,7 +244,7 @@
 {/if}
 
 <div class="relative space-y-6">
-	<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+	<div class="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
 		<div>
 			<h1 class="text-2xl font-bold">{m.dashboard_title()}</h1>
 			<p class="mt-1 text-sm text-base-content/70">{m.dashboard_subtitle()}</p>
@@ -259,7 +259,7 @@
 			{/if}
 			<button
 				type="button"
-				class="btn gap-1 btn-ghost btn-sm sm:gap-2"
+				class="btn gap-1 btn-ghost btn-sm max-sm:absolute max-sm:top-0 max-sm:right-0 sm:gap-2"
 				disabled={draft !== null}
 				onclick={() => (draft = savedLayout)}
 			>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecommendationsRow from '#lib/components/library/RecommendationsRow.svelte';
 	import TitleScene from '#lib/components/scene/TitleScene.svelte';
 	import { formatBytes } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
@@ -939,7 +940,7 @@
 	/>
 
 	<!-- Main Content -->
-	<div class="grid gap-4 md:gap-6 xl:grid-cols-3">
+	<div class="grid gap-4 md:gap-6 xl:grid-cols-3 xl:grid-rows-[auto_1fr]">
 		<!-- Files Section -->
 		<div class="min-w-0 xl:col-span-2">
 			<div class="min-w-0">
@@ -1287,7 +1288,9 @@
 		</div>
 
 		<!-- Details and subtitle languages: beside the files on wide screens, else below -->
-		<div class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-1">
+		<div
+			class="grid min-w-0 content-start gap-4 md:gap-6 lg:grid-cols-2 xl:row-span-2 xl:grid-cols-1"
+		>
 			<MovieDetailsPanel
 				{movie}
 				{qualityProfileName}
@@ -1567,6 +1570,11 @@
 					{/if}
 				</div>
 			{/if}
+		</div>
+
+		<!-- Under the left column on wide screens, else at the end of the page -->
+		<div class="min-w-0 xl:col-span-2">
+			<RecommendationsRow mediaType="movie" tmdbId={movie.tmdbId} />
 		</div>
 	</div>
 </div>
