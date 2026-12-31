@@ -9,9 +9,10 @@
  * imported or removed - still something the queue is tracking.
  */
 
-import { and, isNotNull, sql } from 'drizzle-orm';
+import { and, isNotNull, notInArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { downloadQueue } from '#lib/server/db/schema.js';
+import { SETTLED_STATUSES } from './queue.js';
 
 export async function buildQueueStatus(mediaType: 'movie' | 'tv') {
 	const mediaFilter = isNotNull(
@@ -21,7 +22,7 @@ export async function buildQueueStatus(mediaType: 'movie' | 'tv') {
 	const rows = await db
 		.select({ status: downloadQueue.status })
 		.from(downloadQueue)
-		.where(and(mediaFilter, sql`${downloadQueue.status} NOT IN ('imported', 'removed')`));
+		.where(and(mediaFilter, notInArray(downloadQueue.status, SETTLED_STATUSES)));
 
 	const count = rows.length;
 	const errors = rows.some((row) => row.status === 'failed');
