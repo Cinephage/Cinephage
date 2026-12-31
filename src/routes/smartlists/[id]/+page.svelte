@@ -25,23 +25,26 @@
 		Star,
 		CalendarDays,
 		Library,
-		Globe,
-		Database,
-		Music,
-		ListMusic,
-		Radio
+		Music
 	} from '@lucide/svelte';
 	import {
 		POSTER_CORNER,
 		POSTER_TAG,
 		POSTER_TAG_TEXT,
-		POSTER_ICON,
 		POSTER_TONE
 	} from '#lib/components/ui/poster-tags.js';
 	import type { PageData } from './$types';
 	import * as m from '#lib/paraglide/messages.js';
 	import { refreshSmartList, addSmartListItems } from '#lib/api/index.js';
 	import { imageError } from '#lib/actions/image-error.js';
+	import {
+		formatSmartListRefresh,
+		smartListDisplayName,
+		smartListIntervalLabel,
+		smartListKicker,
+		smartListRecipe,
+		smartListSourceLabel
+	} from '#lib/utils/smartlist-display.js';
 
 	let { data }: { data: PageData } = $props();
 
@@ -318,10 +321,43 @@
 			return true;
 		})
 	);
+
+	/** What "Add N not in library" would add: the visible, eligible items. */
+	const eligibleVisible = $derived(
+		data.items.filter((item: (typeof data.items)[number]) => !item.inLibrary && !item.isExcluded)
+			.length
+	);
+	const autoAddModeLabel = $derived(
+		data.list.autoAddBehavior === 'add_and_search'
+			? m.smartlists_settings_autoSearchAddAndSearch()
+			: data.list.autoAddBehavior === 'add_only'
+				? m.smartlists_settings_autoSearchAddOnly()
+				: ''
+	);
+	const listeningConfig = $derived(
+		(data.list.externalSourceConfig ?? {}) as {
+			recentShare?: number;
+			songLimit?: number;
+			albumLimit?: number;
+		}
+	);
+	const recentShare = $derived(listeningConfig.recentShare ?? 50);
+	const mediaDot = $derived(
+		data.list.mediaType === 'music'
+			? 'bg-accent'
+			: data.list.mediaType === 'movie'
+				? 'bg-primary'
+				: 'bg-secondary'
+	);
+
+	function formatRefreshDuration(ms: number | null): string {
+		if (ms == null) return '';
+		return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+	}
 </script>
 
 <svelte:head>
-	<title>{data.list.name} - {m.common_appName()}</title>
+	<title>{smartListDisplayName(data.list, data.ownerName)} - {m.common_appName()}</title>
 </svelte:head>
 
 <div class="w-full">
@@ -482,62 +518,23 @@
 
 	<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
 		<div class="min-w-0">
-			<div class="flex min-w-0 items-center gap-3">
-				{#if data.list.mediaType === 'movie'}
-					<Film class="h-8 w-8 shrink-0 text-primary" />
-				{:else if data.list.mediaType === 'music'}
-					<Music class="h-8 w-8 shrink-0 text-accent" />
-				{:else}
-					<Tv class="h-8 w-8 shrink-0 text-secondary" />
+			<div class="flex flex-wrap items-center gap-2 text-sm text-base-content/70">
+				<span class="inline-block h-2 w-2 shrink-0 rounded-full {mediaDot}"></span>
+				<span class="font-medium">{smartListKicker(data.list)}</span>
+				{#if data.isAdmin && data.ownerName}
+					<span class="text-base-content/40">·</span>
+					<span>{m.smartlists_ownerFor({ name: data.ownerName })}</span>
 				{/if}
-				<h1 class="truncate text-2xl font-bold">{data.list.name}</h1>
 			</div>
+			<h1 class="mt-1 truncate text-3xl font-bold tracking-tight">
+				{smartListDisplayName(data.list, data.ownerName)}
+			</h1>
 
 			{#if data.list.description}
-				<p class="mt-2 text-sm text-base-content/70 sm:text-base">{data.list.description}</p>
+				<p class="mt-2 max-w-3xl text-sm text-base-content/70 sm:text-base">
+					{data.list.description}
+				</p>
 			{/if}
-
-			<div class="mt-2 flex flex-wrap gap-2">
-				<div class="badge badge-ghost">
-					{m.smartlists_itemsBadge({ count: data.pagination.totalItems })}
-				</div>
-				<div class="badge badge-ghost">
-					{m.smartlists_inLibraryBadge({ count: data.list.itemsInLibrary ?? 0 })}
-				</div>
-				{#if data.list.autoAddBehavior !== 'disabled'}
-					<div class="badge badge-outline badge-info">{m.smartlists_detail_autoAddEnabled()}</div>
-				{/if}
-				{#if data.list.listSourceType === 'external-json'}
-					<div class="badge flex items-center gap-1 badge-outline badge-secondary">
-						<Globe class="h-3 w-3" />
-						{m.smartlists_source_externalJson()}
-					</div>
-				{:else if data.list.listSourceType === 'trakt-list'}
-					<div class="badge badge-outline badge-accent">{m.smartlists_source_traktList()}</div>
-				{:else if data.list.listSourceType === 'custom-manual'}
-					<div class="badge badge-outline badge-warning">{m.common_custom()}</div>
-				{:else if data.list.listSourceType === 'playlist'}
-					<div class="badge flex items-center gap-1 badge-outline badge-accent">
-						<ListMusic class="h-3 w-3" />
-						{m.smartlists_source_playlist()}
-					</div>
-				{:else if data.list.listSourceType === 'musicbrainz-new-releases'}
-					<div class="badge flex items-center gap-1 badge-outline badge-accent">
-						<Radio class="h-3 w-3" />
-						{m.smartlists_source_newReleases()}
-					</div>
-				{:else if data.list.listSourceType === 'user-listening'}
-					<div class="badge flex items-center gap-1 badge-outline badge-accent">
-						<Music class="h-3 w-3" />
-						{m.smartlists_source_listening()}
-					</div>
-				{:else}
-					<div class="badge flex items-center gap-1 badge-outline badge-primary">
-						<Database class="h-3 w-3" />
-						{m.smartlists_source_tmdbDiscover()}
-					</div>
-				{/if}
-			</div>
 			{#if data.listeningSummary}
 				<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/70">
 					{#if data.listeningSummary.coldStart}
@@ -581,13 +578,19 @@
 					{m.smartlists_detail_editButton()}
 				</button>
 			{/if}
-			<button class="btn btn-primary btn-sm" onclick={addAllToLibrary} disabled={bulkAdding}>
+			<button
+				class="btn btn-primary btn-sm"
+				onclick={addAllToLibrary}
+				disabled={bulkAdding || eligibleVisible === 0}
+			>
 				{#if bulkAdding}
 					<Loader2 class="h-4 w-4 animate-spin" />
 				{:else}
 					<Plus class="h-4 w-4" />
 				{/if}
-				{m.smartlists_detail_addAllButton()}
+				{eligibleVisible > 0
+					? m.smartlists_detail_addMissing({ count: eligibleVisible })
+					: m.smartlists_detail_allInLibrary()}
 			</button>
 			<!-- Desktop only: mobile already has a bell inline in its own
 			     app-bar header (see root +layout.svelte). -->
@@ -597,6 +600,109 @@
 			</div>
 		</div>
 	</div>
+
+	<div class="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+		<div class="rounded-xl border border-base-content/10 bg-base-200/50 px-4 py-3">
+			<div class="text-2xl font-bold tabular-nums">
+				{data.list.cachedItemCount ?? data.pagination.totalItems}
+			</div>
+			<div class="mt-0.5 text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+				{m.smartlists_detail_statInList()}
+			</div>
+		</div>
+		<div class="rounded-xl border border-base-content/10 bg-base-200/50 px-4 py-3">
+			<div class="text-2xl font-bold text-success tabular-nums">
+				{data.list.itemsInLibrary ?? 0}
+			</div>
+			<div class="mt-0.5 text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+				{m.smartlists_detail_statInLibrary()}
+			</div>
+		</div>
+		<div class="rounded-xl border border-base-content/10 bg-base-200/50 px-4 py-3">
+			<div class="text-2xl font-bold text-primary tabular-nums">
+				{data.list.itemsAutoAdded ?? 0}
+			</div>
+			<div class="mt-0.5 text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+				{m.smartlists_detail_statAddedByList()}
+			</div>
+		</div>
+		<div class="rounded-xl border border-base-content/10 bg-base-200/50 px-4 py-3">
+			<div class="text-2xl leading-8 font-bold tabular-nums">
+				{formatSmartListRefresh(data.list.lastRefreshTime)}
+			</div>
+			<div class="mt-0.5 text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+				{m.smartlists_detail_statLastRefresh({
+					interval: smartListIntervalLabel(data.list.refreshIntervalHours)
+				})}
+			</div>
+		</div>
+	</div>
+
+	{#if data.list.listSourceType === 'user-listening'}
+		<div class="mb-4 rounded-2xl border border-base-content/10 bg-base-200/40 p-4">
+			<div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+				<h2 class="text-sm font-semibold">{m.smartlists_controls_title()}</h2>
+				<span class="text-xs text-base-content/60">{m.smartlists_controls_sub()}</span>
+				<a
+					class="btn ml-auto btn-ghost btn-xs"
+					href={resolvePath(`/smartlists/${data.list.id}/edit`)}
+					data-sveltekit-preload-data="hover"
+				>
+					{m.smartlists_controls_edit()}
+				</a>
+			</div>
+			<div class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+				<div class="rounded-xl border border-base-content/10 bg-base-100/40 px-3 py-2.5">
+					<div class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_controls_addLabel()}
+					</div>
+					<div class="mt-1 text-sm font-semibold">
+						{data.list.autoAddBehavior !== 'disabled'
+							? m.smartlists_controls_addOn({ count: data.list.autoAddLimit ?? 10 })
+							: m.smartlists_controls_addOff()}
+					</div>
+					{#if autoAddModeLabel}
+						<div class="mt-0.5 text-xs text-base-content/60">{autoAddModeLabel}</div>
+					{/if}
+				</div>
+				<div class="rounded-xl border border-base-content/10 bg-base-100/40 px-3 py-2.5">
+					<div class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_controls_mixLabel()}
+					</div>
+					<div class="mt-1 text-sm font-semibold">
+						{m.smartlists_music_recentValue({ value: recentShare })}
+					</div>
+					<div class="mt-2 h-1.5 overflow-hidden rounded-full bg-base-content/10">
+						<div class="h-full rounded-full bg-accent" style="width: {recentShare}%"></div>
+					</div>
+					<div class="mt-1 text-xs text-base-content/60">{m.smartlists_controls_mixSub()}</div>
+				</div>
+				<div class="rounded-xl border border-base-content/10 bg-base-100/40 px-3 py-2.5">
+					<div class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_controls_eachLabel()}
+					</div>
+					<div class="mt-1 text-sm font-semibold">
+						{m.smartlists_controls_eachValue({
+							songs: listeningConfig.songLimit ?? 0,
+							albums: listeningConfig.albumLimit ?? 0
+						})}
+					</div>
+					<div class="mt-0.5 text-xs text-base-content/60">{m.smartlists_controls_eachSub()}</div>
+				</div>
+				<div class="rounded-xl border border-base-content/10 bg-base-100/40 px-3 py-2.5">
+					<div class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+						{m.smartlists_settings_scoringProfile()}
+					</div>
+					<div class="mt-1 text-sm font-semibold">
+						{data.scoringProfileName ?? m.smartlists_settings_default()}
+					</div>
+					<div class="mt-0.5 text-xs text-base-content/60">
+						{m.smartlists_controls_profileSub()}
+					</div>
+				</div>
+			</div>
+		</div>
+	{/if}
 
 	<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
 		<div class="flex items-center gap-2 overflow-x-auto">
@@ -754,22 +860,22 @@
 
 						<!-- Status badges (top-left): in library, excluded -->
 						{#if item.inLibrary || item.isExcluded}
-							<div class={POSTER_CORNER.topLeft}>
+							<div class="absolute top-1.5 left-1.5 z-10 flex flex-col items-start gap-1">
 								{#if item.inLibrary}
-									<div
-										class="{POSTER_ICON} {POSTER_TONE.success}"
-										title={m.smartlists_detail_badgeInLibrary()}
+									<span
+										class="inline-flex items-center gap-1 rounded-md border border-success/40 bg-base-100/85 px-1.5 py-0.5 text-[10px] font-semibold text-success backdrop-blur-sm"
 									>
 										<Check class="size-3" strokeWidth={3} />
-									</div>
+										{m.smartlists_detail_badgeInLibrary()}
+									</span>
 								{/if}
 								{#if item.isExcluded}
-									<div
-										class="{POSTER_ICON} {POSTER_TONE.error}"
-										title={m.smartlists_detail_badgeExcluded()}
+									<span
+										class="inline-flex items-center gap-1 rounded-md border border-error/40 bg-base-100/85 px-1.5 py-0.5 text-[10px] font-semibold text-error backdrop-blur-sm"
 									>
 										<Ban class="size-3" strokeWidth={2.5} />
-									</div>
+										{m.smartlists_detail_badgeExcluded()}
+									</span>
 								{/if}
 							</div>
 						{/if}
@@ -798,23 +904,6 @@
 									{/if}
 								</button>
 							{:else}
-								{#if !item.inLibrary}
-									<button
-										type="button"
-										class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-content shadow-sm transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
-										onpointerup={(event) => event.stopPropagation()}
-										onclick={() => addToLibrary(item)}
-										disabled={addingIds.has(item.id)}
-										title={m.smartlists_detail_addToLibrary()}
-										aria-label={m.smartlists_detail_addToLibrary()}
-									>
-										{#if addingIds.has(item.id)}
-											<Loader2 class="h-3 w-3 animate-spin" />
-										{:else}
-											<Plus class="h-4 w-4" />
-										{/if}
-									</button>
-								{/if}
 								<button
 									type="button"
 									class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-error/95 text-error-content shadow-sm transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
@@ -850,6 +939,28 @@
 						{#if item.year}
 							<p class="text-[10px] text-base-content/60">{item.year}</p>
 						{/if}
+						<div class="mt-1.5">
+							{#if item.inLibrary}
+								<div class="flex items-center gap-1 text-[11px] font-medium text-success">
+									<Check class="h-3 w-3" strokeWidth={3} />
+									{m.smartlists_detail_badgeInLibrary()}
+								</div>
+							{:else if !item.isExcluded}
+								<button
+									type="button"
+									class="btn w-full gap-1 btn-outline btn-xs"
+									onclick={() => addToLibrary(item)}
+									disabled={addingIds.has(item.id)}
+								>
+									{#if addingIds.has(item.id)}
+										<Loader2 class="h-3 w-3 animate-spin" />
+									{:else}
+										<Plus class="h-3 w-3" />
+									{/if}
+									{m.smartlists_detail_addToLibrary()}
+								</button>
+							{/if}
+						</div>
 					</div>
 				</div>
 			{/each}
@@ -882,4 +993,86 @@
 			</div>
 		{/if}
 	{/if}
+
+	<div class="mt-8 grid gap-4 lg:grid-cols-2">
+		<section class="rounded-2xl border border-base-content/10 bg-base-200/40 p-5">
+			<h2 class="text-sm font-semibold">{m.smartlists_panel_howTitle()}</h2>
+			<p class="mt-2 text-sm leading-relaxed text-base-content/70">{smartListRecipe(data.list)}</p>
+			<dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+				<dt class="text-base-content/60">{m.smartlists_panel_source()}</dt>
+				<dd>{smartListSourceLabel(data.list)}</dd>
+				<dt class="text-base-content/60">{m.smartlists_panel_schedule()}</dt>
+				<dd>{m.smartlists_panel_scheduleEvery({ count: data.list.refreshIntervalHours })}</dd>
+				<dt class="text-base-content/60">{m.smartlists_panel_autoAdd()}</dt>
+				<dd>
+					{data.list.autoAddBehavior !== 'disabled'
+						? m.smartlists_controls_addOn({ count: data.list.autoAddLimit ?? 10 })
+						: m.smartlists_settings_autoSearchDisabled()}
+				</dd>
+				<dt class="text-base-content/60">{m.smartlists_panel_owner()}</dt>
+				<dd>{data.ownerName ?? m.smartlists_panel_serverOwner()}</dd>
+			</dl>
+		</section>
+
+		<section class="rounded-2xl border border-base-content/10 bg-base-200/40 p-5">
+			<h2 class="text-sm font-semibold">{m.smartlists_history_title()}</h2>
+			{#if data.history.length === 0}
+				<p class="mt-2 text-sm text-base-content/60">{m.smartlists_history_empty()}</p>
+			{:else}
+				<div class="mt-3 overflow-x-auto">
+					<table class="table w-full table-sm text-xs">
+						<thead>
+							<tr class="text-base-content/60">
+								<th class="font-medium">{m.smartlists_history_when()}</th>
+								<th class="font-medium">{m.smartlists_history_trigger()}</th>
+								<th class="font-medium">{m.smartlists_history_result()}</th>
+								<th class="text-right font-medium">{m.smartlists_history_found()}</th>
+								<th class="text-right font-medium">{m.smartlists_history_new()}</th>
+								<th class="text-right font-medium">{m.smartlists_history_removed()}</th>
+								<th class="text-right font-medium">{m.smartlists_history_added()}</th>
+								<th class="text-right font-medium">{m.smartlists_history_time()}</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each data.history as entry (entry.id)}
+								<tr>
+									<td class="whitespace-nowrap">
+										{entry.startedAt ? formatDisplayDateShort(entry.startedAt) : ''}
+									</td>
+									<td>
+										{entry.refreshType === 'manual'
+											? m.smartlists_history_manual()
+											: m.smartlists_history_auto()}
+									</td>
+									<td
+										class={entry.status === 'success'
+											? 'text-success'
+											: entry.status === 'failed'
+												? 'text-error'
+												: 'text-base-content/70'}
+									>
+										{entry.status === 'success'
+											? m.smartlists_history_done()
+											: entry.status === 'failed'
+												? m.smartlists_history_failed()
+												: entry.status === 'partial'
+													? m.smartlists_history_partial()
+													: m.smartlists_history_running()}
+									</td>
+									<td class="text-right tabular-nums">{entry.itemsFound ?? 0}</td>
+									<td class="text-right tabular-nums">{entry.itemsNew ?? 0}</td>
+									<td class="text-right tabular-nums">{entry.itemsRemoved ?? 0}</td>
+									<td class="text-right tabular-nums">{entry.itemsAutoAdded ?? 0}</td>
+									<td class="text-right whitespace-nowrap tabular-nums">
+										{formatRefreshDuration(entry.durationMs)}
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+				<p class="mt-3 text-xs text-base-content/50">{m.smartlists_history_note()}</p>
+			{/if}
+		</section>
+	</div>
 </div>

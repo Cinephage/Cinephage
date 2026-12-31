@@ -1,14 +1,15 @@
 /**
  * Smart Lists Page - Server Load
  *
- * Every signed-in account sees its own lists; admins see every list and who
- * each one is for. A personal music list (source `user-listening`) is created
- * on the first visit so "Your list" lives in Smart Lists.
+ * Every signed-in account sees its own lists; admins see every list, on the hub
+ * grouped by owner, or under "Server lists" when no owner is set. Each card
+ * carries the first few item images so the hub shows what is inside a list.
  */
 
 import type { PageServerLoad } from './$types';
 import { getSmartListService } from '#lib/server/smartlists/index.js';
 import { listSmartListOwners } from '#lib/server/smartlists/owners.js';
+import { withSmartListArt } from '#lib/server/smartlists/cards.js';
 import { error } from '@sveltejs/kit';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -25,16 +26,30 @@ export const load: PageServerLoad = async ({ locals }) => {
 		? await service.getAllSmartLists()
 		: await service.getAllSmartListsForUser(user.id);
 
-	let ownerNames = new Map<string, string>();
+	let ownerById = new Map<string, { name: string; role: string }>();
 	if (isAdmin) {
-		ownerNames = new Map((await listSmartListOwners()).map((owner) => [owner.id, owner.name]));
+		ownerById = new Map(
+			(await listSmartListOwners()).map((owner) => [
+				owner.id,
+				{ name: owner.name, role: owner.role }
+			])
+		);
+	} else {
+		ownerById.set(user.id, {
+			name: user.username || user.name || user.email || '',
+			role: user.role === 'admin' ? 'admin' : 'user'
+		});
 	}
 
+	const cards = await withSmartListArt(lists);
+
 	return {
-		lists: lists.map((list) => ({
+		lists: cards.map((list) => ({
 			...list,
-			ownerName: list.userId ? (ownerNames.get(list.userId) ?? null) : null
+			ownerName: list.userId ? (ownerById.get(list.userId)?.name ?? null) : null,
+			ownerRole: list.userId ? (ownerById.get(list.userId)?.role ?? 'user') : null
 		})),
-		isAdmin
+		isAdmin,
+		currentUserId: user.id
 	};
 };

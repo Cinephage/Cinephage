@@ -11,16 +11,25 @@ export interface SmartListOwnerOption {
 	id: string;
 	name: string;
 	email: string;
+	/** 'admin' or 'user'; the hub shows it next to an owner's lists. */
+	role: string;
 }
 
 export async function listSmartListOwners(): Promise<SmartListOwnerOption[]> {
 	const rows = await db
-		.select({ id: user.id, name: user.name, username: user.username, email: user.email })
+		.select({
+			id: user.id,
+			name: user.name,
+			username: user.username,
+			email: user.email,
+			role: user.role
+		})
 		.from(user)
 		.orderBy(asc(user.createdAt));
 	return rows.map((row) => ({
 		id: row.id,
 		name: row.username || row.name || row.email,
-		email: row.email
+		email: row.email,
+		role: row.role === 'admin' ? 'admin' : 'user'
 	}));
 }

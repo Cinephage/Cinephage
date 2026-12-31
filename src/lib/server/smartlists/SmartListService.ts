@@ -61,6 +61,7 @@ import { refreshMusicList } from './music/refresh.js';
 import { autoAddLimitFor } from './auto-add-limit.js';
 import { musicSourceConfigError } from './music/types.js';
 import { resolveMusicLibraryTarget } from '#lib/server/music/addAlbum.js';
+import { PERSONAL_LIST_DEFAULT_NAME } from '#lib/utils/smartlist-display.js';
 
 type SmartListExternalSourceConfig = {
 	url?: string;
@@ -337,7 +338,7 @@ export class SmartListService {
 
 		const target = await resolveMusicLibraryTarget(null, null);
 		return this.createSmartList({
-			name: 'Your list',
+			name: PERSONAL_LIST_DEFAULT_NAME,
 			description: 'Songs and albums from your listening',
 			mediaType: 'music',
 			userId,

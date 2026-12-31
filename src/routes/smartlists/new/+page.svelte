@@ -15,4 +15,5 @@
 	scoringProfiles={data.scoringProfiles}
 	users={data.users}
 	currentUserId={data.currentUserId}
+	defaultOwnerId={data.defaultOwnerId}
 />

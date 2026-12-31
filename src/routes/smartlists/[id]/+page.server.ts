@@ -7,6 +7,13 @@
 import type { PageServerLoad } from './$types';
 import { getSmartListService } from '#lib/server/smartlists/index.js';
 import { error } from '@sveltejs/kit';
+import { desc, eq } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.js';
+import {
+	scoringProfiles,
+	smartListRefreshHistory,
+	user as userTable
+} from '#lib/server/db/schema.js';
 import { getBlockedTmdbIdSet } from '#lib/server/library/status.js';
 import { buildListeningProfile } from '#lib/server/music/listening-profile.js';
 
@@ -26,6 +33,52 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!isAdmin && (!list.userId || list.userId !== user.id)) {
 		// Do not reveal that someone else's list exists.
 		throw error(404, 'Smart list not found');
+	}
+
+	// The owner's display name and the last few refreshes, shown on the page
+	// so a list explains itself without opening the editor.
+	const owner = list.userId
+		? (
+				await db
+					.select({
+						username: userTable.username,
+						name: userTable.name,
+						email: userTable.email
+					})
+					.from(userTable)
+					.where(eq(userTable.id, list.userId))
+					.limit(1)
+			)[0]
+		: null;
+	const ownerName = owner ? owner.username || owner.name || owner.email : null;
+
+	const history = await db
+		.select({
+			id: smartListRefreshHistory.id,
+			refreshType: smartListRefreshHistory.refreshType,
+			status: smartListRefreshHistory.status,
+			itemsFound: smartListRefreshHistory.itemsFound,
+			itemsNew: smartListRefreshHistory.itemsNew,
+			itemsRemoved: smartListRefreshHistory.itemsRemoved,
+			itemsAutoAdded: smartListRefreshHistory.itemsAutoAdded,
+			durationMs: smartListRefreshHistory.durationMs,
+			startedAt: smartListRefreshHistory.startedAt
+		})
+		.from(smartListRefreshHistory)
+		.where(eq(smartListRefreshHistory.smartListId, params.id))
+		.orderBy(desc(smartListRefreshHistory.startedAt))
+		.limit(5);
+
+	let scoringProfileName: string | null = null;
+	if (list.scoringProfileId) {
+		const profile = (
+			await db
+				.select({ name: scoringProfiles.name })
+				.from(scoringProfiles)
+				.where(eq(scoringProfiles.id, list.scoringProfileId))
+				.limit(1)
+		)[0];
+		scoringProfileName = profile?.name ?? null;
 	}
 
 	const page = parseInt(url.searchParams.get('page') ?? '1');
@@ -79,6 +132,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			totalItems: items.totalItems
 		},
 		isAdmin,
-		listeningSummary
+		listeningSummary,
+		ownerName,
+		history,
+		scoringProfileName
 	};
 };

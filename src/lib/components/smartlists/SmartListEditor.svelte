@@ -5,7 +5,7 @@
 	import { ArrowLeft, Loader2, Film, Tv, Music, Save } from '@lucide/svelte';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { toasts } from '#lib/stores/toast.svelte.js';
 	import type { SmartListRecord, SmartListFilters } from '#lib/server/db/schema.js';
 	import type { SmartListCreateRequest } from '#lib/validation/schemas.js';
@@ -45,6 +45,7 @@
 		id: string;
 		name: string;
 		email: string;
+		role?: string;
 	}
 
 	interface Props {
@@ -56,6 +57,8 @@
 		currentUserId?: string;
 		/** Owner mode: only the tuning controls their list exposes. */
 		restricted?: boolean;
+		/** Admin creating a list for a specific account (from the owner page). */
+		defaultOwnerId?: string;
 	}
 
 	let {
@@ -64,7 +67,8 @@
 		scoringProfiles,
 		users = [],
 		currentUserId = '',
-		restricted = false
+		restricted = false,
+		defaultOwnerId = ''
 	}: Props = $props();
 
 	// Form state
@@ -74,7 +78,7 @@
 	let name = $state('');
 	let description = $state('');
 	/** Admin-chosen owner; empty = shared (admin managed) except listening lists. */
-	let ownerUserId = $state('');
+	let ownerUserId = $state(untrack(() => defaultOwnerId));
 	let mediaType = $state<SmartListMediaType>('movie');
 	const maxDescriptionLength = 100;
 	const descriptionTooLong = $derived(description.length > maxDescriptionLength);
