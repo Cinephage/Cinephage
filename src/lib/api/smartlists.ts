@@ -132,6 +132,8 @@ export interface SmartListItemsActionResponse {
 	alreadyInLibrary?: number;
 	/** Studio albums and EPs an artist-scoped music add considered. */
 	albumsFound?: number;
+	/** Single-track wants added under the track scope. */
+	tracksAdded?: number;
 	errors?: Array<{ tmdbId?: number | null; title?: string; mbid?: string; error: string }>;
 }
 

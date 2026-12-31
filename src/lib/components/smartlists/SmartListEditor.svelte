@@ -111,8 +111,8 @@
 	let musicRecentShare = $state(50);
 	let musicSongLimit = $state(12);
 	let musicAlbumLimit = $state(8);
-	/** Music auto-add: a picked song adds as one wanted track or its whole album. */
-	let musicAutoAddScope = $state<'track' | 'album'>('track');
+	/** Music: what adding a pick covers (track / album / artist discography); applies to auto-add and manual defaults. */
+	let addScope = $state<'track' | 'album' | 'artist'>('track');
 
 	// Preset configuration
 	let presetId = $state<string | undefined>(undefined);
@@ -162,7 +162,7 @@
 			musicRecentShare = list.externalSourceConfig?.recentShare ?? 50;
 			musicSongLimit = list.externalSourceConfig?.songLimit ?? 12;
 			musicAlbumLimit = list.externalSourceConfig?.albumLimit ?? 8;
-			musicAutoAddScope = list.externalSourceConfig?.autoAddScope === 'album' ? 'album' : 'track';
+			addScope = list.addScope === 'album' || list.addScope === 'artist' ? list.addScope : 'track';
 			presetId = list.presetId ?? undefined;
 			presetProvider = list.presetProvider ?? undefined;
 			presetSettings = (list.presetSettings as Record<string, unknown>) ?? Object.create(null);
@@ -559,8 +559,7 @@
 							artistLimit: musicArtistLimit,
 							recentShare: musicRecentShare,
 							songLimit: musicSongLimit,
-							albumLimit: musicAlbumLimit,
-							autoAddScope: musicAutoAddScope
+							albumLimit: musicAlbumLimit
 						}
 					: isCsvImport
 						? { csvImport: externalSourceConfig.csvImport }
@@ -589,7 +588,13 @@
 				rootFolderId: rootFolderId || undefined,
 				scoringProfileId: scoringProfileId || undefined,
 				autoAddMonitored,
-				autoAddLimit
+				autoAddLimit,
+				addScope:
+					mediaType === 'music'
+						? addScope === 'track' && listSourceType !== 'user-listening'
+							? 'album'
+							: addScope
+						: undefined
 			};
 
 			const result = list
@@ -823,13 +828,13 @@
 			<!-- Automation: visible beside the source so auto-add and search are set while building the list -->
 			<AutomationPanel
 				{mediaType}
-				songScope={mediaType === 'music' && listSourceType === 'user-listening'}
+				allowTrackScope={mediaType === 'music' && listSourceType === 'user-listening'}
+				bind:addScope
 				bind:autoAddBehavior
 				bind:autoAddLimit
 				bind:rootFolderId
 				bind:scoringProfileId
 				bind:autoAddMonitored
-				bind:autoAddScope={musicAutoAddScope}
 				{rootFolders}
 				{scoringProfiles}
 			/>

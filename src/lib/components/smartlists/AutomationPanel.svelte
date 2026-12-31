@@ -12,28 +12,28 @@
 
 	interface Props {
 		mediaType: SmartListMediaType;
-		/** True for sources that pick single songs (listening lists): shows the song-scope choice. */
-		songScope?: boolean;
+		/** Music: the list's add scope (what adding a pick covers). */
+		addScope?: 'track' | 'album' | 'artist';
+		/** Music: true when the source can pick single songs (listening list). */
+		allowTrackScope?: boolean;
 		autoAddBehavior: 'disabled' | 'add_only' | 'add_and_search';
 		autoAddLimit: number;
 		rootFolderId: string;
 		scoringProfileId: string;
 		autoAddMonitored: boolean;
-		/** Music only: a picked song adds as one wanted track or as its whole album. */
-		autoAddScope?: 'track' | 'album';
 		rootFolders: RootFolder[];
 		scoringProfiles: ScoringProfile[];
 	}
 
 	let {
 		mediaType,
-		songScope = false,
+		addScope = $bindable('track'),
+		allowTrackScope = false,
 		autoAddBehavior = $bindable(),
 		autoAddLimit = $bindable(10),
 		rootFolderId = $bindable(),
 		scoringProfileId = $bindable(),
 		autoAddMonitored = $bindable(),
-		autoAddScope = $bindable('track'),
 		rootFolders,
 		scoringProfiles
 	}: Props = $props();
@@ -50,30 +50,80 @@
 		)
 	);
 
+	// An album-only source has no single-track unit: track scope behaves like album there.
+	const effectiveScope = $derived(
+		mediaType === 'music'
+			? allowTrackScope
+				? addScope
+				: addScope === 'artist'
+					? 'artist'
+					: 'album'
+			: null
+	);
+
 	const rootMissing = $derived(autoAddBehavior !== 'disabled' && !rootFolderId);
 
-	const modes = $derived.by(() => [
-		{
-			value: 'disabled' as const,
-			label: m.smartlists_automation_modeOff(),
-			hint: m.smartlists_automation_modeOffHint()
-		},
-		{
-			value: 'add_only' as const,
-			label: m.smartlists_settings_autoSearchAddOnly(),
-			hint: m.smartlists_automation_modeAddHint()
-		},
-		{
-			value: 'add_and_search' as const,
-			label: m.smartlists_settings_autoSearchAddAndSearch(),
-			hint:
-				mediaType === 'music'
-					? songScope && autoAddScope === 'track'
-						? m.smartlists_automation_modeSearchHintMusicTracks()
-						: m.smartlists_automation_modeSearchHintMusicAlbums()
-					: m.smartlists_automation_modeSearchHintVideo()
+	// The per-refresh limit only caps single-track wants; albums and discographies bypass it.
+	const trackLimitApplies = $derived(mediaType !== 'music' || effectiveScope === 'track');
+
+	const scopeOptions = $derived.by(() => {
+		const options: Array<{ value: 'track' | 'album' | 'artist'; label: string; hint: string }> = [
+			{
+				value: 'album',
+				label: m.smartlists_scope_album(),
+				hint: m.smartlists_scope_albumHint()
+			},
+			{
+				value: 'artist',
+				label: m.smartlists_scope_artist(),
+				hint: m.smartlists_scope_artistHint()
+			}
+		];
+		if (allowTrackScope) {
+			options.unshift({
+				value: 'track',
+				label: m.smartlists_scope_track(),
+				hint: m.smartlists_scope_trackHint()
+			});
 		}
-	]);
+		return options;
+	});
+
+	const modes = $derived.by(() => {
+		const addHint =
+			mediaType === 'music'
+				? effectiveScope === 'artist'
+					? m.smartlists_automation_modeAddHintArtist()
+					: effectiveScope === 'album'
+						? m.smartlists_automation_modeAddHintAlbum()
+						: m.smartlists_automation_modeAddHintTrack()
+				: m.smartlists_automation_modeAddHint();
+		const searchHint =
+			mediaType === 'music'
+				? effectiveScope === 'artist'
+					? m.smartlists_automation_modeSearchHintArtist()
+					: effectiveScope === 'album'
+						? m.smartlists_automation_modeSearchHintAlbum()
+						: m.smartlists_automation_modeSearchHintTrack()
+				: m.smartlists_automation_modeSearchHintVideo();
+		return [
+			{
+				value: 'disabled' as const,
+				label: m.smartlists_automation_modeOff(),
+				hint: m.smartlists_automation_modeOffHint()
+			},
+			{
+				value: 'add_only' as const,
+				label: m.smartlists_settings_autoSearchAddOnly(),
+				hint: addHint
+			},
+			{
+				value: 'add_and_search' as const,
+				label: m.smartlists_settings_autoSearchAddAndSearch(),
+				hint: searchHint
+			}
+		];
+	});
 
 	function chooseMode(value: 'disabled' | 'add_only' | 'add_and_search') {
 		autoAddBehavior = value;
@@ -89,9 +139,45 @@
 <div class="rounded-lg border border-base-300 bg-base-100 p-4">
 	<div class="mb-1 flex items-center gap-2 text-sm font-medium">
 		<Zap class="h-4 w-4 text-primary" />
-		{m.smartlists_automation_title()}
+		{mediaType === 'music' ? m.smartlists_adds_title() : m.smartlists_automation_title()}
 	</div>
-	<p class="mb-3 text-xs text-base-content/60">{m.smartlists_automation_subtitle()}</p>
+	<p class="mb-3 text-xs text-base-content/60">
+		{mediaType === 'music' ? m.smartlists_adds_subtitle() : m.smartlists_automation_subtitle()}
+	</p>
+
+	{#if mediaType === 'music'}
+		<div class="mb-4 space-y-2" role="group" aria-label={m.smartlists_scope_short()}>
+			{#each scopeOptions as option (option.value)}
+				<button
+					type="button"
+					aria-pressed={effectiveScope === option.value}
+					class="flex w-full cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors {effectiveScope ===
+					option.value
+						? 'border-primary bg-primary/10'
+						: 'border-base-300 bg-base-200/30 hover:bg-base-200/60'}"
+					onclick={() => (addScope = option.value)}
+				>
+					<span
+						class="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border {effectiveScope ===
+						option.value
+							? 'border-primary'
+							: 'border-base-content/30'}"
+					>
+						{#if effectiveScope === option.value}
+							<span class="size-2 rounded-full bg-primary"></span>
+						{/if}
+					</span>
+					<span class="min-w-0 flex-1">
+						<span class="block text-sm font-semibold">{option.label}</span>
+						<span class="mt-0.5 block text-xs text-base-content/60">{option.hint}</span>
+					</span>
+				</button>
+			{/each}
+		</div>
+		<div class="mb-2 text-xs font-medium tracking-wide text-base-content/60 uppercase">
+			{m.smartlists_automation_title()}
+		</div>
+	{/if}
 
 	<div class="space-y-2" role="group" aria-label={m.smartlists_automation_title()}>
 		{#each modes as mode (mode.value)}
@@ -129,7 +215,9 @@
 			<div class="form-control">
 				<label class="label py-1" for="autoAddLimit">
 					<span class="label-text text-xs font-medium text-base-content/60">
-						{m.smartlists_settings_autoAddLimit()}
+						{mediaType === 'music'
+							? m.smartlists_automation_trackLimit()
+							: m.smartlists_settings_autoAddLimit()}
 					</span>
 				</label>
 				<input
@@ -138,11 +226,14 @@
 					bind:value={autoAddLimit}
 					min="1"
 					max="500"
-					class="input-bordered input w-full input-sm"
+					disabled={!trackLimitApplies}
+					class="input-bordered input w-full input-sm {trackLimitApplies ? '' : 'input-disabled'}"
 				/>
 				<p class="mt-1 text-xs text-base-content/60">
 					{mediaType === 'music'
-						? m.smartlists_automation_limitHintMusic()
+						? trackLimitApplies
+							? m.smartlists_automation_trackLimitHint()
+							: m.smartlists_automation_trackLimitUnused()
 						: m.smartlists_settings_autoAddLimitHint()}
 				</p>
 			</div>
@@ -219,35 +310,6 @@
 				</label>
 				<p class="mt-1 text-xs text-base-content/60">{m.smartlists_automation_monitorHint()}</p>
 			</div>
-
-			{#if mediaType === 'music' && songScope}
-				<div class="form-control sm:col-span-2">
-					<span class="label-text text-xs font-medium text-base-content/60">
-						{m.smartlists_automation_songScope()}
-					</span>
-					<div class="join mt-1 w-full">
-						<button
-							type="button"
-							class="btn join-item flex-1 btn-sm {autoAddScope === 'track' ? 'btn-selected' : ''}"
-							aria-pressed={autoAddScope === 'track'}
-							onclick={() => (autoAddScope = 'track')}
-						>
-							{m.smartlists_automation_songScopeTrack()}
-						</button>
-						<button
-							type="button"
-							class="btn join-item flex-1 btn-sm {autoAddScope === 'album' ? 'btn-selected' : ''}"
-							aria-pressed={autoAddScope === 'album'}
-							onclick={() => (autoAddScope = 'album')}
-						>
-							{m.smartlists_automation_songScopeAlbum()}
-						</button>
-					</div>
-					<p class="mt-1 text-xs text-base-content/60">
-						{m.smartlists_automation_songScopeHint()}
-					</p>
-				</div>
-			{/if}
 		</div>
 	{/if}
 </div>

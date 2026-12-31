@@ -4,21 +4,20 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import AutomationPanel from './AutomationPanel.svelte';
 import type { RootFolderBasic } from '#lib/types/downloadClient.js';
 
-const scoringProfiles = [{ id: 'balanced', name: 'Balanced' }];
+const scoringProfiles = [{ id: 'balanced', name: 'Balanced', mediaKind: 'movie' }];
+const musicProfiles = [{ id: 'lossless', name: 'Lossless', mediaKind: 'music' }];
 
-function renderPanel(
-	rootFolders: RootFolderBasic[],
-	overrides: Record<string, unknown> = {}
-) {
+function renderPanel(rootFolders: RootFolderBasic[], overrides: Record<string, unknown> = {}) {
 	return render(AutomationPanel, {
 		props: {
 			mediaType: 'movie',
+			addScope: 'track',
+			allowTrackScope: false,
 			autoAddBehavior: 'add_only',
 			autoAddLimit: 10,
 			rootFolderId: '',
 			scoringProfileId: '',
 			autoAddMonitored: true,
-			autoAddScope: 'track',
 			rootFolders,
 			scoringProfiles,
 			...overrides
@@ -60,10 +59,13 @@ describe('smart-list automation root-folder destination', () => {
 	});
 
 	it('picks the first writable folder of the media type when automation turns on', async () => {
-		renderPanel([
-			{ id: 'tv', path: '/media/tv', mediaType: 'tv', readOnly: false },
-			{ id: 'writable', path: '/media/movies', mediaType: 'movie', readOnly: false }
-		], { autoAddBehavior: 'disabled' });
+		renderPanel(
+			[
+				{ id: 'tv', path: '/media/tv', mediaType: 'tv', readOnly: false },
+				{ id: 'writable', path: '/media/movies', mediaType: 'movie', readOnly: false }
+			],
+			{ autoAddBehavior: 'disabled' }
+		);
 
 		expect(screen.queryByRole('combobox', { name: /root folder/i })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: /add and search for downloads/i }));
@@ -71,17 +73,65 @@ describe('smart-list automation root-folder destination', () => {
 		const select = screen.getByRole('combobox', { name: /root folder/i }) as HTMLSelectElement;
 		expect(select.value).toBe('writable');
 	});
+});
 
-	it('shows the song-scope choice only for music listening lists', () => {
-		const folders: RootFolderBasic[] = [
-			{ id: 'root', path: '/music', mediaType: 'music', readOnly: false }
-		];
-		renderPanel(folders, { mediaType: 'music', songScope: true });
-		expect(screen.getByRole('button', { name: 'Just that track' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'The whole album' })).toBeTruthy();
+describe('music add scope', () => {
+	afterEach(() => cleanup());
+
+	const folders: RootFolderBasic[] = [
+		{ id: 'music-root', path: '/music', mediaType: 'music', readOnly: false }
+	];
+
+	it('offers three scopes for a listening list and two for an album-only source', () => {
+		renderPanel(folders, {
+			mediaType: 'music',
+			allowTrackScope: true,
+			scoringProfiles: musicProfiles
+		});
+		expect(screen.getByRole('button', { name: /Just the track/i })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /Whole album/i })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /Artist discography/i })).toBeTruthy();
 		cleanup();
 
-		renderPanel(folders, { mediaType: 'music', songScope: false });
-		expect(screen.queryByRole('button', { name: 'Just that track' })).toBeNull();
+		renderPanel(folders, {
+			mediaType: 'music',
+			allowTrackScope: false,
+			scoringProfiles: musicProfiles
+		});
+		expect(screen.queryByRole('button', { name: /Just the track/i })).toBeNull();
+		expect(screen.getByRole('button', { name: /Whole album/i }).getAttribute('aria-pressed')).toBe(
+			'true'
+		);
+	});
+
+	it('says the track limit only caps single-track saves and lets albums bypass it', () => {
+		renderPanel(folders, {
+			mediaType: 'music',
+			allowTrackScope: true,
+			scoringProfiles: musicProfiles
+		});
+		expect(screen.getByText('Tracks per refresh')).toBeTruthy();
+		expect(
+			screen.getByText(
+				'Caps single-track saves per refresh. Whole albums and discographies bypass this limit.'
+			)
+		).toBeTruthy();
+	});
+
+	it('switches the automation hint with the chosen scope', async () => {
+		renderPanel(folders, {
+			mediaType: 'music',
+			allowTrackScope: true,
+			scoringProfiles: musicProfiles
+		});
+		expect(screen.getByText(/album picks and up to the track limit/i)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: /Artist discography/i }));
+		expect(screen.getByText(/every studio album and EP of each pick/i)).toBeTruthy();
+		expect(screen.getByText(/an indexer search for each newly added album/i)).toBeTruthy();
+		const limit = screen.getByLabelText('Tracks per refresh') as HTMLInputElement;
+		expect(limit.disabled).toBe(true);
+		expect(
+			screen.getByText(/Not used while the scope is Whole album or Artist discography/i)
+		).toBeTruthy();
 	});
 });

@@ -834,7 +834,12 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'smart_list_items', column: 'music_item_kind' },
 		{ table: 'smart_list_items', column: 'release_group_mbid' }
 	],
-	247: [{ table: 'smart_lists', column: 'auto_add_limit' }]
+	247: [{ table: 'smart_lists', column: 'auto_add_limit' }],
+	249: [
+		{ table: 'smart_lists', column: 'add_scope' },
+		{ table: 'smart_list_refresh_history', column: 'albums_auto_added' },
+		{ table: 'smart_list_refresh_history', column: 'tracks_auto_added' }
+	]
 };
 
 /**

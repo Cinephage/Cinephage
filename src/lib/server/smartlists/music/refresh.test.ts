@@ -26,7 +26,7 @@ vi.mock('#lib/server/db/index.js', () => ({
 const mocks = vi.hoisted(() => ({
 	fetchPlaylist: vi.fn(),
 	resolveTracks: vi.fn(),
-	addItem: vi.fn(),
+	addItems: vi.fn(),
 	personalPreview: vi.fn()
 }));
 
@@ -43,7 +43,7 @@ vi.mock('#lib/server/music/playlists/sources/index.js', () => ({
 vi.mock('#lib/server/music/playlists/resolve.js', () => ({
 	resolvePlaylistTracks: mocks.resolveTracks
 }));
-vi.mock('./add.js', () => ({ addMusicItem: mocks.addItem }));
+vi.mock('./add.js', () => ({ addMusicItems: mocks.addItems }));
 // Album discovery is a Deezer call; it has its own test. Here the tracks are
 // already what the resolver sees, and the suite must not touch the network.
 vi.mock('#lib/server/music/playlists/albums.js', () => ({
@@ -148,9 +148,17 @@ beforeEach(() => {
 	clearTestDb(testDb);
 	mocks.fetchPlaylist.mockReset();
 	mocks.resolveTracks.mockReset();
-	mocks.addItem.mockReset();
+	mocks.addItems.mockReset();
 	mocks.personalPreview.mockReset();
-	mocks.addItem.mockResolvedValue({ success: true });
+	mocks.addItems.mockResolvedValue({
+		albumsFound: 0,
+		added: 0,
+		alreadyInLibrary: 0,
+		tracksAdded: 0,
+		tracksDeferred: 0,
+		failed: 0,
+		errors: []
+	});
 	mocks.fetchPlaylist.mockResolvedValue({
 		playlist: { provider: 'spotify', id: 'abc', name: 'Test', trackCount: 2 },
 		tracks: [{ title: 'One More Time', artist: 'Daft Punk' }],
@@ -273,21 +281,22 @@ describe('refreshMusicList (playlist)', () => {
 			.where(eq(schema.smartListItems.id, first.id))
 			.run();
 
-		mocks.addItem.mockClear();
+		mocks.addItems.mockClear();
 		await refreshMusicList(list, 'manual');
 
 		// The excluded row is skipped; the other one is still not in the library
-		// because addMusicItem is mocked here.
-		expect(mocks.addItem).toHaveBeenCalledTimes(1);
-		expect(mocks.addItem.mock.calls[0][1].mbid).toBe('rg-random');
-		expect(mocks.addItem.mock.calls[0][2]).toMatchObject({
+		// because addMusicItems is mocked here.
+		expect(mocks.addItems).toHaveBeenCalledTimes(1);
+		const entries = mocks.addItems.mock.calls[0][1] as Array<{ item: { mbid: string } }>;
+		expect(entries.map((entry) => entry.item.mbid)).toEqual(['rg-random']);
+		expect(mocks.addItems.mock.calls[0][2]).toMatchObject({
 			auto: true,
 			search: false,
-			scope: 'track'
+			trackLimit: 10
 		});
 	});
 
-	it('respects the list auto-add cap per refresh', async () => {
+	it('hands the whole eligible set over and passes the list track limit', async () => {
 		const folder = testDb.db
 			.insert(schema.rootFolders)
 			.values({ name: 'Music', path: '/music', mediaType: 'music' })
@@ -303,29 +312,49 @@ describe('refreshMusicList (playlist)', () => {
 		await refreshMusicList(list, 'manual');
 
 		expect(itemsFor(list.id)).toHaveLength(2);
-		expect(mocks.addItem).toHaveBeenCalledTimes(1);
-		expect(mocks.addItem.mock.calls[0][1].mbid).toBe('rg-discovery');
+		// Albums bypass the limit inside addMusicItems; refresh never slices the candidates.
+		expect(mocks.addItems).toHaveBeenCalledTimes(1);
+		const entries = mocks.addItems.mock.calls[0][1] as Array<{ item: { mbid: string } }>;
+		expect(entries.map((entry) => entry.item.mbid)).toEqual(['rg-discovery', 'rg-random']);
+		expect(mocks.addItems.mock.calls[0][2]).toMatchObject({ trackLimit: 1 });
 	});
 
-	it('passes the music auto-add scope from the list config to addMusicItem', async () => {
+	it('stores the albums/tracks auto-add breakdown in the refresh history', async () => {
 		const folder = testDb.db
 			.insert(schema.rootFolders)
 			.values({ name: 'Music', path: '/music', mediaType: 'music' })
 			.returning()
 			.all()[0];
 		const list = createPlaylistList({
-			autoAddBehavior: 'add_only',
+			autoAddBehavior: 'add_and_search',
 			rootFolderId: folder.id,
-			autoAddMonitored: true,
-			externalSourceConfig: {
-				url: 'https://open.spotify.com/playlist/abc',
-				trackLimit: 50,
-				autoAddScope: 'album'
-			}
+			autoAddMonitored: true
 		});
-		await refreshMusicList(list, 'manual');
+		mocks.addItems.mockResolvedValue({
+			albumsFound: 5,
+			added: 2,
+			alreadyInLibrary: 1,
+			tracksAdded: 3,
+			tracksDeferred: 4,
+			failed: 0,
+			errors: []
+		});
 
-		expect(mocks.addItem.mock.calls[0][2]).toMatchObject({ auto: true, scope: 'album' });
+		const result = await refreshMusicList(list, 'manual');
+
+		expect(mocks.addItems.mock.calls[0][2]).toMatchObject({ auto: true, search: true });
+		expect(result.itemsAutoAdded).toBe(5);
+		expect(result.albumsAutoAdded).toBe(2);
+		expect(result.tracksAutoAdded).toBe(3);
+		const history = testDb.db
+			.select()
+			.from(schema.smartListRefreshHistory)
+			.where(eq(schema.smartListRefreshHistory.smartListId, list.id))
+			.all();
+		expect(history).toHaveLength(1);
+		expect(history[0].albumsAutoAdded).toBe(2);
+		expect(history[0].tracksAutoAdded).toBe(3);
+		expect(history[0].itemsAutoAdded).toBe(5);
 	});
 
 	it('refuses a second refresh of the same list while one is running', async () => {

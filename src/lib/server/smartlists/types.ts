@@ -63,6 +63,8 @@ export interface CreateSmartListInput {
 	autoAddMonitored?: boolean;
 	/** Max items one refresh may auto-add. Defaults to 10. */
 	autoAddLimit?: number;
+	/** Music only: what adding a pick covers (track / album / artist discography). */
+	addScope?: 'track' | 'album' | 'artist';
 	minimumAvailability?: string;
 	wantsSubtitles?: boolean;
 	languageProfileId?: string;
@@ -104,6 +106,8 @@ export interface UpdateSmartListInput {
 	rootFolderId?: string | null;
 	autoAddMonitored?: boolean;
 	autoAddLimit?: number;
+	/** Music only: what adding a pick covers (track / album / artist discography). */
+	addScope?: 'track' | 'album' | 'artist';
 	minimumAvailability?: string;
 	wantsSubtitles?: boolean;
 	languageProfileId?: string | null;
@@ -137,6 +141,9 @@ export interface RefreshResult {
 	itemsNew: number;
 	itemsRemoved: number;
 	itemsAutoAdded: number;
+	/** Music only: how many of itemsAutoAdded were albums and how many were single-track wants. */
+	albumsAutoAdded?: number;
+	tracksAutoAdded?: number;
 	itemsFailed: number;
 	failureDetails?: Array<{ tmdbId: number; title: string; error: string }>;
 	durationMs: number;

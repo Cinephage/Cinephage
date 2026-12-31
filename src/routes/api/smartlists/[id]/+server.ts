@@ -74,6 +74,7 @@ const updateSchema = z.object({
 	rootFolderId: z.string().optional().nullable(),
 	autoAddMonitored: z.boolean().optional(),
 	autoAddLimit: z.number().int().min(1).max(500).optional(),
+	addScope: z.enum(['track', 'album', 'artist']).optional(),
 	minimumAvailability: z.string().optional(),
 	wantsSubtitles: z.boolean().optional(),
 	languageProfileId: z.string().optional().nullable(),
@@ -103,7 +104,6 @@ const updateSchema = z.object({
 			recentShare: z.number().int().min(0).max(100).optional(),
 			songLimit: z.number().int().min(0).max(200).optional(),
 			albumLimit: z.number().int().min(0).max(200).optional(),
-			autoAddScope: z.enum(['track', 'album']).optional(),
 			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
@@ -172,8 +172,6 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
 					merged.songLimit = data.externalSourceConfig.songLimit;
 				if (data.externalSourceConfig.albumLimit !== undefined)
 					merged.albumLimit = data.externalSourceConfig.albumLimit;
-				if (data.externalSourceConfig.autoAddScope !== undefined)
-					merged.autoAddScope = data.externalSourceConfig.autoAddScope;
 				externalSourceConfig = merged as UpdateSmartListInput['externalSourceConfig'];
 			}
 			effectiveData = {
@@ -186,6 +184,7 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
 				rootFolderId: normalizedData.rootFolderId,
 				autoAddMonitored: data.autoAddMonitored,
 				autoAddLimit: data.autoAddLimit,
+				addScope: data.addScope,
 				enabled: data.enabled,
 				externalSourceConfig
 			};

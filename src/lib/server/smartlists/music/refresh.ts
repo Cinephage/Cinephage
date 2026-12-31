@@ -18,7 +18,7 @@ import { musicBrainz } from '#lib/server/music/musicbrainz.js';
 import { getPersonalListPreview } from '#lib/server/music/personal-list.js';
 import type { RefreshResult } from '../types.js';
 import { autoAddLimitFor } from '../auto-add-limit.js';
-import { addMusicItem } from './add.js';
+import { addMusicItems } from './add.js';
 import {
 	musicListConfig,
 	musicListConfigError,
@@ -304,9 +304,17 @@ async function upsertCandidates(
 	return { itemsNew, itemsRemoved };
 }
 
-async function autoAddItems(list: SmartListRecord): Promise<number> {
-	if (list.autoAddBehavior === 'disabled' || !list.rootFolderId) return 0;
+async function autoAddItems(list: SmartListRecord): Promise<{
+	albumsAdded: number;
+	tracksAdded: number;
+	tracksDeferred: number;
+}> {
+	if (list.autoAddBehavior === 'disabled' || !list.rootFolderId) {
+		return { albumsAdded: 0, tracksAdded: 0, tracksDeferred: 0 };
+	}
 
+	// The whole eligible set is handed over; the track limit inside addMusicItems
+	// caps single-track wants only, while albums and discographies bypass it.
 	const eligible = await db
 		.select()
 		.from(smartListItems)
@@ -319,20 +327,22 @@ async function autoAddItems(list: SmartListRecord): Promise<number> {
 			)
 		)
 		.orderBy(asc(smartListItems.position))
-		.limit(autoAddLimitFor(list))
 		.all();
 
-	const scope = musicListConfig(list).autoAddScope;
-	let added = 0;
-	for (const item of eligible) {
-		const result = await addMusicItem(list, item, {
+	const summary = await addMusicItems(
+		list,
+		eligible.map((item) => ({ item })),
+		{
 			auto: true,
-			scope,
-			search: list.autoAddBehavior === 'add_and_search' && (list.autoAddMonitored ?? true)
-		});
-		if (result.success) added += 1;
-	}
-	return added;
+			search: list.autoAddBehavior === 'add_and_search' && (list.autoAddMonitored ?? true),
+			trackLimit: autoAddLimitFor(list)
+		}
+	);
+	return {
+		albumsAdded: summary.added,
+		tracksAdded: summary.tracksAdded,
+		tracksDeferred: summary.tracksDeferred
+	};
 }
 
 /**
@@ -369,7 +379,8 @@ async function runMusicListRefresh(
 		const candidates = resolved.candidates.slice(0, Math.min(list.itemLimit ?? 100, MAX_ALBUMS));
 
 		const { itemsNew, itemsRemoved } = await upsertCandidates(list, candidates);
-		const itemsAutoAdded = await autoAddItems(list);
+		const autoAdded = await autoAddItems(list);
+		const itemsAutoAdded = autoAdded.albumsAdded + autoAdded.tracksAdded;
 
 		const activeCount =
 			(
@@ -422,6 +433,8 @@ async function runMusicListRefresh(
 				itemsNew,
 				itemsRemoved,
 				itemsAutoAdded,
+				albumsAutoAdded: autoAdded.albumsAdded,
+				tracksAutoAdded: autoAdded.tracksAdded,
 				itemsFailed: resolved.failed,
 				completedAt,
 				durationMs
@@ -437,6 +450,9 @@ async function runMusicListRefresh(
 				itemsNew,
 				itemsRemoved,
 				itemsAutoAdded,
+				albumsAutoAdded: autoAdded.albumsAdded,
+				tracksAutoAdded: autoAdded.tracksAdded,
+				tracksDeferred: autoAdded.tracksDeferred,
 				durationMs
 			},
 			'[MusicSmartList] refresh completed'
@@ -449,6 +465,8 @@ async function runMusicListRefresh(
 			itemsNew,
 			itemsRemoved,
 			itemsAutoAdded,
+			albumsAutoAdded: autoAdded.albumsAdded,
+			tracksAutoAdded: autoAdded.tracksAdded,
 			itemsFailed: resolved.failed,
 			durationMs
 		};

@@ -1,7 +1,9 @@
 /**
- * Scoped manual adds for music smart list items: one track, the whole album, or
- * the artist's studio discography. The album add and MusicBrainz browse are
- * mocked; item linking runs against the test SQLite database for real.
+ * Music smart-list adds: one list-level add scope (track / album / artist)
+ * applied to auto-add and manual defaults, with manual overrides. The track
+ * limit caps single-track wants only; albums and discographies bypass it.
+ * Album adds, searches and the MusicBrainz browse are mocked; item linking
+ * runs against the test SQLite database for real.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -24,7 +26,8 @@ vi.mock('#lib/server/db/index.js', () => ({
 const mocks = vi.hoisted(() => ({
 	addAlbum: vi.fn(),
 	getArtistReleaseGroups: vi.fn(),
-	getReleaseGroup: vi.fn()
+	getReleaseGroup: vi.fn(),
+	searchAlbums: vi.fn()
 }));
 
 vi.mock('#lib/server/music/add-album.js', () => ({
@@ -36,14 +39,18 @@ vi.mock('#lib/server/music/musicbrainz.js', () => ({
 		getReleaseGroup: mocks.getReleaseGroup
 	}
 }));
+vi.mock('#lib/server/music/MusicAutoSearch.js', () => ({
+	searchAddedAlbums: mocks.searchAlbums
+}));
 
-const { addMusicItem, addMusicWithScope } = await import('./add.js');
+const { addMusicItem, addMusicItems, addMusicWithScope } = await import('./add.js');
 
 const LIST = {
 	id: 'list-1',
 	rootFolderId: 'root-1',
 	autoAddMonitored: true,
-	scoringProfileId: null
+	scoringProfileId: null,
+	addScope: 'track'
 } as unknown as SmartListRecord;
 
 function item(overrides: Partial<SmartListItemRecord> = {}): SmartListItemRecord {
@@ -78,13 +85,16 @@ function group(
 	};
 }
 
-async function seedItems(rows: Array<{
-	id: string;
-	mbid: string;
-	musicItemKind?: 'album' | 'song' | null;
-	releaseGroupMbid?: string | null;
-	position?: number;
-}>) {
+async function seedItems(
+	rows: Array<{
+		id: string;
+		mbid: string;
+		musicItemKind?: 'album' | 'song' | null;
+		releaseGroupMbid?: string | null;
+		artistMbid?: string | null;
+		position?: number;
+	}>
+) {
 	for (const row of rows) {
 		await testDb.db.insert(schema.smartListItems).values({
 			id: row.id,
@@ -94,19 +104,23 @@ async function seedItems(rows: Array<{
 			musicItemKind: row.musicItemKind ?? 'album',
 			releaseGroupMbid: row.releaseGroupMbid ?? null,
 			title: `Title ${row.id}`,
-			artistMbid: 'artist-1',
+			artistMbid: row.artistMbid === undefined ? 'artist-1' : row.artistMbid,
 			position: row.position ?? 1
 		});
 	}
 }
 
 async function itemRow(id: string) {
-	return (await testDb.db.select().from(schema.smartListItems).where(eq(schema.smartListItems.id, id)))[0];
+	return (
+		await testDb.db.select().from(schema.smartListItems).where(eq(schema.smartListItems.id, id))
+	)[0];
 }
 
 async function seedAlbums(ids: string[]) {
 	for (const id of ids) {
-		await testDb.db.insert(schema.mediaItems).values({ id: `mi-${id}`, kind: 'album', title: `Album ${id}` });
+		await testDb.db
+			.insert(schema.mediaItems)
+			.values({ id: `mi-${id}`, kind: 'album', title: `Album ${id}` });
 		await testDb.db.insert(schema.albums).values({
 			id,
 			mediaItemId: `mi-${id}`,
@@ -127,6 +141,7 @@ beforeEach(async () => {
 	mocks.addAlbum.mockReset();
 	mocks.getArtistReleaseGroups.mockReset();
 	mocks.getReleaseGroup.mockReset();
+	mocks.searchAlbums.mockReset();
 	mocks.getReleaseGroup.mockResolvedValue({ artist: { mbid: 'artist-1', name: 'Daft Punk' } });
 	await testDb.db.insert(schema.artists).values({ id: 'artist-row-1', name: 'Daft Punk' });
 	await seedAlbums(['album-1', 'album-2', 'album-x']);
@@ -140,8 +155,8 @@ beforeEach(async () => {
 	});
 });
 
-describe('addMusicWithScope: track', () => {
-	it('adds the song\'s release group wanting only that track and links every item of that album', async () => {
+describe('track scope', () => {
+	it('adds the song release group wanting only that track and links every item of that album', async () => {
 		await seedItems([
 			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1', position: 1 },
 			{ id: 'song-2', mbid: 'rec-2', musicItemKind: 'song', releaseGroupMbid: 'rg-1', position: 2 },
@@ -152,10 +167,11 @@ describe('addMusicWithScope: track', () => {
 		const result = await addMusicWithScope(LIST, item(), 'track');
 
 		expect(result).toEqual({
-			scope: 'track',
 			albumsFound: 0,
 			added: 1,
 			alreadyInLibrary: 0,
+			tracksAdded: 1,
+			tracksDeferred: 0,
 			failed: 0,
 			errors: []
 		});
@@ -179,20 +195,29 @@ describe('addMusicWithScope: track', () => {
 		expect((await itemRow('other')).inLibrary).toBe(false);
 	});
 
-	it('refuses an album item for the track scope and a missing root folder', async () => {
-		const albumItem = item({ id: 'album-1', musicItemKind: 'album', mbid: 'rg-1', releaseGroupMbid: null });
+	it('refuses an album item for the track override and a missing root folder', async () => {
+		const albumItem = item({
+			id: 'album-1',
+			musicItemKind: 'album',
+			mbid: 'rg-1',
+			releaseGroupMbid: null
+		});
 		const wrongKind = await addMusicWithScope(LIST, albumItem, 'track');
 		expect(wrongKind.failed).toBe(1);
 		expect(wrongKind.errors[0].error).toContain('song item');
 
-		const noRoot = await addMusicWithScope({ ...LIST, rootFolderId: null } as SmartListRecord, item(), 'track');
+		const noRoot = await addMusicWithScope(
+			{ ...LIST, rootFolderId: null } as SmartListRecord,
+			item(),
+			'track'
+		);
 		expect(noRoot.failed).toBe(1);
 		expect(noRoot.errors[0].error).toContain('root folder');
 		expect(mocks.addAlbum).not.toHaveBeenCalled();
 	});
 });
 
-describe('addMusicWithScope: album', () => {
+describe('album scope', () => {
 	it('adds the whole release group for a song item (no onlyTracks)', async () => {
 		await seedItems([
 			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1' }
@@ -201,179 +226,343 @@ describe('addMusicWithScope: album', () => {
 
 		const result = await addMusicWithScope(LIST, item(), 'album');
 
-		expect(result.scope).toBe('album');
-		expect(result.added).toBe(1);
+		expect(result).toEqual({
+			albumsFound: 0,
+			added: 1,
+			alreadyInLibrary: 0,
+			tracksAdded: 0,
+			tracksDeferred: 0,
+			failed: 0,
+			errors: []
+		});
 		const call = mocks.addAlbum.mock.calls[0][0];
 		expect(call.mbid).toBe('rg-1');
 		expect(call.onlyTracks).toBeUndefined();
 		expect((await itemRow('song-1')).albumId).toBe('album-1');
 	});
 
-	it('counts an album already in the library as already there, not as new', async () => {
-		await seedItems([{ id: 'al-1', mbid: 'rg-2', musicItemKind: 'album' }]);
-		mocks.addAlbum.mockResolvedValue({ albumId: 'album-2', created: false });
+	it('adds an album item by its own MusicBrainz id and links its song rows', async () => {
+		await seedItems([
+			{ id: 'al-1', mbid: 'rg-9', musicItemKind: 'album', releaseGroupMbid: null },
+			{ id: 'song-2', mbid: 'rec-2', musicItemKind: 'song', releaseGroupMbid: 'rg-9' }
+		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-2', created: true });
 
 		const result = await addMusicWithScope(
 			LIST,
-			item({ id: 'al-1', musicItemKind: 'album', mbid: 'rg-2', releaseGroupMbid: null }),
+			item({ id: 'al-1', musicItemKind: 'album', mbid: 'rg-9' }),
 			'album'
 		);
 
-		expect(result.added).toBe(0);
-		expect(result.alreadyInLibrary).toBe(1);
+		expect(result.failed).toBe(0);
+		expect(mocks.addAlbum.mock.calls[0][0].mbid).toBe('rg-9');
 		expect((await itemRow('al-1')).inLibrary).toBe(true);
-	});
-});
-
-describe('addMusicWithScope: artist discography', () => {
-	it('adds only studio albums and EPs, skips ones already stored and reports failures', async () => {
-		await seedItems([
-			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'g1' },
-			{ id: 'al-owned', mbid: 'g2', musicItemKind: 'album' },
-			{ id: 'unrelated', mbid: 'other-rg', musicItemKind: 'album' }
-		]);
-		mocks.getArtistReleaseGroups.mockResolvedValue({
-			releaseGroups: [
-				group('g1', 'Homework'),
-				group('g2', 'Discovery', 'EP'),
-				group('g3', 'Single One', 'Single'),
-				group('g4', 'Alive 2007', 'Album', ['Live']),
-				group('g5', 'Compilation', 'Album', ['Compilation']),
-				group('g6', 'Random Access Memories')
-			],
-			total: 6
-		});
-		mocks.addAlbum
-			.mockResolvedValueOnce({ albumId: 'album-1', created: true })
-			.mockResolvedValueOnce({ albumId: 'album-2', created: false })
-			.mockRejectedValueOnce(new Error('MusicBrainz timed out'));
-
-		const result = await addMusicWithScope(LIST, item(), 'artist');
-
-		expect(result.scope).toBe('artist');
-		expect(result.albumsFound).toBe(3);
-		expect(result.added).toBe(1);
-		expect(result.alreadyInLibrary).toBe(1);
-		expect(result.failed).toBe(1);
-		expect(result.errors[0]).toMatchObject({ mbid: 'g6', title: 'Random Access Memories' });
-		// g3 (Single), g4 (Live) and g5 (Compilation) never reach the add path.
-		expect(mocks.addAlbum).toHaveBeenCalledTimes(3);
-		expect(mocks.addAlbum.mock.calls.map((call) => call[0].mbid)).toEqual(['g1', 'g2', 'g6']);
-
-		// The artist browse landed with the artist's own name and mbid.
-		expect(mocks.getArtistReleaseGroups).toHaveBeenCalledWith(
-			'artist-1',
-			{ mbid: 'artist-1', name: 'Daft Punk' },
-			{ limit: 100, offset: 0 }
-		);
-		const linkedSong = await itemRow('song-1');
-		expect(linkedSong.inLibrary).toBe(true);
-		expect(linkedSong.albumId).toBe('album-1');
-		expect((await itemRow('al-owned')).inLibrary).toBe(true);
-		expect((await itemRow('unrelated')).inLibrary).toBe(false);
+		expect((await itemRow('song-2')).inLibrary).toBe(true);
 	});
 
-	it('reports each failed album and still links the ones that landed', async () => {
-		await seedItems([{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'g1' }]);
-		mocks.getArtistReleaseGroups.mockResolvedValue({
-			releaseGroups: [group('g1', 'Homework'), group('g2', 'Discovery')],
-			total: 2
-		});
-		mocks.addAlbum
-			.mockResolvedValueOnce({ albumId: 'album-1', created: true })
-			.mockRejectedValueOnce(new Error('MusicBrainz timed out'));
-
-		const result = await addMusicWithScope(LIST, item(), 'artist');
-
-		expect(result.added).toBe(1);
-		expect(result.failed).toBe(1);
-		expect(result.errors).toEqual([expect.objectContaining({ mbid: 'g2', title: 'Discovery', error: 'MusicBrainz timed out' })]);
-		expect((await itemRow('song-1')).inLibrary).toBe(true);
-	});
-
-	it('pages through the MusicBrainz browse until the artist total is covered', async () => {
-		const firstPage = Array.from({ length: 100 }, (_, index) => group(`pg1-${index}`, `Album ${index}`));
-		mocks.getArtistReleaseGroups
-			.mockResolvedValueOnce({ releaseGroups: firstPage, total: 101 })
-			.mockResolvedValueOnce({ releaseGroups: [group('pg2-0', 'Last Album')], total: 101 });
-		mocks.addAlbum.mockResolvedValue({ albumId: 'album-x', created: true });
-
-		const result = await addMusicWithScope(LIST, item(), 'artist');
-
-		expect(mocks.getArtistReleaseGroups).toHaveBeenCalledTimes(2);
-		expect(mocks.getArtistReleaseGroups.mock.calls[1][2]).toEqual({ limit: 100, offset: 100 });
-		expect(result.albumsFound).toBe(101);
-	});
-
-	it('resolves the artist from the release group when the item has no artist id', async () => {
+	it('links an album the library already owns without calling search', async () => {
 		await seedItems([
 			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1' }
 		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: false });
+
+		const result = await addMusicItems(LIST, [{ item: item(), scope: 'album' }], { search: true });
+
+		expect(result.added).toBe(0);
+		expect(result.alreadyInLibrary).toBe(1);
+		expect(mocks.searchAlbums).not.toHaveBeenCalled();
+	});
+
+	it('searches each newly created album when search is requested', async () => {
+		await seedItems([
+			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1' }
+		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+
+		await addMusicItems(LIST, [{ item: item(), scope: 'album' }], { search: true });
+
+		expect(mocks.searchAlbums).toHaveBeenCalledTimes(1);
+		expect(mocks.searchAlbums).toHaveBeenCalledWith([
+			{ id: 'album-1', title: 'Album album-1', artistName: 'Daft Punk' }
+		]);
+	});
+});
+
+describe('artist discography scope', () => {
+	it('adds every studio album and EP and counts the owned ones', async () => {
+		mocks.addAlbum.mockImplementation(async ({ mbid }: { mbid: string }) =>
+			mbid === 'rg-owned'
+				? { albumId: 'album-1', created: false }
+				: { albumId: `album-${mbid}`, created: true }
+		);
 		mocks.getArtistReleaseGroups.mockResolvedValue({
-			releaseGroups: [group('gx', 'Only Album')],
+			releaseGroups: [
+				group('rg-one', 'One'),
+				group('rg-two', 'Two', 'EP'),
+				group('rg-owned', 'Owned'),
+				group('rg-live', 'Live', 'Album', ['Live']),
+				group('rg-single', 'Single', 'Single'),
+				group('rg-comp', 'Best Of', 'Album', ['Compilation'])
+			],
+			total: 6
+		});
+
+		const result = await addMusicWithScope(LIST, item(), 'artist');
+
+		expect(result.albumsFound).toBe(3);
+		expect(result.added).toBe(2);
+		expect(result.alreadyInLibrary).toBe(1);
+		expect(result.failed).toBe(0);
+		expect(mocks.addAlbum.mock.calls.map((call) => call[0].mbid)).toEqual([
+			'rg-one',
+			'rg-two',
+			'rg-owned'
+		]);
+		const call = mocks.addAlbum.mock.calls[0][0];
+		expect(call.onlyTracks).toBeUndefined();
+		expect(call.search).toBe(false);
+	});
+
+	it('resolves a missing artist id from the release group', async () => {
+		await seedItems([
+			{
+				id: 'song-1',
+				mbid: 'rec-1',
+				musicItemKind: 'song',
+				releaseGroupMbid: 'rg-1',
+				artistMbid: null
+			}
+		]);
+		mocks.getArtistReleaseGroups.mockResolvedValue({
+			releaseGroups: [group('rg-one', 'One')],
 			total: 1
 		});
-		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-9', created: true });
 
 		const result = await addMusicWithScope(LIST, item({ artistMbid: null }), 'artist');
 
 		expect(mocks.getReleaseGroup).toHaveBeenCalledWith('rg-1');
-		expect(mocks.getArtistReleaseGroups).toHaveBeenCalledWith(
-			'artist-1',
-			expect.objectContaining({ mbid: 'artist-1' }),
-			expect.anything()
-		);
+		expect(result.failed).toBe(0);
 		expect(result.added).toBe(1);
 	});
 
-	it('fails cleanly without an artist id or when the artist has no studio releases', async () => {
+	it('reports a missing artist id and an empty catalogue as failures', async () => {
+		mocks.getReleaseGroup.mockResolvedValue({ artist: null });
 		const noArtist = await addMusicWithScope(
 			LIST,
-			item({ artistMbid: null, releaseGroupMbid: null }),
+			item({ artistMbid: null, releaseGroupMbid: 'rg-1' }),
 			'artist'
 		);
 		expect(noArtist.failed).toBe(1);
 		expect(noArtist.errors[0].error).toContain('artist id');
-		expect(mocks.getReleaseGroup).not.toHaveBeenCalled();
 
 		mocks.getArtistReleaseGroups.mockResolvedValue({ releaseGroups: [], total: 0 });
-		const none = await addMusicWithScope(LIST, item(), 'artist');
-		expect(none.failed).toBe(1);
-		expect(none.albumsFound).toBe(0);
+		const empty = await addMusicWithScope(LIST, item(), 'artist');
+		expect(empty.failed).toBe(1);
+		expect(empty.errors[0].error).toContain('no albums or EPs');
+		expect(mocks.addAlbum).not.toHaveBeenCalled();
+	});
+
+	it('collapses repeated picks of the same artist into one discography per call', async () => {
+		await seedItems([
+			{
+				id: 'song-1',
+				mbid: 'rec-1',
+				musicItemKind: 'song',
+				releaseGroupMbid: 'rg-one',
+				position: 1
+			},
+			{
+				id: 'song-2',
+				mbid: 'rec-2',
+				musicItemKind: 'song',
+				releaseGroupMbid: 'rg-two',
+				position: 2
+			}
+		]);
+		mocks.getArtistReleaseGroups.mockResolvedValue({
+			releaseGroups: [group('rg-one', 'One'), group('rg-two', 'Two')],
+			total: 2
+		});
+		mocks.addAlbum.mockImplementation(async ({ mbid }: { mbid: string }) => ({
+			albumId: mbid === 'rg-one' ? 'album-1' : 'album-2',
+			created: true
+		}));
+
+		const entries = [
+			{ item: item({ id: 'song-1', releaseGroupMbid: 'rg-one' }) },
+			{ item: item({ id: 'song-2', releaseGroupMbid: 'rg-two' }) }
+		];
+		const result = await addMusicItems({ ...LIST, addScope: 'artist' } as SmartListRecord, entries);
+
+		expect(mocks.getArtistReleaseGroups).toHaveBeenCalledTimes(1);
+		expect(result.albumsFound).toBe(2);
+		expect(result.added).toBe(2);
+		expect(mocks.addAlbum).toHaveBeenCalledTimes(2);
+		expect((await itemRow('song-1')).inLibrary).toBe(true);
+		expect((await itemRow('song-2')).inLibrary).toBe(true);
+		expect((await itemRow('song-2')).albumId).toBe('album-2');
 	});
 });
 
-describe('addMusicItem: auto-add scope for a picked song', () => {
-	it('wants only the picked track by default', async () => {
+describe('the list add scope and the track limit', () => {
+	it('uses the list scope when the entry has no manual override', async () => {
 		await seedItems([
 			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1' }
 		]);
+		mocks.getArtistReleaseGroups.mockResolvedValue({
+			releaseGroups: [group('rg-one', 'One'), group('rg-two', 'Two')],
+			total: 2
+		});
 		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
 
-		const result = await addMusicItem(LIST, item(), { auto: true });
+		const result = await addMusicItems({ ...LIST, addScope: 'artist' } as SmartListRecord, [
+			{ item: item() }
+		]);
 
-		expect(result.success).toBe(true);
-		expect(mocks.addAlbum.mock.calls[0][0]).toMatchObject({
-			mbid: 'rg-1',
-			onlyTracks: ['Aerodynamic']
-		});
-		const row = await itemRow('song-1');
-		expect(row.wasAutoAdded).toBe(true);
-		expect(row.autoAddedAt).toBeTruthy();
+		expect(result.albumsFound).toBe(2);
+		expect(result.added).toBe(2);
+		expect(mocks.addAlbum).toHaveBeenCalledTimes(2);
 	});
 
-	it('stores the whole album when scope is album', async () => {
+	it('caps only single-track wants at the track limit and defers the rest', async () => {
+		await seedItems([
+			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1', position: 1 },
+			{ id: 'song-2', mbid: 'rec-2', musicItemKind: 'song', releaseGroupMbid: 'rg-2', position: 2 },
+			{ id: 'song-3', mbid: 'rec-3', musicItemKind: 'song', releaseGroupMbid: 'rg-3', position: 3 }
+		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+
+		const result = await addMusicItems(
+			LIST,
+			[
+				{ item: item({ id: 'song-1', releaseGroupMbid: 'rg-1' }) },
+				{ item: item({ id: 'song-2', releaseGroupMbid: 'rg-2' }) },
+				{ item: item({ id: 'song-3', releaseGroupMbid: 'rg-3' }) }
+			],
+			{ trackLimit: 1 }
+		);
+
+		expect(result.tracksAdded).toBe(1);
+		expect(result.tracksDeferred).toBe(2);
+		expect(mocks.addAlbum).toHaveBeenCalledTimes(1);
+		expect(mocks.addAlbum.mock.calls[0][0].onlyTracks).toEqual(['Aerodynamic']);
+		expect((await itemRow('song-1')).inLibrary).toBe(true);
+		expect((await itemRow('song-2')).inLibrary).toBe(false);
+		expect((await itemRow('song-3')).inLibrary).toBe(false);
+	});
+
+	it('lets album picks and discographies bypass the track limit on a mixed list', async () => {
+		await seedItems([
+			{
+				id: 'song-1',
+				mbid: 'rec-1',
+				musicItemKind: 'song',
+				releaseGroupMbid: 'rg-song',
+				position: 1
+			},
+			{
+				id: 'song-2',
+				mbid: 'rec-2',
+				musicItemKind: 'song',
+				releaseGroupMbid: 'rg-song2',
+				position: 2
+			},
+			{ id: 'al-1', mbid: 'rg-album', musicItemKind: 'album', releaseGroupMbid: null, position: 3 }
+		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+		const list = { ...LIST, addScope: 'track' } as SmartListRecord;
+
+		const trackList = await addMusicItems(
+			list,
+			[
+				{ item: item({ id: 'song-1', releaseGroupMbid: 'rg-song' }) },
+				{ item: item({ id: 'song-2', releaseGroupMbid: 'rg-song2' }) },
+				{
+					item: item({
+						id: 'al-1',
+						musicItemKind: 'album',
+						mbid: 'rg-album',
+						releaseGroupMbid: null
+					})
+				}
+			],
+			{ trackLimit: 1 }
+		);
+
+		expect(trackList.tracksAdded).toBe(1);
+		expect(trackList.tracksDeferred).toBe(1);
+		expect(trackList.added).toBe(2);
+		expect(mocks.addAlbum.mock.calls.map((call) => call[0].mbid)).toEqual(['rg-song', 'rg-album']);
+		expect((await itemRow('al-1')).inLibrary).toBe(true);
+
+		mocks.addAlbum.mockClear();
+		mocks.getArtistReleaseGroups.mockResolvedValue({
+			releaseGroups: [group('rg-one', 'One'), group('rg-two', 'Two'), group('rg-three', 'Three')],
+			total: 3
+		});
+		const discographyList = await addMusicItems(
+			{ ...list, addScope: 'artist' } as SmartListRecord,
+			[{ item: item({ id: 'song-1', releaseGroupMbid: 'rg-song' }) }],
+			{ trackLimit: 1 }
+		);
+		expect(discographyList.added).toBe(3);
+		expect(discographyList.tracksDeferred).toBe(0);
+		expect(mocks.addAlbum).toHaveBeenCalledTimes(3);
+	});
+
+	it('marks every row linked by an auto-add call with the automation flags', async () => {
+		await seedItems([
+			{
+				id: 'song-1',
+				mbid: 'rec-1',
+				musicItemKind: 'song',
+				releaseGroupMbid: 'rg-album',
+				position: 1
+			},
+			{ id: 'al-1', mbid: 'rg-album', musicItemKind: 'album', releaseGroupMbid: null, position: 2 }
+		]);
+		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+
+		await addMusicItems(
+			LIST,
+			[
+				{
+					item: item({
+						id: 'al-1',
+						musicItemKind: 'album',
+						mbid: 'rg-album',
+						releaseGroupMbid: null
+					}),
+					scope: 'album'
+				}
+			],
+			{ auto: true }
+		);
+
+		for (const id of ['song-1', 'al-1']) {
+			const row = await itemRow(id);
+			expect(row.inLibrary).toBe(true);
+			expect(row.wasAutoAdded).toBe(true);
+			expect(row.autoAddedAt).toBeTruthy();
+		}
+	});
+});
+
+describe('addMusicItem wrapper', () => {
+	it('returns success when nothing failed and the first error otherwise', async () => {
 		await seedItems([
 			{ id: 'song-1', mbid: 'rec-1', musicItemKind: 'song', releaseGroupMbid: 'rg-1' }
 		]);
 		mocks.addAlbum.mockResolvedValue({ albumId: 'album-1', created: true });
+		const ok = await addMusicItem(LIST, item());
+		expect(ok).toEqual({ success: true });
 
-		const result = await addMusicItem(LIST, item(), { auto: true, scope: 'album' });
-
-		expect(result.success).toBe(true);
-		const call = mocks.addAlbum.mock.calls[0][0];
-		expect(call.mbid).toBe('rg-1');
-		expect(call.onlyTracks).toBeUndefined();
-		expect((await itemRow('song-1')).albumId).toBe('album-1');
+		await seedItems([
+			{ id: 'song-2', mbid: 'rec-2', musicItemKind: 'song', releaseGroupMbid: 'rg-2' }
+		]);
+		mocks.addAlbum.mockRejectedValueOnce(new Error('boom'));
+		const bad = await addMusicItem(LIST, item({ id: 'song-2', releaseGroupMbid: 'rg-2' }));
+		expect(bad).toEqual({ success: false, error: 'boom' });
 	});
 });

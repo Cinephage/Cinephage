@@ -2839,6 +2839,8 @@ export const smartListCreateSchema = z.object({
 	rootFolderId: z.string().optional(),
 	autoAddMonitored: z.boolean().optional(),
 	autoAddLimit: z.number().int().min(1).max(500).optional(),
+	/** Music only: what adding a pick covers (track / album / artist discography). */
+	addScope: z.enum(['track', 'album', 'artist']).optional(),
 	minimumAvailability: z.string().optional(),
 	wantsSubtitles: z.boolean().optional(),
 	languageProfileId: z.string().optional(),
@@ -2868,7 +2870,6 @@ export const smartListCreateSchema = z.object({
 			recentShare: z.number().int().min(0).max(100).optional(),
 			songLimit: z.number().int().min(0).max(200).optional(),
 			albumLimit: z.number().int().min(0).max(200).optional(),
-			autoAddScope: z.enum(['track', 'album']).optional(),
 			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),

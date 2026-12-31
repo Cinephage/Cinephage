@@ -328,8 +328,10 @@ import {
  *   music_item_kind / release_group_mbid (one wanted song inside a release group).
  * Version 247: smart_lists.auto_add_limit - how many items one refresh may auto-add.
  * Version 248: media_likes table - one row per (user, media kind, media id) the account liked.
+ * Version 249: smart_lists.add_scope (music add scope) and smart_list_refresh_history
+ *   albums_auto_added / tracks_auto_added (music auto-add breakdown).
  */
-export const CURRENT_SCHEMA_VERSION = 248;
+export const CURRENT_SCHEMA_VERSION = 249;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1323,6 +1325,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"auto_add_monitored" integer DEFAULT true,
 		"auto_add_limit" integer DEFAULT 10 NOT NULL,
+		"add_scope" text CHECK ("add_scope" IN ('track', 'album', 'artist')),
 		"minimum_availability" text DEFAULT 'released',
 		"wants_subtitles" integer DEFAULT true,
 		"language_profile_id" text,
@@ -1387,6 +1390,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"items_removed" integer DEFAULT 0,
 		"items_auto_added" integer DEFAULT 0,
 		"items_failed" integer DEFAULT 0,
+		"albums_auto_added" integer DEFAULT 0,
+		"tracks_auto_added" integer DEFAULT 0,
 		"failure_details" text,
 		"started_at" text,
 		"completed_at" text,

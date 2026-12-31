@@ -3111,6 +3111,8 @@ export const smartLists = sqliteTable(
 		autoAddMonitored: integer('auto_add_monitored', { mode: 'boolean' }).default(true),
 		// How many items one refresh may auto-add (the per-list cap).
 		autoAddLimit: integer('auto_add_limit').default(10).notNull(),
+		// What adding a music pick covers: 'track' | 'album' | 'artist'. Null on video lists.
+		addScope: text('add_scope', { enum: ['track', 'album', 'artist'] }),
 		// Minimum availability for auto-added movies
 		minimumAvailability: text('minimum_availability').default('released'),
 		// Whether to want subtitles for auto-added items
@@ -3157,8 +3159,6 @@ export const smartLists = sqliteTable(
 				songLimit?: number;
 				/** Listening lists: max albums offered by a refresh. */
 				albumLimit?: number;
-				/** Music auto-add: a picked song adds as one wanted track or its whole album. */
-				autoAddScope?: 'track' | 'album';
 				/** CSV import: the titles resolved from an uploaded Letterboxd/IMDb export. */
 				csvImport?: CsvImportSnapshot;
 			}>()
@@ -3324,6 +3324,9 @@ export const smartListRefreshHistory = sqliteTable(
 		itemsRemoved: integer('items_removed').default(0),
 		itemsAutoAdded: integer('items_auto_added').default(0),
 		itemsFailed: integer('items_failed').default(0),
+		// Music auto-add breakdown: albums created and single-track wants added.
+		albumsAutoAdded: integer('albums_auto_added').default(0),
+		tracksAutoAdded: integer('tracks_auto_added').default(0),
 
 		// Failure details
 		failureDetails: text('failure_details', { mode: 'json' }).$type<

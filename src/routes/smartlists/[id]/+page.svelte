@@ -409,12 +409,38 @@
 				? m.smartlists_settings_autoSearchAddOnly()
 				: ''
 	);
+	const autoAddLabel = $derived(
+		data.list.mediaType === 'music'
+			? m.smartlists_controls_addOnMusic({ count: data.list.autoAddLimit ?? 10 })
+			: m.smartlists_controls_addOn({ count: data.list.autoAddLimit ?? 10 })
+	);
+
+	function autoAddedLabel(entry: {
+		albumsAutoAdded?: number | null;
+		tracksAutoAdded?: number | null;
+	}): string {
+		const albums = entry.albumsAutoAdded ?? 0;
+		const tracks = entry.tracksAutoAdded ?? 0;
+		const parts: string[] = [];
+		if (albums > 0)
+			parts.push(
+				albums === 1
+					? m.smartlists_history_albumOne()
+					: m.smartlists_history_albums({ count: albums })
+			);
+		if (tracks > 0)
+			parts.push(
+				tracks === 1
+					? m.smartlists_history_trackOne()
+					: m.smartlists_history_tracks({ count: tracks })
+			);
+		return parts.length > 0 ? parts.join(' · ') : '0';
+	}
 	const listeningConfig = $derived(
 		(data.list.externalSourceConfig ?? {}) as {
 			recentShare?: number;
 			songLimit?: number;
 			albumLimit?: number;
-			autoAddScope?: 'track' | 'album';
 		}
 	);
 	const recentShare = $derived(listeningConfig.recentShare ?? 50);
@@ -794,7 +820,7 @@
 					</div>
 					<div class="mt-1 text-sm font-semibold">
 						{data.list.autoAddBehavior !== 'disabled'
-							? m.smartlists_controls_addOn({ count: data.list.autoAddLimit ?? 10 })
+							? autoAddLabel
 							: m.smartlists_controls_addOff()}
 					</div>
 					{#if autoAddModeLabel}
@@ -1146,17 +1172,17 @@
 				<dt class="text-base-content/60">{m.smartlists_panel_autoAdd()}</dt>
 				<dd>
 					{data.list.autoAddBehavior !== 'disabled'
-						? m.smartlists_controls_addOn({ count: data.list.autoAddLimit ?? 10 })
+						? autoAddLabel
 						: m.smartlists_settings_autoSearchDisabled()}
 				</dd>
-				{#if data.list.mediaType === 'music' &&
-					data.list.listSourceType === 'user-listening' &&
-					data.list.autoAddBehavior !== 'disabled'}
-					<dt class="text-base-content/60">{m.smartlists_automation_songScopeShort()}</dt>
+				{#if data.list.mediaType === 'music'}
+					<dt class="text-base-content/60">{m.smartlists_scope_short()}</dt>
 					<dd>
-						{listeningConfig.autoAddScope === 'album'
-							? m.smartlists_automation_songScopeAlbum()
-							: m.smartlists_automation_songScopeTrack()}
+						{data.list.addScope === 'artist'
+							? m.smartlists_scope_artist()
+							: data.list.addScope === 'album'
+								? m.smartlists_scope_album()
+								: m.smartlists_scope_track()}
 					</dd>
 				{/if}
 				<dt class="text-base-content/60">{m.smartlists_panel_owner()}</dt>
@@ -1212,7 +1238,13 @@
 									<td class="text-right tabular-nums">{entry.itemsFound ?? 0}</td>
 									<td class="text-right tabular-nums">{entry.itemsNew ?? 0}</td>
 									<td class="text-right tabular-nums">{entry.itemsRemoved ?? 0}</td>
-									<td class="text-right tabular-nums">{entry.itemsAutoAdded ?? 0}</td>
+									<td class="text-right tabular-nums">
+										{#if data.list.mediaType === 'music'}
+											{autoAddedLabel(entry)}
+										{:else}
+											{entry.itemsAutoAdded ?? 0}
+										{/if}
+									</td>
 									<td class="text-right whitespace-nowrap tabular-nums">
 										{formatRefreshDuration(entry.durationMs)}
 									</td>

@@ -61,6 +61,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			itemsNew: smartListRefreshHistory.itemsNew,
 			itemsRemoved: smartListRefreshHistory.itemsRemoved,
 			itemsAutoAdded: smartListRefreshHistory.itemsAutoAdded,
+			albumsAutoAdded: smartListRefreshHistory.albumsAutoAdded,
+			tracksAutoAdded: smartListRefreshHistory.tracksAutoAdded,
 			durationMs: smartListRefreshHistory.durationMs,
 			startedAt: smartListRefreshHistory.startedAt
 		})

@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
+	albums,
+	artists,
 	smartListItems,
 	tracks,
 	type SmartListRecord,
@@ -10,50 +12,61 @@ import { createChildLogger } from '#lib/logging/index.js';
 import { musicProfileService } from '#lib/server/music/MusicProfileService.js';
 import { addAlbumFromReleaseGroup } from '#lib/server/music/add-album.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
+import { searchAddedAlbums } from '#lib/server/music/MusicAutoSearch.js';
 import { musicSearchService } from '#lib/server/music/MusicSearchService.js';
 import { musicGrabService } from '#lib/server/music/MusicGrabService.js';
 import { isStudioRelease } from '#lib/server/music/release-kinds.js';
 import { coreTitle } from '#lib/server/music/track-matching.js';
 import type { MusicReleaseGroup } from '#lib/server/music/types.js';
-import type { MusicAddScope } from '#lib/validation/schemas.js';
+import { musicAddScopeOf, type MusicAddScope } from './types.js';
 
 const logger = createChildLogger({ module: 'MusicSmartListAdd', logDomain: 'monitoring' as const });
 
-export interface AddMusicItemOptions {
-	/** Set the provenance flags: this row was added by the list's auto-add. */
+export interface MusicAddOptions {
+	/** Rows linked by this call were added by automation (wasAutoAdded flags). */
 	auto?: boolean;
-	/** Run the indexer search after the album (or the one song) is stored. */
+	/** Kick off searches for what landed: indexers for new albums, indexers + Soulseek for wanted tracks. */
 	search?: boolean;
-	/** Song items: want only the picked track (default) or store its whole album. */
-	scope?: 'track' | 'album';
+	/** Cap on single-track wants this call may add. Albums and discographies bypass it. Omit = uncapped. */
+	trackLimit?: number;
 }
 
-/**
- * What one manual add covers: one wanted track (a song item's default), the
- * whole album (a song item's release group, or an album item), or every studio
- * album and EP of the item's artist. Auto-add always adds the item itself.
- */
-export interface MusicScopeAddResult {
-	scope: MusicAddScope;
-	/** Studio albums and EPs the artist scope considered; 0 for the single-item scopes. */
+/** One list item to add, with the manual override when the chooser picked a scope. */
+export interface MusicAddEntry {
+	item: SmartListItemRecord;
+	/** Absent = the list's own add scope. */
+	scope?: MusicAddScope;
+}
+
+export interface MusicAddSummary {
+	/** Studio albums and EPs the artist scope read from MusicBrainz; 0 when no discography ran. */
 	albumsFound: number;
-	/** Library albums created by this call. */
+	/** Albums newly created in the library. */
 	added: number;
-	/** Albums already stored before this call. */
+	/** Albums already stored before this call, linked rather than created. */
 	alreadyInLibrary: number;
+	/** Single-track wants added under the track scope. */
+	tracksAdded: number;
+	/** Song picks left for a later refresh because the track limit was reached. */
+	tracksDeferred: number;
 	failed: number;
-	errors: Array<{ title?: string; mbid?: string; error: string }>;
+	errors: Array<{ itemId?: string; title?: string; mbid?: string; error: string }>;
 }
 
-function emptyScopeResult(scope: MusicAddScope): MusicScopeAddResult {
-	return { scope, albumsFound: 0, added: 0, alreadyInLibrary: 0, failed: 0, errors: [] };
+function emptySummary(): MusicAddSummary {
+	return {
+		albumsFound: 0,
+		added: 0,
+		alreadyInLibrary: 0,
+		tracksAdded: 0,
+		tracksDeferred: 0,
+		failed: 0,
+		errors: []
+	};
 }
 
-function failedScopeResult(scope: MusicAddScope, error: string): MusicScopeAddResult {
-	const result = emptyScopeResult(scope);
-	result.failed = 1;
-	result.errors.push({ error });
-	return result;
+function messageOf(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -84,78 +97,16 @@ async function searchAndGrabWantedTrack(albumId: string, title: string): Promise
 	});
 }
 
-/**
- * Turn one list item into a library album, or a song item into its release
- * group with only that one track wanted. Idempotent: an album already stored
- * by its release-group id is linked, not re-fetched. The list's quality
- * profile is applied to a new album; an existing album keeps the profile and
- * monitoring it already had, because a list is not a statement about an album
- * the user already owns.
- */
-export async function addMusicItem(
-	list: SmartListRecord,
-	item: SmartListItemRecord,
-	options: AddMusicItemOptions = {}
-): Promise<{ success: boolean; error?: string }> {
-	if (item.mediaType !== 'music') return { success: false, error: 'Not a music item' };
-	if (item.inLibrary) return { success: false, error: 'Item already in library' };
-	if (!item.mbid) return { success: false, error: 'Item has no MusicBrainz id' };
-	const isSong = item.musicItemKind === 'song';
-	// A picked song is one wanted track unless the list's automation asks for the album.
-	const wantOneTrack = isSong && options.scope !== 'album';
-	if (wantOneTrack && !item.releaseGroupMbid) {
-		return { success: false, error: 'Song item has no release-group id' };
-	}
-	if (!list.rootFolderId) {
-		return { success: false, error: 'Smart list root folder is not configured' };
-	}
-
-	try {
-		const monitored = list.autoAddMonitored ?? true;
-		const qualityProfileId =
-			list.scoringProfileId && musicProfileService.get(list.scoringProfileId)
-				? list.scoringProfileId
-				: null;
-		const { albumId } = await addAlbumFromReleaseGroup({
-			mbid: isSong ? (item.releaseGroupMbid as string) : item.mbid,
-			rootFolderId: list.rootFolderId,
-			monitored,
-			qualityProfileId,
-			...(wantOneTrack ? { onlyTracks: [item.title] } : {}),
-			search: (options.search ?? false) && !wantOneTrack
-		});
-
-		if (options.search && wantOneTrack && monitored) {
-			try {
-				await searchAndGrabWantedTrack(albumId, item.title);
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				logger.warn(
-					{ listId: list.id, itemId: item.id, err: message },
-					'[MusicSmartList] song search failed'
-				);
-			}
-		}
-
-		const now = new Date().toISOString();
-		await db
-			.update(smartListItems)
-			.set({
-				inLibrary: true,
-				albumId,
-				wasAutoAdded: options.auto ?? false,
-				autoAddedAt: options.auto ? now : null,
-				updatedAt: now
-			})
-			.where(eq(smartListItems.id, item.id))
-			.run();
-
-		return { success: true };
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		logger.warn({ listId: list.id, itemId: item.id, err: message }, '[MusicSmartList] add failed');
-		return { success: false, error: message };
-	}
+/** Run the album search for a newly created album; owned albums are never re-searched. */
+async function searchNewAlbum(albumId: string): Promise<void> {
+	const row = await db
+		.select({ id: albums.id, title: albums.title, artistName: artists.name })
+		.from(albums)
+		.innerJoin(artists, eq(albums.artistId, artists.id))
+		.where(eq(albums.id, albumId))
+		.get();
+	if (!row) return;
+	await searchAddedAlbums([{ id: row.id, title: row.title, artistName: row.artistName ?? '' }]);
 }
 
 /** Every studio album and EP the artist owns, from the paged MusicBrainz browse. */
@@ -182,10 +133,11 @@ async function artistStudioGroups(
 	return groups;
 }
 
-/** Link every not-yet-linked item whose album was just stored or was already owned. */
+/** Link every not-yet-linked item whose album this call stored or found already owned. */
 async function linkItemsToAlbums(
 	listId: string,
 	albumByGroup: Map<string, string>,
+	auto: boolean,
 	now: string
 ): Promise<void> {
 	const rows = await db
@@ -210,8 +162,8 @@ async function linkItemsToAlbums(
 			.set({
 				inLibrary: true,
 				albumId,
-				wasAutoAdded: false,
-				autoAddedAt: null,
+				wasAutoAdded: auto,
+				autoAddedAt: auto ? now : null,
 				updatedAt: now
 			})
 			.where(eq(smartListItems.id, row.id))
@@ -220,89 +172,243 @@ async function linkItemsToAlbums(
 }
 
 /**
- * Add one music item at the scope the user picked: its single track, its whole
- * album, or every studio album and EP of its artist. Unlike auto-add this does
- * not require the item to be new; a discography run skips albums the library
- * already owns and adds the rest, and leaves the owned ones' monitoring alone.
+ * The one music add path for smart lists. Applies an item's manual scope
+ * override or the list's own add scope to each entry: a single wanted track,
+ * the whole release, or the artist's studio albums and EPs. Albums already
+ * stored by release-group id are linked, not re-fetched, and keep the profile
+ * and monitoring they already had. The track limit caps only single-track
+ * wants; albums and discographies bypass it. Items linked by this call get
+ * the automation provenance flags when `auto` is set.
  */
-export async function addMusicWithScope(
+export async function addMusicItems(
 	list: SmartListRecord,
-	item: SmartListItemRecord,
-	scope: MusicAddScope
-): Promise<MusicScopeAddResult> {
-	if (item.mediaType !== 'music') return failedScopeResult(scope, 'Not a music item');
-	if (!list.rootFolderId) return failedScopeResult(scope, 'Smart list root folder is not configured');
+	entries: MusicAddEntry[],
+	options: MusicAddOptions = {}
+): Promise<MusicAddSummary> {
+	const summary = emptySummary();
+	if (entries.length === 0) return summary;
+	if (!list.rootFolderId) {
+		summary.failed = 1;
+		summary.errors.push({ error: 'Smart list root folder is not configured' });
+		return summary;
+	}
 
+	const listScope = musicAddScopeOf(list);
+	const rootFolderId = list.rootFolderId;
 	const monitored = list.autoAddMonitored ?? true;
 	const qualityProfileId =
 		list.scoringProfileId && musicProfileService.get(list.scoringProfileId)
 			? list.scoringProfileId
 			: null;
-	const rootFolderId = list.rootFolderId;
 	const now = new Date().toISOString();
 	const albumByGroup = new Map<string, string>();
-	const result = emptyScopeResult(scope);
+	/** Artists whose discography this call already applied (later picks reuse it). */
+	const processedArtists: string[] = [];
+	let tracksConsumed = 0;
 
-	async function addGroup(mbid: string, title: string, onlyTracks?: string[]): Promise<void> {
+	async function addAlbumRelease(mbid: string, title: string): Promise<void> {
 		try {
 			const { albumId, created } = await addAlbumFromReleaseGroup({
 				mbid,
 				rootFolderId,
 				monitored,
 				qualityProfileId,
-				...(onlyTracks ? { onlyTracks } : {}),
 				search: false
 			});
 			albumByGroup.set(mbid, albumId);
-			if (created) result.added += 1;
-			else result.alreadyInLibrary += 1;
+			if (created) {
+				summary.added += 1;
+				if (options.search) {
+					try {
+						await searchNewAlbum(albumId);
+					} catch (error) {
+						logger.warn(
+							{ listId: list.id, albumId, err: messageOf(error) },
+							'[MusicSmartList] album search failed'
+						);
+					}
+				}
+			} else {
+				summary.alreadyInLibrary += 1;
+			}
 		} catch (error) {
-			result.failed += 1;
-			result.errors.push({
-				mbid,
-				title,
-				error: error instanceof Error ? error.message : String(error)
-			});
+			summary.failed += 1;
+			summary.errors.push({ mbid, title, error: messageOf(error) });
 		}
 	}
 
-	const isSong = item.musicItemKind === 'song';
-
-	if (scope === 'track') {
-		if (!isSong) return failedScopeResult(scope, 'Only a song item can be added as one track');
-		if (!item.releaseGroupMbid) return failedScopeResult(scope, 'Song item has no release-group id');
-		await addGroup(item.releaseGroupMbid, item.title, [item.title]);
-	} else if (scope === 'album') {
-		const mbid = isSong ? item.releaseGroupMbid : item.mbid;
-		if (!mbid) return failedScopeResult(scope, 'Item has no MusicBrainz id');
-		await addGroup(mbid, item.title);
-	} else {
-		// Old rows (and ListenBrainz-only song picks) carry no artist id: the
-		// release group is enough to learn whose album it is.
-		let artistMbid = item.artistMbid;
+	for (const entry of entries) {
+		const item = entry.item;
+		if (item.mediaType !== 'music') {
+			summary.failed += 1;
+			summary.errors.push({ itemId: item.id, title: item.title, error: 'Not a music item' });
+			continue;
+		}
+		const isSong = item.musicItemKind === 'song';
+		if (entry.scope === 'track' && !isSong) {
+			summary.failed += 1;
+			summary.errors.push({
+				itemId: item.id,
+				title: item.title,
+				error: 'Only a song item can be added as one track'
+			});
+			continue;
+		}
+		const requestedScope = entry.scope ?? listScope;
+		// A list-level track scope on an album pick means the album itself:
+		// there is no smaller unit than the release the item names.
+		const scope: MusicAddScope = isSong
+			? requestedScope
+			: requestedScope === 'track'
+				? 'album'
+				: requestedScope;
 		const groupMbid = isSong ? item.releaseGroupMbid : item.mbid;
+
+		if (scope === 'track') {
+			if (!groupMbid) {
+				summary.failed += 1;
+				summary.errors.push({
+					itemId: item.id,
+					title: item.title,
+					error: 'Song item has no release-group id'
+				});
+				continue;
+			}
+			if (options.trackLimit !== undefined && tracksConsumed >= options.trackLimit) {
+				summary.tracksDeferred += 1;
+				continue;
+			}
+			try {
+				const { albumId, created } = await addAlbumFromReleaseGroup({
+					mbid: groupMbid,
+					rootFolderId,
+					monitored,
+					qualityProfileId,
+					onlyTracks: [item.title],
+					search: false
+				});
+				albumByGroup.set(groupMbid, albumId);
+				if (created) summary.added += 1;
+				else summary.alreadyInLibrary += 1;
+				summary.tracksAdded += 1;
+				tracksConsumed += 1;
+				if (options.search && monitored) {
+					try {
+						await searchAndGrabWantedTrack(albumId, item.title);
+					} catch (error) {
+						logger.warn(
+							{ listId: list.id, itemId: item.id, err: messageOf(error) },
+							'[MusicSmartList] song search failed'
+						);
+					}
+				}
+			} catch (error) {
+				summary.failed += 1;
+				summary.errors.push({
+					itemId: item.id,
+					title: item.title,
+					mbid: groupMbid,
+					error: messageOf(error)
+				});
+			}
+			continue;
+		}
+
+		if (scope === 'album') {
+			if (!groupMbid) {
+				summary.failed += 1;
+				summary.errors.push({
+					itemId: item.id,
+					title: item.title,
+					error: 'Item has no MusicBrainz id'
+				});
+				continue;
+			}
+			await addAlbumRelease(groupMbid, item.title);
+			continue;
+		}
+
+		// Artist discography: every pick resolves to the artist's studio albums and EPs.
+		let artistMbid = item.artistMbid;
 		if (!artistMbid && groupMbid) {
 			try {
 				const group = await musicBrainz.getReleaseGroup(groupMbid);
 				artistMbid = group.artist?.mbid ?? null;
 			} catch (error) {
-				return failedScopeResult(scope, error instanceof Error ? error.message : String(error));
+				summary.failed += 1;
+				summary.errors.push({
+					itemId: item.id,
+					title: item.title,
+					mbid: groupMbid,
+					error: messageOf(error)
+				});
+				continue;
 			}
 		}
-		if (!artistMbid) return failedScopeResult(scope, 'Item has no MusicBrainz artist id');
+		if (!artistMbid) {
+			summary.failed += 1;
+			summary.errors.push({
+				itemId: item.id,
+				title: item.title,
+				error: 'Item has no MusicBrainz artist id'
+			});
+			continue;
+		}
+
+		// A second pick by the same artist reuses the albums handled for the first one.
+		if (processedArtists.includes(artistMbid)) continue;
 		let groups: MusicReleaseGroup[];
 		try {
 			groups = await artistStudioGroups(artistMbid, item.artistName ?? '');
 		} catch (error) {
-			return failedScopeResult(scope, error instanceof Error ? error.message : String(error));
+			summary.failed += 1;
+			summary.errors.push({
+				itemId: item.id,
+				title: item.title,
+				mbid: artistMbid,
+				error: messageOf(error)
+			});
+			continue;
 		}
-		result.albumsFound = groups.length;
+		summary.albumsFound += groups.length;
 		if (groups.length === 0) {
-			return failedScopeResult(scope, 'MusicBrainz lists no albums or EPs for this artist');
+			summary.failed += 1;
+			summary.errors.push({
+				itemId: item.id,
+				title: item.title,
+				mbid: artistMbid,
+				error: 'MusicBrainz lists no albums or EPs for this artist'
+			});
+			continue;
 		}
-		for (const group of groups) await addGroup(group.mbid, group.title);
+		processedArtists.push(artistMbid);
+		for (const group of groups) await addAlbumRelease(group.mbid, group.title);
 	}
 
-	if (albumByGroup.size > 0) await linkItemsToAlbums(list.id, albumByGroup, now);
-	return result;
+	if (albumByGroup.size > 0) {
+		await linkItemsToAlbums(list.id, albumByGroup, options.auto ?? false, now);
+	}
+	return summary;
+}
+
+/** Convenience for callers that add a single item (default bulk add). */
+export async function addMusicItem(
+	list: SmartListRecord,
+	item: SmartListItemRecord,
+	options: MusicAddOptions = {}
+): Promise<{ success: boolean; error?: string }> {
+	const summary = await addMusicItems(list, [{ item }], options);
+	if (summary.failed > 0) {
+		return { success: false, error: summary.errors[0]?.error ?? 'Add failed' };
+	}
+	return { success: true };
+}
+
+/** Manual chooser: one item at an explicit scope, budget not applied. */
+export async function addMusicWithScope(
+	list: SmartListRecord,
+	item: SmartListItemRecord,
+	scope: MusicAddScope
+): Promise<MusicAddSummary> {
+	return addMusicItems(list, [{ item, scope }]);
 }

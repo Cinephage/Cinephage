@@ -57,7 +57,7 @@ import { externalIdResolver } from './ExternalIdResolver.js';
 import { presetService } from './presets/PresetService.js';
 import type { ExternalListItem } from './providers/types.js';
 import type { MusicAddScope } from '#lib/validation/schemas.js';
-import { addMusicItem, addMusicWithScope, type MusicScopeAddResult } from './music/add.js';
+import { addMusicItem, addMusicWithScope, type MusicAddSummary } from './music/add.js';
 import { refreshMusicList } from './music/refresh.js';
 import { autoAddLimitFor } from './auto-add-limit.js';
 import { musicSourceConfigError } from './music/types.js';
@@ -75,8 +75,6 @@ type SmartListExternalSourceConfig = {
 	releaseTypes?: string[];
 	lookbackDays?: number;
 	artistLimit?: number;
-	/** Music auto-add: a picked song adds as one wanted track or its whole album. */
-	autoAddScope?: 'track' | 'album';
 	/** CSV import: titles resolved from an uploaded Letterboxd/IMDb export. */
 	csvImport?: CsvImportSnapshot;
 };
@@ -151,6 +149,7 @@ export class SmartListService {
 				rootFolderId: input.rootFolderId,
 				autoAddMonitored: input.autoAddMonitored ?? true,
 				autoAddLimit: input.autoAddLimit ?? 10,
+				addScope: input.mediaType === 'music' ? (input.addScope ?? 'track') : null,
 				minimumAvailability: input.minimumAvailability ?? 'released',
 				wantsSubtitles: input.wantsSubtitles ?? true,
 				languageProfileId: input.languageProfileId,
@@ -210,6 +209,9 @@ export class SmartListService {
 		if (input.rootFolderId !== undefined) updates.rootFolderId = input.rootFolderId;
 		if (input.autoAddMonitored !== undefined) updates.autoAddMonitored = input.autoAddMonitored;
 		if (input.autoAddLimit !== undefined) updates.autoAddLimit = input.autoAddLimit;
+		if (input.addScope !== undefined) {
+			updates.addScope = existing.mediaType === 'music' ? input.addScope : null;
+		}
 		if (input.minimumAvailability !== undefined)
 			updates.minimumAvailability = input.minimumAvailability;
 		if (input.wantsSubtitles !== undefined) updates.wantsSubtitles = input.wantsSubtitles;
@@ -1233,12 +1235,13 @@ export class SmartListService {
 		smartListId: string,
 		itemId: string,
 		scope: MusicAddScope
-	): Promise<MusicScopeAddResult> {
-		const empty = (error: string): MusicScopeAddResult => ({
-			scope,
+	): Promise<MusicAddSummary> {
+		const empty = (error: string): MusicAddSummary => ({
 			albumsFound: 0,
 			added: 0,
 			alreadyInLibrary: 0,
+			tracksAdded: 0,
+			tracksDeferred: 0,
 			failed: 1,
 			errors: [{ error }]
 		});
@@ -1250,7 +1253,9 @@ export class SmartListService {
 		const list = await this.getSmartList(smartListId);
 		if (!list) return empty('Smart list not found');
 		const result = await addMusicWithScope(list, item, scope);
-		if (result.added > 0) await this.refreshItemsInLibraryCount(smartListId);
+		if (result.added > 0 || result.alreadyInLibrary > 0) {
+			await this.refreshItemsInLibraryCount(smartListId);
+		}
 		return result;
 	}
 
