@@ -1020,7 +1020,7 @@
 				<p class="mt-2 text-sm text-base-content/60">{m.smartlists_history_empty()}</p>
 			{:else}
 				<div class="mt-3 overflow-x-auto">
-					<table class="table w-full table-sm text-xs">
+					<table class="table w-full table-xs">
 						<thead>
 							<tr class="text-base-content/60">
 								<th class="font-medium">{m.smartlists_history_when()}</th>
@@ -1037,7 +1037,7 @@
 							{#each data.history as entry (entry.id)}
 								<tr>
 									<td class="whitespace-nowrap">
-										{entry.startedAt ? formatDisplayDateShort(entry.startedAt) : ''}
+										{formatSmartListRefresh(entry.startedAt ?? null)}
 									</td>
 									<td>
 										{entry.refreshType === 'manual'
