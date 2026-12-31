@@ -3069,6 +3069,9 @@ export const smartLists = sqliteTable(
 		// Media type: 'movie' or 'tv' for TMDB discover; 'music' for a playlist.
 		mediaType: text('media_type', { enum: ['movie', 'tv', 'music'] }).notNull(),
 
+		// Per-user owner for a listening-driven music list; null for shared lists.
+		userId: text('user_id'),
+
 		enabled: integer('enabled', { mode: 'boolean' }).default(true),
 
 		// === TMDB DISCOVER FILTERS ===
@@ -3123,7 +3126,8 @@ export const smartLists = sqliteTable(
 				'trakt-list',
 				'custom-manual',
 				'playlist',
-				'musicbrainz-new-releases'
+				'musicbrainz-new-releases',
+				'user-listening'
 			]
 		})
 			.default('tmdb-discover')
@@ -3213,8 +3217,12 @@ export const smartListItems = sqliteTable(
 		tmdbId: integer('tmdb_id'),
 
 		// === MUSIC DATA ===
-		/** MusicBrainz release-group id - the album identity in a music list. */
+		/** Music: release-group id for an album, recording id for a song. */
 		mbid: text('mbid'),
+		/** Music: 'song' for one wanted track; null or 'album' for a release group. */
+		musicItemKind: text('music_item_kind', { enum: ['album', 'song'] }),
+		/** Song items only: the release group that holds the recording. */
+		releaseGroupMbid: text('release_group_mbid'),
 		artistName: text('artist_name'),
 		artistMbid: text('artist_mbid'),
 		/** Set once the album exists in the library. */

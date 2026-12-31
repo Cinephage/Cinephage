@@ -20,7 +20,7 @@ export const GET: RequestHandler = async () => {
 };
 
 /** Create a smart list. */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, locals }) => {
 	const data = await parseBody(request, smartListCreateSchema);
 
 	const autoAddBehavior = data.autoAddBehavior ?? 'disabled';
@@ -69,7 +69,9 @@ export const POST: RequestHandler = async ({ request }) => {
 	const service = getSmartListService();
 	const list = await service.createSmartList({
 		...data,
-		rootFolderId: rootFolderId || undefined
+		rootFolderId: rootFolderId || undefined,
+		// A listening list belongs to the account that created it.
+		userId: data.listSourceType === 'user-listening' ? (locals.user?.id ?? null) : undefined
 	});
 
 	return Response.json(list, { status: 201 });

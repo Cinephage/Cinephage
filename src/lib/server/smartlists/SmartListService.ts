@@ -58,6 +58,7 @@ import type { ExternalListItem } from './providers/types.js';
 import { addMusicItem } from './music/add.js';
 import { refreshMusicList } from './music/refresh.js';
 import { musicSourceConfigError } from './music/types.js';
+import { resolveMusicLibraryTarget } from '#lib/server/music/addAlbum.js';
 
 type SmartListExternalSourceConfig = {
 	url?: string;
@@ -127,6 +128,7 @@ export class SmartListService {
 				name: input.name,
 				description: input.description,
 				mediaType: input.mediaType,
+				userId: input.userId ?? null,
 				filters: input.filters,
 				sortBy: input.sortBy ?? 'popularity.desc',
 				itemLimit: input.itemLimit ?? 100,
@@ -289,6 +291,42 @@ export class SmartListService {
 	async getAllSmartLists(): Promise<SmartListRecord[]> {
 		return db.query.smartLists.findMany({
 			orderBy: [desc(smartLists.createdAt)]
+		});
+	}
+
+	/** The lists one account may see: their own; admins use getAllSmartLists. */
+	async getAllSmartListsForUser(userId: string): Promise<SmartListRecord[]> {
+		return db.query.smartLists.findMany({
+			where: eq(smartLists.userId, userId),
+			orderBy: [desc(smartLists.createdAt)]
+		});
+	}
+
+	/**
+	 * One personal music list per account: a `user-listening` smart list owned
+	 * by that user. Created on first visit, with a writable music root folder
+	 * picked the same way the old preview did, and filled by the normal
+	 * refresh (the background kick in createSmartList). Never duplicated.
+	 */
+	async ensurePersonalMusicList(userId: string): Promise<SmartListRecord> {
+		const existing = await db.query.smartLists.findFirst({
+			where: and(eq(smartLists.userId, userId), eq(smartLists.listSourceType, 'user-listening')),
+			orderBy: [desc(smartLists.createdAt)]
+		});
+		if (existing) return existing;
+
+		const target = await resolveMusicLibraryTarget(null, null);
+		return this.createSmartList({
+			name: 'Your list',
+			description: 'Songs and albums from your listening',
+			mediaType: 'music',
+			userId,
+			filters: {},
+			listSourceType: 'user-listening',
+			itemLimit: 30,
+			refreshIntervalHours: 24,
+			rootFolderId: target.rootFolderId ?? undefined,
+			autoAddBehavior: 'disabled'
 		});
 	}
 

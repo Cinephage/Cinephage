@@ -4570,6 +4570,7 @@
 	"smartlists_source_trakt": "Trakt",
 	"smartlists_source_traktList": "Trakt List",
 	"smartlists_subtitle": "Create dynamic lists that automatically populate from TMDB based on your filters.",
+	"smartlists_subtitlePersonal": "Lists that fill themselves from what you listen to.",
 	"smartlists_test_success": "Successfully connected! Found {count} items.",
 	"status_completed": "Completed",
 	"status_dashboard_subtitle": "Storage health, library maintenance, and media server analytics",
@@ -5651,6 +5652,15 @@
 	"smartlists_music_playlistRequired": "Playlist URL is required before saving",
 	"smartlists_music_playlistInvalid": "Playlist URL must be a valid URL before saving",
 	"smartlists_music_sourceRequired": "Choose a music source before saving",
+	"smartlists_music_listening": "From listening",
+	"smartlists_music_listeningHint": "Built from this account's credited plays: songs and albums it does not own yet. Refreshing rebuilds the list; playback history is the only input.",
+	"smartlists_source_listening": "Your listening",
+	"smartlists_desc_musicListening": "Songs and albums picked from this account's listening",
+	"smartlists_detail_badgeSong": "Song",
+	"smartlists_detail_listeningCold": "No credited plays yet. Play a few songs in the player, then refresh.",
+	"smartlists_listeningSummary": "Built from {plays} credited plays",
+	"smartlists_listeningArtists": "Top artists: {names}",
+	"smartlists_listeningGenres": "Top genres: {names}",
 	"requests_quotaMusic": "Music",
 	"requests_requestAlbum": "Request album",
 	"requests_modalTitleAlbum": "Request album",
@@ -7142,6 +7152,5 @@
 	"dashboard_customize_widthFull": "Full width",
 	"dashboard_customize_widthMain": "Large",
 	"dashboard_customize_widthHalf": "Half",
-	"dashboard_customize_widthSide": "Side column",
-	"music_yourList": "Your list"
+	"dashboard_customize_widthSide": "Side column"
 }

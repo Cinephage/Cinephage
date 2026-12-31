@@ -39,7 +39,12 @@
 	// Props
 	interface Props {
 		/** Widened for the editor's shared source state; this panel renders video sources. */
-		sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+		sourceType:
+			| 'tmdb-discover'
+			| 'external-json'
+			| 'playlist'
+			| 'musicbrainz-new-releases'
+			| 'user-listening';
 		presetId?: string;
 		presetProvider?: string;
 		presetSettings?: Record<string, unknown>;
@@ -48,7 +53,12 @@
 		csvImport?: CsvImportSnapshot;
 		mediaType: SmartListMediaType;
 		onChange?: (data: {
-			sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+			sourceType:
+				| 'tmdb-discover'
+				| 'external-json'
+				| 'playlist'
+				| 'musicbrainz-new-releases'
+				| 'user-listening';
 			presetId?: string;
 			presetProvider?: string;
 			presetSettings?: Record<string, unknown>;

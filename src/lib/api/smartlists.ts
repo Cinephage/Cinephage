@@ -74,7 +74,14 @@ export interface SmartListSummary {
 	minimumAvailability: string | null;
 	wantsSubtitles: boolean | null;
 	languageProfileId: string | null;
-	listSourceType: 'tmdb-discover' | 'external-json' | 'trakt-list' | 'custom-manual';
+	listSourceType:
+		| 'tmdb-discover'
+		| 'external-json'
+		| 'trakt-list'
+		| 'custom-manual'
+		| 'playlist'
+		| 'musicbrainz-new-releases'
+		| 'user-listening';
 	externalSourceConfig: SmartListExternalSourceConfig | null;
 	presetId: string | null;
 	presetProvider: string | null;

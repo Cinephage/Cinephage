@@ -147,6 +147,7 @@
 		if (list.listSourceType === 'playlist') return m.smartlists_source_playlist();
 		if (list.listSourceType === 'musicbrainz-new-releases')
 			return m.smartlists_source_newReleases();
+		if (list.listSourceType === 'user-listening') return m.smartlists_source_listening();
 		return m.smartlists_source_tmdbDiscover();
 	}
 
@@ -155,6 +156,7 @@
 		if (explicit) return explicit;
 
 		if (list.mediaType === 'music') {
+			if (list.listSourceType === 'user-listening') return m.smartlists_desc_musicListening();
 			return list.listSourceType === 'playlist'
 				? m.smartlists_desc_musicPlaylist()
 				: m.smartlists_desc_musicNewReleases();
@@ -221,14 +223,16 @@
 		<div class="min-w-0">
 			<h1 class="text-2xl font-bold">{m.smartlists_heading()}</h1>
 			<p class="mt-1 text-sm text-base-content/70">
-				{m.smartlists_subtitle()}
+				{data.isAdmin ? m.smartlists_subtitle() : m.smartlists_subtitlePersonal()}
 			</p>
 		</div>
 		<div class="flex items-center gap-2">
-			<button class="btn gap-2 btn-primary btn-sm sm:w-auto" onclick={navigateToCreate}>
-				<Plus class="h-4 w-4" />
-				{m.smartlists_createButton()}
-			</button>
+			{#if data.isAdmin}
+				<button class="btn gap-2 btn-primary btn-sm sm:w-auto" onclick={navigateToCreate}>
+					<Plus class="h-4 w-4" />
+					{m.smartlists_createButton()}
+				</button>
+			{/if}
 			<!-- Desktop only: mobile already has a bell inline in its own
 			     app-bar header (see root +layout.svelte). -->
 			<div class="hidden items-center lg:flex">
@@ -246,10 +250,12 @@
 				<p class="text-base-content/70">
 					{m.smartlists_emptyDescription()}
 				</p>
-				<button class="btn mt-4 btn-primary" onclick={navigateToCreate}>
-					<Plus class="h-4 w-4" />
-					{m.smartlists_createButton()}
-				</button>
+				{#if data.isAdmin}
+					<button class="btn mt-4 btn-primary" onclick={navigateToCreate}>
+						<Plus class="h-4 w-4" />
+						{m.smartlists_createButton()}
+					</button>
+				{/if}
 			</div>
 		</div>
 	{:else}
@@ -314,6 +320,10 @@
 							<div class="badge badge-ghost badge-sm">
 								{m.smartlists_source_tmdbDiscover()}
 							</div>
+						{:else if list.listSourceType === 'user-listening'}
+							<div class="badge badge-ghost badge-sm">
+								{m.smartlists_source_listening()}
+							</div>
 						{/if}
 					</div>
 					<p class="line-clamp-2 text-sm text-base-content/70 sm:col-start-1 xl:col-start-auto">
@@ -359,29 +369,31 @@
 						>
 							<RefreshCw class="h-4 w-4 {refreshingIds.has(list.id) ? 'animate-spin' : ''}" />
 						</button>
-						<a
-							class="btn btn-square btn-ghost btn-sm"
-							href={resolvePath(`/smartlists/${list.id}/edit`)}
-							data-sveltekit-preload-data="hover"
-							title={m.action_edit()}
-						>
-							<Edit class="h-4 w-4" />
-						</a>
-						<button
-							class="btn btn-square btn-ghost text-error btn-sm"
-							onclick={() => openDeleteModal(list)}
-							disabled={deletingIds.has(list.id)}
-							title={m.action_delete()}
-						>
-							<Trash2 class="h-4 w-4" />
-						</button>
-						<input
-							type="checkbox"
-							class="toggle ml-3 shrink-0 toggle-primary toggle-sm"
-							aria-label={list.name}
-							checked={list.enabled}
-							onchange={() => toggleEnabled(list)}
-						/>
+						{#if data.isAdmin}
+							<a
+								class="btn btn-square btn-ghost btn-sm"
+								href={resolvePath(`/smartlists/${list.id}/edit`)}
+								data-sveltekit-preload-data="hover"
+								title={m.action_edit()}
+							>
+								<Edit class="h-4 w-4" />
+							</a>
+							<button
+								class="btn btn-square btn-ghost text-error btn-sm"
+								onclick={() => openDeleteModal(list)}
+								disabled={deletingIds.has(list.id)}
+								title={m.action_delete()}
+							>
+								<Trash2 class="h-4 w-4" />
+							</button>
+							<input
+								type="checkbox"
+								class="toggle ml-3 shrink-0 toggle-primary toggle-sm"
+								aria-label={list.name}
+								checked={list.enabled}
+								onchange={() => toggleEnabled(list)}
+							/>
+						{/if}
 					</div>
 				</li>
 			{/each}

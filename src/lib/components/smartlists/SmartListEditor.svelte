@@ -59,7 +59,8 @@
 	const descriptionTooLong = $derived(description.length > maxDescriptionLength);
 
 	// List source type
-	type ListSourceType = 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+	type ListSourceType =
+		'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases' | 'user-listening';
 	let listSourceType = $state<ListSourceType>('tmdb-discover');
 
 	// External source config
@@ -316,12 +317,20 @@
 		// Imported rows were matched for the previous media type.
 		externalSourceConfig.csvImport = undefined;
 		if (newType === 'music') {
-			if (listSourceType !== 'playlist' && listSourceType !== 'musicbrainz-new-releases') {
+			if (
+				listSourceType !== 'playlist' &&
+				listSourceType !== 'musicbrainz-new-releases' &&
+				listSourceType !== 'user-listening'
+			) {
 				listSourceType = 'playlist';
 			}
 			return;
 		}
-		if (listSourceType === 'playlist' || listSourceType === 'musicbrainz-new-releases') {
+		if (
+			listSourceType === 'playlist' ||
+			listSourceType === 'musicbrainz-new-releases' ||
+			listSourceType === 'user-listening'
+		) {
 			listSourceType = 'tmdb-discover';
 		}
 		// Reset genre filters since movie/tv have different genres
@@ -345,7 +354,11 @@
 
 	function validateExternalSourceBeforeSave(): string | null {
 		if (mediaType === 'music') {
-			if (listSourceType !== 'playlist' && listSourceType !== 'musicbrainz-new-releases') {
+			if (
+				listSourceType !== 'playlist' &&
+				listSourceType !== 'musicbrainz-new-releases' &&
+				listSourceType !== 'user-listening'
+			) {
 				return m.smartlists_music_sourceRequired();
 			}
 			if (listSourceType === 'playlist') {

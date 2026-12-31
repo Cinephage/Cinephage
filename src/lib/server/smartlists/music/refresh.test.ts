@@ -26,7 +26,12 @@ vi.mock('#lib/server/db/index.js', () => ({
 const mocks = vi.hoisted(() => ({
 	fetchPlaylist: vi.fn(),
 	resolveTracks: vi.fn(),
-	addItem: vi.fn()
+	addItem: vi.fn(),
+	personalPreview: vi.fn()
+}));
+
+vi.mock('#lib/server/music/personal-list.js', () => ({
+	getPersonalListPreview: mocks.personalPreview
 }));
 
 vi.mock('#lib/server/music/playlists/sources/index.js', () => ({
@@ -144,6 +149,7 @@ beforeEach(() => {
 	mocks.fetchPlaylist.mockReset();
 	mocks.resolveTracks.mockReset();
 	mocks.addItem.mockReset();
+	mocks.personalPreview.mockReset();
 	mocks.addItem.mockResolvedValue({ success: true });
 	mocks.fetchPlaylist.mockResolvedValue({
 		playlist: { provider: 'spotify', id: 'abc', name: 'Test', trackCount: 2 },
@@ -384,5 +390,162 @@ describe('refreshMusicList (new releases)', () => {
 		expect(browse).toHaveBeenCalledTimes(1);
 		const rows = itemsFor(list.id);
 		expect(rows.map((row) => row.mbid)).toEqual(['rg-new']);
+	});
+});
+
+describe('refreshMusicList (user listening)', () => {
+	it('maps the owner preview to album and song items, marks owned ones, skips song albums', async () => {
+		const ownAlbum = musicAlbumService.addAlbum({ releaseGroup: RELEASE_GROUP, release: RELEASE });
+		const list = testDb.db
+			.insert(schema.smartLists)
+			.values({
+				name: 'Your list',
+				mediaType: 'music',
+				listSourceType: 'user-listening',
+				userId: 'user-1',
+				externalSourceConfig: {},
+				filters: {},
+				sortBy: 'popularity.desc',
+				itemLimit: 30,
+				refreshIntervalHours: 24,
+				autoAddBehavior: 'disabled'
+			})
+			.returning()
+			.all()[0];
+
+		mocks.personalPreview.mockResolvedValue({
+			generatedAt: '2026-12-31T00:00:00.000Z',
+			coldStart: false,
+			stats: {
+				totalRows: 1,
+				creditedRows: 1,
+				ignoredRows: 0,
+				creditedSessions: 3,
+				topArtists: [],
+				topTracks: [],
+				genres: [],
+				genreCoverage: 0
+			},
+			notes: [],
+			seedArtists: [],
+			artists: [],
+			songs: [
+				{
+					recordingMbid: 'rec-1',
+					title: 'One More Time',
+					artistName: 'Daft Punk',
+					releaseGroupMbid: 'rg-discovery',
+					releaseName: 'Discovery',
+					year: 2001,
+					score: 0.9,
+					reason: 'Because you played it'
+				},
+				{
+					recordingMbid: 'rec-new',
+					title: 'Nightcall',
+					artistName: 'Kavinsky',
+					releaseGroupMbid: 'rg-outrun',
+					releaseName: 'OutRun',
+					year: 2013,
+					score: 0.7,
+					reason: 'By Kavinsky, similar to Daft Punk (#1 on ListenBrainz)'
+				}
+			],
+			albums: [
+				{
+					releaseGroupMbid: 'rg-discovery',
+					title: 'Discovery',
+					artistName: 'Daft Punk',
+					year: 2001,
+					primaryType: 'Album',
+					score: 1,
+					reason: 'By Daft Punk, whom you played 3x',
+					coverUrl: '/api/music/cover/release-group/rg-discovery/250'
+				},
+				{
+					releaseGroupMbid: 'rg-ram',
+					title: 'Random Access Memories',
+					artistName: 'Daft Punk',
+					year: 2013,
+					primaryType: 'Album',
+					score: 0.8,
+					reason: 'By Daft Punk, whom you played 3x',
+					coverUrl: '/api/music/cover/release-group/rg-ram/250'
+				}
+			]
+		});
+
+		const result = await refreshMusicList(list, 'manual');
+
+		expect(result.status).toBe('success');
+		expect(mocks.personalPreview).toHaveBeenCalledWith('user-1');
+		const rows = itemsFor(list.id);
+		// The song's release group (rg-discovery) is dropped from the albums so
+		// one release is not listed twice; albums come before songs.
+		expect(rows.map((row) => [row.musicItemKind, row.mbid, row.title])).toEqual([
+			['album', 'rg-ram', 'Random Access Memories'],
+			['song', 'rec-1', 'One More Time'],
+			['song', 'rec-new', 'Nightcall']
+		]);
+
+		const ownedSong = rows.find((row) => row.mbid === 'rec-1');
+		expect(ownedSong?.releaseGroupMbid).toBe('rg-discovery');
+		expect(ownedSong?.inLibrary).toBe(true);
+		expect(ownedSong?.albumId).toBe(ownAlbum.albumId);
+		expect(ownedSong?.overview).toBe('Because you played it');
+
+		const newSong = rows.find((row) => row.mbid === 'rec-new');
+		expect(newSong?.releaseGroupMbid).toBe('rg-outrun');
+		expect(newSong?.inLibrary).toBe(false);
+		expect(newSong?.albumId).toBeNull();
+		expect(newSong?.position).toBe(2);
+		expect(newSong?.overview).toContain('similar to Daft Punk');
+	});
+
+	it('returns no items on a cold start and needs an owner', async () => {
+		const coldList = testDb.db
+			.insert(schema.smartLists)
+			.values({
+				name: 'Cold',
+				mediaType: 'music',
+				listSourceType: 'user-listening',
+				userId: 'user-1',
+				filters: {},
+				sortBy: 'popularity.desc',
+				itemLimit: 30,
+				refreshIntervalHours: 24,
+				autoAddBehavior: 'disabled'
+			})
+			.returning()
+			.all()[0];
+		mocks.personalPreview.mockResolvedValue({
+			coldStart: true,
+			songs: [],
+			albums: [],
+			seeds: []
+		});
+
+		const coldResult = await refreshMusicList(coldList, 'manual');
+		expect(coldResult.status).toBe('success');
+		expect(itemsFor(coldList.id)).toHaveLength(0);
+
+		const ownerlessList = testDb.db
+			.insert(schema.smartLists)
+			.values({
+				name: 'No owner',
+				mediaType: 'music',
+				listSourceType: 'user-listening',
+				userId: null,
+				filters: {},
+				sortBy: 'popularity.desc',
+				itemLimit: 30,
+				refreshIntervalHours: 24,
+				autoAddBehavior: 'disabled'
+			})
+			.returning()
+			.all()[0];
+		const failed = await refreshMusicList(ownerlessList, 'manual');
+		expect(failed.status).toBe('failed');
+		expect(failed.errorMessage).toContain('owner');
 	});
 });

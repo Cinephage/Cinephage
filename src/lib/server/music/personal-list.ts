@@ -12,7 +12,8 @@
  *   local MusicBrainz catalogue cache) ranked by ListenBrainz play counts, plus
  *   the release behind a candidate song.
  *
- * The "what would happen" part is `personal-add.ts`: this module only decides.
+ * This module is read-only; the smart-list refresh in
+ * `smartlists/music/refresh.ts` turns its sections into list items.
  */
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';

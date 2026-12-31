@@ -395,9 +395,14 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				) {
 					return method === 'GET' || method === 'HEAD';
 				}
-				// A signed-in user's own list preview; adding remains admin-only.
-				if (path === '/api/music/your-list') {
-					return method === 'GET' || method === 'HEAD';
+				// A viewer's own music smart list: its items (read and add /
+				// exclude / include) and refresh. Each route checks the list
+				// belongs to the viewer; all other smart list routes stay admin.
+				if (/^\/api\/smartlists\/[^/]+\/items$/.test(path)) {
+					return ['GET', 'HEAD', 'POST'].includes(method);
+				}
+				if (/^\/api\/smartlists\/[^/]+\/refresh$/.test(path)) {
+					return method === 'POST';
 				}
 				if (path === '/api/music/progress') {
 					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';

@@ -385,6 +385,11 @@
 										? m.nav_music()
 										: m.smartlists_detail_badgeTvShow()}
 							</div>
+							{#if selectedItem.musicItemKind === 'song'}
+								<div class="badge badge-outline badge-accent">
+									{m.smartlists_detail_badgeSong()}
+								</div>
+							{/if}
 							{#if selectedItem.inLibrary}
 								<div class="badge badge-success">{m.smartlists_detail_badgeInLibrary()}</div>
 							{/if}
@@ -521,6 +526,11 @@
 						<Radio class="h-3 w-3" />
 						{m.smartlists_source_newReleases()}
 					</div>
+				{:else if data.list.listSourceType === 'user-listening'}
+					<div class="badge flex items-center gap-1 badge-outline badge-accent">
+						<Music class="h-3 w-3" />
+						{m.smartlists_source_listening()}
+					</div>
 				{:else}
 					<div class="badge flex items-center gap-1 badge-outline badge-primary">
 						<Database class="h-3 w-3" />
@@ -528,6 +538,33 @@
 					</div>
 				{/if}
 			</div>
+			{#if data.listeningSummary}
+				<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/70">
+					{#if data.listeningSummary.coldStart}
+						<span>{m.smartlists_detail_listeningCold()}</span>
+					{:else}
+						<span>
+							{m.smartlists_listeningSummary({
+								plays: data.listeningSummary.creditedSessions
+							})}
+						</span>
+						{#if data.listeningSummary.topArtists.length > 0}
+							<span>
+								{m.smartlists_listeningArtists({
+									names: data.listeningSummary.topArtists.join(', ')
+								})}
+							</span>
+						{/if}
+						{#if data.listeningSummary.topGenres.length > 0}
+							<span>
+								{m.smartlists_listeningGenres({
+									names: data.listeningSummary.topGenres.join(', ')
+								})}
+							</span>
+						{/if}
+					{/if}
+				</div>
+			{/if}
 		</div>
 		<div class="flex w-full gap-2 sm:w-auto">
 			<button class="btn btn-outline btn-sm" onclick={refreshList} disabled={refreshing}>
@@ -538,10 +575,12 @@
 					{m.smartlists_detail_refreshButton()}
 				{/if}
 			</button>
-			<button class="btn btn-outline btn-sm" onclick={navigateToEdit}>
-				<Edit class="h-4 w-4" />
-				{m.smartlists_detail_editButton()}
-			</button>
+			{#if data.isAdmin}
+				<button class="btn btn-outline btn-sm" onclick={navigateToEdit}>
+					<Edit class="h-4 w-4" />
+					{m.smartlists_detail_editButton()}
+				</button>
+			{/if}
 			<button class="btn btn-primary btn-sm" onclick={addAllToLibrary} disabled={bulkAdding}>
 				{#if bulkAdding}
 					<Loader2 class="h-4 w-4 animate-spin" />
@@ -700,6 +739,15 @@
 								<span class="{POSTER_TAG} {POSTER_TONE.neutral}">
 									<Star class="size-2.5 fill-warning text-warning" />
 									<span class={POSTER_TAG_TEXT}>{parseFloat(item.voteAverage).toFixed(1)}</span>
+								</span>
+							</div>
+						{/if}
+
+						<!-- Song badge: one wanted track inside its release -->
+						{#if item.musicItemKind === 'song'}
+							<div class="absolute top-1.5 right-1.5 z-10">
+								<span class="badge badge-xs badge-accent">
+									{m.smartlists_detail_badgeSong()}
 								</span>
 							</div>
 						{/if}

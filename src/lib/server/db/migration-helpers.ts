@@ -828,7 +828,12 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'indexer_status', column: 'grabs_today' }
 	],
 	244: [{ table: 'indexers', column: 'enable_release_feed' }],
-	245: [{ table: 'session', column: 'deviceId' }]
+	245: [{ table: 'session', column: 'deviceId' }],
+	246: [
+		{ table: 'smart_lists', column: 'user_id' },
+		{ table: 'smart_list_items', column: 'music_item_kind' },
+		{ table: 'smart_list_items', column: 'release_group_mbid' }
+	]
 };
 
 /**

@@ -42,12 +42,15 @@ export type ListSourceType =
 	| 'trakt-list'
 	| 'custom-manual'
 	| 'playlist'
-	| 'musicbrainz-new-releases';
+	| 'musicbrainz-new-releases'
+	| 'user-listening';
 
 export interface CreateSmartListInput {
 	name: string;
 	description?: string;
 	mediaType: SmartListMediaType;
+	/** Owner for a per-user music list (`user-listening`); omitted for shared lists. */
+	userId?: string | null;
 	filters: SmartListFilters;
 	sortBy?: SmartListSortBy;
 	itemLimit?: number;

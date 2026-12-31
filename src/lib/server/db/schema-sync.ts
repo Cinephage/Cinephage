@@ -324,8 +324,10 @@ import {
  * Version 244: indexers.enable_release_feed - whether the release feed sync asks the indexer.
  * Version 245: devices table (user-visible device identity) and session.deviceId - the auth
  *   session is only a credential; devices are the list the profile page shows.
+ * Version 246: smart_lists.user_id (per-user listening list owner) and smart_list_items
+ *   music_item_kind / release_group_mbid (one wanted song inside a release group).
  */
-export const CURRENT_SCHEMA_VERSION = 245;
+export const CURRENT_SCHEMA_VERSION = 246;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1306,6 +1308,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"name" text NOT NULL,
 		"description" text,
 		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
+		"user_id" text,
 		"enabled" integer DEFAULT true,
 		"filters" text NOT NULL,
 		"sort_by" text DEFAULT 'popularity.desc',
@@ -1338,6 +1341,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
 		"tmdb_id" integer,
 		"mbid" text,
+		"music_item_kind" text,
+		"release_group_mbid" text,
 		"artist_name" text,
 		"artist_mbid" text,
 		"album_id" text REFERENCES "albums"("id") ON DELETE SET NULL,
@@ -2411,6 +2416,7 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_subtitles_unique_identity" ON "subtitles" (ifnull("movie_id", ''), ifnull("episode_id", ''), "language", "is_forced", "is_hearing_impaired", "relative_path")`,
 	`CREATE INDEX IF NOT EXISTS "idx_subtitle_search_state_owner" ON "subtitle_search_state" ("owner_type", "owner_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_enabled" ON "smart_lists" ("enabled")`,
+	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_user" ON "smart_lists" ("user_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_next_refresh" ON "smart_lists" ("next_refresh_time")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_media_type" ON "smart_lists" ("media_type")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_list_items_list" ON "smart_list_items" ("smart_list_id")`,

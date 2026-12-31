@@ -82,7 +82,8 @@ const updateSchema = z.object({
 			'trakt-list',
 			'custom-manual',
 			'playlist',
-			'musicbrainz-new-releases'
+			'musicbrainz-new-releases',
+			'user-listening'
 		])
 		.optional(),
 	externalSourceConfig: z

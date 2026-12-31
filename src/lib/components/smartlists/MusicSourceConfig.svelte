@@ -1,10 +1,15 @@
 <script lang="ts">
-	import { ListMusic, Music, Radio } from '@lucide/svelte';
+	import { ListMusic, Music, Radio, Sparkles } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
-		/** The editor's whole source vocabulary; a music list uses the two music values. */
-		sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+		/** The editor's music source vocabulary. */
+		sourceType:
+			| 'tmdb-discover'
+			| 'external-json'
+			| 'playlist'
+			| 'musicbrainz-new-releases'
+			| 'user-listening';
 		url: string;
 		trackLimit: number;
 		releaseTypes: string[];
@@ -29,7 +34,11 @@
 	};
 
 	const musicSource = $derived(
-		sourceType === 'musicbrainz-new-releases' ? 'musicbrainz-new-releases' : 'playlist'
+		sourceType === 'musicbrainz-new-releases'
+			? 'musicbrainz-new-releases'
+			: sourceType === 'user-listening'
+				? 'user-listening'
+				: 'playlist'
 	);
 
 	function toggleReleaseType(type: string, checked: boolean) {
@@ -61,6 +70,13 @@
 		>
 			<Radio class="h-4 w-4" />
 			{m.smartlists_music_newReleases()}
+		</button>
+		<button
+			class="btn join-item flex-1 btn-sm {musicSource === 'user-listening' ? 'btn-selected' : ''}"
+			onclick={() => (sourceType = 'user-listening')}
+		>
+			<Sparkles class="h-4 w-4" />
+			{m.smartlists_music_listening()}
 		</button>
 	</div>
 
@@ -100,6 +116,8 @@
 				/>
 			</div>
 		</div>
+	{:else if musicSource === 'user-listening'}
+		<p class="text-xs text-base-content/60">{m.smartlists_music_listeningHint()}</p>
 	{:else}
 		<div class="space-y-3">
 			<div class="form-control">

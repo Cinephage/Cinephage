@@ -5,12 +5,15 @@ import type { SmartListRecord } from '#lib/server/db/schema.js';
  *
  * A music list is still one row in `smart_lists`: the list-level controls
  * (profile, root folder, monitor, auto-add, exclusions, provenance) are the
- * same ones movie/TV lists use. What differs is the source - a playlist URL or
- * the new releases of the artists already monitored - and the item identity,
- * which is a MusicBrainz release group rather than a TMDB id.
+ * same ones movie/TV lists use. What differs is the source - a playlist URL,
+ * the new releases of the artists already monitored, or the owner's own
+ * listening (`user-listening`) - and the item identity: a MusicBrainz
+ * release group for an album, or a MusicBrainz recording for one wanted song.
  */
 
-export type MusicListSource = 'playlist' | 'musicbrainz-new-releases';
+export type MusicListSource = 'playlist' | 'musicbrainz-new-releases' | 'user-listening';
+
+export type MusicListItemKind = 'album' | 'song';
 
 export interface MusicListConfig {
 	source: MusicListSource;
@@ -23,8 +26,15 @@ export interface MusicListConfig {
 }
 
 export interface MusicListCandidate {
-	/** MusicBrainz release-group id - the album identity. */
+	/**
+	 * MusicBrainz identity: the release-group id for an album, the recording id
+	 * for a song. This is what makes the item unique inside the list.
+	 */
 	mbid: string;
+	/** Album by default; a song is one wanted track inside a release group. */
+	kind?: MusicListItemKind;
+	/** Song only: the release group that holds the recording. */
+	releaseGroupMbid?: string | null;
 	title: string;
 	artistName: string;
 	artistMbid: string | null;
@@ -32,6 +42,8 @@ export interface MusicListCandidate {
 	primaryType: string | null;
 	trackCount: number | null;
 	coverUrl: string | null;
+	/** Why this item is here, stored for the detail dialog. */
+	reason?: string | null;
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -49,9 +61,15 @@ export function musicListConfig(list: SmartListRecord): MusicListConfig {
 		artistLimit?: number;
 	};
 
+	const source: MusicListSource =
+		list.listSourceType === 'musicbrainz-new-releases'
+			? 'musicbrainz-new-releases'
+			: list.listSourceType === 'user-listening'
+				? 'user-listening'
+				: 'playlist';
+
 	return {
-		source:
-			list.listSourceType === 'musicbrainz-new-releases' ? 'musicbrainz-new-releases' : 'playlist',
+		source,
 		url: config.url?.trim() || null,
 		// 50 tracks is roughly one minute of gated MusicBrainz lookups on a cold
 		// cache; the lookup cache makes later refreshes much cheaper.
@@ -84,8 +102,12 @@ export function musicSourceConfigError(input: {
 	externalSourceConfig?: unknown;
 }): string | null {
 	if (input.mediaType !== 'music') return null;
-	if (input.listSourceType !== 'playlist' && input.listSourceType !== 'musicbrainz-new-releases') {
-		return 'A music list needs a playlist or a new-releases source';
+	if (
+		input.listSourceType !== 'playlist' &&
+		input.listSourceType !== 'musicbrainz-new-releases' &&
+		input.listSourceType !== 'user-listening'
+	) {
+		return 'A music list needs a playlist, new-releases or listening source';
 	}
 	if (input.listSourceType === 'playlist') {
 		const config = (input.externalSourceConfig ?? {}) as { url?: string };

@@ -1,19 +1,30 @@
 /**
  * Smart List Detail Page - Server Load
+ *
+ * Admins see every list; a viewer only sees a list they own.
  */
 
 import type { PageServerLoad } from './$types';
 import { getSmartListService } from '#lib/server/smartlists/index.js';
-import { requireAdminPage } from '#lib/server/auth/authorization.js';
 import { error } from '@sveltejs/kit';
 import { getBlockedTmdbIdSet } from '#lib/server/library/status.js';
+import { buildListeningProfile } from '#lib/server/music/listening-profile.js';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
-	requireAdminPage(locals);
+	const user = locals.user;
+	if (!user) {
+		throw error(401, 'Authentication required');
+	}
+	const isAdmin = user.role === 'admin';
+
 	const service = getSmartListService();
 	const list = await service.getSmartList(params.id);
 
 	if (!list) {
+		throw error(404, 'Smart list not found');
+	}
+	if (!isAdmin && (!list.userId || list.userId !== user.id)) {
+		// Do not reveal that someone else's list exists.
 		throw error(404, 'Smart list not found');
 	}
 
@@ -38,6 +49,22 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			? items.items.filter((item) => item.tmdbId == null || !blockedIds.has(item.tmdbId))
 			: items.items;
 
+	let listeningSummary: {
+		creditedSessions: number;
+		coldStart: boolean;
+		topArtists: string[];
+		topGenres: string[];
+	} | null = null;
+	if (list.mediaType === 'music' && list.listSourceType === 'user-listening' && list.userId) {
+		const profile = buildListeningProfile(list.userId);
+		listeningSummary = {
+			creditedSessions: profile.creditedSessions,
+			coldStart: profile.coldStart,
+			topArtists: profile.artists.slice(0, 3).map((artist) => artist.name),
+			topGenres: profile.genres.slice(0, 3).map((genre) => genre.name)
+		};
+	}
+
 	return {
 		list,
 		items: filteredItems,
@@ -50,6 +77,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			page: items.page,
 			totalPages: items.totalPages,
 			totalItems: items.totalItems
-		}
+		},
+		isAdmin,
+		listeningSummary
 	};
 };

@@ -332,6 +332,7 @@
 			return [
 				discoverItem,
 				...(shownLibraryChildren.length > 0 ? [libraryItem] : []),
+				{ href: '/smartlists', label: m.nav_smartLists, icon: List },
 				calendarItem,
 				requestsItem
 			];

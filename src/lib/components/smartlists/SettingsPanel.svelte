@@ -22,7 +22,12 @@
 		mediaType: SmartListMediaType;
 		rootFolders: RootFolder[];
 		scoringProfiles: ScoringProfile[];
-		listSourceType?: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+		listSourceType?:
+			| 'tmdb-discover'
+			| 'external-json'
+			| 'playlist'
+			| 'musicbrainz-new-releases'
+			| 'user-listening';
 		open?: boolean;
 		onToggle?: (open: boolean) => void;
 	}

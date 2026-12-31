@@ -11,11 +11,14 @@ import { smartListItemsActionSchema } from '#lib/validation/schemas.js';
 import { getBlockedTmdbIdSet } from '#lib/server/library/status.js';
 
 /** The titles of a smart list, one page at a time. */
-export const GET: RequestHandler = async ({ params, url }) => {
+export const GET: RequestHandler = async ({ params, url, locals }) => {
 	const service = getSmartListService();
 
 	const list = await service.getSmartList(params.id);
 	if (!list) {
+		return Response.json({ error: 'Smart list not found' }, { status: 404 });
+	}
+	if (locals.user?.role !== 'admin' && list.userId !== locals.user?.id) {
 		return Response.json({ error: 'Smart list not found' }, { status: 404 });
 	}
 
@@ -62,7 +65,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 };
 
 /** Exclude titles from a smart list, include them again or add them to the library. */
-export const POST: RequestHandler = async ({ params, request }) => {
+export const POST: RequestHandler = async ({ params, request, locals }) => {
 	try {
 		const body = await request.json();
 		const data = smartListItemsActionSchema.parse(body);
@@ -71,6 +74,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 
 		const list = await service.getSmartList(params.id);
 		if (!list) {
+			return Response.json({ error: 'Smart list not found' }, { status: 404 });
+		}
+		if (locals.user?.role !== 'admin' && list.userId !== locals.user?.id) {
 			return Response.json({ error: 'Smart list not found' }, { status: 404 });
 		}
 
