@@ -134,7 +134,7 @@ beforeEach(() => {
 				id: 's-live',
 				userId: USER_ID,
 				token: 't-live',
-				expiresAt: '2026-12-31T00:00:00.000Z',
+				expiresAt: '2099-01-01T00:00:00.000Z',
 				createdAt: NOW,
 				updatedAt: NOW,
 				deviceId: 'd-current'
@@ -143,7 +143,7 @@ beforeEach(() => {
 				id: 's-other',
 				userId: USER_ID,
 				token: 't-other',
-				expiresAt: '2026-12-31T00:00:00.000Z',
+				expiresAt: '2099-01-01T00:00:00.000Z',
 				createdAt: NOW,
 				updatedAt: NOW,
 				deviceId: 'd-other'
@@ -152,7 +152,7 @@ beforeEach(() => {
 				id: 's-foreign',
 				userId: OTHER_ID,
 				token: 't-foreign',
-				expiresAt: '2026-12-31T00:00:00.000Z',
+				expiresAt: '2099-01-01T00:00:00.000Z',
 				createdAt: NOW,
 				updatedAt: NOW,
 				deviceId: 'd-foreign'
