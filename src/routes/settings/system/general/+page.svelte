@@ -172,10 +172,16 @@
 	// the user types; fall back to the URL this settings page was loaded
 	// from, if an external URL is not set.
 	const arrCompatBaseUrl = $derived((externalUrl || page.url.origin).replace(/\/+$/, ''));
-	const radarrConnectionUrl = $derived(`${arrCompatBaseUrl}/api/radarr`);
-	const sonarrConnectionUrl = $derived(`${arrCompatBaseUrl}/api/sonarr`);
-	let copiedRadarrUrl = $state(false);
-	let copiedSonarrUrl = $state(false);
+	const compatUrls = $derived([
+		{ id: 'radarr', label: m.settings_system_radarrUrl(), url: `${arrCompatBaseUrl}/api/radarr` },
+		{ id: 'sonarr', label: m.settings_system_sonarrUrl(), url: `${arrCompatBaseUrl}/api/sonarr` },
+		{
+			id: 'prowlarr',
+			label: m.settings_system_prowlarrUrl(),
+			url: `${arrCompatBaseUrl}/api/prowlarr`
+		}
+	]);
+	let copiedCompatUrl = $state<string | null>(null);
 	// Seeded directly from `data` (not via $effect) - see externalUrl above
 	// for why: $effect doesn't run during SSR, so this would otherwise
 	// render "disabled" on first paint and flash to the real value once
@@ -201,20 +207,15 @@
 		}
 	}
 
-	async function copyArrUrl(url: string, type: 'radarr' | 'sonarr') {
-		const copied = await copyTextToClipboard(url);
-		if (!copied) {
+	async function copyCompatUrl({ id, url }: { id: string; url: string }) {
+		if (!(await copyTextToClipboard(url))) {
 			toasts.error(m.settings_system_failedToCopyApiKey());
 			return;
 		}
-
-		if (type === 'radarr') {
-			copiedRadarrUrl = true;
-			setTimeout(() => (copiedRadarrUrl = false), 2000);
-		} else {
-			copiedSonarrUrl = true;
-			setTimeout(() => (copiedSonarrUrl = false), 2000);
-		}
+		copiedCompatUrl = id;
+		setTimeout(() => {
+			if (copiedCompatUrl === id) copiedCompatUrl = null;
+		}, 2000);
 	}
 </script>
 
@@ -492,7 +493,7 @@
 		</div>
 	</SettingsSection>
 
-	<!-- Radarr/Sonarr Compatibility Section -->
+	<!-- Radarr/Sonarr/Prowlarr Compatibility Section -->
 	<SettingsSection
 		title={m.settings_system_arrCompat()}
 		titleBadge={m.common_wip()}
@@ -521,57 +522,33 @@
 				</div>
 			{/if}
 
-			<div class="mt-4">
-				<label class="label" for="radarr-compat-url">
-					<span class="label-text">{m.settings_system_radarrUrl()}</span>
-				</label>
-				<div class="join w-full">
-					<input
-						id="radarr-compat-url"
-						type="text"
-						class="input-bordered input join-item w-full font-mono"
-						value={radarrConnectionUrl}
-						readonly
-					/>
-					<button
-						class="btn join-item btn-ghost"
-						onclick={() => copyArrUrl(radarrConnectionUrl, 'radarr')}
-						title={m.settings_system_copyToClipboard()}
-					>
-						{#if copiedRadarrUrl}
-							<Check class="h-4 w-4 text-success" />
-						{:else}
-							<Copy class="h-4 w-4" />
-						{/if}
-					</button>
+			{#each compatUrls as compat (compat.id)}
+				<div class="mt-4">
+					<label class="label" for="{compat.id}-compat-url">
+						<span class="label-text">{compat.label}</span>
+					</label>
+					<div class="join w-full">
+						<input
+							id="{compat.id}-compat-url"
+							type="text"
+							class="input-bordered input join-item w-full font-mono"
+							value={compat.url}
+							readonly
+						/>
+						<button
+							class="btn join-item btn-ghost"
+							onclick={() => copyCompatUrl(compat)}
+							title={m.settings_system_copyToClipboard()}
+						>
+							{#if copiedCompatUrl === compat.id}
+								<Check class="h-4 w-4 text-success" />
+							{:else}
+								<Copy class="h-4 w-4" />
+							{/if}
+						</button>
+					</div>
 				</div>
-			</div>
-
-			<div class="mt-4">
-				<label class="label" for="sonarr-compat-url">
-					<span class="label-text">{m.settings_system_sonarrUrl()}</span>
-				</label>
-				<div class="join w-full">
-					<input
-						id="sonarr-compat-url"
-						type="text"
-						class="input-bordered input join-item w-full font-mono"
-						value={sonarrConnectionUrl}
-						readonly
-					/>
-					<button
-						class="btn join-item btn-ghost"
-						onclick={() => copyArrUrl(sonarrConnectionUrl, 'sonarr')}
-						title={m.settings_system_copyToClipboard()}
-					>
-						{#if copiedSonarrUrl}
-							<Check class="h-4 w-4 text-success" />
-						{:else}
-							<Copy class="h-4 w-4" />
-						{/if}
-					</button>
-				</div>
-			</div>
+			{/each}
 
 			<ArrApiKey apiKey={data.arrApiKey} />
 		</div>

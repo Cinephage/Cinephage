@@ -12,7 +12,7 @@ import { stripBase, withBase } from '#lib/paths.js';
 // Cinephage's own behavior takes precedence over arr expectations
 // when the two conflict. Policy: src/lib/server/arr/arrCompatSettings.ts.
 //
-// Real Radarr/Sonarr run on ASP.NET Core, which routes case-insensitively
+// Real Radarr/Sonarr/Prowlarr run on ASP.NET Core, which routes case-insensitively
 // by default - arr clients (Jellyseerr/Overseerr(Seerr), autobrr, ...) rely on that
 // and send segments like `qualityProfile` instead of the lowercase route
 // folder names used here (e.g. `qualityprofile`). SvelteKit's file-based
@@ -23,7 +23,7 @@ import { stripBase, withBase } from '#lib/paths.js';
 // reroute), so only the part after it is lowercased.
 export const reroute: Reroute = ({ url }) => {
 	const path = stripBase(url.pathname);
-	if (path.startsWith('/api/radarr/') || path.startsWith('/api/sonarr/')) {
+	if (/^\/api\/(radarr|sonarr|prowlarr)\//.test(path)) {
 		return withBase(path.toLowerCase());
 	}
 	return url.pathname;

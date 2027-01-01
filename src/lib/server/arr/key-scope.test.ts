@@ -5,6 +5,8 @@ describe('key scope of the Radarr/Sonarr layer', () => {
 	it('is the layer itself', () => {
 		expect(isArrCompatPath('/api/radarr/api/v3/movie')).toBe(true);
 		expect(isArrCompatPath('/api/sonarr/ping')).toBe(true);
+		expect(isArrCompatPath('/api/prowlarr/1/download')).toBe(true);
+		expect(isArrCompatPath('/api/indexers/prowlarr/')).toBe(false);
 		expect(isArrCompatPath('/api/radarrs/x')).toBe(false);
 		expect(isArrCompatPath('/api/settings/radarr/')).toBe(false);
 	});
