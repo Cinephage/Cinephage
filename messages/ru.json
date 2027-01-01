@@ -7142,5 +7142,19 @@
 	"dashboard_customize_widthFull": "Вся ширина",
 	"dashboard_customize_widthMain": "Большая",
 	"dashboard_customize_widthHalf": "Половина",
-	"dashboard_customize_widthSide": "Правая колонка"
+	"dashboard_customize_widthSide": "Правая колонка",
+	"heldReleases_title": "Ожидание лучшего релиза",
+	"heldReleases_hint": "Профиль задержки удерживает эти релизы. Лучший будет скачан по окончании ожидания.",
+	"heldReleases_remaining": "осталось {duration}",
+	"heldReleases_due": "При следующей проверке",
+	"heldReleases_score": "Оценка {score}",
+	"heldReleases_grab": "Скачать сейчас",
+	"heldReleases_grabbed": "Загрузка начата",
+	"heldReleases_grabFailed": "Не удалось скачать релиз",
+	"heldReleases_removeTitle": "Убрать удерживаемый релиз",
+	"heldReleases_removeMessage": "Он не будет скачан по окончании ожидания, но следующий поиск может найти его снова.",
+	"heldReleases_removed": "Релиз убран",
+	"heldReleases_removeFailed": "Не удалось убрать релиз",
+	"heldReleases_showAll": "Показать все ({count})",
+	"heldReleases_showLess": "Показать меньше"
 }

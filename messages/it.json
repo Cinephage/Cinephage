@@ -7142,5 +7142,19 @@
 	"dashboard_customize_widthFull": "Larghezza intera",
 	"dashboard_customize_widthMain": "Grande",
 	"dashboard_customize_widthHalf": "Metà",
-	"dashboard_customize_widthSide": "Colonna destra"
+	"dashboard_customize_widthSide": "Colonna destra",
+	"heldReleases_title": "In attesa di una release migliore",
+	"heldReleases_hint": "Un profilo di ritardo trattiene queste release. La migliore viene scaricata al termine dell'attesa.",
+	"heldReleases_remaining": "ancora {duration}",
+	"heldReleases_due": "Al prossimo controllo",
+	"heldReleases_score": "Punteggio {score}",
+	"heldReleases_grab": "Scarica ora",
+	"heldReleases_grabbed": "Download avviato",
+	"heldReleases_grabFailed": "Impossibile scaricare la release",
+	"heldReleases_removeTitle": "Rimuovi release trattenuta",
+	"heldReleases_removeMessage": "Non verrà scaricata al termine dell'attesa, ma una ricerca successiva potrebbe trovarla di nuovo.",
+	"heldReleases_removed": "Release rimossa",
+	"heldReleases_removeFailed": "Impossibile rimuovere la release",
+	"heldReleases_showAll": "Mostra tutto ({count})",
+	"heldReleases_showLess": "Mostra meno"
 }

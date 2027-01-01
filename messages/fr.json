@@ -7142,5 +7142,19 @@
 	"dashboard_customize_widthFull": "Toute la largeur",
 	"dashboard_customize_widthMain": "Grande",
 	"dashboard_customize_widthHalf": "Moitié",
-	"dashboard_customize_widthSide": "Colonne de droite"
+	"dashboard_customize_widthSide": "Colonne de droite",
+	"heldReleases_title": "En attente d'une meilleure version",
+	"heldReleases_hint": "Un profil de délai retient ces versions. La meilleure est téléchargée à la fin de l'attente.",
+	"heldReleases_remaining": "encore {duration}",
+	"heldReleases_due": "À la prochaine vérification",
+	"heldReleases_score": "Score {score}",
+	"heldReleases_grab": "Télécharger maintenant",
+	"heldReleases_grabbed": "Téléchargement lancé",
+	"heldReleases_grabFailed": "Impossible de télécharger cette version",
+	"heldReleases_removeTitle": "Retirer la version en attente",
+	"heldReleases_removeMessage": "Elle ne sera pas téléchargée à la fin de l'attente, mais une prochaine recherche pourra la retrouver.",
+	"heldReleases_removed": "Version retirée",
+	"heldReleases_removeFailed": "Impossible de retirer cette version",
+	"heldReleases_showAll": "Tout afficher ({count})",
+	"heldReleases_showLess": "Afficher moins"
 }
