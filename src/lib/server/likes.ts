@@ -30,10 +30,7 @@ export function likedMediaIds(userId: string, kind: LikeKind): Set<string> {
 
 /** Idempotent: liking twice leaves one row. */
 export function likeMedia(userId: string, kind: LikeKind, mediaId: string): void {
-	db.insert(mediaLikes)
-		.values({ userId, mediaKind: kind, mediaId })
-		.onConflictDoNothing()
-		.run();
+	db.insert(mediaLikes).values({ userId, mediaKind: kind, mediaId }).onConflictDoNothing().run();
 }
 
 export function unlikeMedia(userId: string, kind: LikeKind, mediaId: string): void {

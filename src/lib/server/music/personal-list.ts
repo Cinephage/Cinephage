@@ -401,7 +401,8 @@ function rankedSimilarArtists(
 		});
 	}
 	return [...pool.values()].sort(
-		(a, b) => b.affinity - a.affinity || a.name.localeCompare(b.name) || a.mbid.localeCompare(b.mbid)
+		(a, b) =>
+			b.affinity - a.affinity || a.name.localeCompare(b.name) || a.mbid.localeCompare(b.mbid)
 	);
 }
 

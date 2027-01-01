@@ -415,9 +415,7 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				// A viewer's own likes: one heart on a track (later a movie or a
 				// series). Every row is keyed by locals.user.id in the route.
 				if (path === '/api/likes') {
-					return (
-						method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE'
-					);
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
 				}
 				if (path === '/api/music/playlists' || path.startsWith('/api/music/playlists/')) {
 					return ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(method);

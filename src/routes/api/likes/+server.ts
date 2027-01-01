@@ -14,7 +14,13 @@ import { eq } from 'drizzle-orm';
 import { requireAuth } from '#lib/server/auth/authorization.js';
 import { db } from '#lib/server/db/index.js';
 import { tracks } from '#lib/server/db/schema.js';
-import { LIKE_KINDS, isLikeKind, likeMedia, likedMediaIds, unlikeMedia } from '#lib/server/likes.js';
+import {
+	LIKE_KINDS,
+	isLikeKind,
+	likeMedia,
+	likedMediaIds,
+	unlikeMedia
+} from '#lib/server/likes.js';
 
 const likeSchema = z.object({
 	kind: z.enum(LIKE_KINDS),
@@ -38,10 +44,9 @@ export const GET: RequestHandler = async (event) => {
 	return Response.json({ ids: [...likedMediaIds(event.locals.user!.id, kind)] });
 };
 
-async function readLikeRequest(request: Request): Promise<
-	| { kind: (typeof LIKE_KINDS)[number]; id: string }
-	| { error: Response }
-> {
+async function readLikeRequest(
+	request: Request
+): Promise<{ kind: (typeof LIKE_KINDS)[number]; id: string } | { error: Response }> {
 	let rawBody: unknown;
 	try {
 		rawBody = await request.json();
