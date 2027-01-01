@@ -1,12 +1,12 @@
 /**
  * Takes over the setup of a Radarr or a Sonarr: its root folders, download
- * clients, quality profiles with their custom formats, and its titles with their
- * folder, profile and monitoring. The app is only read, and its address and key
+ * clients, quality profiles with their custom formats, naming, delay profiles and
+ * blocklist, and its titles with their folder, profile and monitoring. The app is only read, and its address and key
  * are not kept.
  */
 
 import { basename, join } from 'node:path';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { customFormats, movies, scoringProfiles, series } from '#lib/server/db/schema.js';
 import { ValidationError } from '#lib/errors/index.js';
@@ -18,6 +18,8 @@ import { addMovieToLibrary } from '#lib/server/library/add/add-movie.js';
 import { addSeriesToLibrary } from '#lib/server/library/add/add-series.js';
 import { libraryJobService } from '#lib/server/library/jobs/LibraryJobService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
+import { namingSettingsService } from '#lib/server/library/naming/NamingSettingsService.js';
+import { delayProfileService } from '#lib/server/monitoring/specifications/DelaySpecification.js';
 import { qualityFilter } from '#lib/server/quality/index.js';
 import { invalidateFormatCache } from '#lib/server/scoring/formats/registry.js';
 import { pathExists } from '#lib/server/storage/insights/path-exists.js';
@@ -40,9 +42,12 @@ import {
 	type ArrProfile,
 	type ArrSeries
 } from './ArrClient.js';
+import { importBlocklist, type LibraryIds } from './blocklist.js';
 import { convertClient, needsSecret } from './clients.js';
+import { convertDelays, delayFor, type ConvertedDelay } from './delays.js';
 import { convertFormat, type ConvertedFormat, type FormatContext } from './formats.js';
 import { importedFiles } from './imported-files.js';
+import { convertNaming } from './naming.js';
 import { convertProfile } from './profiles.js';
 import { keepToSource } from './source-episodes.js';
 
@@ -104,20 +109,26 @@ export class ArrImportService {
 
 	async preview(connection: ArrConnection): Promise<ArrImportPreview> {
 		const app = await ArrClient.connect(connection);
-		const [folders, clients, mappings, profiles, formats, context, titles] = await Promise.all([
-			app.rootFolders(),
-			app.downloadClients(),
-			app.pathMappings(),
-			app.profiles(),
-			app.formats(),
-			this.formatContext(app),
-			this.titlesOf(app)
-		]);
+		const [folders, clients, mappings, profiles, formats, context, titles, naming, delays, blocks] =
+			await Promise.all([
+				app.rootFolders(),
+				app.downloadClients(),
+				app.pathMappings(),
+				app.profiles(),
+				app.formats(),
+				this.formatContext(app),
+				this.titlesOf(app),
+				app.naming(),
+				this.delaysOf(app),
+				app.blocklist()
+			]);
+		const existingDelays = await delayProfileService.getProfiles();
 		const existingFolders = await getRootFolderService().getFolders();
 		const existingClients = await getDownloadClientManager().getClients();
 		const existingProfiles = this.profileNames();
 		const converted = new Map(formats.map((format) => [format.id, convertFormat(format, context)]));
 		const known = this.knownIds(app);
+		const libraryIds = this.libraryIds(app, titles);
 
 		return {
 			app: app.app,
@@ -156,6 +167,23 @@ export class ArrImportService {
 					})
 				};
 			}),
+			renames: (app.app === 'radarr' ? naming.renameMovies : naming.renameEpisodes) !== false,
+			naming: convertNaming(app.app, naming, await namingSettingsService.getConfig()).map(
+				({ plan }) => plan
+			),
+			delays: delays.map(({ id, name, usenetDelay, torrentDelay, issues }) => ({
+				id,
+				name,
+				usenetDelay,
+				torrentDelay,
+				titles: titles.filter((title) => delayFor(title, delays)?.id === id).length,
+				exists: existingDelays.some((existing) => sameName(existing.name, name)),
+				issues
+			})),
+			blocklist: {
+				total: blocks.length,
+				known: blocks.filter((block) => libraryIds.has(block.movieId ?? block.seriesId)).length
+			},
 			titles: {
 				total: titles.length,
 				existing: titles.filter((title) => known.has(this.idOf(title))).length
@@ -188,6 +216,10 @@ export class ArrImportService {
 			folders: 0,
 			titles: 0,
 			existingTitles: 0,
+			naming: 0,
+			delays: 0,
+			blocked: 0,
+			skippedBlocks: 0,
 			problems: []
 		};
 		let error: string | null = null;
@@ -195,6 +227,8 @@ export class ArrImportService {
 			const profiles = await app.profiles();
 			await this.importProfiles(app, profiles, request.profiles, report);
 			await this.importClients(app, request.clients, report);
+			await this.importNaming(app, request.naming, report);
+			const delays = await this.importDelays(app, request.delays, report);
 			const { folders, added } = await this.importFolders(app, request.folders, report);
 			if (request.titles) {
 				await importedFiles.expect(folders.map(({ id }) => id));
@@ -206,6 +240,14 @@ export class ArrImportService {
 				}
 			} else {
 				for (const id of added) libraryJobService.enqueueRootFolderScan(id);
+			}
+			// Both go to titles, and those that were just added are there now.
+			if (delays.added.size > 0) await this.assignDelays(app, delays);
+			if (request.blocklist) {
+				const ids = this.libraryIds(app, await this.titlesOf(app));
+				const { added, skipped } = importBlocklist(app.app, await app.blocklist(), ids);
+				report.blocked = added;
+				report.skippedBlocks = skipped;
 			}
 		} catch (cause) {
 			logger.error({ err: cause }, '[ArrImport] The import stopped');
@@ -401,6 +443,100 @@ export class ArrImportService {
 	}
 
 	// ---------------------------------------------------------------------------
+	// Naming and delay profiles
+	// ---------------------------------------------------------------------------
+
+	private async importNaming(
+		app: ArrClient,
+		selected: ArrImportRequest['naming'],
+		report: ArrImportReport
+	): Promise<void> {
+		if (selected.length === 0) return;
+		const converted = convertNaming(
+			app.app,
+			await app.naming(),
+			await namingSettingsService.getConfig()
+		).filter(({ plan }) => plan.status === 'new' && selected.includes(plan.key));
+		if (converted.length === 0) return;
+		await namingSettingsService.updateConfig(
+			Object.assign({}, ...converted.map(({ changes }) => changes))
+		);
+		report.naming = converted.length;
+	}
+
+	private async delaysOf(app: ArrClient): Promise<ConvertedDelay[]> {
+		const profiles = await app.delayProfiles();
+		const isTagged = profiles.some(({ tags }) => tags?.length);
+		return convertDelays(app.app, profiles, isTagged ? await app.tags() : []);
+	}
+
+	/** Returns the new profiles, by the number the app gives them. */
+	private async importDelays(
+		app: ArrClient,
+		selected: number[],
+		report: ArrImportReport
+	): Promise<{ all: ConvertedDelay[]; added: Map<number, string> }> {
+		const added = new Map<number, string>();
+		if (selected.length === 0) return { all: [], added };
+		const all = await this.delaysOf(app);
+		const existing = await delayProfileService.getProfiles();
+		// Here the first profile goes for every title without one: a profile for a
+		// few titles must not come first.
+		const wanted = all
+			.filter(({ id, name }) => {
+				return selected.includes(id) && !existing.some((other) => sameName(other.name, name));
+			})
+			.sort((a, b) => Number(a.tags.length > 0) - Number(b.tags.length > 0));
+		let hasGeneral = existing.some(({ enabled }) => enabled);
+		for (const delay of wanted) {
+			if (delay.tags.length > 0 && !hasGeneral) {
+				report.problems.push({
+					name: delay.name,
+					reason:
+						'It is for titles with a tag only, and without a delay profile for the other titles it would go for all of them: import that one too'
+				});
+				continue;
+			}
+			const { name, usenetDelay, torrentDelay, preferredProtocol, bypassIfHighestQuality } = delay;
+			added.set(
+				delay.id,
+				await delayProfileService.createProfile({
+					name,
+					usenetDelay,
+					torrentDelay,
+					preferredProtocol,
+					bypassIfHighestQuality
+				})
+			);
+			hasGeneral = true;
+			report.delays += 1;
+		}
+		return { all, added };
+	}
+
+	/** Gives the new profiles to the titles the app uses them for, unless they have one. */
+	private async assignDelays(
+		app: ArrClient,
+		{ all, added }: { all: ConvertedDelay[]; added: Map<number, string> }
+	): Promise<void> {
+		const titles = await this.titlesOf(app);
+		const ids = this.libraryIds(app, titles);
+		const table = app.app === 'radarr' ? movies : series;
+		for (const [delayId, delayProfileId] of added) {
+			const owners = titles.flatMap((title) => {
+				const id = ids.get(title.id);
+				return id && delayFor(title, all)?.id === delayId ? [id] : [];
+			});
+			for (let at = 0; at < owners.length; at += 500) {
+				db.update(table)
+					.set({ delayProfileId })
+					.where(and(inArray(table.id, owners.slice(at, at + 500)), isNull(table.delayProfileId)))
+					.run();
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------------------
 	// Titles
 	// ---------------------------------------------------------------------------
 
@@ -421,6 +557,29 @@ export class ArrImportService {
 		}
 		const rows = db.select({ tmdbId: series.tmdbId, tvdbId: series.tvdbId }).from(series).all();
 		return new Set(rows.flatMap(({ tmdbId, tvdbId }) => [`tmdb:${tmdbId}`, `tvdb:${tvdbId}`]));
+	}
+
+	/** The titles of the app that are in the library, by the number the app gives them. */
+	private libraryIds(app: ArrClient, titles: (ArrMovie | ArrSeries)[]): LibraryIds {
+		const rows =
+			app.app === 'radarr'
+				? db.select({ id: movies.id, tmdbId: movies.tmdbId }).from(movies).all()
+				: db
+						.select({ id: series.id, tmdbId: series.tmdbId, tvdbId: series.tvdbId })
+						.from(series)
+						.all();
+		const ids = new Map<string, string>();
+		for (const row of rows) {
+			ids.set(`tmdb:${row.tmdbId}`, row.id);
+			if ('tvdbId' in row && row.tvdbId) ids.set(`tvdb:${row.tvdbId}`, row.id);
+		}
+		return new Map(
+			titles.flatMap((title) => {
+				const tvdbId = 'tvdbId' in title ? title.tvdbId : undefined;
+				const id = ids.get(`tmdb:${title.tmdbId}`) ?? ids.get(`tvdb:${tvdbId}`);
+				return id ? [[title.id, id] as const] : [];
+			})
+		);
 	}
 
 	private async importTitles(

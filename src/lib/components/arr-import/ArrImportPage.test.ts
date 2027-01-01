@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import ArrImportPage from './ArrImportSettings.svelte';
-import type { ArrImportPreview, ArrImportStatus } from '#lib/shared/arr-import.js';
+import type { ArrImportPreview, ArrImportReport, ArrImportStatus } from '#lib/shared/arr-import.js';
 
 const api = vi.hoisted(() => ({
 	getArrImportStatus: vi.fn(),
@@ -60,7 +60,54 @@ const preview: ArrImportPreview = {
 		},
 		{ id: 5, name: 'Unused', titles: 0, exists: false, formats: 0, skippedFormats: [] }
 	],
+	renames: false,
+	naming: [
+		{
+			key: 'movieFileFormat',
+			source: '{Movie Title}{[Custom Formats]}',
+			target: '{Title}',
+			status: 'new',
+			dropped: ['Custom Formats'],
+			changed: [],
+			example: 'The Example.mkv'
+		},
+		{
+			key: 'colonReplacement',
+			source: '~',
+			target: null,
+			status: 'unsupported',
+			dropped: [],
+			changed: [],
+			example: null
+		}
+	],
+	delays: [
+		{
+			id: 1,
+			name: 'Radarr',
+			usenetDelay: 60,
+			torrentDelay: 120,
+			titles: 4,
+			exists: false,
+			issues: ['score']
+		}
+	],
+	blocklist: { total: 12, known: 2 },
 	titles: { total: 4, existing: 1 }
+};
+/** What an import did, as far as a test does not say otherwise. */
+const nothingDone: ArrImportReport = {
+	formats: 0,
+	profiles: 0,
+	clients: 0,
+	folders: 0,
+	titles: 0,
+	existingTitles: 0,
+	naming: 0,
+	delays: 0,
+	blocked: 0,
+	skippedBlocks: 0,
+	problems: []
 };
 
 async function look() {
@@ -104,9 +151,37 @@ describe('Radarr and Sonarr import page', () => {
 			folders: [{ path: '/movies', target: '/data/movies' }],
 			clients: [{ id: 1, secret: 'secret' }],
 			profiles: [4],
+			naming: [],
+			delays: [],
+			blocklist: false,
 			titles: true
 		});
 		expect(await screen.findByText('0 of 3 titles')).toBeTruthy();
+	});
+
+	it('says what of the naming, the delays and the blocklist does not come along', async () => {
+		api.startArrImport.mockResolvedValue(
+			status({
+				app: 'radarr',
+				report: { ...nothingDone, naming: 1, delays: 1, blocked: 2, skippedBlocks: 10 }
+			})
+		);
+		await look();
+
+		expect(await screen.findByText('Radarr does not rename files at the moment.')).toBeTruthy();
+		expect(screen.getByText('Left out, without an equivalent: Custom Formats')).toBeTruthy();
+		expect(screen.getByText('Cinephage has no equivalent for ~.')).toBeTruthy();
+		expect(screen.getByText(/for its custom format score/)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('checkbox', { name: /Movie File Format/ }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: /^Radarr/ }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: /Block 12 releases/ }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+		expect(api.startArrImport).toHaveBeenCalledWith(
+			expect.objectContaining({ naming: ['movieFileFormat'], delays: [1], blocklist: true })
+		);
+		expect(await screen.findByText(/10 blocked releases were left out/)).toBeTruthy();
+		expect(screen.getByText(/1 delay profiles, 2 blocked releases/)).toBeTruthy();
 	});
 
 	it('says why the app does not answer', async () => {
@@ -125,12 +200,8 @@ describe('Radarr and Sonarr import page', () => {
 					done: 2,
 					total: 2,
 					report: {
-						formats: 0,
-						profiles: 0,
-						clients: 0,
-						folders: 0,
+						...nothingDone,
 						titles: 1,
-						existingTitles: 0,
 						problems: [{ name: 'Lost Show', reason: 'TMDB does not know this show' }]
 					}
 				})
@@ -143,17 +214,8 @@ describe('Radarr and Sonarr import page', () => {
 	});
 
 	it('says how many episodes the app does not have', async () => {
-		const report = {
-			formats: 0,
-			profiles: 0,
-			clients: 0,
-			folders: 0,
-			titles: 1,
-			existingTitles: 0,
-			problems: []
-		};
 		api.getArrImportStatus.mockResolvedValue(
-			status({ app: 'sonarr', report: { ...report, unknownEpisodes: 3 } })
+			status({ app: 'sonarr', report: { ...nothingDone, titles: 1, unknownEpisodes: 3 } })
 		);
 		render(ArrImportPage);
 
