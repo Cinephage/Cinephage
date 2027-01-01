@@ -205,8 +205,8 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				if (path === '/api/ready' || path.startsWith('/api/ready/')) {
 					return true;
 				}
-				// Radarr/Sonarr's own /ping is unauthenticated.
-				if (path === '/api/radarr/ping' || path === '/api/sonarr/ping') {
+				// The /ping of Radarr, Sonarr and Prowlarr is unauthenticated.
+				if (/^\/api\/(radarr|sonarr|prowlarr)\/ping$/.test(path)) {
 					return true;
 				}
 				return false;

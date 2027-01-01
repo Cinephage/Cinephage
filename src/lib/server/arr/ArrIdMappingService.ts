@@ -34,7 +34,8 @@ export type ArrEntityType =
 	| 'languageProfile'
 	| 'downloadClient'
 	| 'notification'
-	| 'blockedMedia';
+	| 'blockedMedia'
+	| 'indexer';
 
 const LOOKUP_BATCH = 10_000;
 
