@@ -2,7 +2,7 @@
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { goto } from '$app/navigation';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
-	import { ArrowLeft, Loader2, Film, Tv, Music, Save } from '@lucide/svelte';
+	import { ArrowLeft, Loader2, Film, Tv, Music, Save, Sparkles } from '@lucide/svelte';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { onMount, untrack } from 'svelte';
@@ -18,6 +18,13 @@
 	import ExternalSourceConfig from './ExternalSourceConfig.svelte';
 	import MusicSourceConfig from './MusicSourceConfig.svelte';
 	import ListeningTuning from './ListeningTuning.svelte';
+	import {
+		smartListAutoNote,
+		smartListFacts,
+		smartListMediaLabel,
+		smartListSortLabel,
+		smartListSourceLabel
+	} from '#lib/utils/smartlist-display.js';
 	import {
 		getSmartListPreview,
 		getExternalListPreview,
@@ -74,6 +81,12 @@
 
 	// Form state
 	let saving = $state(false);
+	/** Set once the user touches any field, to flag unsaved edits in the bar. */
+	let dirty = $state(false);
+
+	function markDirty() {
+		dirty = true;
+	}
 
 	// Basic info
 	let name = $state('');
@@ -131,8 +144,6 @@
 	let itemLimit = $state(100);
 	let excludeInLibrary = $state(true);
 	let refreshIntervalHours = $state(24);
-	let listSettingsOpen = $state(false);
-	let filterCloseSignal = $state(0);
 	const MOBILE_PREVIEW_ITEM_LIMIT = 50;
 	let isMobileViewport = $state(false);
 
@@ -219,8 +230,6 @@
 		};
 
 		updateMobileState();
-		// Owner mode exists to tune these settings, so show them straight away.
-		if (restricted) listSettingsOpen = true;
 
 		if (typeof mediaQuery.addEventListener === 'function') {
 			mediaQuery.addEventListener('change', updateMobileState);
@@ -391,15 +400,124 @@
 		};
 	}
 
-	function handleFilterSectionOpen() {
-		listSettingsOpen = false;
+	type SortFamilyId = 'popularity' | 'rating' | 'date' | 'title';
+	interface SortFamily {
+		id: SortFamilyId;
+		label: string;
+		sub: string;
+		first: string;
+		second: string;
 	}
 
-	function handleListSettingsToggle(open: boolean) {
-		listSettingsOpen = open;
-		if (open) {
-			filterCloseSignal += 1;
+	const sortFamilies = $derived.by<SortFamily[]>(() => {
+		const datePrefix = mediaType === 'tv' ? 'first_air_date' : 'primary_release_date';
+		return [
+			{
+				id: 'popularity',
+				label: m.smartlists_sortCard_popularity(),
+				sub: m.smartlists_sortCard_popularitySub(),
+				first: 'popularity.desc',
+				second: 'popularity.asc'
+			},
+			{
+				id: 'rating',
+				label: m.smartlists_sortCard_topRated(),
+				sub: m.smartlists_sortCard_topRatedSub(),
+				first: 'vote_average.desc',
+				second: 'vote_average.asc'
+			},
+			{
+				id: 'date',
+				label:
+					mediaType === 'tv'
+						? m.smartlists_sortCard_newEpisodes()
+						: m.smartlists_sortCard_newReleases(),
+				sub:
+					mediaType === 'tv'
+						? m.smartlists_sortCard_newEpisodesSub()
+						: m.smartlists_sortCard_newReleasesSub(),
+				first: `${datePrefix}.desc`,
+				second: `${datePrefix}.asc`
+			},
+			{
+				id: 'title',
+				label: m.smartlists_sortCard_title(),
+				sub: m.smartlists_sortCard_titleSub(),
+				first: 'title.asc',
+				second: 'title.desc'
+			}
+		];
+	});
+
+	const activeFamily = $derived<SortFamily | null>(
+		sortFamilies.find((family) => family.first === sortBy || family.second === sortBy) ?? null
+	);
+
+	function chooseSortFamily(family: SortFamily) {
+		if (activeFamily?.id === family.id) return;
+		sortBy = family.first;
+	}
+
+	function chooseSortDirection(family: SortFamily, variant: 'first' | 'second') {
+		sortBy = variant === 'first' ? family.first : family.second;
+	}
+
+	// The live recipe strip: same facts as the list page, built from the draft.
+	const draftList = $derived({
+		name,
+		description,
+		mediaType,
+		listSourceType,
+		presetProvider: presetProvider ?? null,
+		sortBy,
+		filters,
+		excludeInLibrary,
+		itemLimit,
+		refreshIntervalHours,
+		autoAddBehavior,
+		autoAddLimit,
+		addScope,
+		minimumAvailability: list?.minimumAvailability ?? 'released',
+		externalSourceConfig:
+			mediaType === 'music'
+				? {
+						recentShare: musicRecentShare,
+						songLimit: musicSongLimit,
+						albumLimit: musicAlbumLimit,
+						releaseTypes: musicReleaseTypes,
+						lookbackDays: musicLookbackDays
+					}
+				: null,
+		scoringProfileName:
+			scoringProfiles.find((profile) => profile.id === scoringProfileId)?.name ?? null
+	});
+	const editorFacts = $derived([
+		{
+			label: m.smartlists_panel_source(),
+			value: `${smartListMediaLabel(draftList)} · ${smartListSourceLabel(draftList)}`
+		},
+		...smartListFacts(draftList)
+	]);
+	const editorNote = $derived(smartListAutoNote(draftList));
+
+	/**
+	 * Empty rows leave their keys behind (watchRegion, genreMode, empty arrays).
+	 * Drop them so a saved list stores only the filters it actually uses.
+	 */
+	function buildFiltersForSave(source: SmartListFilters): SmartListFilters {
+		const out: Record<string, unknown> = {};
+		for (const [key, value] of Object.entries(source)) {
+			if (value === undefined || value === null || value === '') continue;
+			if (Array.isArray(value) && value.length === 0) continue;
+			out[key] = value;
 		}
+		const hasProviders = Array.isArray(out.withWatchProviders) && out.withWatchProviders.length > 0;
+		if (!hasProviders) delete out.watchRegion;
+		const hasGenres =
+			(Array.isArray(out.withGenres) && out.withGenres.length > 0) ||
+			(Array.isArray(out.withoutGenres) && out.withoutGenres.length > 0);
+		if (!hasGenres) delete out.genreMode;
+		return out as SmartListFilters;
 	}
 
 	function validateExternalSourceBeforeSave(): string | null {
@@ -578,7 +696,7 @@
 				presetProvider:
 					mediaType === 'music' ? undefined : (presetProvider ?? (list ? null : undefined)),
 				presetSettings: mediaType === 'music' ? undefined : presetSettings,
-				filters: mediaType === 'music' ? {} : filters,
+				filters: mediaType === 'music' ? {} : buildFiltersForSave(filters),
 				sortBy,
 				itemLimit,
 				excludeInLibrary,
@@ -600,6 +718,7 @@
 			const result = list
 				? await updateSmartList(list.id, body as unknown as Partial<SmartListCreateRequest>)
 				: await createSmartList(body as unknown as SmartListCreateRequest);
+			dirty = false;
 			await goto(resolvePath(`/smartlists/${result.id}`));
 		} catch (e) {
 			toasts.error(m.smartlists_editor_saveFailed(), {
@@ -619,93 +738,32 @@
 	}
 
 	const isEditMode = $derived(!!list);
+	const backLabel = $derived(
+		list
+			? (list.name ?? m.smartlists_editor_backToSmartLists())
+			: m.smartlists_editor_backToSmartLists()
+	);
 </script>
 
-<div class="smartlist-editor w-full">
-	<!-- Header -->
-	<div class="mb-6">
-		<button class="btn gap-1 btn-ghost btn-sm" onclick={handleCancel}>
-			<ArrowLeft class="h-4 w-4" />
-			{m.smartlists_editor_backToSmartLists()}
+<div class="smartlist-editor w-full" oninput={markDirty} onchange={markDirty}>
+	<!-- Top bar: back, unsaved state, cancel and save -->
+	<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+		<button class="btn max-w-full gap-1 btn-ghost btn-sm" onclick={handleCancel}>
+			<ArrowLeft class="h-4 w-4 shrink-0" />
+			<span class="truncate">{backLabel}</span>
 		</button>
-	</div>
-
-	{#if restricted}
-		<div class="mb-4 alert py-2 text-sm">
-			{m.smartlists_editor_listeningRestrictedHint()}
-		</div>
-	{/if}
-
-	<div class="mb-6 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-		<div class="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
-			{#if mediaType === 'movie'}
-				<Film class="h-7 w-7 shrink-0 text-primary sm:h-8 sm:w-8" />
-			{:else if mediaType === 'music'}
-				<Music class="h-7 w-7 shrink-0 text-accent sm:h-8 sm:w-8" />
-			{:else}
-				<Tv class="h-7 w-7 shrink-0 text-secondary sm:h-8 sm:w-8" />
+		<div class="flex items-center gap-2">
+			{#if dirty}
+				<span class="inline-flex items-center gap-1.5 text-xs font-medium text-warning">
+					<span class="size-1.5 rounded-full bg-warning"></span>
+					{m.smartlists_editor_unsaved()}
+				</span>
 			{/if}
-			<div class="min-w-0 flex-1">
-				<input
-					type="text"
-					bind:value={name}
-					placeholder={m.smartlists_editor_namePlaceholder()}
-					class="input w-full input-ghost px-0 text-xl font-bold focus:bg-base-200 sm:text-2xl"
-				/>
-			</div>
-		</div>
-
-		<div class="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:w-auto">
-			<!-- Media type: fixed once the list exists, so edit shows it as a label -->
-			{#if isEditMode}
-				<div
-					class="flex items-center gap-2 rounded-lg border border-base-300 bg-base-200/40 px-3 py-1.5 text-sm font-medium"
-				>
-					{#if mediaType === 'movie'}
-						<Film class="h-4 w-4 text-primary" />
-						{m.common_movies()}
-					{:else if mediaType === 'music'}
-						<Music class="h-4 w-4 text-accent" />
-						{m.nav_music()}
-					{:else}
-						<Tv class="h-4 w-4 text-secondary" />
-						{m.common_tvShows()}
-					{/if}
-				</div>
-			{:else}
-				<div class="join w-full sm:w-auto">
-					<button
-						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'movie'
-							? 'btn-selected'
-							: ''}"
-						onclick={() => handleMediaTypeChange('movie')}
-					>
-						<Film class="h-4 w-4" />
-						{m.common_movies()}
-					</button>
-					<button
-						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'tv'
-							? 'btn-selected'
-							: ''}"
-						onclick={() => handleMediaTypeChange('tv')}
-					>
-						<Tv class="h-4 w-4" />
-						{m.common_tvShows()}
-					</button>
-					<button
-						class="btn join-item flex-1 btn-sm sm:flex-none {mediaType === 'music'
-							? 'btn-selected'
-							: ''}"
-						onclick={() => handleMediaTypeChange('music')}
-					>
-						<Music class="h-4 w-4" />
-						{m.nav_music()}
-					</button>
-				</div>
-			{/if}
-
+			<button class="btn hidden btn-ghost btn-sm sm:inline-flex" onclick={handleCancel}>
+				{m.action_cancel()}
+			</button>
 			<button
-				class="btn w-full btn-primary sm:w-auto"
+				class="btn gap-1 btn-primary btn-sm"
 				onclick={handleSubmit}
 				disabled={saving || !name.trim() || descriptionTooLong}
 			>
@@ -725,43 +783,87 @@
 		</div>
 	</div>
 
-	<!-- Main content - side by side -->
-	<div class="flex flex-col items-start gap-6 lg:flex-row">
-		<!-- Left Panel: Filters -->
-		<div class="w-full space-y-4 {restricted ? 'max-w-3xl' : 'lg:w-2/5'}">
-			<!-- Description -->
-			<div class="form-control">
-				<textarea
-					id="smartlist-description"
-					bind:value={description}
-					placeholder={m.smartlists_editor_descriptionPlaceholder()}
-					class="textarea h-20 w-full resize-none textarea-sm"
-					maxlength={maxDescriptionLength}></textarea>
-				<div class="pt-1">
-					<p class="text-xs {descriptionTooLong ? 'text-error' : 'text-base-content/60'}">
-						{description.length}/{maxDescriptionLength}
-						{#if descriptionTooLong}
-							<span class="mt-0.5 text-xs text-error">
-								- {m.profiles_maxLength({ count: maxDescriptionLength })}
-							</span>
-						{/if}
-					</p>
-				</div>
+	{#if restricted}
+		<div class="mb-4 alert py-2 text-sm">
+			{m.smartlists_editor_listeningRestrictedHint()}
+		</div>
+	{/if}
+
+	<!-- Identity band: name, media, owner, description -->
+	<section class="rounded-2xl border border-base-content/10 bg-base-100 p-4">
+		<div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_14rem] lg:items-end">
+			<div class="min-w-0">
+				<label
+					class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase"
+					for="smartlist-name"
+				>
+					{m.smartlists_editor_listName()}
+				</label>
+				<input
+					id="smartlist-name"
+					type="text"
+					bind:value={name}
+					placeholder={m.smartlists_editor_namePlaceholder()}
+					maxlength="100"
+					class="input w-full border-0 bg-transparent px-0 text-2xl font-bold focus:bg-base-200/50"
+				/>
 			</div>
 
-			<!-- Owner (admin only): hands the list to an account or leaves it shared -->
-			{#if !restricted && users.length > 0}
-				<div class="form-control">
-					<label class="label py-1" for="ownerUserId">
-						<span class="label-text text-xs font-medium text-base-content/60">
-							{m.smartlists_editor_owner()}
-						</span>
-					</label>
-					<select
-						id="ownerUserId"
-						bind:value={ownerUserId}
-						class="select-bordered select w-full select-sm"
+			<div>
+				<span class="block text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+					{m.smartlists_editor_media()}
+				</span>
+				{#if isEditMode}
+					<div
+						class="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-base-content/10 bg-base-200/40 px-3 py-1.5 text-sm font-medium"
 					>
+						{#if mediaType === 'movie'}
+							<Film class="h-4 w-4 text-primary" />
+							{m.common_movies()}
+						{:else if mediaType === 'music'}
+							<Music class="h-4 w-4 text-accent" />
+							{m.nav_music()}
+						{:else}
+							<Tv class="h-4 w-4 text-secondary" />
+							{m.common_tvShows()}
+						{/if}
+					</div>
+				{:else}
+					<div class="join mt-1">
+						<button
+							class="btn join-item btn-sm {mediaType === 'movie' ? 'btn-selected' : ''}"
+							onclick={() => handleMediaTypeChange('movie')}
+						>
+							<Film class="h-4 w-4" />
+							{m.common_movies()}
+						</button>
+						<button
+							class="btn join-item btn-sm {mediaType === 'tv' ? 'btn-selected' : ''}"
+							onclick={() => handleMediaTypeChange('tv')}
+						>
+							<Tv class="h-4 w-4" />
+							{m.common_tvShows()}
+						</button>
+						<button
+							class="btn join-item btn-sm {mediaType === 'music' ? 'btn-selected' : ''}"
+							onclick={() => handleMediaTypeChange('music')}
+						>
+							<Music class="h-4 w-4" />
+							{m.nav_music()}
+						</button>
+					</div>
+				{/if}
+			</div>
+
+			{#if !restricted && users.length > 0}
+				<div class="min-w-0">
+					<label
+						class="block text-[11px] font-semibold tracking-wide text-base-content/60 uppercase"
+						for="ownerUserId"
+					>
+						{m.smartlists_editor_owner()}
+					</label>
+					<select id="ownerUserId" bind:value={ownerUserId} class="select mt-1 w-full select-sm">
 						<option value="">{m.smartlists_editor_ownerNone()}</option>
 						{#each users as owner (owner.id)}
 							<option value={owner.id}>
@@ -769,63 +871,189 @@
 							</option>
 						{/each}
 					</select>
-					<p class="mt-1 text-xs text-base-content/60">{m.smartlists_editor_ownerHint()}</p>
 				</div>
 			{/if}
+		</div>
 
-			<!-- Source Configuration -->
-			{#if mediaType === 'music'}
-				{#if restricted}
-					{#if listSourceType === 'user-listening'}
-						<ListeningTuning
-							bind:recentShare={musicRecentShare}
-							bind:songLimit={musicSongLimit}
-							bind:albumLimit={musicAlbumLimit}
-						/>
-					{/if}
-				{:else}
-					<MusicSourceConfig
-						bind:sourceType={listSourceType}
-						bind:url={musicPlaylistUrl}
-						bind:trackLimit={musicTrackLimit}
-						bind:releaseTypes={musicReleaseTypes}
-						bind:lookbackDays={musicLookbackDays}
-						bind:artistLimit={musicArtistLimit}
-						bind:recentShare={musicRecentShare}
-						bind:songLimit={musicSongLimit}
-						bind:albumLimit={musicAlbumLimit}
-					/>
+		<div class="mt-3">
+			<label
+				class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase"
+				for="smartlist-description"
+			>
+				{m.smartlists_editor_descriptionLabel()}
+			</label>
+			<input
+				id="smartlist-description"
+				type="text"
+				bind:value={description}
+				placeholder={m.smartlists_editor_descriptionPlaceholder()}
+				maxlength={maxDescriptionLength}
+				class="input mt-1 w-full input-sm"
+			/>
+			<div class="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-base-content/60">
+				<span>{description.length}/{maxDescriptionLength}</span>
+				{#if descriptionTooLong}
+					<span class="text-error">
+						{m.smartlists_editor_descriptionLimit({ count: maxDescriptionLength })}
+					</span>
 				{/if}
+				{#if !restricted && users.length > 0}
+					<span class="text-base-content/50">{m.smartlists_editor_ownerHint()}</span>
+				{/if}
+			</div>
+		</div>
+	</section>
+
+	<!-- Live recipe: the same facts the list page shows, built from this draft -->
+	<section class="mt-3 rounded-2xl border border-base-content/10 bg-base-100 p-4">
+		<div class="flex flex-wrap items-center gap-2.5">
+			<span class="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+				<Sparkles class="h-3.5 w-3.5" />
+			</span>
+			<h2 class="text-sm font-semibold">{m.smartlists_panel_howTitle()}</h2>
+			<span class="ml-auto text-xs text-base-content/50">{m.smartlists_editor_liveHint()}</span>
+		</div>
+		<div
+			class="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] leading-relaxed text-base-content/60"
+		>
+			{#each editorFacts as fact, index (index)}
+				<span class="whitespace-nowrap">
+					{#if index > 0}<span class="text-base-content/30" aria-hidden="true">
+							·
+						</span>{/if}{fact.label}: <b class="font-semibold text-base-content">{fact.value}</b>
+				</span>
+			{/each}
+		</div>
+		<p class="mt-1.5 text-xs text-base-content/60">{editorNote}</p>
+	</section>
+
+	<div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
+		<!-- Left: source, filters, automation -->
+		<div class="min-w-0 space-y-4">
+			{#if mediaType === 'music'}
+				<section class="rounded-2xl border border-base-content/10 bg-base-100 p-4">
+					<div class="flex flex-wrap items-baseline gap-2">
+						<h2 class="text-sm font-semibold">{m.smartlists_editor_sectionSource()}</h2>
+					</div>
+					<div class="mt-3">
+						{#if restricted}
+							{#if listSourceType === 'user-listening'}
+								<ListeningTuning
+									bind:recentShare={musicRecentShare}
+									bind:songLimit={musicSongLimit}
+									bind:albumLimit={musicAlbumLimit}
+								/>
+							{/if}
+						{:else}
+							<MusicSourceConfig
+								bind:sourceType={listSourceType}
+								bind:url={musicPlaylistUrl}
+								bind:trackLimit={musicTrackLimit}
+								bind:releaseTypes={musicReleaseTypes}
+								bind:lookbackDays={musicLookbackDays}
+								bind:artistLimit={musicArtistLimit}
+								bind:recentShare={musicRecentShare}
+								bind:songLimit={musicSongLimit}
+								bind:albumLimit={musicAlbumLimit}
+							/>
+						{/if}
+					</div>
+				</section>
 			{:else if !restricted}
-				<ExternalSourceConfig
-					bind:sourceType={listSourceType}
-					bind:presetId
-					bind:presetProvider
-					bind:presetSettings
-					customUrl={externalSourceConfig.url}
-					customHeaders={externalSourceConfig.headers}
-					csvImport={externalSourceConfig.csvImport}
-					{mediaType}
-					onChange={(data) => {
-						externalSourceConfig.url = data.customUrl;
-						externalSourceConfig.headers = data.customHeaders;
-						externalSourceConfig.csvImport = data.csvImport;
-					}}
-				/>
+				<section class="rounded-2xl border border-base-content/10 bg-base-100 p-4">
+					<div class="flex flex-wrap items-baseline gap-2">
+						<h2 class="text-sm font-semibold">{m.smartlists_editor_sectionSource()}</h2>
+						<span class="text-xs text-base-content/60">
+							{m.smartlists_editor_sectionSourceSub()}
+						</span>
+					</div>
+					<div class="mt-3">
+						<ExternalSourceConfig
+							bind:sourceType={listSourceType}
+							bind:presetId
+							bind:presetProvider
+							bind:presetSettings
+							customUrl={externalSourceConfig.url}
+							customHeaders={externalSourceConfig.headers}
+							csvImport={externalSourceConfig.csvImport}
+							{mediaType}
+							onChange={(data) => {
+								externalSourceConfig.url = data.customUrl;
+								externalSourceConfig.headers = data.customHeaders;
+								externalSourceConfig.csvImport = data.csvImport;
+							}}
+						/>
+					</div>
+
+					{#if listSourceType === 'tmdb-discover'}
+						<div class="mt-4 border-t border-base-content/10 pt-3">
+							<div class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+								{m.smartlists_editor_sortPicks()}
+							</div>
+							<div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+								{#each sortFamilies as family (family.id)}
+									<button
+										type="button"
+										aria-pressed={activeFamily?.id === family.id}
+										class="cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors {activeFamily?.id ===
+										family.id
+											? 'border-primary bg-primary/10'
+											: 'border-base-content/10 bg-base-200/30 hover:bg-base-200/60'}"
+										onclick={() => chooseSortFamily(family)}
+									>
+										<span class="block text-sm font-semibold">{family.label}</span>
+										<span class="mt-0.5 block text-[11px] leading-snug text-base-content/60">
+											{family.sub}
+										</span>
+									</button>
+								{/each}
+							</div>
+							{#if activeFamily}
+								<div class="mt-2.5 flex flex-wrap items-center gap-2">
+									<span class="text-xs text-base-content/60">
+										{m.smartlists_editor_direction()}
+									</span>
+									<div class="join">
+										<button
+											type="button"
+											class="btn join-item btn-xs {sortBy === activeFamily.first
+												? 'btn-selected'
+												: ''}"
+											onclick={() => chooseSortDirection(activeFamily, 'first')}
+										>
+											{smartListSortLabel(activeFamily.first)}
+										</button>
+										<button
+											type="button"
+											class="btn join-item btn-xs {sortBy === activeFamily.second
+												? 'btn-selected'
+												: ''}"
+											onclick={() => chooseSortDirection(activeFamily, 'second')}
+										>
+											{smartListSortLabel(activeFamily.second)}
+										</button>
+									</div>
+								</div>
+							{/if}
+						</div>
+					{/if}
+				</section>
+
+				{#if listSourceType === 'tmdb-discover'}
+					<section class="rounded-2xl border border-base-content/10 bg-base-100 p-4">
+						<div class="flex flex-wrap items-baseline gap-2">
+							<h2 class="text-sm font-semibold">{m.smartlists_filter_title()}</h2>
+							<span class="text-xs text-base-content/60">
+								{m.smartlists_editor_filterAnyHint()}
+							</span>
+						</div>
+						<div class="mt-3">
+							<FilterBuilder {mediaType} bind:filters />
+						</div>
+					</section>
+				{/if}
 			{/if}
 
-			<!-- Filters (only for TMDB Discover, admins only) -->
-			{#if !restricted && listSourceType === 'tmdb-discover'}
-				<FilterBuilder
-					{mediaType}
-					bind:filters
-					forceCloseSignal={filterCloseSignal}
-					onSectionOpen={handleFilterSectionOpen}
-					onSortByChange={(data) => (sortBy = data.sortBy)}
-				/>
-			{/if}
-
-			<!-- Automation: visible beside the source so auto-add and search are set while building the list -->
 			<AutomationPanel
 				{mediaType}
 				allowTrackScope={mediaType === 'music' && listSourceType === 'user-listening'}
@@ -838,31 +1066,18 @@
 				{rootFolders}
 				{scoringProfiles}
 			/>
-
-			<!-- Settings -->
-			<SettingsPanel
-				bind:sortBy
-				bind:itemLimit
-				bind:excludeInLibrary
-				bind:refreshIntervalHours
-				bind:enabled
-				bind:open={listSettingsOpen}
-				onToggle={handleListSettingsToggle}
-				{mediaType}
-				{listSourceType}
-			/>
 		</div>
 
-		<!-- Right Panel: Preview (admin only) -->
-		{#if !restricted}
-			<div class="w-full lg:w-3/5">
+		<!-- Right: preview and schedule -->
+		<div class="min-w-0 space-y-4">
+			{#if !restricted}
 				{#if mediaType === 'music'}
-					<div class="rounded-lg border border-dashed border-base-300 bg-base-200/30 p-6">
-						<div class="mb-2 flex items-center gap-2 font-medium">
-							<Music class="h-5 w-5 text-accent" />
+					<div class="rounded-2xl border border-dashed border-base-content/20 bg-base-200/30 p-5">
+						<div class="flex items-center gap-2 text-sm font-semibold">
+							<Music class="h-4 w-4 text-accent" />
 							{m.smartlists_music_fillsOnSaveTitle()}
 						</div>
-						<p class="text-sm text-base-content/70">
+						<p class="mt-1.5 text-sm text-base-content/70">
 							{m.smartlists_music_fillsOnSaveBody()}
 						</p>
 					</div>
@@ -911,7 +1126,36 @@
 						}}
 					/>
 				{/if}
-			</div>
-		{/if}
+			{/if}
+
+			<SettingsPanel
+				bind:itemLimit
+				bind:excludeInLibrary
+				bind:refreshIntervalHours
+				bind:enabled
+				{mediaType}
+			/>
+		</div>
+	</div>
+
+	<!-- Phone: Save stays in reach at the bottom of the page -->
+	<div
+		class="sticky bottom-4 z-20 mt-5 flex gap-2 rounded-2xl border border-base-content/10 bg-base-100/95 p-2 shadow-lg backdrop-blur sm:hidden"
+	>
+		<button class="btn flex-1 btn-ghost btn-sm" onclick={handleCancel}>
+			{m.action_cancel()}
+		</button>
+		<button
+			class="btn flex-1 gap-1 btn-primary btn-sm"
+			onclick={handleSubmit}
+			disabled={saving || !name.trim() || descriptionTooLong}
+		>
+			{#if saving}
+				<Loader2 class="h-4 w-4 animate-spin" />
+			{:else}
+				<Save class="h-4 w-4" />
+			{/if}
+			{isEditMode ? m.smartlists_editor_saveChanges() : m.smartlists_editor_createList()}
+		</button>
 	</div>
 </div>

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { Zap } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import type { RootFolderBasic as RootFolder } from '#lib/types/downloadClient.js';
@@ -109,17 +108,17 @@
 		return [
 			{
 				value: 'disabled' as const,
-				label: m.smartlists_automation_modeOff(),
+				label: m.smartlists_mode_off(),
 				hint: m.smartlists_automation_modeOffHint()
 			},
 			{
 				value: 'add_only' as const,
-				label: m.smartlists_settings_autoSearchAddOnly(),
+				label: m.smartlists_mode_addOnly(),
 				hint: addHint
 			},
 			{
 				value: 'add_and_search' as const,
-				label: m.smartlists_settings_autoSearchAddAndSearch(),
+				label: m.smartlists_mode_addSearch(),
 				hint: searchHint
 			}
 		];
@@ -136,108 +135,88 @@
 	}
 </script>
 
-<div class="rounded-lg border border-base-300 bg-base-100 p-4">
-	<div class="mb-1 flex items-center gap-2 text-sm font-medium">
-		<Zap class="h-4 w-4 text-primary" />
-		{mediaType === 'music' ? m.smartlists_adds_title() : m.smartlists_automation_title()}
+<section class="rounded-2xl border border-base-content/10 bg-base-100 p-4">
+	<div class="flex flex-wrap items-baseline gap-2">
+		<h2 class="text-sm font-semibold">{m.smartlists_editor_picksTitle()}</h2>
+		<span class="text-xs text-base-content/60">{m.smartlists_editor_picksSub()}</span>
 	</div>
-	<p class="mb-3 text-xs text-base-content/60">
-		{mediaType === 'music' ? m.smartlists_adds_subtitle() : m.smartlists_automation_subtitle()}
-	</p>
 
 	{#if mediaType === 'music'}
-		<div class="mb-4 space-y-2" role="group" aria-label={m.smartlists_scope_short()}>
-			{#each scopeOptions as option (option.value)}
-				<button
-					type="button"
-					aria-pressed={effectiveScope === option.value}
-					class="flex w-full cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors {effectiveScope ===
-					option.value
-						? 'border-primary bg-primary/10'
-						: 'border-base-300 bg-base-200/30 hover:bg-base-200/60'}"
-					onclick={() => (addScope = option.value)}
-				>
-					<span
-						class="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border {effectiveScope ===
+		<div class="mt-3">
+			<div class="text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+				{m.smartlists_adds_title()}
+			</div>
+			<div class="mt-1.5 space-y-1.5" role="group" aria-label={m.smartlists_scope_short()}>
+				{#each scopeOptions as option (option.value)}
+					<button
+						type="button"
+						aria-pressed={effectiveScope === option.value}
+						class="flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors {effectiveScope ===
 						option.value
-							? 'border-primary'
-							: 'border-base-content/30'}"
+							? 'border-primary bg-primary/10'
+							: 'border-base-content/10 bg-base-200/30 hover:bg-base-200/60'}"
+						onclick={() => (addScope = option.value)}
 					>
-						{#if effectiveScope === option.value}
-							<span class="size-2 rounded-full bg-primary"></span>
-						{/if}
-					</span>
-					<span class="min-w-0 flex-1">
-						<span class="block text-sm font-semibold">{option.label}</span>
-						<span class="mt-0.5 block text-xs text-base-content/60">{option.hint}</span>
-					</span>
-				</button>
-			{/each}
-		</div>
-		<div class="mb-2 text-xs font-medium tracking-wide text-base-content/60 uppercase">
-			{m.smartlists_automation_title()}
+						<span
+							class="mt-1 grid size-4 shrink-0 place-items-center rounded-full border {effectiveScope ===
+							option.value
+								? 'border-primary'
+								: 'border-base-content/30'}"
+						>
+							{#if effectiveScope === option.value}
+								<span class="size-2 rounded-full bg-primary"></span>
+							{/if}
+						</span>
+						<span class="min-w-0 flex-1">
+							<span class="block text-sm font-semibold">{option.label}</span>
+							<span class="mt-0.5 block text-xs text-base-content/60">{option.hint}</span>
+						</span>
+					</button>
+				{/each}
+			</div>
+			<div class="mt-3 text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
+				{m.smartlists_editor_everyRefresh()}
+			</div>
 		</div>
 	{/if}
 
-	<div class="space-y-2" role="group" aria-label={m.smartlists_automation_title()}>
+	<div
+		class="{mediaType === 'music' ? 'mt-1.5' : 'mt-3'} grid gap-2 sm:grid-cols-3"
+		role="group"
+		aria-label={m.smartlists_editor_picksTitle()}
+	>
 		{#each modes as mode (mode.value)}
 			<button
 				type="button"
 				aria-pressed={autoAddBehavior === mode.value}
-				class="flex w-full cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors {autoAddBehavior ===
+				class="flex cursor-pointer flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors {autoAddBehavior ===
 				mode.value
 					? 'border-primary bg-primary/10'
-					: 'border-base-300 bg-base-200/30 hover:bg-base-200/60'}"
+					: 'border-base-content/10 bg-base-200/30 hover:bg-base-200/60'}"
 				onclick={() => chooseMode(mode.value)}
 			>
-				<span
-					class="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border {autoAddBehavior ===
-					mode.value
-						? 'border-primary'
-						: 'border-base-content/30'}"
-				>
-					{#if autoAddBehavior === mode.value}
-						<span class="size-2 rounded-full bg-primary"></span>
-					{/if}
+				<span class="flex items-center gap-2">
+					<span
+						class="grid size-4 shrink-0 place-items-center rounded-full border {autoAddBehavior ===
+						mode.value
+							? 'border-primary'
+							: 'border-base-content/30'}"
+					>
+						{#if autoAddBehavior === mode.value}
+							<span class="size-2 rounded-full bg-primary"></span>
+						{/if}
+					</span>
+					<span class="text-sm font-semibold">{mode.label}</span>
 				</span>
-				<span class="min-w-0 flex-1">
-					<span class="block text-sm font-semibold">{mode.label}</span>
-					<span class="mt-0.5 block text-xs text-base-content/60">{mode.hint}</span>
-				</span>
+				<span class="text-xs leading-snug text-base-content/60">{mode.hint}</span>
 			</button>
 		{/each}
 	</div>
 
 	{#if autoAddBehavior !== 'disabled'}
 		<div
-			class="mt-3 grid grid-cols-1 gap-4 rounded-lg border border-base-300 bg-base-200/30 p-3 sm:grid-cols-2"
+			class="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-base-content/10 bg-base-200/30 p-3 sm:grid-cols-2"
 		>
-			<div class="form-control">
-				<label class="label py-1" for="autoAddLimit">
-					<span class="label-text text-xs font-medium text-base-content/60">
-						{mediaType === 'music'
-							? m.smartlists_automation_trackLimit()
-							: m.smartlists_settings_autoAddLimit()}
-					</span>
-				</label>
-				<input
-					id="autoAddLimit"
-					type="number"
-					bind:value={autoAddLimit}
-					min="1"
-					max="500"
-					disabled={!trackLimitApplies}
-					class="input-bordered input w-full input-sm {trackLimitApplies ? '' : 'input-disabled'}"
-				/>
-				<p class="mt-1 text-xs text-base-content/60">
-					{mediaType === 'music'
-						? trackLimitApplies
-							? m.smartlists_automation_trackLimitHint()
-							: m.smartlists_automation_trackLimitUnused()
-						: m.smartlists_settings_autoAddLimitHint()}
-				</p>
-			</div>
-
 			<div class="form-control">
 				<label class="label py-1" for="rootFolder">
 					<span class="label-text text-xs font-medium text-base-content/60">
@@ -247,7 +226,7 @@
 				<select
 					id="rootFolder"
 					bind:value={rootFolderId}
-					class="select-bordered select w-full select-sm {rootMissing ? 'select-error' : ''}"
+					class="select w-full select-sm {rootMissing ? 'select-error' : ''}"
 				>
 					<option value="">{m.smartlists_settings_selectFolder()}</option>
 					{#each availableRootFolders as folder (folder.id)}
@@ -280,11 +259,7 @@
 							: m.smartlists_settings_scoringProfile()}
 					</span>
 				</label>
-				<select
-					id="scoringProfile"
-					bind:value={scoringProfileId}
-					class="select-bordered select w-full select-sm"
-				>
+				<select id="scoringProfile" bind:value={scoringProfileId} class="select w-full select-sm">
 					<option value="">{m.smartlists_settings_default()}</option>
 					{#each availableProfiles as profile (profile.id)}
 						<option value={profile.id}>{profile.name}</option>
@@ -295,6 +270,32 @@
 						{m.smartlists_automation_profileMusicHint()}
 					</p>
 				{/if}
+			</div>
+
+			<div class="form-control">
+				<label class="label py-1" for="autoAddLimit">
+					<span class="label-text text-xs font-medium text-base-content/60">
+						{mediaType === 'music'
+							? m.smartlists_automation_trackLimit()
+							: m.smartlists_settings_autoAddLimit()}
+					</span>
+				</label>
+				<input
+					id="autoAddLimit"
+					type="number"
+					bind:value={autoAddLimit}
+					min="1"
+					max="500"
+					disabled={!trackLimitApplies}
+					class="input w-full input-sm {trackLimitApplies ? '' : 'input-disabled'}"
+				/>
+				<p class="mt-1 text-xs text-base-content/60">
+					{mediaType === 'music'
+						? trackLimitApplies
+							? m.smartlists_automation_trackLimitHint()
+							: m.smartlists_automation_trackLimitUnused()
+						: m.smartlists_editor_capNote({ count: autoAddLimit })}
+				</p>
 			</div>
 
 			<div class="form-control">
@@ -312,4 +313,4 @@
 			</div>
 		</div>
 	{/if}
-</div>
+</section>

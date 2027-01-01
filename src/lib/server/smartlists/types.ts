@@ -159,6 +159,24 @@ export interface ItemQueryOptions {
 	query?: string;
 	/** Hide rows the source no longer has (position 9999). */
 	activeOnly?: boolean;
+	/** Page order: the list's own order (default), or a column sort for browsing. */
+	sort?: SmartListItemSort;
+}
+
+export type SmartListItemSort = 'position' | 'rating' | 'newest' | 'title';
+
+/** Counts behind the list page's stat cards and tab badges. */
+export interface SmartListStats {
+	/** Items in the list, excluded ones not counted. */
+	total: number;
+	/** Items in the library, excluded ones not counted. */
+	inLibrary: number;
+	/** In library with a file on disk (or a linked album with a file). */
+	onDisk: number;
+	/** Auto-added by this list, excluded ones not counted. */
+	autoAdded: number;
+	excluded: number;
+	notInLibrary: number;
 }
 
 export interface BulkAddResult {

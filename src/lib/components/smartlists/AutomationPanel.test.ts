@@ -68,7 +68,7 @@ describe('smart-list automation root-folder destination', () => {
 		);
 
 		expect(screen.queryByRole('combobox', { name: /root folder/i })).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: /add and search for downloads/i }));
+		await fireEvent.click(screen.getByRole('button', { name: /Add and search/i }));
 
 		const select = screen.getByRole('combobox', { name: /root folder/i }) as HTMLSelectElement;
 		expect(select.value).toBe('writable');

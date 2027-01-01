@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ListMusic, Music, Radio, Sparkles } from '@lucide/svelte';
+	import { ListMusic, Radio, Sparkles } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import ListeningTuning from './ListeningTuning.svelte';
 
@@ -55,9 +55,8 @@
 	}
 </script>
 
-<div class="rounded-lg border border-base-300 bg-base-100 p-4">
-	<div class="mb-3 flex items-center gap-2 text-sm font-medium">
-		<Music class="h-4 w-4 text-primary" />
+<div>
+	<div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
 		{m.smartlists_music_sourceTitle()}
 	</div>
 
@@ -100,7 +99,7 @@
 					type="url"
 					bind:value={url}
 					placeholder="https://open.spotify.com/playlist/…"
-					class="input-bordered input w-full input-sm"
+					class="input w-full input-sm"
 				/>
 				<p class="mt-1 text-xs text-base-content/60">
 					{m.smartlists_music_playlistHint()}
@@ -119,7 +118,7 @@
 					bind:value={trackLimit}
 					min="1"
 					max="200"
-					class="input-bordered input w-full input-sm"
+					class="input w-full input-sm"
 				/>
 			</div>
 		</div>
@@ -162,7 +161,7 @@
 						bind:value={lookbackDays}
 						min="1"
 						max="365"
-						class="input-bordered input w-full input-sm"
+						class="input w-full input-sm"
 					/>
 				</div>
 				<div class="form-control">
@@ -177,7 +176,7 @@
 						bind:value={artistLimit}
 						min="1"
 						max="100"
-						class="input-bordered input w-full input-sm"
+						class="input w-full input-sm"
 					/>
 				</div>
 			</div>

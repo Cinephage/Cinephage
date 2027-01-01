@@ -15,8 +15,8 @@
 	}: Props = $props();
 </script>
 
-<div class="space-y-4 rounded-lg border border-base-300 bg-base-100 p-4">
-	<div class="flex items-center gap-2 text-sm font-medium">
+<div class="mt-1 space-y-4">
+	<div class="flex items-center gap-2 text-sm font-semibold">
 		<SlidersHorizontal class="h-4 w-4 text-primary" />
 		{m.smartlists_music_listeningTuningTitle()}
 	</div>
@@ -59,7 +59,7 @@
 				bind:value={songLimit}
 				min="0"
 				max="200"
-				class="input-bordered input w-full input-sm"
+				class="input w-full input-sm"
 			/>
 		</div>
 		<div class="form-control">
@@ -74,7 +74,7 @@
 				bind:value={albumLimit}
 				min="0"
 				max="200"
-				class="input-bordered input w-full input-sm"
+				class="input w-full input-sm"
 			/>
 		</div>
 	</div>

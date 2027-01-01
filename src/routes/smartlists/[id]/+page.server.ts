@@ -6,16 +6,23 @@
 
 import type { PageServerLoad } from './$types';
 import { getSmartListService } from '#lib/server/smartlists/index.js';
+import type { SmartListItemSort } from '#lib/server/smartlists/types.js';
 import { error } from '@sveltejs/kit';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import {
+	albums,
+	movies,
 	scoringProfiles,
+	series,
 	smartListRefreshHistory,
 	user as userTable
 } from '#lib/server/db/schema.js';
 import { getBlockedTmdbIdSet } from '#lib/server/library/status.js';
 import { buildListeningProfile } from '#lib/server/music/listening-profile.js';
+
+const VIDEO_SORTS: SmartListItemSort[] = ['position', 'rating', 'newest', 'title'];
+const MUSIC_SORTS: SmartListItemSort[] = ['position', 'newest', 'title'];
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const user = locals.user;
@@ -87,7 +94,14 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const inLibrary = url.searchParams.get('inLibrary');
 	const includeExcluded = url.searchParams.get('includeExcluded') === 'true';
 	const query = url.searchParams.get('q') ?? '';
-	const GRID_PAGE_SIZE = 36; // LCM of 9 (desktop cols) and 4 (mobile cols) for full rows on both
+	const allowedSorts = list.mediaType === 'music' ? MUSIC_SORTS : VIDEO_SORTS;
+	const requestedSort = url.searchParams.get('order') as SmartListItemSort | null;
+	const order: SmartListItemSort =
+		requestedSort && allowedSorts.includes(requestedSort) ? requestedSort : 'position';
+	const GRID_PAGE_SIZE = 36; // LCM of 6 (desktop cols) and 2/3 (mobile cols) for full rows
+	const activeOnly = list.mediaType === 'music';
+
+	const stats = await service.getSmartListStats(params.id, { activeOnly });
 
 	const items = await service.getSmartListItems(params.id, {
 		page,
@@ -95,7 +109,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		inLibrary: inLibrary === 'true' ? true : inLibrary === 'false' ? false : null,
 		includeExcluded,
 		query,
-		activeOnly: list.mediaType === 'music'
+		activeOnly,
+		sort: order
 	});
 
 	const blockedIds = await getBlockedTmdbIdSet('all');
@@ -103,6 +118,54 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		blockedIds.size > 0
 			? items.items.filter((item) => item.tmdbId == null || !blockedIds.has(item.tmdbId))
 			: items.items;
+
+	// Whether an in-library row has a file on disk: the movie flag, the series'
+	// episode-file count or the album's file flag. Stays false for the rest.
+	const movieIds = filteredItems
+		.filter((item) => item.mediaType === 'movie' && item.movieId)
+		.map((item) => item.movieId as string);
+	const seriesIds = filteredItems
+		.filter((item) => item.mediaType === 'tv' && item.seriesId)
+		.map((item) => item.seriesId as string);
+	const albumIds = filteredItems
+		.filter((item) => item.mediaType === 'music' && item.albumId)
+		.map((item) => item.albumId as string);
+
+	const [movieFiles, seriesFiles, albumFiles] = await Promise.all([
+		movieIds.length
+			? db
+					.select({ id: movies.id, hasFile: movies.hasFile })
+					.from(movies)
+					.where(inArray(movies.id, movieIds))
+			: Promise.resolve([]),
+		seriesIds.length
+			? db
+					.select({ id: series.id, hasFile: series.episodeFileCount })
+					.from(series)
+					.where(inArray(series.id, seriesIds))
+			: Promise.resolve([]),
+		albumIds.length
+			? db
+					.select({ id: albums.id, hasFile: albums.hasFile })
+					.from(albums)
+					.where(inArray(albums.id, albumIds))
+			: Promise.resolve([])
+	]);
+
+	const onDiskMovies = new Set(movieFiles.filter((row) => row.hasFile).map((row) => row.id));
+	const onDiskSeries = new Set(
+		seriesFiles.filter((row) => (row.hasFile ?? 0) > 0).map((row) => row.id)
+	);
+	const onDiskAlbums = new Set(albumFiles.filter((row) => row.hasFile).map((row) => row.id));
+	const itemsWithFiles = filteredItems.map((item) => ({
+		...item,
+		hasFile:
+			item.mediaType === 'movie'
+				? Boolean(item.movieId && onDiskMovies.has(item.movieId))
+				: item.mediaType === 'tv'
+					? Boolean(item.seriesId && onDiskSeries.has(item.seriesId))
+					: Boolean(item.albumId && onDiskAlbums.has(item.albumId))
+	}));
 
 	let listeningSummary: {
 		creditedSessions: number;
@@ -122,12 +185,14 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 
 	return {
 		list,
-		items: filteredItems,
+		items: itemsWithFiles,
 		filters: {
 			inLibrary: inLibrary === 'true' ? 'in' : inLibrary === 'false' ? 'out' : 'all',
 			showExcluded: includeExcluded,
-			query
+			query,
+			order
 		},
+		stats,
 		pagination: {
 			page: items.page,
 			totalPages: items.totalPages,

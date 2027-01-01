@@ -48,6 +48,7 @@ import type {
 	UpdateSmartListInput,
 	RefreshResult,
 	ItemQueryOptions,
+	SmartListStats,
 	BulkAddResult
 } from './types.js';
 import { providerRegistry } from './providers/ProviderRegistry.js';
@@ -808,7 +809,8 @@ export class SmartListService {
 			isExcluded = false,
 			includeExcluded = false,
 			query,
-			activeOnly = false
+			activeOnly = false,
+			sort = 'position'
 		} = options;
 		const offset = (page - 1) * limit;
 
@@ -838,10 +840,21 @@ export class SmartListService {
 
 		const whereCondition = and(...conditions);
 
+		// The list keeps its own order (position); browsing can sort the page by
+		// rating, release date or title without rewriting positions.
+		const orderBy =
+			sort === 'rating'
+				? [desc(sql`CAST(${smartListItems.voteAverage} AS REAL)`), asc(smartListItems.position)]
+				: sort === 'newest'
+					? [desc(smartListItems.releaseDate), asc(smartListItems.position)]
+					: sort === 'title'
+						? [asc(smartListItems.title), asc(smartListItems.position)]
+						: [asc(smartListItems.position)];
+
 		const [items, countResult] = await Promise.all([
 			db.query.smartListItems.findMany({
 				where: whereCondition,
-				orderBy: [asc(smartListItems.position)],
+				orderBy,
 				limit,
 				offset
 			}),
@@ -859,6 +872,52 @@ export class SmartListService {
 			page,
 			totalPages,
 			totalItems
+		};
+	}
+
+	/**
+	 * Counts for the list page: in the list, in the library, on disk, auto-added
+	 * and excluded. One query: the library file flags live on movies, series
+	 * (episode counts) and albums, not on the list item itself.
+	 */
+	async getSmartListStats(
+		id: string,
+		options: { activeOnly?: boolean } = {}
+	): Promise<SmartListStats> {
+		const activeFilter = options.activeOnly ? sql`and ${smartListItems.position} < 9999` : sql``;
+		const rows = await db.all<{
+			total: number | null;
+			inLibrary: number | null;
+			onDisk: number | null;
+			autoAdded: number | null;
+			excluded: number | null;
+		}>(sql`
+			select
+				sum(case when ${smartListItems.isExcluded} = 0 then 1 else 0 end) as total,
+				sum(case when ${smartListItems.isExcluded} = 0 and ${smartListItems.inLibrary} = 1 then 1 else 0 end) as inLibrary,
+				sum(case when ${smartListItems.isExcluded} = 0 and ${smartListItems.inLibrary} = 1 and (
+					(${smartListItems.mediaType} = 'movie' and m.has_file = 1)
+					or (${smartListItems.mediaType} = 'tv' and s.episode_file_count > 0)
+					or (${smartListItems.mediaType} = 'music' and a.has_file = 1)
+				) then 1 else 0 end) as onDisk,
+				sum(case when ${smartListItems.isExcluded} = 0 and ${smartListItems.wasAutoAdded} = 1 then 1 else 0 end) as autoAdded,
+				sum(case when ${smartListItems.isExcluded} = 1 then 1 else 0 end) as excluded
+			from smart_list_items
+			left join movies m on m.id = ${smartListItems.movieId}
+			left join series s on s.id = ${smartListItems.seriesId}
+			left join albums a on a.id = ${smartListItems.albumId}
+			where ${smartListItems.smartListId} = ${id} ${activeFilter}
+		`);
+		const row = rows[0];
+		const total = Number(row?.total ?? 0);
+		const inLibrary = Number(row?.inLibrary ?? 0);
+		return {
+			total,
+			inLibrary,
+			onDisk: Number(row?.onDisk ?? 0),
+			autoAdded: Number(row?.autoAdded ?? 0),
+			excluded: Number(row?.excluded ?? 0),
+			notInLibrary: Math.max(0, total - inLibrary)
 		};
 	}
 
