@@ -7418,5 +7418,19 @@
 	"smartlists_source_sub_external": "Mirror an existing IMDb, TMDb or Trakt list.",
 	"smartlists_source_sub_externalTitle": "IMDb · TMDb · Trakt",
 	"smartlists_source_sub_tmdb": "A saved TMDB query: filters and ranking.",
-	"smartlists_detail_statLastRefreshed": "Last refresh"
+	"smartlists_detail_statLastRefreshed": "Last refresh",
+	"heldReleases_title": "Ожидание лучшего релиза",
+	"heldReleases_hint": "Профиль задержки удерживает эти релизы. Лучший будет скачан по окончании ожидания.",
+	"heldReleases_remaining": "осталось {duration}",
+	"heldReleases_due": "При следующей проверке",
+	"heldReleases_score": "Оценка {score}",
+	"heldReleases_grab": "Скачать сейчас",
+	"heldReleases_grabbed": "Загрузка начата",
+	"heldReleases_grabFailed": "Не удалось скачать релиз",
+	"heldReleases_removeTitle": "Убрать удерживаемый релиз",
+	"heldReleases_removeMessage": "Он не будет скачан по окончании ожидания, но следующий поиск может найти его снова.",
+	"heldReleases_removed": "Релиз убран",
+	"heldReleases_removeFailed": "Не удалось убрать релиз",
+	"heldReleases_showAll": "Показать все ({count})",
+	"heldReleases_showLess": "Показать меньше"
 }
