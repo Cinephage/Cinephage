@@ -84,6 +84,8 @@ settings:
 # Jackett/Cardigann fetches that page and applies these selectors to pull the
 # actual magnet link out of it.
 download:
+  # Detail pages need no cookie, and a header here would replace the stored ones.
+  headers: {}
   selectors:
     - selector: a[href^="magnet:?xt"]
       attribute: href
@@ -92,6 +94,10 @@ search:
   paths:
     # https://therarbg.to/get-posts/keywords:ubuntu:order:-se:paginate_by:100/
     - path: 'get-posts/keywords:{{ .Keywords }}:order:-se:paginate_by:100/'
+
+  # Without this cookie the site answers a page that sets it in JavaScript and reloads.
+  headers:
+    Cookie: ['tgok=1']
 
   keywordsfilters:
     - name: re_replace
