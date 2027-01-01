@@ -100,7 +100,7 @@
 	let initialState = $state<'start' | 'pause' | 'force'>('start');
 	let sequentialDownload = $state(false);
 	let seedRatioLimit = $state('');
-	let seedTimeLimit = $state('');
+	let seedTimeLimit = $state<string | number | null>('');
 
 	let downloadPathLocal = $state('');
 	let downloadPathRemote = $state('');

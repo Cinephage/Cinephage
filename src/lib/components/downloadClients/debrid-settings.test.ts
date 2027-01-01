@@ -144,4 +144,25 @@ describe('debrid download-client definitions and serialization', () => {
 			removeAfterImport: false
 		});
 	});
+
+	it('serializes numeric, zero, empty, null, and undefined seedTimeLimit values without throwing', () => {
+		for (const [input, expected] of [
+			[95, 95],
+			[0, 0],
+			['', null],
+			['   ', null],
+			[null, null],
+			[undefined, null]
+		] as const) {
+			const data = serializeDownloadClientForm(
+				{
+					...formState(),
+					seedTimeLimit: input
+				},
+				false,
+				'edit'
+			);
+			expect(data).toMatchObject({ seedTimeLimit: expected });
+		}
+	});
 });
