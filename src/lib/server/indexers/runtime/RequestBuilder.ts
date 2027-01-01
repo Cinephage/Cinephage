@@ -864,6 +864,10 @@ export class RequestBuilder {
 					}
 				}
 				const body = bodyParts.join('&');
+				// fetch labels a string body text/plain, and sites then ignore the form.
+				if (!contentType) {
+					headers['Content-Type'] = 'application/x-www-form-urlencoded';
+				}
 				return { url, method, headers, body, searchPath: path };
 			}
 		}
