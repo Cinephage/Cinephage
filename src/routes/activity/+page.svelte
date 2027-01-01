@@ -25,6 +25,7 @@
 	import { layoutState, deriveMobileSseStatus } from '#lib/layout.svelte.js';
 	import { NotificationBell } from '#lib/components/requests/index.js';
 	import ActivityTable from '#lib/components/activity/ActivityTable.svelte';
+	import HeldReleasesCard from '#lib/components/activity/HeldReleasesCard.svelte';
 	import ActivityUnmatchedCard from '#lib/components/activity/ActivityUnmatchedCard.svelte';
 	import ActivitySearchesCard from '#lib/components/activity/ActivitySearchesCard.svelte';
 	import ActivityFilters from '#lib/components/activity/ActivityFilters.svelte';
@@ -1489,6 +1490,8 @@
 	/>
 
 	<LibraryImportJobsCard batches={data.importBatches} />
+
+	<HeldReleasesCard />
 
 	<!-- Tabs -->
 	<div class="flex scrollbar-none overflow-x-auto border-b border-base-200">

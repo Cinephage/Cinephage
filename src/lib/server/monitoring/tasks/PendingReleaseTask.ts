@@ -226,18 +226,11 @@ async function processRelease(
 				: await grabPendingRelease(release, current);
 
 		if (result.outcome === 'grabbed') {
-			await delayProfileService.markAsGrabbed(release.id);
+			const superseded = await settleGrabbed(release, state);
 			stats.grabbed++;
-
-			const others: string[] = [];
-			for (const other of await delayProfileService.getPendingForTarget(release)) {
-				if (!coversTarget(release, other)) continue;
-				if ((await state.slotOf(other.quality?.resolution)) === slot) others.push(other.id);
-			}
-			await delayProfileService.markAsSuperseded(others, release.title);
-			stats.superseded += others.length;
+			stats.superseded += superseded;
 			logger.info(
-				{ releaseId: release.id, title: release.title, superseded: others.length },
+				{ releaseId: release.id, title: release.title, superseded },
 				'[PendingReleaseTask] Successfully grabbed pending release'
 			);
 			return true;
@@ -290,6 +283,57 @@ async function processRelease(
 		return false;
 	}
 	return true;
+}
+
+/**
+ * Mark a release as grabbed, and those that waited for the same thing as not
+ * needed any more. Returns how many those are.
+ */
+async function settleGrabbed(release: PendingRelease, state: TargetState): Promise<number> {
+	await delayProfileService.markAsGrabbed(release.id);
+
+	const slot = await state.slotOf(release.quality?.resolution);
+	const others: string[] = [];
+	for (const other of await delayProfileService.getPendingForTarget(release)) {
+		if (!coversTarget(release, other)) continue;
+		if ((await state.slotOf(other.quality?.resolution)) === slot) others.push(other.id);
+	}
+	await delayProfileService.markAsSuperseded(others, release.title);
+	return others.length;
+}
+
+export type GrabNowResult =
+	{ outcome: 'grabbed' } | { outcome: 'not_waiting' | 'rejected' | 'failed'; reason: string };
+
+/**
+ * Grab a held release before its wait is over, because a person asked for it. Only
+ * the wait is skipped: the search that held it was automatic, and as a manual grab
+ * it would lose its debrid routing and its claim to a missing audio language. One
+ * that cannot be grabbed keeps its place: it may work later, and blocking it is
+ * for the person to decide.
+ */
+export async function grabPendingReleaseNow(id: string): Promise<GrabNowResult> {
+	const release = await delayProfileService.getPendingRelease(id);
+	if (!release) return { outcome: 'not_waiting', reason: 'The release is not waiting any more' };
+
+	const state = await readTarget(release);
+	if ('gone' in state) return { outcome: 'rejected', reason: state.gone };
+
+	const result = await grabPendingRelease(release, state);
+	if (result.outcome !== 'grabbed') {
+		logger.info(
+			{ releaseId: id, title: release.title, outcome: result.outcome, reason: result.reason },
+			'[PendingReleaseTask] Pending release could not be grabbed by hand'
+		);
+		return result;
+	}
+
+	const superseded = await settleGrabbed(release, state);
+	logger.info(
+		{ releaseId: id, title: release.title, superseded },
+		'[PendingReleaseTask] Pending release grabbed by hand'
+	);
+	return result;
 }
 
 /**

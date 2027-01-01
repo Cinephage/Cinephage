@@ -14,9 +14,10 @@
 
 import type { GrabReason } from '#lib/types/grab-reason.js';
 import { db } from '#lib/server/db/index.js';
-import { delayProfiles, pendingReleases, movies, series } from '#lib/server/db/schema.js';
-import { eq, and, lte, desc, inArray, ne } from 'drizzle-orm';
+import { delayProfiles, indexers, pendingReleases, movies, series } from '#lib/server/db/schema.js';
+import { asc, eq, and, lte, desc, inArray, ne } from 'drizzle-orm';
 import { createChildLogger } from '#lib/logging/index.js';
+import type { HeldRelease } from '#lib/types/held-release.js';
 import type { ReleaseCandidate } from './types.js';
 
 const logger = createChildLogger({ module: 'DelaySpecification', logDomain: 'monitoring' });
@@ -53,17 +54,6 @@ export function coversTarget(outer: PendingTarget, inner: PendingTarget): boolea
 	return (
 		!!inner.episodeIds?.length && inner.episodeIds.every((id) => outer.episodeIds!.includes(id))
 	);
-}
-
-/**
- * Pending release for later processing
- */
-export interface PendingReleaseInfo {
-	id: string;
-	title: string;
-	score: number;
-	processAt: Date;
-	status: string;
 }
 
 /**
@@ -452,34 +442,51 @@ class DelayProfileService {
 	}
 
 	/**
-	 * Get pending releases for UI display
+	 * A release that still waits, or undefined once it is settled.
 	 */
-	async getPendingReleases(options?: {
-		movieId?: string;
-		seriesId?: string;
-		limit?: number;
-	}): Promise<PendingReleaseInfo[]> {
-		const conditions = [eq(pendingReleases.status, 'pending')];
-
-		if (options?.movieId) {
-			conditions.push(eq(pendingReleases.movieId, options.movieId));
-		}
-		if (options?.seriesId) {
-			conditions.push(eq(pendingReleases.seriesId, options.seriesId));
-		}
-
-		const results = await db.query.pendingReleases.findMany({
-			where: and(...conditions),
-			orderBy: [pendingReleases.processAt],
-			limit: options?.limit ?? 50
+	async getPendingRelease(id: string): Promise<PendingRelease | undefined> {
+		return db.query.pendingReleases.findFirst({
+			where: and(eq(pendingReleases.id, id), eq(pendingReleases.status, 'pending'))
 		});
+	}
 
-		return results.map((r) => ({
-			id: r.id,
-			title: r.title,
-			score: r.score,
-			processAt: new Date(r.processAt),
-			status: r.status
+	/**
+	 * Releases that wait, the first one due first, with what they are for.
+	 */
+	async listPending(filter: { movieId?: string; seriesId?: string } = {}): Promise<HeldRelease[]> {
+		const rows = await db
+			.select({
+				release: pendingReleases,
+				movieTitle: movies.title,
+				seriesTitle: series.title,
+				indexerName: indexers.name
+			})
+			.from(pendingReleases)
+			.leftJoin(movies, eq(pendingReleases.movieId, movies.id))
+			.leftJoin(series, eq(pendingReleases.seriesId, series.id))
+			.leftJoin(indexers, eq(pendingReleases.indexerId, indexers.id))
+			.where(
+				and(
+					eq(pendingReleases.status, 'pending'),
+					filter.movieId ? eq(pendingReleases.movieId, filter.movieId) : undefined,
+					filter.seriesId ? eq(pendingReleases.seriesId, filter.seriesId) : undefined
+				)
+			)
+			.orderBy(asc(pendingReleases.processAt), desc(pendingReleases.score));
+
+		// Links are left out: they may carry a tracker's passkey.
+		return rows.map(({ release, movieTitle, seriesTitle, indexerName }) => ({
+			id: release.id,
+			title: release.title,
+			movieId: release.movieId,
+			seriesId: release.seriesId,
+			mediaTitle: movieTitle ?? seriesTitle,
+			score: release.score,
+			size: release.size,
+			protocol: release.protocol,
+			resolution: release.quality?.resolution ?? null,
+			indexerName,
+			processAt: release.processAt
 		}));
 	}
 }
