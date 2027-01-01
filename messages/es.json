@@ -7401,5 +7401,19 @@
 	"smartlists_source_sub_external": "Mirror an existing IMDb, TMDb or Trakt list.",
 	"smartlists_source_sub_externalTitle": "IMDb · TMDb · Trakt",
 	"smartlists_source_sub_tmdb": "A saved TMDB query: filters and ranking.",
-	"smartlists_detail_statLastRefreshed": "Last refresh"
+	"smartlists_detail_statLastRefreshed": "Last refresh",
+	"heldReleases_title": "Esperando un lanzamiento mejor",
+	"heldReleases_hint": "Un perfil de retraso retiene estos lanzamientos. El mejor se descarga cuando termina la espera.",
+	"heldReleases_remaining": "quedan {duration}",
+	"heldReleases_due": "En la próxima comprobación",
+	"heldReleases_score": "Puntuación {score}",
+	"heldReleases_grab": "Descargar ahora",
+	"heldReleases_grabbed": "Descarga iniciada",
+	"heldReleases_grabFailed": "No se pudo descargar el lanzamiento",
+	"heldReleases_removeTitle": "Quitar lanzamiento retenido",
+	"heldReleases_removeMessage": "No se descargará cuando termine la espera, pero una búsqueda posterior podría encontrarlo de nuevo.",
+	"heldReleases_removed": "Lanzamiento quitado",
+	"heldReleases_removeFailed": "No se pudo quitar el lanzamiento",
+	"heldReleases_showAll": "Mostrar todo ({count})",
+	"heldReleases_showLess": "Mostrar menos"
 }

@@ -7401,5 +7401,19 @@
 	"smartlists_source_sub_external": "Mirror an existing IMDb, TMDb or Trakt list.",
 	"smartlists_source_sub_externalTitle": "IMDb · TMDb · Trakt",
 	"smartlists_source_sub_tmdb": "A saved TMDB query: filters and ranking.",
-	"smartlists_detail_statLastRefreshed": "Last refresh"
+	"smartlists_detail_statLastRefreshed": "Last refresh",
+	"heldReleases_title": "Oczekiwanie na lepsze wydanie",
+	"heldReleases_hint": "Profil opóźnienia wstrzymuje te wydania. Najlepsze zostanie pobrane po zakończeniu oczekiwania.",
+	"heldReleases_remaining": "pozostało {duration}",
+	"heldReleases_due": "Przy następnym sprawdzeniu",
+	"heldReleases_score": "Wynik {score}",
+	"heldReleases_grab": "Pobierz teraz",
+	"heldReleases_grabbed": "Rozpoczęto pobieranie",
+	"heldReleases_grabFailed": "Nie udało się pobrać wydania",
+	"heldReleases_removeTitle": "Usuń wstrzymane wydanie",
+	"heldReleases_removeMessage": "Nie zostanie pobrane po zakończeniu oczekiwania, ale późniejsze wyszukiwanie może je znaleźć ponownie.",
+	"heldReleases_removed": "Usunięto wydanie",
+	"heldReleases_removeFailed": "Nie udało się usunąć wydania",
+	"heldReleases_showAll": "Pokaż wszystkie ({count})",
+	"heldReleases_showLess": "Pokaż mniej"
 }

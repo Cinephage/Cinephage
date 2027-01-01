@@ -7401,5 +7401,19 @@
 	"smartlists_source_sub_external": "Mirror an existing IMDb, TMDb or Trakt list.",
 	"smartlists_source_sub_externalTitle": "IMDb · TMDb · Trakt",
 	"smartlists_source_sub_tmdb": "A saved TMDB query: filters and ranking.",
-	"smartlists_detail_statLastRefreshed": "Last refresh"
+	"smartlists_detail_statLastRefreshed": "Last refresh",
+	"heldReleases_title": "Wachten op een betere release",
+	"heldReleases_hint": "Een vertragingsprofiel houdt deze releases vast. De beste wordt gedownload als de wachttijd voorbij is.",
+	"heldReleases_remaining": "nog {duration}",
+	"heldReleases_due": "Bij de volgende controle",
+	"heldReleases_score": "Score {score}",
+	"heldReleases_grab": "Nu downloaden",
+	"heldReleases_grabbed": "Download gestart",
+	"heldReleases_grabFailed": "De release kon niet worden gedownload",
+	"heldReleases_removeTitle": "Vastgehouden release verwijderen",
+	"heldReleases_removeMessage": "Deze wordt na de wachttijd niet gedownload, maar een latere zoekopdracht kan hem opnieuw vinden.",
+	"heldReleases_removed": "Release verwijderd",
+	"heldReleases_removeFailed": "De release kon niet worden verwijderd",
+	"heldReleases_showAll": "Alles tonen ({count})",
+	"heldReleases_showLess": "Minder tonen"
 }
