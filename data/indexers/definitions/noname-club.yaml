@@ -971,12 +971,19 @@ search:
           # The category-specific Cardigann condition depends on row-field
           # context that Cinephage does not expose to HTML filter templates.
           args: '{{ if .Config.addrussiantotitle }} RUS{{ end }}'
+    # Links are relative to /forum/, where the results page lives.
     details:
       selector: a[href^="viewtopic.php?t="]
       attribute: href
+      filters:
+        - name: prepend
+          args: forum/
     download:
       selector: a[href^="download.php?id="]
       attribute: href
+      filters:
+        - name: prepend
+          args: forum/
     size:
       selector: td:nth-child(6) > u
     grabs:
