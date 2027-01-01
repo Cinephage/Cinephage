@@ -220,4 +220,24 @@ describe('IdentityStage', () => {
 		expect(result.accepted).toBe(false);
 		expect(result.details?.matchReason).toBe('season_scope_mismatch');
 	});
+
+	it.each([
+		{ isAutomatic: false, enabled: false },
+		{ isAutomatic: true, enabled: true }
+	])(
+		'a confirmed mismatch skips the check only for a manual grab (automatic: $isAutomatic)',
+		({ isAutomatic, enabled }) => {
+			const ctx = makeGrabDecisionContext({
+				targetInfo: movieInfo,
+				options: {
+					force: true,
+					skipBlocklist: false,
+					allowSidegrade: false,
+					isAutomatic,
+					identityConfirmed: true
+				}
+			});
+			expect(stage.isEnabled(ctx)).toBe(enabled);
+		}
+	);
 });

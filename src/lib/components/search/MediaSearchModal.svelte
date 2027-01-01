@@ -5,6 +5,9 @@
 	import type { Release } from './SearchResultRow.svelte';
 	import { getMovie, getSeries } from '#lib/api/library.js';
 	import { grabRelease } from '#lib/api/downloads.js';
+	import { ApiError } from '#lib/api/client.js';
+	import type { GrabResponse } from '#lib/types/queue.js';
+	import { ConfirmationModal } from '#lib/components/ui/modal/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
@@ -183,10 +186,38 @@
 		})();
 	});
 
+	type AcquisitionProtocol = 'default' | 'torrent' | 'debrid';
+
+	/** A grab refused as another title, waiting for the user's word on it. */
+	let mismatch = $state<{
+		release: Release;
+		reason: string;
+		answer: (confirmed: boolean) => void;
+	} | null>(null);
+
+	function confirmMismatch(release: Release, reason: string): Promise<boolean> {
+		mismatch?.answer(false);
+		return new Promise((resolve) => {
+			mismatch = {
+				release,
+				reason,
+				answer: (confirmed) => {
+					mismatch = null;
+					resolve(confirmed);
+				}
+			};
+		});
+	}
+
+	$effect(() => {
+		if (!open) mismatch?.answer(false);
+	});
+
 	async function handleGrab(
 		release: Release,
 		streaming?: boolean,
-		acquisitionProtocol: 'default' | 'torrent' | 'debrid' = 'default'
+		acquisitionProtocol: AcquisitionProtocol = 'default',
+		identityConfirmed = false
 	): Promise<{ success: boolean; error?: string; errorCode?: string }> {
 		try {
 			const result = await grabRelease({
@@ -220,10 +251,19 @@
 						})()),
 				streamUsenet: streaming && release.protocol === 'usenet',
 				commentsUrl: release.commentsUrl,
-				acquisitionProtocol
+				acquisitionProtocol,
+				...(identityConfirmed ? { identityConfirmed } : {})
 			});
 			return { success: result.success, error: result.error, errorCode: result.errorCode };
 		} catch (e) {
+			if (
+				!identityConfirmed &&
+				e instanceof ApiError &&
+				(e.response as GrabResponse).rejectionType === 'identity_mismatch' &&
+				(await confirmMismatch(release, e.message))
+			) {
+				return handleGrab(release, streaming, acquisitionProtocol, true);
+			}
 			return {
 				success: false,
 				error: e instanceof Error ? e.message : m.toast_library_movieDetail_failedToGrab()
@@ -273,4 +313,19 @@
 		{onClose}
 		onGrab={handleGrab}
 	/>
+{/if}
+
+{#if open && mismatch}
+	<ConfirmationModal
+		open
+		title={m.search_identityMismatch_title()}
+		message={mismatch.reason}
+		confirmLabel={m.search_identityMismatch_confirm()}
+		confirmVariant="warning"
+		onConfirm={() => mismatch?.answer(true)}
+		onCancel={() => mismatch?.answer(false)}
+	>
+		<p class="text-sm break-all text-base-content/70">{mismatch.release.title}</p>
+		<p class="py-2 text-sm">{m.search_identityMismatch_hint()}</p>
+	</ConfirmationModal>
 {/if}

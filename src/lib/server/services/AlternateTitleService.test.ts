@@ -942,3 +942,45 @@ describe('explicit search-language allowlist', () => {
 			.run();
 	});
 });
+
+describe('search titles of media stored without TMDB alternates', () => {
+	it('fetches them once for a movie whose display title differs from the original', async () => {
+		testDb.db
+			.insert(movies)
+			.values({
+				id: 'movie-heal',
+				tmdbId: 9301,
+				title: 'Krieg der Sterne',
+				originalTitle: 'Star Wars',
+				originalLanguage: 'en',
+				path: 'x'
+			})
+			.run();
+		mockedAlternateTitles.getMovieAlternateTitles.mockClear();
+		mockedAlternateTitles.getMovieAlternateTitles.mockResolvedValue({
+			id: 9301,
+			titles: [{ iso_3166_1: 'US', title: 'Star Wars: Episode IV - A New Hope', type: '' }]
+		});
+		mockedAlternateTitles.getMovieTranslations.mockResolvedValue({ id: 9301, translations: [] });
+
+		expect(await getMovieSearchTitles('movie-heal')).toContain(
+			'Star Wars: Episode IV - A New Hope'
+		);
+		await getMovieSearchTitles('movie-heal');
+		expect(mockedAlternateTitles.getMovieAlternateTitles).toHaveBeenCalledTimes(1);
+	});
+
+	it('still answers, and does not ask again at once, when TMDB fails', async () => {
+		testDb.db
+			.insert(series)
+			.values({ id: 'series-heal', tmdbId: 99302, title: 'Haus des Geldes', path: 'x' })
+			.run();
+		mockedAlternateTitles.getTvAlternateTitles.mockClear();
+		mockedAlternateTitles.getTvAlternateTitles.mockRejectedValue(new Error('down'));
+		mockedAlternateTitles.getTvTranslations.mockRejectedValue(new Error('down'));
+
+		expect(await getSeriesSearchTitles('series-heal')).toEqual(['Haus des Geldes']);
+		await getSeriesSearchTitles('series-heal');
+		expect(mockedAlternateTitles.getTvAlternateTitles).toHaveBeenCalledTimes(1);
+	});
+});

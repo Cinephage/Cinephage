@@ -2456,6 +2456,8 @@ export const grabRequestSchema = z
 		isAutomatic: z.boolean().optional(),
 		isUpgrade: z.boolean().optional(),
 		force: z.boolean().optional(),
+		/** The user confirmed that a release refused as another title is the right one. */
+		identityConfirmed: z.boolean().optional(),
 		/** Acquisition origin recorded on the acquisition intent. */
 		source: z.enum(['manual', 'automatic', 'arr_push', 'override']).optional(),
 		streamUsenet: z.boolean().optional(),

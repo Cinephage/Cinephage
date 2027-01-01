@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/svelte';
 import MediaSearchModal from './MediaSearchModal.svelte';
+import { ApiError } from '#lib/api/client.js';
 
 const getSeriesMock = vi.hoisted(() => vi.fn());
 const getMovieMock = vi.hoisted(() => vi.fn());
@@ -250,5 +251,77 @@ describe('MediaSearchModal', () => {
 		const body = await blockTheOnlyRelease({ seriesId: SERIES_ID, season: 1, episode: 2 });
 
 		expect(body).toStrictEqual({ ...blockRequest, seriesId: SERIES_ID });
+	});
+
+	describe('a grab refused as another title', () => {
+		async function grabRefusedRelease() {
+			getMovieMock.mockResolvedValue({
+				success: true,
+				movie: {
+					title: 'Krieg der Sterne',
+					tmdbId: 11,
+					imdbId: null,
+					year: 1977,
+					scoringProfileId: null
+				}
+			});
+			searchReleasesMock.mockResolvedValue({
+				releases: [
+					{
+						guid: 'release-1',
+						title: 'Star.Wars.IV.German.DL.1080p.BluRay.x265-GROUP',
+						downloadUrl: 'http://indexer.example/nzb',
+						size: 2_000_000_000,
+						publishDate: new Date().toISOString(),
+						indexerId: 'indexer-1',
+						indexerName: 'Test Indexer',
+						protocol: 'usenet'
+					}
+				],
+				meta: { totalResults: 1, searchTimeMs: 1 }
+			});
+			grabReleaseMock.mockReset();
+			grabReleaseMock
+				.mockRejectedValueOnce(
+					new ApiError('does not match', 422, {
+						success: false,
+						error: 'does not match',
+						rejectionType: 'identity_mismatch'
+					} as never)
+				)
+				.mockResolvedValue({ success: true });
+
+			const { container } = render(MediaSearchModal, {
+				props: { open: true, movieId: 'movie-1', onClose: vi.fn() }
+			});
+			const findGrab = () =>
+				[...container.querySelectorAll('button.btn-primary.btn-xs')].find(
+					(button) => button.textContent?.trim() === ''
+				);
+			await waitFor(() => expect(findGrab()).toBeTruthy());
+			await fireEvent.click(findGrab()!);
+			await waitFor(() => expect(screen.getByText('Grab anyway')).toBeTruthy());
+			expect(grabReleaseMock.mock.calls[0][0]).not.toHaveProperty('identityConfirmed');
+		}
+
+		it('is sent again with the confirmation', async () => {
+			await grabRefusedRelease();
+			await fireEvent.click(screen.getByText('Grab anyway'));
+
+			await waitFor(() => expect(grabReleaseMock).toHaveBeenCalledTimes(2));
+			expect(grabReleaseMock.mock.calls[1][0]).toMatchObject({
+				movieId: 'movie-1',
+				identityConfirmed: true
+			});
+			expect(screen.queryByText('Grab anyway')).toBeNull();
+		});
+
+		it('is not sent again when the user cancels', async () => {
+			await grabRefusedRelease();
+			await fireEvent.click(screen.getByText('Cancel'));
+
+			await waitFor(() => expect(screen.queryByText('Grab anyway')).toBeNull());
+			expect(grabReleaseMock).toHaveBeenCalledTimes(1);
+		});
 	});
 });

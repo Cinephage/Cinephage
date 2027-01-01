@@ -43,6 +43,10 @@ vi.mock('#lib/server/library/LibraryAddService.js', async (importOriginal) => {
 	};
 });
 
+vi.mock('#lib/server/services/AlternateTitleService.js', () => ({
+	fetchAndStoreMovieAlternateTitles: vi.fn().mockResolvedValue(0)
+}));
+
 vi.mock('#lib/server/library/naming/NamingSettingsService.js', () => ({
 	namingSettingsService: {
 		getConfigSync: vi.fn(() => ({
@@ -175,6 +179,11 @@ describe('Bulk movie additions', () => {
 		expect(status).toBe(200);
 		expect(data).toEqual(expect.objectContaining({ success: true, added: 2 }));
 		const inserted = testDb.db.select().from(movies).all();
+		const { fetchAndStoreMovieAlternateTitles } =
+			await import('#lib/server/services/AlternateTitleService.js');
+		for (const movie of inserted) {
+			expect(fetchAndStoreMovieAlternateTitles).toHaveBeenCalledWith(movie.id, movie.tmdbId);
+		}
 		expect(inserted.map((movie) => movie.desiredQualities)).toEqual([
 			['2160p', '1080p'],
 			['2160p', '1080p']

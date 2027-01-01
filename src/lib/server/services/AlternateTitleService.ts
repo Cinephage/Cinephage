@@ -523,7 +523,41 @@ async function buildSearchTitles(
 	return selectSearchTitles(primary, sorted);
 }
 
+const TITLE_FETCH_RETRY_MS = 60 * 60 * 1000;
+const titleFetchAttempts = new Map<string, number>();
+
+/**
+ * Library scans, smart lists and older bulk adds create media without TMDB
+ * alternates. Without them, releases under another name are searched for
+ * poorly and refused as a different work, so they are fetched on first use.
+ */
+async function ensureTmdbAlternateTitles(
+	mediaType: 'movie' | 'series',
+	mediaId: string,
+	tmdbId: number
+): Promise<void> {
+	if (tmdbId <= 0) return;
+	const attemptedAt = titleFetchAttempts.get(mediaId);
+	if (attemptedAt !== undefined && Date.now() - attemptedAt < TITLE_FETCH_RETRY_MS) return;
+
+	const stored = await db.query.alternateTitles.findFirst({
+		where: and(
+			eq(alternateTitles.mediaType, mediaType),
+			eq(alternateTitles.mediaId, mediaId),
+			eq(alternateTitles.source, 'tmdb')
+		),
+		columns: { id: true }
+	});
+	if (stored) return;
+
+	titleFetchAttempts.set(mediaId, Date.now());
+	await (mediaType === 'movie'
+		? fetchAndStoreMovieAlternateTitles(mediaId, tmdbId)
+		: fetchAndStoreSeriesAlternateTitles(mediaId, tmdbId));
+}
+
 const SEARCH_TITLE_MEDIA_COLUMNS = {
+	tmdbId: true,
 	title: true,
 	originalTitle: true,
 	originalLanguage: true,
@@ -545,6 +579,7 @@ export async function getMovieSearchTitles(
 	});
 
 	if (!movie) return [];
+	await ensureTmdbAlternateTitles('movie', movieId, movie.tmdbId);
 	return buildSearchTitles('movie', movieId, movie, preferredLanguage);
 }
 
@@ -562,6 +597,7 @@ export async function getSeriesSearchTitles(
 	});
 
 	if (!show) return [];
+	await ensureTmdbAlternateTitles('series', seriesId, show.tmdbId);
 	return buildSearchTitles('series', seriesId, show, preferredLanguage);
 }
 

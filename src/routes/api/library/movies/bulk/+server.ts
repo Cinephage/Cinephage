@@ -18,6 +18,7 @@ import {
 	triggerMovieSearch
 } from '#lib/server/library/LibraryAddService.js';
 import { isLikelyAnimeMedia } from '#lib/shared/anime-classification.js';
+import { fetchAndStoreMovieAlternateTitles } from '#lib/server/services/AlternateTitleService.js';
 import { getLibraryEntityService } from '#lib/server/library/LibraryEntityService.js';
 import { getLanguageProfileService } from '#lib/server/subtitles/services/LanguageProfileService.js';
 import { ValidationError } from '#lib/errors/index.js';
@@ -180,6 +181,8 @@ export const POST: RequestHandler = async ({ request }) => {
 						releaseDate: movieDetails.release_date ?? null
 					})
 					.returning();
+
+				await fetchAndStoreMovieAlternateTitles(newMovie.id, tmdbId);
 
 				results.added++;
 				results.movies.push({

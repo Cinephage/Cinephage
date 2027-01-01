@@ -17,9 +17,7 @@ import { evaluateIndexerSearchAvailability } from '#lib/server/indexers/search/a
 import { resolveProfileSearchScope } from '#lib/server/indexers/search/profile-indexer-filter.js';
 import {
 	getMovieSearchTitles,
-	getSeriesSearchTitles,
-	fetchAndStoreMovieAlternateTitles,
-	fetchAndStoreSeriesAlternateTitles
+	getSeriesSearchTitles
 } from '#lib/server/services/AlternateTitleService.js';
 
 const logger = createChildLogger({ module: 'SearchApi', logDomain: 'system' });
@@ -220,10 +218,6 @@ export const GET: RequestHandler = async ({ url }) => {
 				if (movie) {
 					if (globalIncludeAdult && movie.adult) criteria.isAdult = true;
 					searchTitles = await getMovieSearchTitles(movie.id, effectiveLanguage);
-					if (searchTitles.length <= 1) {
-						fetchAndStoreMovieAlternateTitles(movie.id, tmdbId).catch(() => {});
-						searchTitles = await getMovieSearchTitles(movie.id, effectiveLanguage);
-					}
 				}
 			} else {
 				const show = await db.query.series.findFirst({
@@ -236,10 +230,6 @@ export const GET: RequestHandler = async ({ url }) => {
 					if (globalIncludeAdult && show.adult) criteria.isAdult = true;
 
 					searchTitles = await getSeriesSearchTitles(show.id, effectiveLanguage);
-					if (searchTitles.length <= 1) {
-						fetchAndStoreSeriesAlternateTitles(show.id, tmdbId).catch(() => {});
-						searchTitles = await getSeriesSearchTitles(show.id, effectiveLanguage);
-					}
 				}
 			}
 			if (searchTitles && searchTitles.length > 0) {
