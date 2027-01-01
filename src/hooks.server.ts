@@ -395,7 +395,26 @@ const customHandler: Handle = async ({ event, resolve }) => {
 				) {
 					return method === 'GET' || method === 'HEAD';
 				}
+				// A viewer's own music smart list: its items (read and add /
+				// exclude / include) and refresh. Each route checks the list
+				// belongs to the viewer; all other smart list routes stay admin.
+				if (/^\/api\/smartlists\/[^/]+\/items$/.test(path)) {
+					return ['GET', 'HEAD', 'POST'].includes(method);
+				}
+				if (/^\/api\/smartlists\/[^/]+\/refresh$/.test(path)) {
+					return method === 'POST';
+				}
+				// The owner tunes their own listening list; the route restricts
+				// which fields a non-admin may change and checks ownership.
+				if (/^\/api\/smartlists\/[^/]+$/.test(path)) {
+					return method === 'PUT';
+				}
 				if (path === '/api/music/progress') {
+					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
+				}
+				// A viewer's own likes: one heart on a track (later a movie or a
+				// series). Every row is keyed by locals.user.id in the route.
+				if (path === '/api/likes') {
 					return method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'DELETE';
 				}
 				if (path === '/api/music/playlists' || path.startsWith('/api/music/playlists/')) {

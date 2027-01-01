@@ -1,15 +1,24 @@
 <script lang="ts">
-	import { ListMusic, Music, Radio } from '@lucide/svelte';
+	import { ListMusic, Radio, Sparkles } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import ListeningTuning from './ListeningTuning.svelte';
 
 	interface Props {
-		/** The editor's whole source vocabulary; a music list uses the two music values. */
-		sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+		/** The editor's music source vocabulary. */
+		sourceType:
+			| 'tmdb-discover'
+			| 'external-json'
+			| 'playlist'
+			| 'musicbrainz-new-releases'
+			| 'user-listening';
 		url: string;
 		trackLimit: number;
 		releaseTypes: string[];
 		lookbackDays: number;
 		artistLimit: number;
+		recentShare?: number;
+		songLimit?: number;
+		albumLimit?: number;
 	}
 
 	let {
@@ -18,7 +27,10 @@
 		trackLimit = $bindable(50),
 		releaseTypes = $bindable(['Album', 'EP']),
 		lookbackDays = $bindable(30),
-		artistLimit = $bindable(30)
+		artistLimit = $bindable(30),
+		recentShare = $bindable(50),
+		songLimit = $bindable(12),
+		albumLimit = $bindable(8)
 	}: Props = $props();
 
 	const RELEASE_TYPES = ['Album', 'EP', 'Single', 'Other'];
@@ -29,7 +41,11 @@
 	};
 
 	const musicSource = $derived(
-		sourceType === 'musicbrainz-new-releases' ? 'musicbrainz-new-releases' : 'playlist'
+		sourceType === 'musicbrainz-new-releases'
+			? 'musicbrainz-new-releases'
+			: sourceType === 'user-listening'
+				? 'user-listening'
+				: 'playlist'
 	);
 
 	function toggleReleaseType(type: string, checked: boolean) {
@@ -39,9 +55,8 @@
 	}
 </script>
 
-<div class="rounded-lg border border-base-300 bg-base-100 p-4">
-	<div class="mb-3 flex items-center gap-2 text-sm font-medium">
-		<Music class="h-4 w-4 text-primary" />
+<div>
+	<div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/60 uppercase">
 		{m.smartlists_music_sourceTitle()}
 	</div>
 
@@ -62,6 +77,13 @@
 			<Radio class="h-4 w-4" />
 			{m.smartlists_music_newReleases()}
 		</button>
+		<button
+			class="btn join-item flex-1 btn-sm {musicSource === 'user-listening' ? 'btn-selected' : ''}"
+			onclick={() => (sourceType = 'user-listening')}
+		>
+			<Sparkles class="h-4 w-4" />
+			{m.smartlists_music_listening()}
+		</button>
 	</div>
 
 	{#if musicSource === 'playlist'}
@@ -77,7 +99,7 @@
 					type="url"
 					bind:value={url}
 					placeholder="https://open.spotify.com/playlist/…"
-					class="input-bordered input w-full input-sm"
+					class="input w-full input-sm"
 				/>
 				<p class="mt-1 text-xs text-base-content/60">
 					{m.smartlists_music_playlistHint()}
@@ -96,9 +118,14 @@
 					bind:value={trackLimit}
 					min="1"
 					max="200"
-					class="input-bordered input w-full input-sm"
+					class="input w-full input-sm"
 				/>
 			</div>
+		</div>
+	{:else if musicSource === 'user-listening'}
+		<div class="space-y-3">
+			<p class="text-xs text-base-content/60">{m.smartlists_music_listeningHint()}</p>
+			<ListeningTuning bind:recentShare bind:songLimit bind:albumLimit />
 		</div>
 	{:else}
 		<div class="space-y-3">
@@ -134,7 +161,7 @@
 						bind:value={lookbackDays}
 						min="1"
 						max="365"
-						class="input-bordered input w-full input-sm"
+						class="input w-full input-sm"
 					/>
 				</div>
 				<div class="form-control">
@@ -149,7 +176,7 @@
 						bind:value={artistLimit}
 						min="1"
 						max="100"
-						class="input-bordered input w-full input-sm"
+						class="input w-full input-sm"
 					/>
 				</div>
 			</div>

@@ -20,7 +20,7 @@ export const GET: RequestHandler = async () => {
 };
 
 /** Create a smart list. */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, locals }) => {
 	const data = await parseBody(request, smartListCreateSchema);
 
 	const autoAddBehavior = data.autoAddBehavior ?? 'disabled';
@@ -67,9 +67,17 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 
 	const service = getSmartListService();
+	const requestedOwner = data.userId?.trim() || null;
+	const ownerUserId =
+		data.listSourceType === 'user-listening'
+			? (requestedOwner ?? locals.user?.id ?? null)
+			: requestedOwner;
 	const list = await service.createSmartList({
 		...data,
-		rootFolderId: rootFolderId || undefined
+		rootFolderId: rootFolderId || undefined,
+		// A listening list belongs to the account whose plays feed it; any list
+		// can be handed to a user by an admin through the owner picker.
+		userId: ownerUserId
 	});
 
 	return Response.json(list, { status: 201 });

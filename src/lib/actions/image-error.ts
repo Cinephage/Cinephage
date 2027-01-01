@@ -9,6 +9,8 @@ export function imageError(node: HTMLImageElement, onError: () => void) {
 	let callback = onError;
 	const handler = () => callback();
 	node.addEventListener('error', handler);
+	// The request may already have failed before hydration attached the listener.
+	if (node.complete && node.naturalWidth === 0) callback();
 	return {
 		update(next: () => void) {
 			callback = next;

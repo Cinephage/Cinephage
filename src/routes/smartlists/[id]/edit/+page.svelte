@@ -14,4 +14,7 @@
 	list={data.list}
 	rootFolders={data.rootFolders}
 	scoringProfiles={data.scoringProfiles}
+	users={data.users}
+	currentUserId={data.currentUserId}
+	restricted={!data.isAdmin}
 />

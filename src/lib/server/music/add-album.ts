@@ -8,6 +8,7 @@ import { addOneMusicAlbum } from '#lib/server/music/addAlbum.js';
 import { matchStoredAlbum, storedAlbums } from '#lib/server/music/album-identity.js';
 import { searchAddedAlbums } from '#lib/server/music/MusicAutoSearch.js';
 import { musicBrainz, pickPrimaryRelease } from '#lib/server/music/musicbrainz.js';
+import type { MusicRelease, MusicReleaseGroup } from '#lib/server/music/types.js';
 
 export interface AddAlbumInput {
 	/** MusicBrainz release-group id. */
@@ -18,6 +19,11 @@ export interface AddAlbumInput {
 	qualityProfileId?: string | null;
 	/** Run the indexer search after the album is stored. */
 	search?: boolean;
+	/**
+	 * Track titles to want, when it is not the whole album. The release is
+	 * still stored with its full tracklist; only these titles are monitored.
+	 */
+	onlyTracks?: string[];
 	/**
 	 * When the album already exists, switch monitoring on. Lists deliberately
 	 * leave an owned album's monitoring alone; a request is a statement about
@@ -113,20 +119,42 @@ export async function addAlbumFromReleaseGroup(input: AddAlbumInput): Promise<Ad
 		} else if (input.monitorExisting) {
 			await db.update(albums).set({ monitored: true }).where(eq(albums.id, albumId));
 		}
-	} else {
-		const { group, releases } = await musicBrainz.getReleaseGroupWithReleases(input.mbid);
-		const chosen = pickPrimaryRelease(releases);
-		if (!chosen) {
-			throw new Error('That release group has no editions');
+		if (input.onlyTracks && input.onlyTracks.length > 0) {
+			// A song want on an album that is already stored: fetch the tracklist
+			// and let addAlbum apply the wanted titles to its existing rows.
+			const fetched = await musicBrainz.getReleaseGroupWithTracklist(input.mbid);
+			musicAlbumService.addAlbum({
+				releaseGroup: fetched.group,
+				release: fetched.release,
+				onlyTracks: input.onlyTracks
+			});
 		}
-		const release = await musicBrainz.getRelease(chosen.mbid);
+	} else {
+		let group: MusicReleaseGroup;
+		let release: MusicRelease;
+		if (input.onlyTracks && input.onlyTracks.length > 0) {
+			// One release to want a track from: fetched with its tracklist so the
+			// wanted titles match real track rows, the same fetch a playlist uses.
+			const fetched = await musicBrainz.getReleaseGroupWithTracklist(input.mbid);
+			group = fetched.group;
+			release = fetched.release;
+		} else {
+			const found = await musicBrainz.getReleaseGroupWithReleases(input.mbid);
+			const chosen = pickPrimaryRelease(found.releases);
+			if (!chosen) {
+				throw new Error('That release group has no editions');
+			}
+			group = found.group;
+			release = await musicBrainz.getRelease(chosen.mbid);
+		}
 		const result = musicAlbumService.addAlbum({
 			releaseGroup: group,
 			release,
 			libraryId: owningLibrary.id,
 			rootFolderId: input.rootFolderId,
 			monitored,
-			qualityProfileId
+			qualityProfileId,
+			onlyTracks: input.onlyTracks
 		});
 		albumId = result.albumId;
 		title = group.title;

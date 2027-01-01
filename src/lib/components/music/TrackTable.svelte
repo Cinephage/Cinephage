@@ -3,6 +3,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { resolvePath } from '#lib/utils/routing.js';
 	import { trackAvailability, type TrackTableRow } from './music-card.js';
+	import LikeButton from '#lib/components/likes/LikeButton.svelte';
 
 	type Props = {
 		tracks: TrackTableRow[];
@@ -29,6 +30,7 @@
 			<tr class="border-base-content/10 bg-base-200/50">
 				<th class="w-10 text-right">#</th>
 				<th>{m.common_title()}</th>
+				<th class="w-10"><span class="sr-only">{m.likes_like()}</span></th>
 				{#if showArtist}
 					<th class="hidden w-48 sm:table-cell">{m.music_tabArtists()}</th>
 				{/if}
@@ -57,6 +59,9 @@
 						{#if track.artistCredit && track.artistCredit !== track.artistName}
 							<p class="truncate text-xs text-base-content/60">{track.artistCredit}</p>
 						{/if}
+					</td>
+					<td class="pr-0">
+						<LikeButton kind="music-track" id={track.id} />
 					</td>
 					{#if showArtist}
 						<td class="hidden max-w-0 truncate text-base-content/65 sm:table-cell">

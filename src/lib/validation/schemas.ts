@@ -2825,6 +2825,8 @@ export const smartListCreateSchema = z.object({
 	name: z.string().min(1).max(100),
 	description: z.string().max(101).optional(),
 	mediaType: z.enum(['movie', 'tv', 'music']),
+	/** Admin-chosen owner; null or omitted leaves the list shared. */
+	userId: z.string().trim().min(1).nullable().optional(),
 	// TMDB lists carry filters; a music list stores an empty object.
 	filters: smartListFiltersSchema.optional().default({}),
 	sortBy: smartListSortBySchema,
@@ -2836,6 +2838,9 @@ export const smartListCreateSchema = z.object({
 	autoAddBehavior: z.enum(['disabled', 'add_only', 'add_and_search']).optional(),
 	rootFolderId: z.string().optional(),
 	autoAddMonitored: z.boolean().optional(),
+	autoAddLimit: z.number().int().min(1).max(500).optional(),
+	/** Music only: what adding a pick covers (track / album / artist discography). */
+	addScope: z.enum(['track', 'album', 'artist']).optional(),
 	minimumAvailability: z.string().optional(),
 	wantsSubtitles: z.boolean().optional(),
 	languageProfileId: z.string().optional(),
@@ -2848,7 +2853,8 @@ export const smartListCreateSchema = z.object({
 			'trakt-list',
 			'custom-manual',
 			'playlist',
-			'musicbrainz-new-releases'
+			'musicbrainz-new-releases',
+			'user-listening'
 		])
 		.optional(),
 	externalSourceConfig: z
@@ -2861,6 +2867,9 @@ export const smartListCreateSchema = z.object({
 			releaseTypes: z.array(z.string()).optional(),
 			lookbackDays: z.number().int().min(1).max(365).optional(),
 			artistLimit: z.number().int().min(1).max(100).optional(),
+			recentShare: z.number().int().min(0).max(100).optional(),
+			songLimit: z.number().int().min(0).max(200).optional(),
+			albumLimit: z.number().int().min(0).max(200).optional(),
 			csvImport: smartListCsvImportSchema.optional()
 		})
 		.optional(),
@@ -2894,10 +2903,15 @@ export const smartListExternalPreviewSchema = z.object({
 	itemLimit: z.number().int().min(1).max(1000).default(100)
 });
 
+/** Music manual adds only: one wanted track, the whole album, or the artist's discography. */
+export const musicAddScopeSchema = z.enum(['track', 'album', 'artist']);
+export type MusicAddScope = z.infer<typeof musicAddScopeSchema>;
+
 export const smartListItemsActionSchema = z.object({
 	action: z.enum(['exclude', 'include', 'addToLibrary']),
 	itemIds: z.array(z.string()).optional(),
-	tmdbIds: z.array(z.number()).optional()
+	tmdbIds: z.array(z.number()).optional(),
+	scope: musicAddScopeSchema.optional()
 });
 
 // ============================================================================

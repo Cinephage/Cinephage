@@ -11,11 +11,14 @@ import { smartListItemsActionSchema } from '#lib/validation/schemas.js';
 import { getBlockedTmdbIdSet } from '#lib/server/library/status.js';
 
 /** The titles of a smart list, one page at a time. */
-export const GET: RequestHandler = async ({ params, url }) => {
+export const GET: RequestHandler = async ({ params, url, locals }) => {
 	const service = getSmartListService();
 
 	const list = await service.getSmartList(params.id);
 	if (!list) {
+		return Response.json({ error: 'Smart list not found' }, { status: 404 });
+	}
+	if (locals.user?.role !== 'admin' && list.userId !== locals.user?.id) {
 		return Response.json({ error: 'Smart list not found' }, { status: 404 });
 	}
 
@@ -62,7 +65,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 };
 
 /** Exclude titles from a smart list, include them again or add them to the library. */
-export const POST: RequestHandler = async ({ params, request }) => {
+export const POST: RequestHandler = async ({ params, request, locals }) => {
 	try {
 		const body = await request.json();
 		const data = smartListItemsActionSchema.parse(body);
@@ -71,6 +74,9 @@ export const POST: RequestHandler = async ({ params, request }) => {
 
 		const list = await service.getSmartList(params.id);
 		if (!list) {
+			return Response.json({ error: 'Smart list not found' }, { status: 404 });
+		}
+		if (locals.user?.role !== 'admin' && list.userId !== locals.user?.id) {
 			return Response.json({ error: 'Smart list not found' }, { status: 404 });
 		}
 
@@ -100,6 +106,30 @@ export const POST: RequestHandler = async ({ params, request }) => {
 				await service.includeItem(params.id, tmdbId);
 			}
 			return Response.json({ success: true, included: data.tmdbIds.length });
+		}
+
+		if (data.action === 'addToLibrary' && data.itemIds && data.itemIds.length > 0 && data.scope) {
+			if (list.mediaType !== 'music') {
+				return Response.json({ error: 'Scoped adds are music only' }, { status: 400 });
+			}
+			const totals = {
+				success: true,
+				added: 0,
+				alreadyInLibrary: 0,
+				failed: 0,
+				albumsFound: 0,
+				errors: [] as Array<{ title?: string; mbid?: string; error: string }>
+			};
+			for (const itemId of data.itemIds) {
+				const result = await service.addMusicItemScoped(params.id, itemId, data.scope);
+				totals.added += result.added;
+				totals.alreadyInLibrary += result.alreadyInLibrary;
+				totals.failed += result.failed;
+				totals.albumsFound += result.albumsFound;
+				totals.errors.push(...result.errors);
+			}
+			totals.success = totals.failed === 0;
+			return Response.json(totals);
 		}
 
 		if (data.action === 'addToLibrary' && data.itemIds && data.itemIds.length > 0) {

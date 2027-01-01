@@ -1,250 +1,139 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
-	import { Settings, Zap } from '@lucide/svelte';
-	import type { RootFolderBasic as RootFolder } from '#lib/types/downloadClient.js';
-
-	interface ScoringProfile {
-		id: string;
-		name: string;
-		mediaKind?: string | null;
-	}
+	import { Minus, Plus } from '@lucide/svelte';
 
 	interface Props {
-		sortBy: string;
 		itemLimit: number;
 		excludeInLibrary: boolean;
 		refreshIntervalHours: number;
-		autoAddBehavior: 'disabled' | 'add_only' | 'add_and_search';
-		rootFolderId: string;
-		scoringProfileId: string;
-		autoAddMonitored: boolean;
+		enabled?: boolean;
 		mediaType: SmartListMediaType;
-		rootFolders: RootFolder[];
-		scoringProfiles: ScoringProfile[];
-		listSourceType?: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
-		open?: boolean;
-		onToggle?: (open: boolean) => void;
 	}
 
 	let {
-		sortBy = $bindable(),
 		itemLimit = $bindable(),
 		excludeInLibrary = $bindable(),
 		refreshIntervalHours = $bindable(),
-		autoAddBehavior = $bindable(),
-		rootFolderId = $bindable(),
-		scoringProfileId = $bindable(),
-		autoAddMonitored = $bindable(),
-		mediaType,
-		rootFolders,
-		scoringProfiles,
-		listSourceType = 'tmdb-discover',
-		open = $bindable(false),
-		onToggle
+		enabled = $bindable(true),
+		mediaType
 	}: Props = $props();
 
-	const availableRootFolders = $derived(
-		rootFolders.filter((folder) => folder.mediaType === mediaType && !folder.readOnly)
-	);
-
-	// Video profiles and music profiles live in the same table but score
-	// different things; only the matching kind is offered.
-	const availableProfiles = $derived(
-		scoringProfiles.filter((profile) =>
-			mediaType === 'music' ? profile.mediaKind === 'music' : profile.mediaKind !== 'music'
-		)
-	);
-
-	const sortOptions = [
-		{ value: 'popularity.desc', label: m.smartlists_settings_sortMostPopular() },
-		{ value: 'popularity.asc', label: m.smartlists_settings_sortLeastPopular() },
-		{ value: 'vote_average.desc', label: m.smartlists_settings_sortHighestRated() },
-		{ value: 'vote_average.asc', label: m.smartlists_settings_sortLowestRated() },
-		{ value: 'primary_release_date.desc', label: m.smartlists_settings_sortNewest() },
-		{ value: 'primary_release_date.asc', label: m.smartlists_settings_sortOldest() },
-		{ value: 'title.asc', label: m.smartlists_settings_sortTitleAZ() },
-		{ value: 'title.desc', label: m.smartlists_settings_sortTitleZA() }
-	];
-
-	const intervalOptions = [
+	const intervalOptions = $derived([
 		{ value: 1, label: m.smartlists_settings_everyHour() },
 		{ value: 6, label: m.smartlists_settings_every6Hours() },
 		{ value: 12, label: m.smartlists_settings_every12Hours() },
 		{ value: 24, label: m.smartlists_settings_daily() },
 		{ value: 48, label: m.smartlists_settings_every2Days() },
 		{ value: 168, label: m.smartlists_settings_weekly() }
-	];
+	]);
+
+	const maxLimit = $derived(mediaType === 'music' ? 200 : 1000);
+
+	function stepLimit(delta: number) {
+		const current = Number(itemLimit) || 1;
+		itemLimit = Math.max(1, Math.min(maxLimit, current + delta));
+	}
 </script>
 
-<div class="collapse-arrow collapse rounded-lg border border-base-300 bg-base-100">
-	<input
-		type="checkbox"
-		bind:checked={open}
-		onchange={(e) => onToggle?.(e.currentTarget.checked)}
-	/>
-	<div class="collapse-title font-medium">
-		<div class="flex items-center gap-2">
-			<Settings class="h-4 w-4 text-base-content/70" />
-			{m.smartlists_settings_title()}
-		</div>
+<section class="rounded-2xl border border-base-content/10 bg-base-100 p-4">
+	<div class="flex flex-wrap items-baseline gap-2">
+		<h2 class="text-sm font-semibold">{m.smartlists_editor_scheduleTitle()}</h2>
 	</div>
-	<div class="collapse-content">
-		<div class="space-y-4 pt-2">
-			<!-- Sort & Limit (TMDB discover sorts; a music list has a source order) -->
-			{#if listSourceType === 'tmdb-discover' || mediaType === 'music'}
-				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-					{#if listSourceType === 'tmdb-discover'}
-						<div class="form-control">
-							<label class="label py-1" for="sortBy">
-								<span class="label-text text-xs font-medium text-base-content/60">
-									{m.smartlists_settings_sortBy()}
-								</span>
-							</label>
-							<select
-								id="sortBy"
-								bind:value={sortBy}
-								class="select-bordered select w-full select-sm"
-							>
-								{#each sortOptions as opt (opt.value)}
-									<option value={opt.value}>{opt.label}</option>
-								{/each}
-							</select>
-						</div>
-					{/if}
-					<div class="form-control">
-						<label class="label py-1" for="itemLimit">
-							<span class="label-text text-xs font-medium text-base-content/60">
-								{m.smartlists_settings_maxItems()}
-							</span>
-						</label>
-						<input
-							type="number"
-							id="itemLimit"
-							bind:value={itemLimit}
-							min="1"
-							max={mediaType === 'music' ? 200 : 1000}
-							class="input-bordered input w-full input-sm"
-						/>
-					</div>
-				</div>
-			{/if}
 
-			<!-- Refresh Interval -->
-			<div class="form-control">
-				<label class="label py-1" for="refreshInterval">
-					<span class="label-text text-xs font-medium text-base-content/60">
-						{m.smartlists_settings_refreshInterval()}
-					</span>
+	<div
+		class="mt-3 divide-y divide-base-content/10 rounded-xl border border-base-content/10 bg-base-200/20"
+	>
+		<div class="flex flex-wrap items-center gap-3 px-3 py-3">
+			<div class="min-w-0 flex-1">
+				<label class="block text-sm font-semibold" for="refreshInterval">
+					{m.smartlists_settings_refreshInterval()}
 				</label>
-				<select
-					id="refreshInterval"
-					bind:value={refreshIntervalHours}
-					class="select-bordered select w-full select-sm"
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{enabled === false ? m.smartlists_editor_autoOff() : m.smartlists_editor_scheduleHint()}
+				</span>
+			</div>
+			<select
+				id="refreshInterval"
+				bind:value={refreshIntervalHours}
+				class="select w-full select-sm sm:w-44"
+			>
+				{#each intervalOptions as opt (opt.value)}
+					<option value={opt.value}>{opt.label}</option>
+				{/each}
+			</select>
+		</div>
+
+		<div class="flex items-center gap-3 px-3 py-3">
+			<div class="min-w-0 flex-1">
+				<label class="block text-sm font-semibold" for="autoRefresh">
+					{m.smartlists_settings_autoRefresh()}
+				</label>
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{m.smartlists_settings_autoRefreshHint()}
+				</span>
+			</div>
+			<input
+				id="autoRefresh"
+				type="checkbox"
+				bind:checked={enabled}
+				class="toggle toggle-primary toggle-sm"
+			/>
+		</div>
+
+		<div class="flex flex-wrap items-center gap-3 px-3 py-3">
+			<div class="min-w-0 flex-1">
+				<label class="block text-sm font-semibold" for="itemLimit">
+					{m.smartlists_settings_maxItems()}
+				</label>
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{m.smartlists_editor_maxItemsSub()}
+				</span>
+			</div>
+			<div
+				class="flex items-center overflow-hidden rounded-lg border border-base-content/15 bg-base-100"
+			>
+				<button
+					type="button"
+					class="grid h-8 w-8 cursor-pointer place-items-center text-base-content/70 hover:bg-base-200"
+					aria-label={m.smartlists_editor_decrease()}
+					onclick={() => stepLimit(-1)}
 				>
-					{#each intervalOptions as opt (opt.value)}
-						<option value={opt.value}>{opt.label}</option>
-					{/each}
-				</select>
-			</div>
-
-			<!-- Exclude in Library (a TMDB discover filter; music items are marked instead) -->
-			{#if mediaType !== 'music'}
-				<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-base-300 p-3">
-					<input
-						type="checkbox"
-						bind:checked={excludeInLibrary}
-						class="checkbox checkbox-sm checkbox-primary"
-					/>
-					<span class="label-text">{m.smartlists_settings_excludeInLibrary()}</span>
-				</label>
-			{/if}
-
-			<!-- Auto Search Section -->
-			<div class="divider my-1 text-xs text-base-content/60">
-				<div class="flex items-center gap-1">
-					<Zap class="h-3 w-3" />
-					{m.smartlists_settings_autoSearch()}
-				</div>
-			</div>
-
-			<div class="form-control">
-				<label class="label py-1" for="autoAdd">
-					<span class="label-text text-xs font-medium text-base-content/60">
-						{m.smartlists_settings_autoSearch()}
-					</span>
-				</label>
-				<select
-					id="autoAdd"
-					bind:value={autoAddBehavior}
-					class="select-bordered select w-full select-sm"
+					<Minus class="h-3.5 w-3.5" />
+				</button>
+				<input
+					id="itemLimit"
+					type="number"
+					bind:value={itemLimit}
+					min="1"
+					max={maxLimit}
+					class="h-8 w-16 [appearance:textfield] border-x border-base-content/15 bg-transparent text-center text-sm tabular-nums focus:outline-none [&::-webkit-inner-spin-button]:appearance-none"
+				/>
+				<button
+					type="button"
+					class="grid h-8 w-8 cursor-pointer place-items-center text-base-content/70 hover:bg-base-200"
+					aria-label={m.smartlists_editor_increase()}
+					onclick={() => stepLimit(1)}
 				>
-					<option value="disabled">{m.smartlists_settings_autoSearchDisabled()}</option>
-					<option value="add_only">{m.smartlists_settings_autoSearchAddOnly()}</option>
-					<option value="add_and_search">{m.smartlists_settings_autoSearchAddAndSearch()}</option>
-				</select>
+					<Plus class="h-3.5 w-3.5" />
+				</button>
 			</div>
+		</div>
 
-			{#if autoAddBehavior !== 'disabled'}
-				<div class="space-y-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
-					<div class="form-control">
-						<label class="label py-1" for="rootFolder">
-							<span class="label-text text-xs font-medium text-base-content/60">
-								{m.smartlists_settings_rootFolder()}
-							</span>
-						</label>
-						<select
-							id="rootFolder"
-							bind:value={rootFolderId}
-							class="select-bordered select w-full select-sm"
-						>
-							<option value="">{m.smartlists_settings_selectFolder()}</option>
-							{#each availableRootFolders as folder (folder.id)}
-								<option value={folder.id}>{folder.path}</option>
-							{/each}
-						</select>
-						{#if availableRootFolders.length === 0}
-							<p class="mt-1 text-xs text-warning">
-								{m.smartlists_settings_noWritableRootFolders({
-									mediaType:
-										mediaType === 'movie'
-											? m.common_movie()
-											: mediaType === 'music'
-												? m.nav_music()
-												: m.settings_general_tv()
-								})}
-							</p>
-						{/if}
-					</div>
-
-					<div class="form-control">
-						<label class="label py-1" for="scoringProfile">
-							<span class="label-text text-xs font-medium text-base-content/60">
-								{m.smartlists_settings_scoringProfile()}
-							</span>
-						</label>
-						<select
-							id="scoringProfile"
-							bind:value={scoringProfileId}
-							class="select-bordered select w-full select-sm"
-						>
-							<option value="">{m.smartlists_settings_default()}</option>
-							{#each availableProfiles as profile (profile.id)}
-								<option value={profile.id}>{profile.name}</option>
-							{/each}
-						</select>
-					</div>
-
-					<label class="flex cursor-pointer items-center gap-3">
-						<input
-							type="checkbox"
-							bind:checked={autoAddMonitored}
-							class="checkbox checkbox-sm checkbox-primary"
-						/>
-						<span class="label-text">{m.smartlists_settings_monitorAdded()}</span>
+		{#if mediaType !== 'music'}
+			<div class="flex items-center gap-3 px-3 py-3">
+				<div class="min-w-0 flex-1">
+					<label class="block text-sm font-semibold" for="excludeInLibrary">
+						{m.smartlists_settings_excludeInLibrary()}
 					</label>
 				</div>
-			{/if}
-		</div>
+				<input
+					id="excludeInLibrary"
+					type="checkbox"
+					bind:checked={excludeInLibrary}
+					class="toggle toggle-primary toggle-sm"
+				/>
+			</div>
+		{/if}
 	</div>
-</div>
+</section>

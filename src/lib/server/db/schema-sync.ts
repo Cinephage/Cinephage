@@ -324,8 +324,14 @@ import {
  * Version 244: indexers.enable_release_feed - whether the release feed sync asks the indexer.
  * Version 245: devices table (user-visible device identity) and session.deviceId - the auth
  *   session is only a credential; devices are the list the profile page shows.
+ * Version 246: smart_lists.user_id (per-user listening list owner) and smart_list_items
+ *   music_item_kind / release_group_mbid (one wanted song inside a release group).
+ * Version 247: smart_lists.auto_add_limit - how many items one refresh may auto-add.
+ * Version 248: media_likes table - one row per (user, media kind, media id) the account liked.
+ * Version 249: smart_lists.add_scope (music add scope) and smart_list_refresh_history
+ *   albums_auto_added / tracks_auto_added (music auto-add breakdown).
  */
-export const CURRENT_SCHEMA_VERSION = 245;
+export const CURRENT_SCHEMA_VERSION = 249;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1306,6 +1312,7 @@ const TABLE_DEFINITIONS: string[] = [
 		"name" text NOT NULL,
 		"description" text,
 		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
+		"user_id" text,
 		"enabled" integer DEFAULT true,
 		"filters" text NOT NULL,
 		"sort_by" text DEFAULT 'popularity.desc',
@@ -1317,6 +1324,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"auto_add_behavior" text DEFAULT 'disabled' CHECK ("auto_add_behavior" IN ('disabled', 'add_only', 'add_and_search')),
 		"root_folder_id" text REFERENCES "root_folders"("id") ON DELETE SET NULL,
 		"auto_add_monitored" integer DEFAULT true,
+		"auto_add_limit" integer DEFAULT 10 NOT NULL,
+		"add_scope" text CHECK ("add_scope" IN ('track', 'album', 'artist')),
 		"minimum_availability" text DEFAULT 'released',
 		"wants_subtitles" integer DEFAULT true,
 		"language_profile_id" text,
@@ -1338,6 +1347,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"media_type" text NOT NULL CHECK ("media_type" IN ('movie', 'tv', 'music')),
 		"tmdb_id" integer,
 		"mbid" text,
+		"music_item_kind" text,
+		"release_group_mbid" text,
 		"artist_name" text,
 		"artist_mbid" text,
 		"album_id" text REFERENCES "albums"("id") ON DELETE SET NULL,
@@ -1379,6 +1390,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"items_removed" integer DEFAULT 0,
 		"items_auto_added" integer DEFAULT 0,
 		"items_failed" integer DEFAULT 0,
+		"albums_auto_added" integer DEFAULT 0,
+		"tracks_auto_added" integer DEFAULT 0,
 		"failure_details" text,
 		"started_at" text,
 		"completed_at" text,
@@ -2277,6 +2290,14 @@ const TABLE_DEFINITIONS: string[] = [
 		PRIMARY KEY ("user_id", "track_id")
 	)`,
 
+	`CREATE TABLE IF NOT EXISTS "media_likes" (
+		"id" text PRIMARY KEY NOT NULL,
+		"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+		"media_kind" text NOT NULL,
+		"media_id" text NOT NULL,
+		"created_at" text NOT NULL
+	)`,
+
 	`CREATE TABLE IF NOT EXISTS "music_playlists" (
 		"id" text PRIMARY KEY NOT NULL,
 		"owner_user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
@@ -2411,6 +2432,7 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_subtitles_unique_identity" ON "subtitles" (ifnull("movie_id", ''), ifnull("episode_id", ''), "language", "is_forced", "is_hearing_impaired", "relative_path")`,
 	`CREATE INDEX IF NOT EXISTS "idx_subtitle_search_state_owner" ON "subtitle_search_state" ("owner_type", "owner_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_enabled" ON "smart_lists" ("enabled")`,
+	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_user" ON "smart_lists" ("user_id")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_next_refresh" ON "smart_lists" ("next_refresh_time")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_lists_media_type" ON "smart_lists" ("media_type")`,
 	`CREATE INDEX IF NOT EXISTS "idx_smart_list_items_list" ON "smart_list_items" ("smart_list_id")`,
@@ -2534,6 +2556,8 @@ const INDEX_DEFINITIONS: string[] = [
 	`CREATE INDEX IF NOT EXISTS "idx_music_catalog_albums_artist" ON "music_catalog_albums" ("artist_mbid")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_play_state_user_last" ON "music_play_state" ("user_id", "last_played_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_play_state_user_track" ON "music_play_state" ("user_id", "track_id")`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS "idx_media_likes_user_media" ON "media_likes" ("user_id", "media_kind", "media_id")`,
+	`CREATE INDEX IF NOT EXISTS "idx_media_likes_user_kind" ON "media_likes" ("user_id", "media_kind")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_playlists_owner_updated" ON "music_playlists" ("owner_user_id", "updated_at")`,
 	`CREATE INDEX IF NOT EXISTS "idx_music_playlist_items_track" ON "music_playlist_items" ("track_id")`
 ];

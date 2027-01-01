@@ -48,6 +48,9 @@ export interface SmartListExternalSourceConfig {
 	headers?: Record<string, string>;
 	listId?: string;
 	username?: string;
+	recentShare?: number;
+	songLimit?: number;
+	albumLimit?: number;
 	csvImport?: CsvImportSnapshot;
 }
 
@@ -71,10 +74,18 @@ export interface SmartListSummary {
 	autoAddBehavior: 'disabled' | 'add_only' | 'add_and_search' | null;
 	rootFolderId: string | null;
 	autoAddMonitored: boolean | null;
+	autoAddLimit: number;
 	minimumAvailability: string | null;
 	wantsSubtitles: boolean | null;
 	languageProfileId: string | null;
-	listSourceType: 'tmdb-discover' | 'external-json' | 'trakt-list' | 'custom-manual';
+	listSourceType:
+		| 'tmdb-discover'
+		| 'external-json'
+		| 'trakt-list'
+		| 'custom-manual'
+		| 'playlist'
+		| 'musicbrainz-new-releases'
+		| 'user-listening';
 	externalSourceConfig: SmartListExternalSourceConfig | null;
 	presetId: string | null;
 	presetProvider: string | null;
@@ -119,7 +130,11 @@ export interface SmartListItemsActionResponse {
 	added?: number;
 	failed?: number;
 	alreadyInLibrary?: number;
-	errors?: Array<{ tmdbId: number; title: string; error: string }>;
+	/** Studio albums and EPs an artist-scoped music add considered. */
+	albumsFound?: number;
+	/** Single-track wants added under the track scope. */
+	tracksAdded?: number;
+	errors?: Array<{ tmdbId?: number | null; title?: string; mbid?: string; error: string }>;
 }
 
 /** A configurable setting exposed by a curated external-list preset. */
