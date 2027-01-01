@@ -54,7 +54,7 @@ const slskdForm: DownloadClientFormState = {
 	initialState: 'start',
 	sequentialDownload: false,
 	seedRatioLimit: '',
-	seedTimeLimit: '',
+	seedTimeLimit: null,
 	downloadPathLocal: '/data/slskd',
 	downloadPathRemote: '/downloads',
 	tempPathLocal: '',

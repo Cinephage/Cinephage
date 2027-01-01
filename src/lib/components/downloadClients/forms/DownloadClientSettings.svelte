@@ -15,7 +15,7 @@
 		sequentialDownload?: boolean;
 		removeAfterImport?: boolean;
 		seedRatioLimit?: string;
-		seedTimeLimit?: string;
+		seedTimeLimit?: number | null;
 		downloadPathLocal?: string;
 		downloadPathRemote?: string;
 		tempPathLocal?: string;

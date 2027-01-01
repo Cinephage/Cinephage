@@ -100,7 +100,7 @@
 	let initialState = $state<'start' | 'pause' | 'force'>('start');
 	let sequentialDownload = $state(false);
 	let seedRatioLimit = $state('');
-	let seedTimeLimit = $state('');
+	let seedTimeLimit = $state<number | null>(null);
 
 	let downloadPathLocal = $state('');
 	let downloadPathRemote = $state('');
@@ -205,7 +205,7 @@
 			sequentialDownload = dcClient?.sequentialDownload ?? false;
 			removeAfterImport = dcClient?.removeAfterImport ?? false;
 			seedRatioLimit = dcClient?.seedRatioLimit ?? '';
-			seedTimeLimit = dcClient?.seedTimeLimit != null ? String(dcClient.seedTimeLimit) : '';
+			seedTimeLimit = dcClient?.seedTimeLimit ?? null;
 			allowMovies = dcClient?.allowMovies ?? true;
 			allowTv = dcClient?.allowTv ?? true;
 			allowMusic = dcClient?.allowMusic ?? true;
