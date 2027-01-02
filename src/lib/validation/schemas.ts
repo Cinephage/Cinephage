@@ -2282,10 +2282,33 @@ export const addSeriesSchema = z.object({
  * Schema for bulk adding movies to the library.
  */
 /** Stream-only add (Watch / Stream): add or reuse a title and write .strm files. */
-export const streamAddSchema = z.object({
-	mediaType: z.enum(['movie', 'series']),
-	tmdbId: z.number().int().positive()
-});
+export const streamAddSchema = z
+	.object({
+		mediaType: z.enum(['movie', 'series']),
+		tmdbId: z.number().int().positive(),
+		/** Series scope: write streams for these seasons only (absent = whole series). */
+		seasons: z.array(z.number().int().min(0)).min(1).max(200).optional(),
+		/** Series scope: write streams for these episodes only. */
+		episodes: z
+			.array(
+				z.object({
+					seasonNumber: z.number().int().min(0),
+					episodeNumber: z.number().int().min(1)
+				})
+			)
+			.min(1)
+			.max(500)
+			.optional()
+	})
+	.superRefine((value, ctx) => {
+		if (value.mediaType !== 'series' && (value.seasons || value.episodes)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'Episode scopes apply to series only',
+				path: ['mediaType']
+			});
+		}
+	});
 
 export const bulkAddMoviesSchema = z.object({
 	tmdbIds: z.array(z.number().int().positive()).min(1).max(50),

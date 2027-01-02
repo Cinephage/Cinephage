@@ -25,9 +25,16 @@ export interface StreamOnlyAddResult {
 	written: number;
 }
 
+/** Optional series scope: only these episodes get `.strm` files. */
+export interface StreamOnlyScope {
+	seasons?: number[];
+	episodes?: Array<{ seasonNumber: number; episodeNumber: number }>;
+}
+
 export async function addStreamOnlyTitle(
 	mediaType: 'movie' | 'series',
-	tmdbId: number
+	tmdbId: number,
+	scope?: StreamOnlyScope
 ): Promise<StreamOnlyAddResult> {
 	if (mediaType === 'movie') {
 		const [existing] = await db
@@ -106,7 +113,7 @@ export async function addStreamOnlyTitle(
 	if (!existingSeries || existingSeries.scoringProfileId === 'streamer') {
 		await db.update(series).set({ scoringProfileId: 'streamer' }).where(eq(series.id, seriesId));
 	}
-	const files = await createEpisodeStreamFiles(seriesId, { all: true });
+	const files = await createEpisodeStreamFiles(seriesId, scope ?? { all: true });
 	if (!files.written && !files.fileId) {
 		throw new ValidationError(files.reason ?? 'Could not write stream files');
 	}

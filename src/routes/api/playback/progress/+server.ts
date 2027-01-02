@@ -16,6 +16,7 @@ import { requireAuth } from '#lib/server/auth/authorization.js';
 import {
 	clearPlaybackProgress,
 	getPlaybackProgress,
+	listSeriesProgress,
 	playbackFileExists,
 	savePlaybackProgress
 } from '#lib/server/playback/progress.js';
@@ -39,6 +40,12 @@ const reportSchema = z.object({
 export const GET: RequestHandler = async (event) => {
 	const authError = requireAuth(event);
 	if (authError) return authError;
+
+	const seriesId = event.url.searchParams.get('seriesId');
+	if (seriesId) {
+		const items = await listSeriesProgress(event.locals.user!.id, seriesId);
+		return Response.json({ items });
+	}
 
 	const kindParsed = kindSchema.safeParse(event.url.searchParams.get('kind') ?? 'movie');
 	const fileId = event.url.searchParams.get('fileId') ?? '';

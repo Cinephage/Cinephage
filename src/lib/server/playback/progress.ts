@@ -58,6 +58,39 @@ export async function getPlaybackProgress(
 	return row ? toView(row) : null;
 }
 
+/** Every episode watch row of one series for the signed-in user. */
+export async function listSeriesProgress(
+	userId: string,
+	seriesId: string
+): Promise<PlaybackProgressView[]> {
+	const rows = await db
+		.select({
+			fileId: playbackProgress.fileId,
+			positionMs: playbackProgress.positionMs,
+			durationMs: playbackProgress.durationMs,
+			completed: playbackProgress.completed,
+			updatedAt: playbackProgress.updatedAt
+		})
+		.from(playbackProgress)
+		.innerJoin(episodeFiles, eq(episodeFiles.id, playbackProgress.fileId))
+		.where(
+			and(
+				eq(playbackProgress.userId, userId),
+				eq(playbackProgress.kind, 'episode'),
+				eq(episodeFiles.seriesId, seriesId)
+			)
+		)
+		.all();
+	return rows.map((row) => ({
+		kind: 'episode' as const,
+		fileId: row.fileId,
+		positionSec: Math.round(row.positionMs) / 1000,
+		durationSec: Math.round(row.durationMs) / 1000,
+		completed: row.completed,
+		updatedAt: row.updatedAt
+	}));
+}
+
 export async function clearPlaybackProgress(
 	userId: string,
 	kind: PlaybackProgressKind,

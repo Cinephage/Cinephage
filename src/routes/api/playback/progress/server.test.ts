@@ -3,6 +3,7 @@ import { createRequest, createRequestEvent } from '../../../../test/api-helper.j
 
 const progressMock = vi.hoisted(() => ({
 	getPlaybackProgress: vi.fn(),
+	listSeriesProgress: vi.fn(),
 	playbackFileExists: vi.fn(),
 	savePlaybackProgress: vi.fn(),
 	clearPlaybackProgress: vi.fn()
@@ -41,6 +42,7 @@ async function call(
 beforeEach(() => {
 	progressMock.clearPlaybackProgress.mockReset();
 	progressMock.getPlaybackProgress.mockReset();
+	progressMock.listSeriesProgress.mockReset();
 	progressMock.playbackFileExists.mockReset();
 	progressMock.savePlaybackProgress.mockReset();
 });
@@ -83,6 +85,34 @@ describe('GET/POST /api/playback/progress', () => {
 		});
 		const found = await call('GET', undefined, `${URL_BASE}?kind=movie&fileId=mf-1`);
 		expect((await found.json()).progress).toMatchObject({ positionSec: 120, completed: false });
+	});
+
+	it('lists every episode watch row of a series for the signed-in user', async () => {
+		progressMock.listSeriesProgress.mockResolvedValueOnce([
+			{
+				kind: 'episode',
+				fileId: 'ef-1',
+				positionSec: 600,
+				durationSec: 3000,
+				completed: false,
+				updatedAt: '2026-01-01T00:00:00.000Z'
+			},
+			{
+				kind: 'episode',
+				fileId: 'ef-2',
+				positionSec: 3000,
+				durationSec: 3000,
+				completed: true,
+				updatedAt: '2026-01-02T00:00:00.000Z'
+			}
+		]);
+		const res = await call('GET', undefined, `${URL_BASE}?seriesId=show-1`);
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.items).toHaveLength(2);
+		expect(body.items[1]).toMatchObject({ fileId: 'ef-2', completed: true });
+		expect(progressMock.listSeriesProgress).toHaveBeenCalledWith('test-user-user', 'show-1');
+		expect(progressMock.getPlaybackProgress).not.toHaveBeenCalled();
 	});
 
 	it('validates the report body and rejects unknown files', async () => {
