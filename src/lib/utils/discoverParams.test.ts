@@ -4,7 +4,8 @@ import {
 	hasActiveDiscoverFilters,
 	isDefaultView,
 	parseDiscoverParams,
-	parseKeywordIds
+	parseKeywordIds,
+	parseProviderIds
 } from './discoverParams.js';
 
 function paramsFrom(query: string) {
@@ -22,14 +23,22 @@ describe('parseDiscoverParams', () => {
 	});
 });
 
+describe('parseProviderIds', () => {
+	it('ignores whitespace-only entries instead of returning 0', () => {
+		expect(parseProviderIds('28, ,12')).toEqual([28, 12]);
+		expect(parseProviderIds('   ')).toEqual([]);
+	});
+});
+
 describe('parseKeywordIds', () => {
 	it('splits comma- and pipe-separated id lists', () => {
 		expect(parseKeywordIds('207317,260365')).toEqual([207317, 260365]);
 		expect(parseKeywordIds('207317|260365|255088')).toEqual([207317, 260365, 255088]);
 	});
 
-	it('drops junk instead of returning NaN', () => {
+	it('drops junk and whitespace-only entries instead of returning NaN or 0', () => {
 		expect(parseKeywordIds('207317,,abc|')).toEqual([207317]);
+		expect(parseKeywordIds('28| |12')).toEqual([28, 12]);
 		expect(parseKeywordIds(null)).toEqual([]);
 	});
 });

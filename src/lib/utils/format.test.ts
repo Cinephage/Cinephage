@@ -33,4 +33,19 @@ describe('formatBytes', () => {
 	it('formats terabytes', () => {
 		expect(formatBytes(1024 * 1024 * 1024 * 1024)).toBe('1 TB');
 	});
+
+	it('formats petabytes and clamps larger values', () => {
+		expect(formatBytes(1024 ** 5)).toBe('1 PB');
+		expect(formatBytes(1024 ** 6)).toBe('1024 PB');
+	});
+
+	it('formats negative values with a sign', () => {
+		expect(formatBytes(-1024)).toBe('-1 KB');
+	});
+
+	it('returns "-" for non-finite numbers', () => {
+		expect(formatBytes(NaN)).toBe('-');
+		expect(formatBytes(Infinity)).toBe('-');
+		expect(formatBytes(-Infinity)).toBe('-');
+	});
 });

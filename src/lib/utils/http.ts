@@ -13,11 +13,11 @@ export function getResponseErrorMessage(payload: unknown, fallback: string): str
 			return m.errors_http_session();
 		}
 
-		if (/cross-site/i.test(payload) && /forbidden/i.test(payload)) {
-			return m.errors_http_csrf();
-		}
-
-		if (/csrf/i.test(payload) || /origin/i.test(payload)) {
+		if (
+			/csrf/i.test(payload) ||
+			/cross-site/i.test(payload) ||
+			(/origin/i.test(payload) && /forbidden/i.test(payload))
+		) {
 			return m.errors_http_csrf();
 		}
 

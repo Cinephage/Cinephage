@@ -46,6 +46,14 @@ export function zonedWallClockToInstant(
 	if (hour > 23 || minute > 59) return null;
 
 	const guess = Date.UTC(year, month - 1, day, hour, minute);
+	const check = new Date(guess);
+	if (
+		check.getUTCFullYear() !== year ||
+		check.getUTCMonth() !== month - 1 ||
+		check.getUTCDate() !== day
+	) {
+		return null;
+	}
 
 	try {
 		// Offset of the zone at the guessed instant, then correct once. A second

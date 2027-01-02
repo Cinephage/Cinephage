@@ -34,6 +34,8 @@ describe('zonedWallClockToInstant', () => {
 		expect(zonedWallClockToInstant('2026-11-11', 'nope', 'America/New_York')).toBeNull();
 		expect(zonedWallClockToInstant('11/11/2026', '22:00', 'America/New_York')).toBeNull();
 		expect(zonedWallClockToInstant('2026-11-11', '99:00', 'America/New_York')).toBeNull();
+		expect(zonedWallClockToInstant('2026-02-31', '22:00', 'America/New_York')).toBeNull();
+		expect(zonedWallClockToInstant('2026-13-40', '22:00', 'America/New_York')).toBeNull();
 	});
 });
 
