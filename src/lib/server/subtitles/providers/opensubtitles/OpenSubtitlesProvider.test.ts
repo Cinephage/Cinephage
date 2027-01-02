@@ -361,3 +361,85 @@ describe('OpenSubtitlesProvider - authentication (Bug #180)', () => {
 		});
 	});
 });
+
+describe('OpenSubtitlesProvider - results listed under another title', () => {
+	const movie = {
+		title: 'Jurassic World: Fallen Kingdom',
+		year: 2018,
+		tmdbId: 351286,
+		imdbId: 'tt4881806',
+		languages: ['en']
+	};
+	const episode = {
+		title: 'Breaking Bad',
+		tmdbId: 1396,
+		imdbId: 'tt0903747',
+		season: 1,
+		episode: 2,
+		languages: ['en']
+	};
+
+	async function search(
+		criteria: typeof movie | typeof episode,
+		feature: Record<string, unknown>,
+		hashMatch = true
+	) {
+		const provider = new OpenSubtitlesProvider(makeConfig());
+		const [item] = SEARCH_RESPONSE.data;
+		vi.spyOn(provider, 'fetchWithTimeout').mockResolvedValue(
+			Response.json({
+				total_count: 1,
+				data: [
+					{
+						...item,
+						attributes: {
+							...item.attributes,
+							moviehash_match: hashMatch,
+							feature_details: { title: 'Listed title', ...feature }
+						}
+					}
+				]
+			})
+		);
+		return provider.search(criteria);
+	}
+
+	it('skips a hash match listed under another movie', async () => {
+		expect(await search(movie, { tmdb_id: 447200, imdb_id: 5758778 })).toHaveLength(0);
+	});
+
+	it('keeps a hash match listed under the requested movie', async () => {
+		const results = await search(movie, { tmdb_id: 351286, imdb_id: 4881806 });
+
+		expect(results).toHaveLength(1);
+		expect(results[0].isHashMatch).toBe(true);
+	});
+
+	it('keeps a result when one of its IDs is the requested one', async () => {
+		expect(await search(movie, { tmdb_id: 1, imdb_id: 4881806 })).toHaveLength(1);
+	});
+
+	it.each([{}, { tmdb_id: null, imdb_id: null }, { tmdb_id: 0, imdb_id: 0 }])(
+		'keeps a result without IDs to compare: %j',
+		async (feature) => {
+			expect(await search(movie, feature)).toHaveLength(1);
+		}
+	);
+
+	it('compares the only ID that both sides have', async () => {
+		expect(await search(movie, { imdb_id: 5758778 })).toHaveLength(0);
+		expect(await search(movie, { imdb_id: 4881806 })).toHaveLength(1);
+	});
+
+	it('compares an episode by its series', async () => {
+		const ids = { tmdb_id: 62086, imdb_id: 1054724 };
+
+		expect(
+			await search(episode, { ...ids, parent_tmdb_id: 1396, parent_imdb_id: 903747 })
+		).toHaveLength(1);
+		expect(
+			await search(episode, { ...ids, parent_tmdb_id: 60059, parent_imdb_id: 3032476 })
+		).toHaveLength(0);
+		expect(await search(episode, ids)).toHaveLength(1);
+	});
+});

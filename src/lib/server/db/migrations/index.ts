@@ -247,6 +247,7 @@ import { migration_v246 } from './246-smart-list-listening.js';
 import { migration_v247 } from './247-smart-list-auto-add-limit.js';
 import { migration_v248 } from './248-media-likes.js';
 import { migration_v249 } from './249-smart-list-add-scope.js';
+import { migration_v250 } from './250-download-queue-seed-time-goal.js';
 
 export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v002,
@@ -494,5 +495,6 @@ export const MIGRATIONS: MigrationDefinition[] = [
 	migration_v246,
 	migration_v247,
 	migration_v248,
-	migration_v249
+	migration_v249,
+	migration_v250
 ];

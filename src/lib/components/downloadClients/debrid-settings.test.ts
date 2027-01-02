@@ -131,7 +131,7 @@ describe('debrid download-client definitions and serialization', () => {
 			{
 				...formState(),
 				seedRatioLimit: ' 1.5 ',
-				seedTimeLimit: ' 4320 ',
+				seedTimeLimit: 4320,
 				removeAfterImport: false
 			},
 			false,
@@ -142,6 +142,17 @@ describe('debrid download-client definitions and serialization', () => {
 			seedRatioLimit: '1.5',
 			seedTimeLimit: 4320,
 			removeAfterImport: false
+		});
+	});
+
+	it.each([
+		[95, 95],
+		[0, 0],
+		[null, null],
+		[undefined, null]
+	])('serializes a seed time goal of %s as %s', (seedTimeLimit, expected) => {
+		expect(serializeDownloadClientForm(formState({ seedTimeLimit }), false, 'edit')).toMatchObject({
+			seedTimeLimit: expected
 		});
 	});
 });
