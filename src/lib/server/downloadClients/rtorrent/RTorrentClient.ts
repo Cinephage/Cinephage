@@ -160,6 +160,32 @@ function quoteRtorrentArg(value: string): string {
 	return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
+/** Custom field holding what a torrent must seed, as `<ratio>/<minutes>`; either may be blank. */
+const SEED_GOAL_FIELD = 'cinephage_seed_goal';
+
+interface SeedGoal {
+	ratio?: number;
+	minutes?: number;
+}
+
+function positive(value: unknown): number | undefined {
+	const number = typeof value === 'string' && value.trim() === '' ? NaN : Number(value);
+	return Number.isFinite(number) && number > 0 ? number : undefined;
+}
+
+function formatSeedGoal(goal: SeedGoal): string | null {
+	const ratio = positive(goal.ratio);
+	const minutes = positive(goal.minutes);
+	return ratio || minutes ? `${ratio ?? ''}/${minutes ?? ''}` : null;
+}
+
+function parseSeedGoal(value: unknown): SeedGoal | null {
+	const match = typeof value === 'string' ? value.trim().match(/^([\d.]*)\/([\d.]*)$/) : null;
+	if (!match) return null;
+	const goal = { ratio: positive(match[1]), minutes: positive(match[2]) };
+	return goal.ratio || goal.minutes ? goal : null;
+}
+
 export class RTorrentClient implements IDownloadClient {
 	readonly implementation = 'rtorrent';
 	readonly keepsFilesOnRemoval = true;
@@ -455,6 +481,15 @@ export class RTorrentClient implements IDownloadClient {
 		return fallback;
 	}
 
+	private async getSeedGoal(hash: string): Promise<SeedGoal | null> {
+		try {
+			return parseSeedGoal(await this.rpcRequest<unknown>('d.custom', [hash, SEED_GOAL_FIELD]));
+		} catch {
+			// A torrent without the field is a fault in some versions.
+			return null;
+		}
+	}
+
 	private async setCategory(hash: string, category: string): Promise<void> {
 		const normalized = category.trim();
 		if (!normalized) return;
@@ -506,7 +541,8 @@ export class RTorrentClient implements IDownloadClient {
 			category,
 			ratio,
 			createdAt,
-			finishedTs
+			finishedTs,
+			ownGoal
 		] = await Promise.all([
 			this.getTorrentField<string>(hash, ['d.name', 'd.get_name'], hash),
 			this.getTorrentField<number | string>(hash, ['d.size_bytes', 'd.get_size_bytes'], 0),
@@ -525,7 +561,8 @@ export class RTorrentClient implements IDownloadClient {
 			this.getTorrentField<string>(hash, ['d.custom1', 'd.get_custom1'], ''),
 			this.getTorrentField<number | string>(hash, ['d.ratio', 'd.get_ratio'], 0),
 			this.getTorrentField<number | string>(hash, ['d.creation_date', 'd.get_creation_date'], 0),
-			this.getTorrentField<number | string>(hash, ['d.timestamp.finished'], 0)
+			this.getTorrentField<number | string>(hash, ['d.timestamp.finished'], 0),
+			this.getSeedGoal(hash)
 		]);
 
 		const size = toNumber(sizeBytes);
@@ -546,8 +583,8 @@ export class RTorrentClient implements IDownloadClient {
 			progress
 		);
 		const savePath = typeof directory === 'string' ? directory : '';
-		const ratioRaw = toNumber(ratio);
-		const normalizedRatio = ratioRaw > 10 ? ratioRaw / 1000 : ratioRaw;
+		// rTorrent counts the ratio in thousandths.
+		const normalizedRatio = toNumber(ratio) / 1000;
 		const normalizedCategory =
 			typeof category === 'string' && category.trim().length > 0 ? category.trim() : undefined;
 		const normalizedName = typeof name === 'string' ? name : hash;
@@ -555,6 +592,10 @@ export class RTorrentClient implements IDownloadClient {
 		const finishedAt = toNumber(finishedTs);
 		const secondsSinceFinished =
 			finishedAt > 0 ? Math.max(0, Math.floor(Date.now() / 1000) - finishedAt) : 0;
+		const goal = ownGoal ?? {
+			ratio: this.config.seedRatioLimit,
+			minutes: this.config.seedTimeLimit
+		};
 
 		return {
 			id: hash,
@@ -572,31 +613,34 @@ export class RTorrentClient implements IDownloadClient {
 			addedOn: toDate(toNumber(createdAt)),
 			completedOn: finishedAt > 0 ? new Date(finishedAt * 1000) : undefined,
 			seedingTime: completeFlag > 0 && finishedAt > 0 ? secondsSinceFinished : undefined,
-			ratioLimit: this.config.seedRatioLimit,
-			seedingTimeLimit: this.config.seedTimeLimit,
+			ratioLimit: goal.ratio,
+			seedingTimeLimit: goal.minutes,
 			canMoveFiles: status !== 'downloading' && status !== 'seeding' && status !== 'queued',
-			// 'completed' means the torrent finished downloading and has no active
-			// transfer or upload - an actively seeding torrent is never removable.
-			// On top of that, the client-level seed goals must be met (evaluated
-			// app-side; rTorrent has no per-torrent stop-at-ratio command).
+			// rTorrent does not stop a torrent at its goal, so one that carries its own
+			// is removable while it seeds. Without it, what the tracker asks is unknown:
+			// the client-level goals then only count once something else stopped it.
 			canBeRemoved:
-				status === 'completed' && this.hasReachedSeedLimit(normalizedRatio, secondsSinceFinished)
+				(status === 'completed' || (status === 'seeding' && ownGoal !== null)) &&
+				this.hasReachedSeedLimit(goal, normalizedRatio, secondsSinceFinished)
 		};
 	}
 
 	/**
-	 * Seed goals come from the client's own configuration (seedRatioLimit as a
-	 * decimal, seedTimeLimit in minutes), parsed once in DownloadClientManager.
+	 * Whether either goal is met, as the other torrent clients decide it.
 	 * With no limits configured a torrent is never removable, matching the
 	 * Transmission/qBittorrent behavior.
 	 */
-	private hasReachedSeedLimit(ratio: number, secondsSinceFinished: number): boolean {
-		const ratioLimit = this.config.seedRatioLimit;
+	private hasReachedSeedLimit(
+		goal: SeedGoal,
+		ratio: number,
+		secondsSinceFinished: number
+	): boolean {
+		const ratioLimit = goal.ratio;
 		if (typeof ratioLimit === 'number' && ratioLimit > 0 && ratio >= ratioLimit) {
 			return true;
 		}
 
-		const seedTimeLimit = this.config.seedTimeLimit;
+		const seedTimeLimit = goal.minutes;
 		if (
 			typeof seedTimeLimit === 'number' &&
 			seedTimeLimit > 0 &&
@@ -680,6 +724,13 @@ export class RTorrentClient implements IDownloadClient {
 		}
 		if (normalizedCategory) {
 			extraCommands.push(`d.custom1.set=${quoteRtorrentArg(normalizedCategory)}`);
+		}
+		const seedGoal = formatSeedGoal({
+			ratio: options.seedRatioLimit,
+			minutes: options.seedTimeLimit
+		});
+		if (seedGoal) {
+			extraCommands.push(`d.custom.set=${SEED_GOAL_FIELD},${quoteRtorrentArg(seedGoal)}`);
 		}
 
 		if (options.torrentFile) {
@@ -826,10 +877,9 @@ export class RTorrentClient implements IDownloadClient {
 		_config: { ratioLimit?: number; seedingTimeLimit?: number }
 	): Promise<void> {
 		// Deliberately not implemented: rTorrent has no per-torrent stop-at-ratio
-		// XMLRPC command, so seed goals cannot be pushed into the client (Radarr
-		// evaluates them app-side for the same reason). This client reads the
-		// client-level seedRatioLimit/seedTimeLimit from its own config instead.
-		// Known limitation: indexer-level per-grab overrides are not honored here.
+		// XMLRPC command, so seed goals cannot be enforced by the client (Radarr
+		// evaluates them app-side for the same reason). addDownload() records the
+		// goals on the torrent, and getTorrentInfo() checks them.
 	}
 
 	async getBasePath(): Promise<string | undefined> {

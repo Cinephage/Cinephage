@@ -765,7 +765,7 @@ describe('RTorrentClient canBeRemoved', () => {
 		expect(download?.canBeRemoved).toBe(false);
 	});
 
-	it('is not removable while actively seeding even with the ratio goal met', async () => {
+	it('is not removable while seeding when only the client-level goal is known', async () => {
 		vi.stubGlobal(
 			'fetch',
 			mockTorrentRpc({
@@ -832,5 +832,96 @@ describe('RTorrentClient canBeRemoved', () => {
 
 		expect(download?.status).toBe('paused');
 		expect(download?.canBeRemoved).toBe(false);
+	});
+
+	describe('a torrent that carries its own goal', () => {
+		const seeding = (props: Record<string, number | string>) => {
+			vi.stubGlobal(
+				'fetch',
+				mockTorrentRpc({
+					'd.complete': 1,
+					'd.is_active': 1,
+					'd.size_bytes': 1000,
+					'd.completed_bytes': 1000,
+					'd.state': 1,
+					...props
+				})
+			);
+			return new RTorrentClient({
+				host: 'localhost',
+				port: 80,
+				useSsl: false,
+				seedRatioLimit: 0.1,
+				seedTimeLimit: 1
+			}).getDownload(hash);
+		};
+		const finished = (minutesAgo: number) => Math.floor(Date.now() / 1000) - minutesAgo * 60;
+
+		it.each([
+			['ratio reached', { 'd.ratio': 1500, 'd.custom': '1.5/' }, true],
+			['ratio not reached', { 'd.ratio': 1499, 'd.custom': '1.5/' }, false],
+			['time reached', { 'd.timestamp.finished': finished(96), 'd.custom': '/95' }, true],
+			['time not reached', { 'd.timestamp.finished': finished(94), 'd.custom': '/95' }, false],
+			[
+				'either is enough',
+				{ 'd.ratio': 10, 'd.timestamp.finished': finished(96), 'd.custom': '1.5/95' },
+				true
+			],
+			// Above the client's own goals (0.1 and 1 minute), which are both met here.
+			[
+				'what the tracker asks wins over the client',
+				{ 'd.ratio': 500, 'd.timestamp.finished': finished(60), 'd.custom': '1/4320' },
+				false
+			],
+			['an unreadable goal', { 'd.ratio': 5000, 'd.custom': 'x' }, false]
+		])('%s', async (_name, props, removable) => {
+			const download = await seeding(props);
+			expect(download?.status).toBe('seeding');
+			expect(download?.canBeRemoved).toBe(removable);
+			expect(download?.canMoveFiles).toBe(false);
+		});
+
+		it('reads the first thousandths of a ratio as such', async () => {
+			const download = await seeding({ 'd.ratio': 5, 'd.custom': '1/' });
+			expect(download?.ratio).toBe(0.005);
+			expect(download?.ratioLimit).toBe(1);
+			expect(download?.canBeRemoved).toBe(false);
+		});
+
+		it('is not removable before it finished', async () => {
+			const download = await seeding({
+				'd.complete': 0,
+				'd.completed_bytes': 500,
+				'd.ratio': 3000,
+				'd.custom': '1/1'
+			});
+			expect(download?.canBeRemoved).toBe(false);
+		});
+	});
+
+	it.each([
+		[{ seedRatioLimit: 1.5, seedTimeLimit: 95 }, '1.5/95'],
+		[{ seedRatioLimit: 2 }, '2/'],
+		[{ seedTimeLimit: 4320 }, '/4320'],
+		[{}, null],
+		[{ seedRatioLimit: 0, seedTimeLimit: 0 }, null]
+	])('records the goal on the torrent it adds: %j', async (limits, recorded) => {
+		const fetchMock = mockTorrentRpc({});
+		vi.stubGlobal('fetch', fetchMock);
+		const client = new RTorrentClient({ host: 'localhost', port: 80, useSsl: false });
+		await client.addDownload({
+			magnetUri: `magnet:?xt=urn:btih:${'d'.repeat(40)}`,
+			category: 'movies',
+			...limits
+		});
+		const load = fetchMock.mock.calls
+			.map(([, init]) => String(init?.body))
+			.find((body) => body.includes('<methodName>load.start<'));
+		if (recorded) {
+			expect(load).toContain(`d.custom.set=cinephage_seed_goal,&quot;${recorded}&quot;`);
+		} else {
+			expect(load).toBeDefined();
+			expect(load).not.toContain('cinephage_seed_goal');
+		}
 	});
 });
