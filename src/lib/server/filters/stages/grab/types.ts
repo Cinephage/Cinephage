@@ -129,9 +129,15 @@ export interface GrabDecisionOptions {
 	 * true, the hard stages (blocklist, duplicate-hash, media-occupancy) are
 	 * skipped. A manual grab (`isAutomatic: false`) gets this treatment
 	 * automatically - see `skipsHardStages`. Identity ignores this flag
-	 * entirely and always runs.
+	 * entirely, see `identityConfirmed`.
 	 */
 	overrideHardStages?: boolean;
+	/**
+	 * A person was shown the identity mismatch of this very release and confirmed
+	 * that it is the target. Covers the title and the year, not the season or the
+	 * episode. Ignored for automatic grabs.
+	 */
+	identityConfirmed?: boolean;
 	isUpgrade?: boolean;
 	/** Why the search wants this release; GrabService derives it when absent. */
 	grabReason?: GrabReason;

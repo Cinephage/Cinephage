@@ -330,8 +330,10 @@ import {
  * Version 248: media_likes table - one row per (user, media kind, media id) the account liked.
  * Version 249: smart_lists.add_scope (music add scope) and smart_list_refresh_history
  *   albums_auto_added / tracks_auto_added (music auto-add breakdown).
+ * Version 250: download_queue.seed_time_goal - the minutes a torrent was asked to seed, for
+ *   clients that cannot stop at a time themselves.
  */
-export const CURRENT_SCHEMA_VERSION = 249;
+export const CURRENT_SCHEMA_VERSION = 250;
 
 /**
  * Seed rows for the *legacy* backfill in migration 078 only.
@@ -1063,7 +1065,8 @@ const TABLE_DEFINITIONS: string[] = [
 		"is_upgrade" integer DEFAULT false,
 		"import_failed" integer NOT NULL DEFAULT 0,
 		"swarm_health" text,
-		"grab_reason" text
+		"grab_reason" text,
+		"seed_time_goal" integer
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS "download_queue_tombstones" (

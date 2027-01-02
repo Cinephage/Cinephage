@@ -317,6 +317,18 @@ describe('POST /api/download/grab with redacted links', () => {
 		handle.mockRestore();
 	});
 
+	it('grabs a release under another name only once the user confirmed it', async () => {
+		const [shown] = await searchFor(result({ title: 'Other.Name.German.DL.1080p.BluRay-GRP' }));
+
+		const refused = await grab(shown);
+		expect(refused.status).toBe(422);
+		expect(refused.data).toMatchObject({ rejectionType: 'identity_mismatch' });
+		expect(addDownload).not.toHaveBeenCalled();
+
+		expect((await grab({ ...shown, identityConfirmed: true })).status).toBe(200);
+		expect(addDownload).toHaveBeenCalledOnce();
+	});
+
 	it('leaves an automatic grab untouched', async () => {
 		const literal = 'https://indexer.example/get?apikey=[REDACTED]';
 

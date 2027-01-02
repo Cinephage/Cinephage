@@ -123,6 +123,7 @@ function toNumber(value: number | undefined): number {
 
 export class DelugeClient implements IDownloadClient {
 	readonly implementation = 'deluge';
+	readonly ignoresSeedTimeLimit = true;
 
 	private config: DownloadClientConfig;
 	private sessionCookie: string | null = null;
