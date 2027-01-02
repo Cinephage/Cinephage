@@ -94,10 +94,16 @@ function escapeM3UAttribute(value: string): string {
  * Sanitize the playlist display name (the text after the EXTINF comma).
  *
  * This is not a quoted attribute, so a newline would start a new playlist
- * line - letting a provider inject its own entries.
+ * line - letting a provider inject its own entries. A comma in the name would
+ * also split it for media servers that take the text after the last comma
+ * ("WAOW Wausau, WI" reached Jellyfin as "WI"), so it is flattened to a space.
  */
 function sanitizeM3UDisplayName(value: string): string {
-	return value.replace(/[\r\n]+/g, ' ').trim();
+	return value
+		.replace(/[\r\n]+/g, ' ')
+		.replace(/,/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
 }
 
 export const GET: RequestHandler = async ({ request, url }) => {
