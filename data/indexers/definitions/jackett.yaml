@@ -153,6 +153,12 @@ search:
     uploadvolumefactor:
       selector: UploadVolumeFactor
       optional: true
+    minimumratio:
+      selector: MinimumRatio
+      optional: true
+    minimumseedtime:
+      selector: MinimumSeedTime
+      optional: true
     imdbid:
       selector: Imdb
       optional: true

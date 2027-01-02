@@ -183,7 +183,11 @@ function releasesXml(
 				['infohash', details.infoHash],
 				['magneturl', details.magnetUrl],
 				['minimumratio', release.torrent?.minimumRatio],
-				['minimumseedtime', release.torrent?.minimumSeedTime],
+				[
+					'minimumseedtime',
+					// Minutes here, seconds in Torznab.
+					release.torrent?.minimumSeedTime && release.torrent.minimumSeedTime * 60
+				],
 				['downloadvolumefactor', details.isFreeleech ? 0 : (release.torrent?.downloadFactor ?? 1)],
 				['uploadvolumefactor', release.torrent?.uploadFactor ?? 1],
 				['tag', details.isFreeleech ? 'freeleech' : null]

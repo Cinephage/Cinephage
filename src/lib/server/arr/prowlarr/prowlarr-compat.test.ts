@@ -268,6 +268,14 @@ describe('newznab', () => {
 		expect(attributes).toMatchObject({ seeders: '5', peers: '7', downloadvolumefactor: '0' });
 	});
 
+	it('states what the tracker asks for, the seeding time in seconds', async () => {
+		const torrent = { seeders: 5, leechers: 2, minimumRatio: 1.5, minimumSeedTime: 4320 };
+		answers(release('books', { torrent }));
+		const text = await (await get('newznab', 't=search&q=tom', await idOf('BOOKS'))).text();
+		expect(text).toContain('name="minimumratio" value="1.5"');
+		expect(text).toContain('name="minimumseedtime" value="259200"');
+	});
+
 	it.each([
 		['season=2&ep=5', 'show S02E05'],
 		['season=2', 'show S02'],

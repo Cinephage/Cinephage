@@ -196,6 +196,14 @@ search:
       selector: "torznab|attr[name='magneturl']"
       attribute: value
       optional: true
+    minimumratio:
+      selector: "torznab|attr[name='minimumratio']"
+      attribute: value
+      optional: true
+    minimumseedtime:
+      selector: "torznab|attr[name='minimumseedtime']"
+      attribute: value
+      optional: true
     category:
       selector: category
       optional: true
