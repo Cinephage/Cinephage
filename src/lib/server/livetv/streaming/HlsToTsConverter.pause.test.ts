@@ -83,7 +83,7 @@ function start(text: string) {
 	const reader = createHlsToTsStream({
 		lineupItemId: 'lineup-1',
 		signal: controller.signal,
-		startSeconds: 40,
+		startSeconds: 60,
 		initialPlaylist: {
 			text,
 			url: PROVIDER,

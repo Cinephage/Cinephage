@@ -359,10 +359,11 @@ const START_SECONDS = 20;
 const START_SEGMENTS = 3;
 /**
  * Media servers read the generated TS into a growing file and fall back to the
- * start of it when it stops growing. Starting 40 s behind the live edge lets a
- * 10 to 30 s upstream pause pass without the player running dry.
+ * start of it when it stops growing. The measured LocalNow feed freezes for
+ * 10 to 47 s; starting at the back of its 60 s window lets any pause shorter
+ * than the stuck threshold pass without the player running dry.
  */
-export const MEDIA_SERVER_START_SECONDS = 40;
+export const MEDIA_SERVER_START_SECONDS = 60;
 // A provider that asks to wait for longer than this is asked again anyway
 const MAX_BUSY_WAIT_MS = 60_000;
 // Playlists in a row that end well before the last segment delivered, after
