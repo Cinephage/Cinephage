@@ -123,8 +123,10 @@
 		{/if}
 	</div>
 {:else if section === 'categories' || (!section && mode === 'settings')}
-	{#if definition?.supportsCategories || definition?.supportsPriority}
-		<SectionHeader title={m.settings_integrations_downloadClients_categories()} />
+	{#if definition?.supportsCategories || definition?.supportsPriority || definition?.supportsSeedingLimits}
+		{#if definition.supportsCategories || definition.supportsPriority}
+			<SectionHeader title={m.settings_integrations_downloadClients_categories()} />
+		{/if}
 
 		{#if definition?.supportsCategories}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
