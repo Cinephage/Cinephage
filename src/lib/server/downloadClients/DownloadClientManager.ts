@@ -12,6 +12,7 @@ import {
 import { and, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { createChildLogger } from '#lib/logging/index.js';
+import { acquisitionService } from '#lib/server/acquisition/AcquisitionService.js';
 import { decryptDebridToken } from '#lib/server/crypto/debridTokenCrypto.js';
 import { publishHealthIssue } from '#lib/server/notifications/core/app-events.js';
 import {
@@ -526,7 +527,16 @@ export class DownloadClientManager {
 	 * Delete a download client.
 	 */
 	async deleteClient(id: string): Promise<void> {
+		// The queue rows go with their client, but what they reserve does not: left
+		// behind, it would refuse every new download of the same titles.
+		const queued = await db
+			.select({ id: downloadQueueTable.id })
+			.from(downloadQueueTable)
+			.where(eq(downloadQueueTable.downloadClientId, id));
 		await db.delete(downloadClientsTable).where(eq(downloadClientsTable.id, id));
+		for (const { id: queueId } of queued) {
+			acquisitionService.cancelByQueueId(queueId, 'download client deleted');
+		}
 		this.clientInstances.delete(id);
 		logger.info({ id }, 'Download client deleted');
 	}
