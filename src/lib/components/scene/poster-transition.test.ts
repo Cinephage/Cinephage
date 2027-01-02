@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OnNavigate } from '$app/navigation';
-import { pictureKey, posterTransition } from './poster-transition.js';
+import { pictureKey, posterAtRest, posterTransition } from './poster-transition.js';
 
 const LIST = `<a href="/library/movie/1"><div class="overflow-hidden" id="card"><img src="/api/images/tmdb/w185/matrix.jpg"></div></a>`;
 const TITLE = `<div data-title-poster class="overflow-hidden" id="poster"><img src="/api/images/tmdb/w342/matrix.jpg"></div>`;
@@ -100,6 +100,25 @@ describe('posterTransition', () => {
 		});
 		await navigate('/library/movie/1', '/', `<div id="row" class="overflow-x-auto">${LIST}</div>`);
 		expect(document.querySelector('#row')?.scrollLeft).toBe(400);
+	});
+
+	it('is at rest only once the poster has arrived', async () => {
+		let arrive = () => {};
+		const finished = new Promise<void>((resolve) => (arrive = resolve));
+		document.startViewTransition = ((update: () => Promise<void>) => {
+			void update();
+			return { ready: Promise.resolve(), finished, skipTransition: () => {} };
+		}) as unknown as typeof document.startViewTransition;
+		document.body.innerHTML = LIST;
+		await navigate('/', '/library/movie/1', TITLE, 'img');
+
+		let resting = false;
+		const rest = posterAtRest().then(() => (resting = true));
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(resting).toBe(false);
+		arrive();
+		await rest;
+		expect(resting).toBe(true);
 	});
 
 	it('gives up when the next page does not show the picture', async () => {
