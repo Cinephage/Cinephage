@@ -1767,6 +1767,24 @@ describe('a person who picks a release that a search took gets all of it', () =>
 		expect(await added()).toBe(3);
 	});
 
+	it('and leaves the client the seed rules that the torrent was added with', async () => {
+		testDb.db.update(schema.downloadClients).set({ seedTimeLimit: 95 }).run();
+		const goalOf = (id: string) =>
+			testDb.db
+				.select({ seedTimeGoal: schema.downloadQueue.seedTimeGoal })
+				.from(schema.downloadQueue)
+				.where(eq(schema.downloadQueue.id, id))
+				.get();
+		const searched = await grabRelease('torrent', true);
+		await finish(searched);
+		inClient = seeding;
+
+		const picked = await grabRelease('torrent');
+
+		expect(goalOf(searched)).toEqual({ seedTimeGoal: 95 });
+		expect(goalOf(picked)).toEqual({ seedTimeGoal: null });
+	});
+
 	it.each(['usenet', 'torrent', 'soulseek'] as const)('when it failed (%s)', async (protocol) => {
 		const failed = await grabRelease(protocol, true);
 		await downloadMonitor.markFailed(failed, 'Import failed');
