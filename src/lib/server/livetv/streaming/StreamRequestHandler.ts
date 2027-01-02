@@ -37,7 +37,7 @@ import {
 	type LiveStreamContent
 } from './open-live-stream.js';
 import { ProviderBusyError } from './provider-busy.js';
-import { createHlsToTsStream } from './HlsToTsConverter.js';
+import { createHlsToTsStream, MEDIA_SERVER_START_SECONDS } from './HlsToTsConverter.js';
 import { rewriteHlsPlaylistUrls } from '#lib/server/streaming/utils/hls-rewrite.js';
 import { mergePlaylistUnwrapHeaders } from './playlist-unwrap.js';
 import { streamAuthQuery } from './stream-auth-query.js';
@@ -146,7 +146,12 @@ export async function openTsStream(
 	} catch (error) {
 		if (!portalRefusesHls(error)) throw error;
 		logger.info({ lineupId }, '[LiveTV Stream] The portal refuses HLS, asking for raw TS');
-		return createHlsToTsStream({ lineupItemId: lineupId, signal, rawTs: true });
+		return createHlsToTsStream({
+			lineupItemId: lineupId,
+			signal,
+			rawTs: true,
+			startSeconds: MEDIA_SERVER_START_SECONDS
+		});
 	}
 	const { finalUrl, resolved } = opened;
 
@@ -165,6 +170,7 @@ export async function openTsStream(
 		return createHlsToTsStream({
 			lineupItemId: lineupId,
 			signal,
+			startSeconds: MEDIA_SERVER_START_SECONDS,
 			initialPlaylist: {
 				text: opened.playlist,
 				url: resolved.url,

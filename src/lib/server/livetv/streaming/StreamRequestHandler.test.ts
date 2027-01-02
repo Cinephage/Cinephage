@@ -26,7 +26,8 @@ vi.mock('./LiveTvStreamService.js', () => ({
 }));
 
 vi.mock('./HlsToTsConverter.js', () => ({
-	createHlsToTsStream: createHlsToTsStreamMock
+	createHlsToTsStream: createHlsToTsStreamMock,
+	MEDIA_SERVER_START_SECONDS: 40
 }));
 
 describe('Live TV stream request handler', () => {

@@ -186,11 +186,11 @@ function parseHlsPlaylist(playlistText: string, playlistUrl: string): ParsedPlay
 }
 
 /** The segments to start with: the latest ones, enough to begin without a pause. */
-function startOf({ segments, ended }: ParsedPlaylist): HlsSegment[] {
+function startOf({ segments, ended }: ParsedPlaylist, startSeconds = START_SECONDS): HlsSegment[] {
 	if (ended) return segments;
 	let first = segments.length;
 	let seconds = 0;
-	while (first > 0 && (seconds < START_SECONDS || segments.length - first < START_SEGMENTS)) {
+	while (first > 0 && (seconds < startSeconds || segments.length - first < START_SEGMENTS)) {
 		first--;
 		seconds += segments[first].duration;
 	}
@@ -319,6 +319,8 @@ export interface HlsToTsConverterOptions {
 	};
 	/** The portal refused HLS: start with its raw TS stream */
 	rawTs?: boolean;
+	/** How far back a live playlist starts; defaults to START_SECONDS */
+	startSeconds?: number;
 	/** Timeout for individual segment fetches (ms) */
 	segmentFetchTimeoutMs?: number;
 	/** Maximum consecutive errors before giving up */
@@ -340,8 +342,14 @@ const PLAYLIST_REFRESH_RATIO = 0.5;
 const MIN_PLAYLIST_REFRESH_MS = 2_000;
 // The same between two requests for a stream that ends by itself
 const MIN_REOPEN_MS = 2_000;
-// A playlist without a new segment for this many target durations is stuck
-const STUCK_TARGET_DURATIONS = 3;
+// A playlist without a new segment for this many target durations is stuck.
+// Live feeds pause: the measured LocalNow channel goes silent for 10 to 30
+// seconds every few minutes. Giving up at 3 target durations (18 s at 6 s
+// segments) turned each pause into an API reopen plus an extra 8 s of dead
+// air, which starved the media server's stream file and made Jellyfin loop.
+// Keep polling the same playlist through the pause; the sliding window holds
+// the missed segments and they are delivered as soon as the feed moves again.
+const STUCK_TARGET_DURATIONS = 10;
 // A source may need a moment to get its first segment ready
 const EMPTY_PLAYLIST_MS = 5_000;
 // Errors in a row after which a source that opens is left for the next one
@@ -349,6 +357,12 @@ const ERRORS_BEFORE_NEXT_SOURCE = 2;
 // How much of a playlist is sent first. Some list the last hours of a channel.
 const START_SECONDS = 20;
 const START_SEGMENTS = 3;
+/**
+ * Media servers read the generated TS into a growing file and fall back to the
+ * start of it when it stops growing. Starting 40 s behind the live edge lets a
+ * 10 to 30 s upstream pause pass without the player running dry.
+ */
+export const MEDIA_SERVER_START_SECONDS = 40;
 // A provider that asks to wait for longer than this is asked again anyway
 const MAX_BUSY_WAIT_MS = 60_000;
 // Playlists in a row that end well before the last segment delivered, after
@@ -384,7 +398,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 		maxConsecutiveErrors = DEFAULT_MAX_CONSECUTIVE_ERRORS,
 		signal,
 		initialPlaylist,
-		rawTs = false
+		rawTs = false,
+		startSeconds = START_SECONDS
 	} = options;
 
 	let lastDeliveredSequence = -1;
@@ -672,7 +687,8 @@ export function createHlsToTsStream(options: HlsToTsConverterOptions): ReadableS
 				let newSegmentsDelivered = 0;
 				/** A key given up on: not asked for again before the next cycle */
 				let deadKey: string | undefined;
-				const segments = lastDeliveredSequence === -1 ? startOf(playlist) : playlist.segments;
+				const segments =
+					lastDeliveredSequence === -1 ? startOf(playlist, startSeconds) : playlist.segments;
 
 				for (const segment of segments) {
 					if (cancelled) break;
