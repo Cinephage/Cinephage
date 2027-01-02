@@ -11,6 +11,7 @@ import { downloadMonitor } from '#lib/server/downloadClients/monitoring/index.js
 import { createChildLogger } from '#lib/logging/index.js';
 import { NotFoundError, ValidationError } from '#lib/errors/index.js';
 import { getDownloadResolutionService } from '#lib/server/downloads/DownloadResolutionService.js';
+import { resolveSeedLimits } from '#lib/server/downloads/seed-limits.js';
 import { musicSearchService, type MusicReleaseCandidate } from './MusicSearchService.js';
 import { musicQualityTags } from './music-quality.js';
 import { soulseekSearchService } from './soulseek/SoulseekSearch.js';
@@ -477,6 +478,12 @@ export class MusicGrabService {
 		// client without categories may have none, and then saves into the root.
 		const savePath = albumSavePath(clientConfig.downloadPathRemote, category);
 
+		const seedLimits = await resolveSeedLimits({
+			indexerId: chosen.indexerId,
+			client: clientConfig,
+			release: { minimumRatio: chosen.minimumRatio, minimumSeedTime: chosen.minimumSeedTime }
+		});
+
 		const downloadId = await instance
 			.addDownload({
 				magnetUri: resolved.magnetUrl,
@@ -489,7 +496,9 @@ export class MusicGrabService {
 				category,
 				savePath,
 				title: chosen.title,
-				paused: false
+				paused: false,
+				seedRatioLimit: seedLimits.ratio,
+				seedTimeLimit: seedLimits.timeMinutes
 			})
 			.catch((error: Error & { existingTorrent?: DownloadInfo }) => {
 				// The client refuses a torrent that it still has. The files that were left

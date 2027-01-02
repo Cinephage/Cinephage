@@ -43,6 +43,9 @@ export interface MusicReleaseCandidate {
 	downloadUrl: string | null;
 	magnetUrl: string | null;
 	infoHash: string | null;
+	/** What the tracker asks for this torrent, when it says so: a ratio, and minutes of seeding. */
+	minimumRatio?: number;
+	minimumSeedTime?: number;
 	publishDate: Date;
 	/** True when the release is filed under an audio category (3000-3999). */
 	isAudioCategory: boolean;
@@ -723,6 +726,7 @@ function toCandidates(
 		magnetUrl?: string | null;
 		infoHash?: string | null;
 		publishDate?: Date | null;
+		torrent?: { minimumRatio?: number; minimumSeedTime?: number };
 	}>,
 	profile: MusicQualityProfile,
 	relevanceOf: (release: { title: string }) => number,
@@ -750,6 +754,8 @@ function toCandidates(
 			downloadUrl: release.downloadUrl ?? null,
 			magnetUrl: release.magnetUrl ?? null,
 			infoHash: release.infoHash ?? null,
+			minimumRatio: release.torrent?.minimumRatio,
+			minimumSeedTime: release.torrent?.minimumSeedTime,
 			publishDate: release.publishDate ?? new Date(0),
 			isAudioCategory: categories.some(isAudioCategory),
 			relevance: relevanceOf(release),
