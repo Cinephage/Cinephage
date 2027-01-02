@@ -28,7 +28,13 @@ export const POST: RequestHandler = async (event) => {
 				{ status: 409 }
 			);
 		}
-		const result = await addStreamOnlyTitle(data.mediaType, data.tmdbId);
+		const result = await addStreamOnlyTitle(
+			data.mediaType,
+			data.tmdbId,
+			data.mediaType === 'series' && (data.seasons || data.episodes)
+				? { seasons: data.seasons, episodes: data.episodes }
+				: undefined
+		);
 		return Response.json({ success: true, ...result });
 	} catch (error) {
 		logger.error('[API] Stream-only add failed', error instanceof Error ? error : undefined);

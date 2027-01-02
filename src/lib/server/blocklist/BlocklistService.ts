@@ -65,6 +65,17 @@ export interface BlocklistAddOptions {
 	expiresInHours?: number;
 }
 
+export interface BlocklistImportEntry {
+	title: string;
+	movieId?: string;
+	seriesId?: string;
+	reason: BlocklistReason;
+	message?: string;
+	quality?: { resolution?: string; source?: string };
+	protocol?: string;
+	createdAt?: string;
+}
+
 export interface BlocklistQueryOptions {
 	movieId?: string;
 	seriesId?: string;
@@ -236,6 +247,41 @@ class BlocklistService {
 
 			return entry.id;
 		});
+	}
+
+	/**
+	 * Adds the blocks of another app. A release that is blocked for the same title
+	 * already keeps the entry it has. Returns how many were added.
+	 */
+	importEntries(entries: BlocklistImportEntry[]): number {
+		const keyOf = (title: string | null, movieId?: string | null, seriesId?: string | null) =>
+			JSON.stringify([title, movieId ?? null, seriesId ?? null]);
+		const blocked = new Set(
+			db
+				.select({
+					title: blocklist.sourceTitle,
+					movieId: blocklist.movieId,
+					seriesId: blocklist.seriesId
+				})
+				.from(blocklist)
+				.where(or(isNull(blocklist.expiresAt), gt(blocklist.expiresAt, new Date().toISOString())))
+				.all()
+				.map(({ title, movieId, seriesId }) => keyOf(title, movieId, seriesId))
+		);
+		const added = entries.filter(({ title, movieId, seriesId }) => {
+			const key = keyOf(title, movieId, seriesId);
+			if (blocked.has(key)) return false;
+			blocked.add(key);
+			return true;
+		});
+		db.transaction((tx) => {
+			for (const { title, ...entry } of added) {
+				tx.insert(blocklist)
+					.values({ ...entry, title, sourceTitle: title })
+					.run();
+			}
+		});
+		return added.length;
 	}
 
 	async removeFromBlocklist(id: string): Promise<void> {

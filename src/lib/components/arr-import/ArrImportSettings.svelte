@@ -114,6 +114,16 @@
 								formats: report.formats,
 								clients: report.clients
 							})}
+							{#if report.naming + report.delays + report.blocked > 0}
+								{m.arrImport_reportMore({
+									naming: report.naming,
+									delays: report.delays,
+									blocked: report.blocked
+								})}
+							{/if}
+							{#if report.skippedBlocks > 0}
+								{m.arrImport_reportSkippedBlocks({ count: report.skippedBlocks })}
+							{/if}
 							{#if report.existingTitles > 0}
 								{m.arrImport_reportExisting({ count: report.existingTitles })}
 							{/if}

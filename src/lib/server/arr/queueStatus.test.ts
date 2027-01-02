@@ -68,6 +68,7 @@ describe('buildQueueStatus', () => {
 	it('only counts active items scoped to the requested media type', async () => {
 		insertQueueItem({ movieId: MOVIE_ID, status: 'downloading' });
 		insertQueueItem({ movieId: MOVIE_ID, status: 'imported' }); // terminal, excluded
+		insertQueueItem({ movieId: MOVIE_ID, status: 'seeding-imported' });
 		insertQueueItem({ seriesId: SERIES_ID, status: 'downloading' }); // wrong media type
 
 		const movieStatus = await buildQueueStatus('movie');

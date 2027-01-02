@@ -109,6 +109,7 @@ search:
       selector: td[class^="coll-3"]
     size:
       selector: td[class^="coll-4"]
+      remove: span # the cell repeats the seeders after the size
     date:
       selector: td[class^="coll-date"]
       optional: true

@@ -3069,6 +3069,9 @@ export const smartLists = sqliteTable(
 		// Media type: 'movie' or 'tv' for TMDB discover; 'music' for a playlist.
 		mediaType: text('media_type', { enum: ['movie', 'tv', 'music'] }).notNull(),
 
+		// Per-user owner for a listening-driven music list; null for shared lists.
+		userId: text('user_id'),
+
 		enabled: integer('enabled', { mode: 'boolean' }).default(true),
 
 		// === TMDB DISCOVER FILTERS ===
@@ -3106,6 +3109,10 @@ export const smartLists = sqliteTable(
 		}),
 		// Monitored state for auto-added items
 		autoAddMonitored: integer('auto_add_monitored', { mode: 'boolean' }).default(true),
+		// How many items one refresh may auto-add (the per-list cap).
+		autoAddLimit: integer('auto_add_limit').default(10).notNull(),
+		// What adding a music pick covers: 'track' | 'album' | 'artist'. Null on video lists.
+		addScope: text('add_scope', { enum: ['track', 'album', 'artist'] }),
 		// Minimum availability for auto-added movies
 		minimumAvailability: text('minimum_availability').default('released'),
 		// Whether to want subtitles for auto-added items
@@ -3123,7 +3130,8 @@ export const smartLists = sqliteTable(
 				'trakt-list',
 				'custom-manual',
 				'playlist',
-				'musicbrainz-new-releases'
+				'musicbrainz-new-releases',
+				'user-listening'
 			]
 		})
 			.default('tmdb-discover')
@@ -3145,6 +3153,12 @@ export const smartLists = sqliteTable(
 				lookbackDays?: number;
 				/** Music new releases: how many monitored artists to browse per refresh. */
 				artistLimit?: number;
+				/** Listening lists: how much recent plays count against all-time (0-100). */
+				recentShare?: number;
+				/** Listening lists: max songs offered by a refresh. */
+				songLimit?: number;
+				/** Listening lists: max albums offered by a refresh. */
+				albumLimit?: number;
 				/** CSV import: the titles resolved from an uploaded Letterboxd/IMDb export. */
 				csvImport?: CsvImportSnapshot;
 			}>()
@@ -3213,8 +3227,12 @@ export const smartListItems = sqliteTable(
 		tmdbId: integer('tmdb_id'),
 
 		// === MUSIC DATA ===
-		/** MusicBrainz release-group id - the album identity in a music list. */
+		/** Music: release-group id for an album, recording id for a song. */
 		mbid: text('mbid'),
+		/** Music: 'song' for one wanted track; null or 'album' for a release group. */
+		musicItemKind: text('music_item_kind', { enum: ['album', 'song'] }),
+		/** Song items only: the release group that holds the recording. */
+		releaseGroupMbid: text('release_group_mbid'),
 		artistName: text('artist_name'),
 		artistMbid: text('artist_mbid'),
 		/** Set once the album exists in the library. */
@@ -3306,6 +3324,9 @@ export const smartListRefreshHistory = sqliteTable(
 		itemsRemoved: integer('items_removed').default(0),
 		itemsAutoAdded: integer('items_auto_added').default(0),
 		itemsFailed: integer('items_failed').default(0),
+		// Music auto-add breakdown: albums created and single-track wants added.
+		albumsAutoAdded: integer('albums_auto_added').default(0),
+		tracksAutoAdded: integer('tracks_auto_added').default(0),
 
 		// Failure details
 		failureDetails: text('failure_details', { mode: 'json' }).$type<
@@ -5895,3 +5916,33 @@ export const musicPlaylistItems = sqliteTable(
 
 export type MusicPlaylistRecord = typeof musicPlaylists.$inferSelect;
 export type MusicPlaylistItemRecord = typeof musicPlaylistItems.$inferSelect;
+
+/**
+ * A like is the one explicit, user-typed signal about a catalogue item: what
+ * the account said it loves. `media_kind` + `media_id` is the item's native
+ * identity ('music-track' -> tracks.id today; 'movie' / 'series' -> TMDB id as
+ * text when those surfaces grow a heart), so one table and one toggle serve
+ * every media kind and smart-list scoring has one place to ask.
+ */
+export const mediaLikes = sqliteTable(
+	'media_likes',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => randomUUID()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		mediaKind: text('media_kind').notNull(),
+		mediaId: text('media_id').notNull(),
+		createdAt: text('created_at')
+			.notNull()
+			.$defaultFn(() => new Date().toISOString())
+	},
+	(table) => [
+		uniqueIndex('idx_media_likes_user_media').on(table.userId, table.mediaKind, table.mediaId),
+		index('idx_media_likes_user_kind').on(table.userId, table.mediaKind)
+	]
+);
+
+export type MediaLikeRecord = typeof mediaLikes.$inferSelect;

@@ -5,6 +5,7 @@ import { YamlIndexerFactory } from '../loader/YamlIndexerFactory';
 import { getNewznabCapabilitiesProvider } from '../newznab/NewznabCapabilitiesProvider';
 import {
 	AUDIO_CATEGORIES,
+	BOOK_CATEGORIES,
 	Category,
 	MOVIE_CATEGORIES,
 	TV_CATEGORIES,
@@ -174,10 +175,10 @@ describe('Newznab server categories in searches', () => {
 		expect(requested).toEqual([3000, 3040]);
 	});
 
-	it('adds nothing to a book search', async () => {
+	it('adds none of the server to the standard categories of a book search', async () => {
 		const book: SearchCriteria = { searchType: 'book', query: 'Author Title' };
 
-		expect(await requestedCategories(book)).toBeNull();
+		expect(await requestedCategories(book)).toEqual([...BOOK_CATEGORIES]);
 	});
 
 	it('does not change Torznab searches', async () => {

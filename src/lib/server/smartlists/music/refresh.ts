@@ -6,6 +6,7 @@ import {
 	smartListItems,
 	smartListRefreshHistory,
 	smartLists,
+	tracks,
 	type SmartListRecord
 } from '#lib/server/db/schema.js';
 import { deezer } from '#lib/server/catalog/deezerApi.js';
@@ -14,8 +15,10 @@ import { fillMissingAlbums } from '#lib/server/music/playlists/albums.js';
 import { resolvePlaylistTracks } from '#lib/server/music/playlists/resolve.js';
 import { resolveSource } from '#lib/server/music/playlists/sources/index.js';
 import { musicBrainz } from '#lib/server/music/musicbrainz.js';
+import { getPersonalListPreview } from '#lib/server/music/personal-list.js';
 import type { RefreshResult } from '../types.js';
-import { addMusicItem } from './add.js';
+import { autoAddLimitFor } from '../auto-add-limit.js';
+import { addMusicItems } from './add.js';
 import {
 	musicListConfig,
 	musicListConfigError,
@@ -31,8 +34,6 @@ const logger = createChildLogger({
 
 /** Albums per refresh is bounded; a list is a shelf, not the whole catalogue. */
 const MAX_ALBUMS = 200;
-/** Auto-add stays gentle per refresh, the same ceiling the video lists use. */
-const MAX_AUTO_ADD = 10;
 
 /**
  * One refresh per list at a time. The create flow starts a background refresh
@@ -127,7 +128,59 @@ async function resolveNewReleaseCandidates(config: MusicListConfig): Promise<Mus
 		.map((entry) => entry.candidate);
 }
 
-/** Upsert candidates by release-group id; source items that vanished go to 9999. */
+/**
+ * Items from the list owner's own listening. Reuses the personal-list engine:
+ * record-level co-listening seeds songs, the owner's top artists seed unowned
+ * albums, and the same owned checks keep out anything already in the library.
+ * A song's list identity is its recording id and it carries the release group
+ * alongside; an album's identity is its release group.
+ */
+async function resolveListeningCandidates(
+	list: SmartListRecord,
+	config: MusicListConfig
+): Promise<MusicListCandidate[]> {
+	if (!list.userId) throw new Error('A listening list needs an owner');
+	const preview = await getPersonalListPreview(list.userId, {
+		recentShare: config.recentShare,
+		songLimit: config.songLimit,
+		albumLimit: config.albumLimit
+	});
+	if (preview.coldStart) return [];
+
+	const songs: MusicListCandidate[] = preview.songs.map((song) => ({
+		mbid: song.recordingMbid,
+		kind: 'song',
+		releaseGroupMbid: song.releaseGroupMbid,
+		title: song.title,
+		artistName: song.artistName,
+		artistMbid: song.artistMbid ?? null,
+		year: song.year,
+		primaryType: null,
+		trackCount: null,
+		coverUrl: releaseGroupCoverUrl(song.releaseGroupMbid),
+		reason: song.reason
+	}));
+	// A song already covers its album; do not list the same release twice.
+	const songReleaseGroups = new Set(songs.map((song) => song.releaseGroupMbid));
+	const albums: MusicListCandidate[] = preview.albums
+		.filter((album) => !songReleaseGroups.has(album.releaseGroupMbid))
+		.map((album) => ({
+			mbid: album.releaseGroupMbid,
+			kind: 'album',
+			title: album.title,
+			artistName: album.artistName,
+			artistMbid: album.artistMbid ?? null,
+			year: album.year,
+			primaryType: album.primaryType,
+			trackCount: null,
+			coverUrl: album.coverUrl,
+			reason: album.reason
+		}));
+
+	return [...albums, ...songs];
+}
+
+/** Upsert candidates by identity; source items that vanished go to 9999. */
 async function upsertCandidates(
 	list: SmartListRecord,
 	candidates: MusicListCandidate[]
@@ -138,52 +191,81 @@ async function upsertCandidates(
 		.from(smartListItems)
 		.where(eq(smartListItems.smartListId, list.id))
 		.all();
-	const byMbid = new Map(
-		existing.filter((item) => item.mbid).map((item) => [item.mbid as string, item])
+	const keyOf = (row: { mbid: string | null; musicItemKind: string | null }): string | null =>
+		row.mbid ? `${row.musicItemKind === 'song' ? 'song' : 'album'}:${row.mbid}` : null;
+	const byKey = new Map(
+		existing
+			.map((item) => [keyOf(item), item] as const)
+			.filter((entry): entry is readonly [string, (typeof existing)[number]] => entry[0] !== null)
 	);
 
+	const albumMbids = candidates
+		.filter((candidate) => (candidate.kind ?? 'album') === 'album')
+		.map((candidate) => candidate.mbid);
 	const albumRows =
-		candidates.length > 0
+		albumMbids.length > 0
 			? await db
 					.select({ id: albums.id, mbid: albums.mbid })
 					.from(albums)
-					.where(
-						inArray(
-							albums.mbid,
-							candidates.map((candidate) => candidate.mbid)
-						)
-					)
+					.where(inArray(albums.mbid, albumMbids))
 					.all()
 			: [];
 	const albumByMbid = new Map(
 		albumRows.filter((row) => row.mbid).map((row) => [row.mbid as string, row.id])
 	);
 
+	const songMbids = candidates
+		.filter((candidate) => candidate.kind === 'song')
+		.map((candidate) => candidate.mbid);
+	const songRows =
+		songMbids.length > 0
+			? await db
+					.select({ recordingMbid: tracks.recordingMbid, albumId: tracks.albumId })
+					.from(tracks)
+					.where(inArray(tracks.recordingMbid, songMbids))
+					.all()
+			: [];
+	const albumByRecording = new Map(
+		songRows
+			.filter((row) => row.recordingMbid)
+			.map((row) => [row.recordingMbid as string, row.albumId])
+	);
+
 	let itemsNew = 0;
 	const seen = new Set<string>();
 
 	for (const [index, candidate] of candidates.entries()) {
-		seen.add(candidate.mbid);
-		const albumId = albumByMbid.get(candidate.mbid) ?? null;
-		const row = byMbid.get(candidate.mbid);
+		const kind = candidate.kind ?? 'album';
+		const key = `${kind}:${candidate.mbid}`;
+		seen.add(key);
+
+		// An album is in the library when its release group is stored. A song is
+		// only in the library when that recording is stored; the album shell
+		// alone does not satisfy a song want.
+		const albumId =
+			kind === 'song'
+				? (albumByRecording.get(candidate.mbid) ?? null)
+				: (albumByMbid.get(candidate.mbid) ?? null);
+		const fields = {
+			title: candidate.title,
+			artistName: candidate.artistName,
+			artistMbid: candidate.artistMbid,
+			year: candidate.year,
+			primaryType: candidate.primaryType,
+			coverUrl: candidate.coverUrl,
+			trackCount: candidate.trackCount,
+			musicItemKind: kind,
+			releaseGroupMbid: kind === 'song' ? (candidate.releaseGroupMbid ?? null) : null,
+			overview: candidate.reason ?? null,
+			albumId,
+			inLibrary: Boolean(albumId)
+		};
+		const row = byKey.get(key);
 
 		if (row) {
 			await db
 				.update(smartListItems)
-				.set({
-					position: index,
-					title: candidate.title,
-					artistName: candidate.artistName,
-					artistMbid: candidate.artistMbid,
-					year: candidate.year,
-					primaryType: candidate.primaryType,
-					coverUrl: candidate.coverUrl,
-					trackCount: candidate.trackCount,
-					albumId,
-					inLibrary: Boolean(albumId),
-					lastSeenAt: now,
-					updatedAt: now
-				})
+				.set({ ...fields, position: index, lastSeenAt: now, updatedAt: now })
 				.where(eq(smartListItems.id, row.id))
 				.run();
 			continue;
@@ -197,15 +279,7 @@ async function upsertCandidates(
 				mediaType: 'music',
 				tmdbId: null,
 				mbid: candidate.mbid,
-				artistName: candidate.artistName,
-				artistMbid: candidate.artistMbid,
-				title: candidate.title,
-				year: candidate.year,
-				primaryType: candidate.primaryType,
-				coverUrl: candidate.coverUrl,
-				trackCount: candidate.trackCount,
-				albumId,
-				inLibrary: Boolean(albumId),
+				...fields,
 				position: index,
 				firstSeenAt: now,
 				lastSeenAt: now,
@@ -216,7 +290,8 @@ async function upsertCandidates(
 
 	let itemsRemoved = 0;
 	for (const row of existing) {
-		if (row.mbid && !seen.has(row.mbid) && row.position !== 9999) {
+		const key = keyOf(row);
+		if (key && !seen.has(key) && row.position !== 9999) {
 			itemsRemoved += 1;
 			await db
 				.update(smartListItems)
@@ -229,9 +304,17 @@ async function upsertCandidates(
 	return { itemsNew, itemsRemoved };
 }
 
-async function autoAddItems(list: SmartListRecord): Promise<number> {
-	if (list.autoAddBehavior === 'disabled' || !list.rootFolderId) return 0;
+async function autoAddItems(list: SmartListRecord): Promise<{
+	albumsAdded: number;
+	tracksAdded: number;
+	tracksDeferred: number;
+}> {
+	if (list.autoAddBehavior === 'disabled' || !list.rootFolderId) {
+		return { albumsAdded: 0, tracksAdded: 0, tracksDeferred: 0 };
+	}
 
+	// The whole eligible set is handed over; the track limit inside addMusicItems
+	// caps single-track wants only, while albums and discographies bypass it.
 	const eligible = await db
 		.select()
 		.from(smartListItems)
@@ -244,18 +327,22 @@ async function autoAddItems(list: SmartListRecord): Promise<number> {
 			)
 		)
 		.orderBy(asc(smartListItems.position))
-		.limit(MAX_AUTO_ADD)
 		.all();
 
-	let added = 0;
-	for (const item of eligible) {
-		const result = await addMusicItem(list, item, {
+	const summary = await addMusicItems(
+		list,
+		eligible.map((item) => ({ item })),
+		{
 			auto: true,
-			search: list.autoAddBehavior === 'add_and_search' && (list.autoAddMonitored ?? true)
-		});
-		if (result.success) added += 1;
-	}
-	return added;
+			search: list.autoAddBehavior === 'add_and_search' && (list.autoAddMonitored ?? true),
+			trackLimit: autoAddLimitFor(list)
+		}
+	);
+	return {
+		albumsAdded: summary.added,
+		tracksAdded: summary.tracksAdded,
+		tracksDeferred: summary.tracksDeferred
+	};
 }
 
 /**
@@ -286,11 +373,14 @@ async function runMusicListRefresh(
 		const resolved =
 			config.source === 'playlist'
 				? await resolvePlaylistCandidates(config)
-				: { candidates: await resolveNewReleaseCandidates(config), failed: 0 };
+				: config.source === 'user-listening'
+					? { candidates: await resolveListeningCandidates(list, config), failed: 0 }
+					: { candidates: await resolveNewReleaseCandidates(config), failed: 0 };
 		const candidates = resolved.candidates.slice(0, Math.min(list.itemLimit ?? 100, MAX_ALBUMS));
 
 		const { itemsNew, itemsRemoved } = await upsertCandidates(list, candidates);
-		const itemsAutoAdded = await autoAddItems(list);
+		const autoAdded = await autoAddItems(list);
+		const itemsAutoAdded = autoAdded.albumsAdded + autoAdded.tracksAdded;
 
 		const activeCount =
 			(
@@ -343,6 +433,8 @@ async function runMusicListRefresh(
 				itemsNew,
 				itemsRemoved,
 				itemsAutoAdded,
+				albumsAutoAdded: autoAdded.albumsAdded,
+				tracksAutoAdded: autoAdded.tracksAdded,
 				itemsFailed: resolved.failed,
 				completedAt,
 				durationMs
@@ -358,6 +450,9 @@ async function runMusicListRefresh(
 				itemsNew,
 				itemsRemoved,
 				itemsAutoAdded,
+				albumsAutoAdded: autoAdded.albumsAdded,
+				tracksAutoAdded: autoAdded.tracksAdded,
+				tracksDeferred: autoAdded.tracksDeferred,
 				durationMs
 			},
 			'[MusicSmartList] refresh completed'
@@ -370,6 +465,8 @@ async function runMusicListRefresh(
 			itemsNew,
 			itemsRemoved,
 			itemsAutoAdded,
+			albumsAutoAdded: autoAdded.albumsAdded,
+			tracksAutoAdded: autoAdded.tracksAdded,
 			itemsFailed: resolved.failed,
 			durationMs
 		};

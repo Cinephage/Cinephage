@@ -42,12 +42,15 @@ export type ListSourceType =
 	| 'trakt-list'
 	| 'custom-manual'
 	| 'playlist'
-	| 'musicbrainz-new-releases';
+	| 'musicbrainz-new-releases'
+	| 'user-listening';
 
 export interface CreateSmartListInput {
 	name: string;
 	description?: string;
 	mediaType: SmartListMediaType;
+	/** Owner for a per-user music list (`user-listening`); omitted for shared lists. */
+	userId?: string | null;
 	filters: SmartListFilters;
 	sortBy?: SmartListSortBy;
 	itemLimit?: number;
@@ -58,6 +61,10 @@ export interface CreateSmartListInput {
 	autoAddBehavior?: AutoAddBehavior;
 	rootFolderId?: string;
 	autoAddMonitored?: boolean;
+	/** Max items one refresh may auto-add. Defaults to 10. */
+	autoAddLimit?: number;
+	/** Music only: what adding a pick covers (track / album / artist discography). */
+	addScope?: 'track' | 'album' | 'artist';
 	minimumAvailability?: string;
 	wantsSubtitles?: boolean;
 	languageProfileId?: string;
@@ -73,6 +80,9 @@ export interface CreateSmartListInput {
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		recentShare?: number;
+		songLimit?: number;
+		albumLimit?: number;
 		csvImport?: CsvImportSnapshot;
 	};
 	presetId?: string;
@@ -83,6 +93,8 @@ export interface CreateSmartListInput {
 export interface UpdateSmartListInput {
 	name?: string;
 	description?: string | null;
+	/** Admin only: who owns the list (null = shared, no owner). */
+	userId?: string | null;
 	filters?: SmartListFilters;
 	sortBy?: SmartListSortBy;
 	itemLimit?: number;
@@ -93,6 +105,9 @@ export interface UpdateSmartListInput {
 	autoAddBehavior?: AutoAddBehavior;
 	rootFolderId?: string | null;
 	autoAddMonitored?: boolean;
+	autoAddLimit?: number;
+	/** Music only: what adding a pick covers (track / album / artist discography). */
+	addScope?: 'track' | 'album' | 'artist';
 	minimumAvailability?: string;
 	wantsSubtitles?: boolean;
 	languageProfileId?: string | null;
@@ -108,6 +123,9 @@ export interface UpdateSmartListInput {
 		releaseTypes?: string[];
 		lookbackDays?: number;
 		artistLimit?: number;
+		recentShare?: number;
+		songLimit?: number;
+		albumLimit?: number;
 		csvImport?: CsvImportSnapshot;
 	};
 	/** `null` clears the preset (e.g. switching to a custom URL); omitted keeps it. */
@@ -123,6 +141,9 @@ export interface RefreshResult {
 	itemsNew: number;
 	itemsRemoved: number;
 	itemsAutoAdded: number;
+	/** Music only: how many of itemsAutoAdded were albums and how many were single-track wants. */
+	albumsAutoAdded?: number;
+	tracksAutoAdded?: number;
 	itemsFailed: number;
 	failureDetails?: Array<{ tmdbId: number; title: string; error: string }>;
 	durationMs: number;
@@ -138,6 +159,24 @@ export interface ItemQueryOptions {
 	query?: string;
 	/** Hide rows the source no longer has (position 9999). */
 	activeOnly?: boolean;
+	/** Page order: the list's own order (default), or a column sort for browsing. */
+	sort?: SmartListItemSort;
+}
+
+export type SmartListItemSort = 'position' | 'rating' | 'newest' | 'title';
+
+/** Counts behind the list page's stat cards and tab badges. */
+export interface SmartListStats {
+	/** Items in the list, excluded ones not counted. */
+	total: number;
+	/** Items in the library, excluded ones not counted. */
+	inLibrary: number;
+	/** In library with a file on disk (or a linked album with a file). */
+	onDisk: number;
+	/** Auto-added by this list, excluded ones not counted. */
+	autoAdded: number;
+	excluded: number;
+	notInLibrary: number;
 }
 
 export interface BulkAddResult {

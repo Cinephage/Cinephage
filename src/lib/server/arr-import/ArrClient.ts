@@ -75,6 +75,7 @@ interface ArrTitle {
 	qualityProfileId: number;
 	monitored: boolean;
 	tmdbId?: number;
+	tags?: number[];
 }
 
 export interface ArrMovie extends ArrTitle {
@@ -99,6 +100,57 @@ export interface ArrEpisode {
 	hasFile?: boolean;
 	monitored: boolean;
 }
+
+export interface ArrNaming {
+	renameMovies?: boolean;
+	renameEpisodes?: boolean;
+	replaceIllegalCharacters?: boolean;
+	/** A name in Radarr, a number in Sonarr. */
+	colonReplacementFormat?: string | number;
+	customColonReplacementFormat?: string | null;
+	standardMovieFormat?: string | null;
+	movieFolderFormat?: string | null;
+	multiEpisodeStyle?: number;
+	standardEpisodeFormat?: string | null;
+	dailyEpisodeFormat?: string | null;
+	animeEpisodeFormat?: string | null;
+	seriesFolderFormat?: string | null;
+	seasonFolderFormat?: string | null;
+	specialsFolderFormat?: string | null;
+}
+
+export interface ArrDelayProfile {
+	id: number;
+	enableUsenet: boolean;
+	enableTorrent: boolean;
+	preferredProtocol: string;
+	usenetDelay: number;
+	torrentDelay: number;
+	bypassIfHighestQuality: boolean;
+	bypassIfAboveCustomFormatScore?: boolean;
+	minimumCustomFormatScore?: number;
+	order: number;
+	/** Empty for the profile that goes for everything. */
+	tags?: number[] | null;
+}
+
+export interface ArrTag {
+	id: number;
+	label: string;
+}
+
+export interface ArrBlock {
+	movieId?: number;
+	seriesId?: number;
+	sourceTitle?: string | null;
+	quality?: { quality?: ArrQuality };
+	date: string;
+	protocol?: string;
+	indexer?: string | null;
+	message?: string | null;
+}
+
+const BLOCKS_PER_PAGE = 1000;
 
 export class ArrClient {
 	private constructor(
@@ -127,6 +179,11 @@ export class ArrClient {
 		return request<T[]>(this.base, this.apiKey, path);
 	}
 
+	/** For what older versions of the apps do not have. */
+	private optional<T>(path: string, missing: T): Promise<T> {
+		return request<T>(this.base, this.apiKey, path, missing);
+	}
+
 	rootFolders = () => this.list<{ path: string }>('rootfolder');
 	downloadClients = () => this.list<ArrDownloadClient>('downloadclient');
 	pathMappings = () => this.list<ArrPathMapping>('remotepathmapping');
@@ -135,10 +192,36 @@ export class ArrClient {
 	languages = () => this.list<{ id: number; name: string }>('language');
 	movies = () => this.list<ArrMovie>('movie');
 	series = () => this.list<ArrSeries>('series');
+	tags = () => this.list<ArrTag>('tag');
+	naming = () => this.optional<ArrNaming>('config/naming', {});
+	delayProfiles = () => this.optional<ArrDelayProfile[]>('delayprofile', []);
+
+	async blocklist(): Promise<ArrBlock[]> {
+		const blocks: ArrBlock[] = [];
+		for (let page = 1; ; page += 1) {
+			const { records, totalRecords } = await this.optional<{
+				records: ArrBlock[];
+				totalRecords: number;
+			}>(
+				// The oldest first: what gets blocked meanwhile does not move the pages.
+				`blocklist?page=${page}&pageSize=${BLOCKS_PER_PAGE}&sortKey=date&sortDirection=ascending`,
+				{ records: [], totalRecords: 0 }
+			);
+			blocks.push(...records);
+			if (records.length === 0 || blocks.length >= totalRecords) return blocks;
+		}
+	}
+
 	episodes = (seriesId: number) => this.list<ArrEpisode>(`episode?seriesId=${seriesId}`);
 }
 
-async function request<T>(base: string, apiKey: string, path: string): Promise<T> {
+async function request<T>(
+	base: string,
+	apiKey: string,
+	path: string,
+	/** What to answer when the app has no such path. */
+	missing?: T
+): Promise<T> {
 	const fail = (message: string) => new ExternalServiceError('Radarr/Sonarr', message);
 	const url = `${base}/api/v3/${path}`;
 	const response = await fetch(url, {
@@ -159,6 +242,7 @@ async function request<T>(base: string, apiKey: string, path: string): Promise<T
 	if (response.status === 401 || response.status === 403) {
 		throw fail('The app refused the API key.');
 	}
+	if (response.status === 404 && missing !== undefined) return missing;
 	if (!response.ok) throw fail(`The app answered with an error (HTTP ${response.status}).`);
 	return response.json().catch(() => {
 		throw fail('The app did not answer as Radarr or Sonarr would. Check its address.');

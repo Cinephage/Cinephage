@@ -23,6 +23,7 @@
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { trackAvailability, trackProgress, type TrackListTrack } from './music-card.js';
+	import LikeButton from '#lib/components/likes/LikeButton.svelte';
 	import { formatBytes, getFileName } from '#lib/utils/format.js';
 	import { withBase } from '#lib/paths.js';
 	import { resolvePath } from '#lib/utils/routing.js';
@@ -201,6 +202,11 @@
 		if (!showFileState) return track.libraryTrackId ?? null;
 		const availability = trackAvailability(track);
 		return availability === 'downloaded' || availability === 'streaming' ? track.id : null;
+	}
+
+	/** The library track a heart belongs to; null on a catalog row that is not in the library. */
+	function likeTrackId(track: TrackListTrack): string | null {
+		return showFileState ? track.id : (track.libraryTrackId ?? null);
 	}
 
 	function togglePlay(track: TrackListTrack) {
@@ -433,6 +439,7 @@
 						{const busy = $derived(busyTrackIds.has(track.id))}
 						{const availability = $derived(trackAvailability(track))}
 						{const src = $derived(trackSrc(track))}
+						{const likeId = $derived(likeTrackId(track))}
 						<tr class="hover">
 							<td class="px-1 text-center font-mono text-xs sm:w-12 sm:px-3 sm:text-sm">
 								{numberLabel(track)}
@@ -496,6 +503,9 @@
 											</div>
 										{/if}
 									</div>
+									{#if likeId}
+										<LikeButton kind="music-track" id={likeId} />
+									{/if}
 								</div>
 								{#if showFileState}
 									<!-- Mobile: status/duration/size collapse into this one line. -->

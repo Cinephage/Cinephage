@@ -156,6 +156,45 @@ function getTimeUnitMs(unit: string, amount: number): number {
 	}
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function to24Hour(hour: string, meridiem: string): number {
+	return (Number(hour) % 12) + (meridiem.toLowerCase() === 'pm' ? 12 : 0);
+}
+
+/**
+ * Parse the shortened dates of listings that leave out what the reader can guess:
+ * "3:21pm" (within a day), "11am Dec. 6th" (within a year) and "Dec. 22nd '21".
+ * Read as UTC. A date without its day or year is the latest one that is not in the future.
+ */
+function parsePartialDate(str: string): Date | null {
+	const text = str.trim();
+	const now = new Date();
+
+	const clock = text.match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+	if (clock) {
+		const date = new Date(now);
+		date.setUTCHours(to24Hour(clock[1], clock[3]), Number(clock[2]), 0, 0);
+		if (date > now) date.setUTCDate(date.getUTCDate() - 1);
+		return date;
+	}
+
+	const day = text.match(
+		/^(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s+)?([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)(?:\s+'(\d{2}))?$/i
+	);
+	if (!day) return null;
+
+	const month = MONTHS.indexOf(day[4].toLowerCase());
+	if (month < 0) return null;
+	const hour = day[1] ? to24Hour(day[1], day[3]) : 0;
+	const at = (year: number) =>
+		new Date(Date.UTC(year, month, Number(day[5]), hour, Number(day[2] ?? 0)));
+
+	if (day[6]) return at(2000 + Number(day[6]));
+	const thisYear = at(now.getUTCFullYear());
+	return thisYear > now ? at(now.getUTCFullYear() - 1) : thisYear;
+}
+
 /**
  * Parse fuzzy/unknown time formats.
  */
@@ -186,6 +225,9 @@ function parseFuzzyTime(str: string): Date | null {
 			}
 		}
 	}
+
+	const partial = parsePartialDate(str);
+	if (partial) return partial;
 
 	// Last resort: try Date.parse
 	const parsed = Date.parse(str);

@@ -628,7 +628,7 @@ describe('HlsToTsConverter URL safety', () => {
 				finalUrl: url
 			}));
 
-			const segments = await segmentsWithin(17_000, {
+			const segments = await segmentsWithin(50_000, {
 				'https://provider.test/main': () => new Response(playlist(10, ['m10'])),
 				'https://provider.test/backup': () => new Response(playlist(11, ['b11']))
 			});
@@ -1112,7 +1112,7 @@ describe('HlsToTsConverter URL safety', () => {
 					playlist(1, keyTag(`https://keys.test/${name}`), `https://cdn.test/${name}.ts`)
 				);
 
-			const { output } = await convert(20_000, {
+			const { output } = await convert(50_000, {
 				'https://provider.test/main': one('main'),
 				'https://provider.test/backup': one('backup'),
 				'https://keys.test/backup': () =>

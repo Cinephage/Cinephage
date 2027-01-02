@@ -6,18 +6,19 @@
  * in Radarr/Sonarr's actual openapi.json.
  */
 
-import { and, eq, isNotNull, isNull, not, inArray, or, type SQL } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, not, inArray, type SQL } from 'drizzle-orm';
 import { redactUrl } from '#lib/server/utils/urlSecurity.js';
 import { db } from '#lib/server/db/index.js';
 import { arrIdMappings, downloadQueue, downloadClients, episodes } from '#lib/server/db/schema.js';
 import { isAutoSearchGloballyPaused } from '#lib/server/monitoring/global-search-pause.js';
+import { POST_IMPORT_QUEUE_STATUSES, TERMINAL_QUEUE_STATUSES } from '#lib/types/queue.js';
 import { getOrAssignArrId, getOrAssignArrIds } from './ArrIdMappingService.js';
 import type { ArrAppName } from './systemStatus.js';
 
-// Terminal statuses - already fully done and imported/removed, not part of
-// an active queue view. Matches the same convention src/routes/api/queue
-// uses for Cinephage's own Activity page.
-const TERMINAL_STATUSES = ['imported', 'removed'];
+// Imported or removed: Radarr and Sonarr drop these from their queue, also
+// while the torrent seeds on. A client shows whatever is listed as a download
+// in progress, on a title it already has.
+export const SETTLED_STATUSES = [...POST_IMPORT_QUEUE_STATUSES, ...TERMINAL_QUEUE_STATUSES];
 
 // Cinephage's own queue status values -> Radarr/Sonarr's QueueStatus enum
 // (unknown | queued | paused | downloading | completed | failed | warning |
@@ -25,6 +26,7 @@ const TERMINAL_STATUSES = ['imported', 'removed'];
 const STATUS_MAP: Record<string, string> = {
 	queued: 'queued',
 	downloading: 'downloading',
+	stalled: 'warning',
 	paused: 'paused',
 	completed: 'completed',
 	postprocessing: 'completed',
@@ -60,15 +62,14 @@ const PROTOCOL_MAP: Record<string, string> = {
 };
 
 /**
- * What /queue/details leaves out. A client asks it whether a download for the
- * media is still on its way: an imported torrent that seeds is done, and a
- * failed download gives way to the search that follows it. None follows for a
- * manual grab or while automatic search is paused, so then the failure stays.
+ * What only /queue/details leaves out. A client asks it whether a download for
+ * the media is still on its way: a failed one gives way to the search that
+ * follows it. None follows for a manual grab or while automatic search is
+ * paused, so then the failure stays.
  */
-async function settledDownloads(): Promise<SQL | undefined> {
-	const seeding = eq(downloadQueue.status, 'seeding-imported');
-	if (await isAutoSearchGloballyPaused()) return seeding;
-	return or(seeding, and(eq(downloadQueue.status, 'failed'), eq(downloadQueue.isAutomatic, true)));
+async function replacedDownloads(): Promise<SQL | undefined> {
+	if (await isAutoSearchGloballyPaused()) return undefined;
+	return and(eq(downloadQueue.status, 'failed'), eq(downloadQueue.isAutomatic, true));
 }
 
 interface QueueQueryOptions {
@@ -98,7 +99,7 @@ async function getQueueRecords(
 		.where(
 			and(
 				mediaFilter,
-				not(inArray(downloadQueue.status, TERMINAL_STATUSES)),
+				not(inArray(downloadQueue.status, SETTLED_STATUSES)),
 				leftOut && not(leftOut)
 			)
 		);
@@ -137,8 +138,11 @@ async function getQueueRecords(
 				customFormatScore: 0,
 				size,
 				title: row.title,
-				estimatedCompletionTime:
-					row.eta != null ? new Date(Date.now() + row.eta * 1000).toISOString() : null,
+				// Left out when unknown, as Radarr does: a client that makes a date of
+				// it without a check gets 1970 from null.
+				...(row.eta != null && {
+					estimatedCompletionTime: new Date(Date.now() + row.eta * 1000).toISOString()
+				}),
 				added: row.addedAt,
 				status,
 				trackedDownloadStatus: row.status === 'failed' ? 'error' : 'ok',
@@ -247,7 +251,7 @@ export async function buildQueueDetails(
 	appName: ArrAppName,
 	filter: { movieId?: number; seriesId?: number; episodeIds?: number[] }
 ): Promise<Record<string, unknown>[]> {
-	const records = await getQueueRecords(appName, await settledDownloads());
+	const records = await getQueueRecords(appName, await replacedDownloads());
 
 	if (appName === 'Radarr' && filter.movieId !== undefined) {
 		return records.filter((record) => record.movieId === filter.movieId);

@@ -94,6 +94,8 @@ settings:
     default: This site may require FlareSolverr if a configured domain is protected by Cloudflare.
 
 download:
+  # Detail pages need no cookie, and a header here would replace the stored ones.
+  headers: {}
   selectors:
     - selector: a[href^="magnet:?xt="]
       attribute: href
@@ -101,6 +103,10 @@ download:
 search:
   paths:
     - path: get-posts/{{ if .Keywords }}keywords:{{ .Keywords }}{{ end }}{{ range .Categories }}:category:{{ . }}{{ end }}
+
+  # Without this cookie the site answers a page that sets it in JavaScript and reloads.
+  headers:
+    Cookie: ['tgok=1']
 
   keywordsfilters:
     - name: trim
@@ -137,26 +143,28 @@ search:
             - $1
 
     size:
-      selector: div.tgxtablecell:nth-last-child(5)
+      selector: div.tgxtablecell:not(.bighide) > span.badge-secondary
 
     seeders:
-      selector: div.tgxtablecell:nth-last-child(2) font:nth-of-type(1) b
+      selector: span[title="Seeders/Leechers"] font:nth-of-type(1) b
       optional: true
 
     leechers:
-      selector: div.tgxtablecell:nth-last-child(2) font:nth-of-type(2) b
+      selector: span[title="Seeders/Leechers"] font:nth-of-type(2) b
       optional: true
 
+    # "5 Mins ago" and "1Hrs ago" on the first day, then "16/12/26 10:44" (day first, UTC).
     date:
-      selector: div.tgxtablecell:nth-last-child(1)
-      remove: div.bighide
+      selector: small.added-date
       optional: true
       filters:
-        - name: split
-          args: [',', '0']
-        - name: append
-          args: ' ago'
-        - name: timeago
+        - name: re_replace
+          args: ['(?i)^(\d+)\s*mins?\b', '$1 minutes']
+        - name: re_replace
+          args: ['(?i)^(\d+)\s*hrs?\b', '$1 hours']
+        - name: re_replace
+          args: ['^(\d{2})/(\d{2})/(\d{2}) (\d{2}:\d{2})$', '20$3-$2-$1T$4:00Z']
+        - name: fuzzytime
 
     downloadvolumefactor:
       text: '0'

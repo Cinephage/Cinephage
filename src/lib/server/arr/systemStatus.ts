@@ -18,7 +18,7 @@ export type ArrAppName = 'Radarr' | 'Sonarr';
 
 const startTime = new Date().toISOString();
 
-export function buildSystemStatus(appName: ArrAppName) {
+export function buildSystemStatus(appName: ArrAppName | 'Prowlarr') {
 	return {
 		appName,
 		instanceName: 'Cinephage',

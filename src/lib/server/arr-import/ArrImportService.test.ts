@@ -10,12 +10,16 @@ import {
 	type TestDatabase
 } from '../../../test/db-helper';
 import {
+	blocklist,
 	customFormats,
+	delayProfiles,
 	downloadClients,
 	monitoringSettings,
 	movies,
+	namingSettings,
 	rootFolders,
-	scoringProfiles
+	scoringProfiles,
+	series
 } from '#lib/server/db/schema.js';
 import type { ArrImportRequest } from '#lib/shared/arr-import.js';
 
@@ -45,6 +49,12 @@ const tmdb = vi.hoisted(() => ({ isConfigured: vi.fn(), findByExternalId: vi.fn(
 vi.mock('#lib/server/tmdb.js', () => ({ tmdb }));
 
 const { ArrImportService, monitoringOf } = await import('./ArrImportService.js');
+const { namingSettingsService } =
+	await import('#lib/server/library/naming/NamingSettingsService.js');
+const { blocklistService } = await import('#lib/server/blocklist/BlocklistService.js');
+
+const BLOCKLIST = (page: number) =>
+	`blocklist?page=${page}&pageSize=1000&sortKey=date&sortDirection=ascending`;
 
 const field = (name: string, value: unknown) => ({ name, value });
 
@@ -62,6 +72,10 @@ describe('ArrImportService', () => {
 	beforeEach(async () => {
 		clearTestDb(testDb);
 		testDb.db.delete(monitoringSettings).run();
+		testDb.db.delete(blocklist).run();
+		testDb.db.delete(delayProfiles).run();
+		testDb.db.delete(namingSettings).run();
+		namingSettingsService.invalidateCache();
 		add.movie.mockReset().mockResolvedValue({ outcome: 'added' });
 		add.series.mockReset().mockResolvedValue({ outcome: 'added' });
 		enqueueRootFolderScan.mockClear();
@@ -177,7 +191,9 @@ describe('ArrImportService', () => {
 			const key = new Headers(init.headers).get('X-Api-Key');
 			if (key !== 'key') return new Response('', { status: 401 });
 			const path = input.replace('http://arr:7878/api/v3/', '');
-			return path in answers ? Response.json(answers[path]) : new Response('', { status: 404 });
+			const answer = answers[path];
+			if (answer instanceof Response) return answer;
+			return path in answers ? Response.json(answer) : new Response('', { status: 404 });
 		});
 	});
 
@@ -192,6 +208,9 @@ describe('ArrImportService', () => {
 		folders: [],
 		clients: [],
 		profiles: [],
+		naming: [],
+		delays: [],
+		blocklist: false,
 		titles: false,
 		...picked
 	});
@@ -240,6 +259,11 @@ describe('ArrImportService', () => {
 					skippedFormats: [{ name: 'Freeleech', issue: 'condition' }]
 				}
 			],
+			// An app without these answers is an old one: the rest can still be imported.
+			renames: true,
+			naming: [],
+			delays: [],
+			blocklist: { total: 0, known: 0 },
 			titles: { total: 2, existing: 1 }
 		});
 	});
@@ -262,6 +286,10 @@ describe('ArrImportService', () => {
 			folders: 1,
 			titles: 1,
 			existingTitles: 0,
+			naming: 0,
+			delays: 0,
+			blocked: 0,
+			skippedBlocks: 0,
 			problems: []
 		});
 		expect([done, total]).toEqual([1, 1]);
@@ -442,6 +470,231 @@ describe('ArrImportService', () => {
 
 		tmdb.isConfigured.mockResolvedValue(false);
 		await expect(service.start(request({ titles: true }))).rejects.toThrow('TMDB');
+	});
+
+	describe('naming, delay profiles and blocklist', () => {
+		const delay = (id: number, order: number, tags: number[], torrentDelay: number) => ({
+			id,
+			enableUsenet: true,
+			enableTorrent: true,
+			preferredProtocol: 'torrent',
+			usenetDelay: 30,
+			torrentDelay,
+			bypassIfHighestQuality: false,
+			bypassIfAboveCustomFormatScore: true,
+			minimumCustomFormatScore: 100,
+			order,
+			tags
+		});
+		const block = (movieId: number, sourceTitle: string) => ({
+			movieId,
+			sourceTitle,
+			quality: {
+				quality: {
+					id: 7,
+					name: 'Bluray-1080p',
+					source: 'bluray',
+					resolution: 1080,
+					modifier: 'none'
+				}
+			},
+			date: '2020-05-01T10:00:00Z',
+			protocol: 'torrent',
+			indexer: 'Somewhere',
+			message: 'Failed'
+		});
+		const addMovie = (tmdbId: number, title: string, delayProfileId?: string) =>
+			testDb.db
+				.insert(movies)
+				.values({ tmdbId, title, path: title, delayProfileId })
+				.returning()
+				.get();
+		const delayOf = (id: string) =>
+			testDb.db.select().from(movies).where(eq(movies.id, id)).get()?.delayProfileId;
+
+		beforeEach(() => {
+			answers.tag = [{ id: 1, label: 'wait' }];
+			answers.delayprofile = [delay(1, 2147483647, [], 0), delay(2, 1, [1], 120)];
+			answers['config/naming'] = {
+				renameMovies: false,
+				replaceIllegalCharacters: true,
+				colonReplacementFormat: 'dash',
+				standardMovieFormat: '{Movie Title} {[Custom Formats]}{[Quality Title]}',
+				movieFolderFormat: '{Original Title}'
+			};
+			answers[BLOCKLIST(1)] = {
+				totalRecords: 3,
+				records: [block(1, 'Alien.1979-BAD'), block(1, 'Alien.1979-BAD')]
+			};
+			answers[BLOCKLIST(2)] = { totalRecords: 3, records: [block(2, 'Elsewhere.2000-BAD')] };
+			(answers.movie as Record<string, unknown>[])[1].tags = [1];
+		});
+
+		it('shows what each becomes, and why some do not come along', async () => {
+			addMovie(348, 'Alien');
+			const preview = await service.preview(request());
+
+			expect(preview.renames).toBe(false);
+			expect(
+				preview.naming.map(({ key, target, status, dropped }) => [key, target, status, dropped])
+			).toEqual([
+				['movieFolderFormat', null, 'unsupported', ['Original Title']],
+				['movieFileFormat', '{Title} {[{Quality}]}', 'new', ['Custom Formats']],
+				['colonReplacement', 'dash', 'new', []]
+			]);
+			expect(preview.delays).toEqual([
+				{
+					id: 2,
+					name: 'Radarr: wait',
+					usenetDelay: 30,
+					torrentDelay: 120,
+					titles: 1,
+					exists: false,
+					issues: ['preferred', 'score']
+				},
+				expect.objectContaining({ id: 1, name: 'Radarr', titles: 1, issues: ['score'] })
+			]);
+			expect(preview.blocklist).toEqual({ total: 3, known: 2 });
+		});
+
+		it('changes only the naming that was picked', async () => {
+			const before = await namingSettingsService.getConfig();
+			// The folder format has no equivalent: asking for it anyway does nothing.
+			const { report } = await run({ naming: ['movieFileFormat', 'movieFolderFormat'] });
+
+			expect(report).toMatchObject({ naming: 1, problems: [] });
+			expect(await namingSettingsService.getConfig()).toEqual({
+				...before,
+				movieFileFormat: '{Title} {[{Quality}]}'
+			});
+			expect((await run({ naming: ['movieFileFormat'] })).report?.naming).toBe(0);
+		});
+
+		it('gives the delay profiles to the titles the app uses them for', async () => {
+			const alien = addMovie(348, 'Alien');
+			const elsewhere = addMovie(99, 'Elsewhere');
+			const unknown = addMovie(5, 'Not in Radarr');
+
+			const { report } = await run({ delays: [2, 1] });
+
+			expect(report).toMatchObject({ delays: 2, problems: [] });
+			const profiles = testDb.db
+				.select()
+				.from(delayProfiles)
+				.orderBy(delayProfiles.sortOrder)
+				.all();
+			// The first one goes for every title without one: it has to be the general one.
+			expect(profiles).toMatchObject([
+				{ name: 'Radarr', torrentDelay: 0, usenetDelay: 30, preferredProtocol: 'torrent' },
+				{
+					name: 'Radarr: wait',
+					torrentDelay: 120,
+					// A preferred protocol never waits here.
+					preferredProtocol: null,
+					bypassIfAboveScore: null
+				}
+			]);
+			expect(delayOf(alien.id)).toBe(profiles[0].id);
+			expect(delayOf(elsewhere.id)).toBe(profiles[1].id);
+			expect(delayOf(unknown.id)).toBeNull();
+
+			expect((await run({ delays: [2, 1] })).report?.delays).toBe(0);
+			expect(testDb.db.select().from(delayProfiles).all()).toHaveLength(2);
+		});
+
+		it('keeps the delay profile a title has', async () => {
+			const own = testDb.db.insert(delayProfiles).values({ name: 'Mine' }).returning().get();
+			const alien = addMovie(348, 'Alien', own.id);
+
+			await run({ delays: [1] });
+
+			expect(delayOf(alien.id)).toBe(own.id);
+		});
+
+		it('does not let a profile for a few titles become the one for all', async () => {
+			addMovie(99, 'Elsewhere');
+			const { report } = await run({ delays: [2] });
+
+			expect(report).toMatchObject({ delays: 0, problems: [{ name: 'Radarr: wait' }] });
+			expect(testDb.db.select().from(delayProfiles).all()).toEqual([]);
+		});
+
+		it('blocks the releases of the titles in the library, from every page, once', async () => {
+			const alien = addMovie(348, 'Alien');
+			const { report } = await run({ blocklist: true });
+
+			expect(report).toMatchObject({ blocked: 1, skippedBlocks: 1, problems: [] });
+			expect(testDb.db.select().from(blocklist).all()).toMatchObject([
+				{
+					sourceTitle: 'Alien.1979-BAD',
+					movieId: alien.id,
+					reason: 'manual',
+					message: 'Imported from Radarr - Somewhere - Failed',
+					quality: { resolution: '1080p', source: 'bluray' },
+					protocol: 'torrent',
+					createdAt: '2020-05-01T10:00:00.000Z',
+					expiresAt: null
+				}
+			]);
+			expect(
+				await blocklistService.isBlocklisted(
+					{ title: 'Alien.1979-BAD', indexerId: 'any' },
+					{ movieId: alien.id }
+				)
+			).toMatchObject({ blocked: true });
+
+			expect((await run({ blocklist: true })).report).toMatchObject({ blocked: 0 });
+			expect(testDb.db.select().from(blocklist).all()).toHaveLength(1);
+		});
+
+		it('blocks releases of titles the same import adds', async () => {
+			const target = join(root, 'films');
+			await mkdir(target);
+			add.movie.mockImplementation(async ({ tmdbId }) => {
+				addMovie(tmdbId, 'Alien');
+				return { outcome: 'added' };
+			});
+			const { report } = await run({
+				folders: [{ path: '/movies/', target }],
+				blocklist: true,
+				titles: true
+			});
+			expect(report).toMatchObject({ titles: 1, blocked: 1, skippedBlocks: 1 });
+		});
+
+		it('finds shows by their TVDB id', async () => {
+			answers['system/status'] = { appName: 'Sonarr', version: '4.0.0' };
+			answers.series = [{ id: 5, title: 'Show', path: '/tv/Show', tvdbId: 777 }];
+			answers.delayprofile = [delay(1, 1, [], 60)];
+			answers[BLOCKLIST(1)] = {
+				totalRecords: 1,
+				records: [{ seriesId: 5, sourceTitle: 'Show.S01-BAD', date: 'never' }]
+			};
+			const show = testDb.db
+				.insert(series)
+				.values({ tmdbId: 500, tvdbId: 777, title: 'Show', path: 'Show' })
+				.returning()
+				.get();
+
+			const { report } = await run({ delays: [1], blocklist: true });
+
+			expect(report).toMatchObject({ delays: 1, blocked: 1, skippedBlocks: 0, problems: [] });
+			const [profile] = testDb.db.select().from(delayProfiles).all();
+			expect(profile.name).toBe('Sonarr');
+			expect(testDb.db.select().from(blocklist).get()).toMatchObject({ seriesId: show.id });
+			expect(
+				testDb.db.select().from(series).where(eq(series.id, show.id)).get()?.delayProfileId
+			).toBe(profile.id);
+		});
+
+		it('says what stopped it, and keeps what was done before', async () => {
+			answers[BLOCKLIST(2)] = new Response('', { status: 500 });
+			const { report, error } = await run({ naming: ['movieFileFormat'], blocklist: true });
+
+			expect(error).toContain('HTTP 500');
+			expect(report).toMatchObject({ naming: 1, blocked: 0 });
+			expect(testDb.db.select().from(blocklist).all()).toEqual([]);
+		});
 	});
 });
 
