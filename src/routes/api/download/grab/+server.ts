@@ -132,6 +132,7 @@ export const POST: RequestHandler = async (event) => {
 			skipBlocklist: false,
 			allowSidegrade: false,
 			isAutomatic: data.isAutomatic ?? false,
+			identityConfirmed: data.identityConfirmed,
 			source: data.source,
 			downloadClientId: undefined,
 			isUpgrade: data.isUpgrade,

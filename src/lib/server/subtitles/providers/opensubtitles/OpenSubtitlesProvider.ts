@@ -171,7 +171,9 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 			);
 
 			// Transform results
-			const results = response.data.map((item) => this.transformResult(item));
+			const results = response.data
+				.filter((item) => !this.isOtherTitle(item, criteria))
+				.map((item) => this.transformResult(item));
 
 			this.logSearch(criteria, results.length);
 			return results;
@@ -443,6 +445,43 @@ export class OpenSubtitlesProvider extends BaseSubtitleProvider {
 		}
 
 		return response.json();
+	}
+
+	/**
+	 * Whether the result is listed under another movie or series.
+	 *
+	 * A hash lookup ignores the requested IDs, and users sometimes link a
+	 * subtitle to the wrong video file. A result without IDs to compare is kept.
+	 */
+	private isOtherTitle(item: OpenSubtitlesResult, criteria: SubtitleSearchCriteria): boolean {
+		const feature = item.attributes.feature_details;
+		const isEpisode = criteria.season !== undefined;
+		const listed = isEpisode
+			? { tmdb: feature.parent_tmdb_id, imdb: feature.parent_imdb_id }
+			: { tmdb: feature.tmdb_id, imdb: feature.imdb_id };
+		const wanted = {
+			tmdb: criteria.tmdbId,
+			imdb: Number(criteria.imdbId?.replace(/^tt/, ''))
+		};
+
+		const sameId = [
+			[listed.tmdb, wanted.tmdb],
+			[listed.imdb, wanted.imdb]
+		]
+			.filter(([a, b]) => a && b)
+			.map(([a, b]) => Number(a) === b);
+		if (sameId.length === 0 || sameId.includes(true)) return false;
+
+		logger.info(
+			{
+				subtitleId: item.attributes.subtitle_id,
+				listedTitle: feature.title || feature.movie_name,
+				wantedTitle: criteria.title,
+				isHashMatch: item.attributes.moviehash_match || false
+			},
+			'[OpenSubtitles] Skipped a subtitle listed under another title'
+		);
+		return true;
 	}
 
 	/**
