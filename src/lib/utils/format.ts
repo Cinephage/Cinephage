@@ -81,12 +81,14 @@ export function formatDate(dateString: string, locale: string): string {
  * Returns "0 B" for 0; returns "-" only for null/undefined (missing data).
  */
 export function formatBytes(bytes: number | null | undefined): string {
-	if (bytes === null || bytes === undefined) return '-';
+	if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return '-';
 	if (bytes === 0) return '0 B';
+	const sign = bytes < 0 ? '-' : '';
+	const abs = Math.abs(bytes);
 	const k = 1024;
-	const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-	const i = Math.floor(Math.log(bytes) / Math.log(k));
-	return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+	const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+	const i = Math.min(Math.floor(Math.log(abs) / Math.log(k)), sizes.length - 1);
+	return sign + parseFloat((abs / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 }
 
 /**

@@ -121,9 +121,10 @@ export function parseProviderIds(value: string | null): number[] {
 	if (!value) return [];
 	return value
 		.split(',')
+		.map((part) => part.trim())
 		.filter(Boolean)
 		.map(Number)
-		.filter((n) => !isNaN(n));
+		.filter((n) => Number.isFinite(n));
 }
 
 /**
@@ -143,9 +144,10 @@ export function parseGenreIds(value: string | null): number[] {
 export function parseKeywordIds(value: string | null): number[] {
 	return (value ?? '')
 		.split(/[|,]/)
+		.map((part) => part.trim())
 		.filter(Boolean)
 		.map(Number)
-		.filter((n) => !isNaN(n));
+		.filter((n) => Number.isFinite(n));
 }
 
 /**
