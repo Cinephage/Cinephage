@@ -35,6 +35,7 @@
 		type MediaRequest,
 		type RequestCountResponse
 	} from '#lib/api/requests.js';
+	import EditApproval from '#lib/components/requests/EditApproval.svelte';
 	import RequestStatusBadge from '#lib/components/requests/RequestStatusBadge.svelte';
 	import QuotaSummary from '#lib/components/requests/QuotaSummary.svelte';
 	import ReportList from '#lib/components/problem-reports/ReportList.svelte';
@@ -647,6 +648,13 @@
 													<Check class="h-4 w-4" />
 													<span class="hidden lg:inline">{m.requests_approve()}</span>
 												</button>
+												{#if row.status === 'pending' && row.mediaType !== 'music'}
+													<EditApproval
+														requestId={row.id}
+														disabled={acting}
+														onDone={() => load()}
+													/>
+												{/if}
 												<button
 													type="button"
 													class="btn gap-1.5 btn-ghost btn-sm"

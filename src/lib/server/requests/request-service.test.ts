@@ -27,6 +27,8 @@ import {
 	seasons,
 	episodes,
 	rootFolders,
+	libraries,
+	libraryRootFolders,
 	scoringProfiles
 } from '#lib/server/db/schema.js';
 import { createTestUser } from '../../../test/fixtures/auth.js';
@@ -837,6 +839,197 @@ describe('quality profile choice', () => {
 	async function allow(ids: string[]) {
 		await getRequestSettingsService().saveRequestSettings({ selectableScoringProfileIds: ids });
 	}
+
+	const edits = {
+		existingId: null,
+		rootFolderId: 'rf-movie',
+		scoringProfileId: 'uhd',
+		desiredResolution: '2160p'
+	} as const;
+
+	it('previews requester choices without adding and applies edits before the first search', async () => {
+		const svc = getRequestService();
+		await allow(['hd']);
+		const request = await svc.create(viewer(), {
+			mediaType: 'movie',
+			tmdbId: 42,
+			scoringProfileId: 'hd'
+		});
+		testDb.db
+			.insert(rootFolders)
+			.values({ id: 'concerts', name: 'Concerts', path: '/media/concerts', mediaType: 'movie' })
+			.run();
+		const preview = await svc.reviewApproval(request.id, admin());
+		expect(preview).toMatchObject({
+			rootFolderId: 'rf-movie',
+			scoringProfileId: 'hd',
+			existingId: null
+		});
+		expect(preview.folders.map((f) => f.id)).toContain('concerts');
+		expect(addMovieToLibrary).not.toHaveBeenCalled();
+		expect((await svc.getRequest(request.id)).status).toBe('pending');
+		const result = await svc.approve(request.id, admin(), { ...edits, rootFolderId: 'concerts' });
+		expect(result).toMatchObject({
+			status: 'approved',
+			scoringProfileId: 'uhd',
+			desiredResolution: '2160p'
+		});
+		expect(addMovieToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({
+				rootFolderId: 'concerts',
+				scoringProfileId: 'uhd',
+				desiredQualities: ['2160p'],
+				searchOnAdd: true
+			})
+		);
+	});
+
+	it('offers the library default and refuses read-only folders and choices above the ceiling', async () => {
+		const svc = getRequestService();
+		testDb.db
+			.insert(libraries)
+			.values({
+				id: 'cinema',
+				slug: 'cinema',
+				name: 'Cinema',
+				mediaType: 'movie',
+				qualityProfileId: 'hd'
+			})
+			.run();
+		testDb.db
+			.insert(libraryRootFolders)
+			.values({ libraryId: 'cinema', rootFolderId: 'rf-movie' })
+			.run();
+		testDb.db
+			.insert(rootFolders)
+			.values({
+				id: 'archive',
+				name: 'Archive',
+				mediaType: 'movie',
+				path: '/media/archive',
+				readOnly: true
+			})
+			.run();
+		await getRequestSettingsService().saveRequestSettings({ maxResolution: '1080p' });
+		const request = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		const preview = await svc.reviewApproval(request.id, admin());
+		expect(preview.folders.find((f) => f.id === 'rf-movie')?.qualityProfileId).toBe('hd');
+		expect(preview.folders.some((f) => f.id === 'archive')).toBe(false);
+		await expect(
+			svc.approve(request.id, admin(), { ...edits, rootFolderId: 'archive' })
+		).rejects.toMatchObject({ statusCode: 409 });
+		await expect(
+			svc.approve(request.id, admin(), { ...edits, scoringProfileId: 'other' })
+		).rejects.toMatchObject({ code: 'resolution_not_allowed' });
+		expect((await svc.getRequest(request.id)).status).toBe('pending');
+	});
+
+	it('rejects invalid edits before claiming the request', async () => {
+		const svc = getRequestService();
+		const request = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		for (const change of [
+			{ rootFolderId: 'rf-tv' },
+			{ scoringProfileId: 'tunes' },
+			{ scoringProfileId: 'hd' },
+			{ existingId: 'stale' }
+		]) {
+			await expect(svc.approve(request.id, admin(), { ...edits, ...change })).rejects.toThrow();
+		}
+		expect((await svc.getRequest(request.id)).status).toBe('pending');
+		expect(addMovieToLibrary).not.toHaveBeenCalled();
+	});
+
+	it('locks an existing movie to its folder and searches with the confirmed profile', async () => {
+		const svc = getRequestService();
+		testDb.db
+			.insert(movies)
+			.values({
+				id: 'existing',
+				tmdbId: 42,
+				title: 'Test Movie',
+				path: 'movie',
+				rootFolderId: 'rf-movie',
+				scoringProfileId: 'hd',
+				desiredQualities: ['720p', '1080p'],
+				monitored: false
+			})
+			.run();
+		const request = await svc.create(viewer(), { mediaType: 'movie', tmdbId: 42 });
+		expect(await svc.reviewApproval(request.id, admin())).toMatchObject({
+			existingId: 'existing',
+			scoringProfileId: 'hd',
+			qualities: ['720p', '1080p']
+		});
+		await expect(
+			svc.approve(request.id, admin(), { ...edits, existingId: 'existing', rootFolderId: 'other' })
+		).rejects.toThrow();
+		await svc.approve(request.id, admin(), { ...edits, existingId: 'existing' });
+		expect(triggerMovieSearch).toHaveBeenCalledWith(
+			expect.objectContaining({ scoringProfileId: 'uhd' })
+		);
+		expect(testDb.db.select().from(movies).get()).toMatchObject({
+			path: 'movie',
+			rootFolderId: 'rf-movie',
+			desiredQualities: ['2160p'],
+			scoringProfileId: 'uhd'
+		});
+	});
+
+	it('keeps the requested TV episode scope when editing approval', async () => {
+		const svc = getRequestService();
+		const scope = [{ seasonNumber: 1, episodeNumber: 2 }];
+		const request = await svc.create(viewer(), {
+			mediaType: 'series',
+			tmdbId: 77,
+			episodes: scope
+		});
+		await svc.approve(request.id, admin(), { ...edits, rootFolderId: 'rf-tv' });
+		expect(addSeriesToLibrary).toHaveBeenCalledWith(
+			expect.objectContaining({
+				monitoredEpisodes: scope,
+				desiredResolution: '2160p',
+				scoringProfileId: 'uhd',
+				rootFolderId: 'rf-tv'
+			}),
+			{ selectionNumbering: 'tmdb' }
+		);
+		expect(triggerSeriesSearch).toHaveBeenCalledWith(
+			expect.objectContaining({ episodeIds: new Set([expect.any(String)]) })
+		);
+	});
+
+	it('updates the whole existing series but searches only the requested episode', async () => {
+		const svc = getRequestService();
+		const request = await svc.create(viewer(), {
+			mediaType: 'series',
+			tmdbId: 77,
+			episodes: [{ seasonNumber: 1, episodeNumber: 2 }]
+		});
+		insertSeriesWithEpisodes(
+			'show',
+			77,
+			[1, 2, 3].map((episode) => ({ season: 1, episode, hasFile: false, monitored: false }))
+		);
+		testDb.db
+			.update(series)
+			.set({ rootFolderId: 'rf-tv', scoringProfileId: 'hd', desiredResolution: '720p' })
+			.run();
+		expect(await svc.reviewApproval(request.id, admin())).toMatchObject({
+			existingId: 'show',
+			rootFolderId: 'rf-tv',
+			qualities: ['720p']
+		});
+		await svc.approve(request.id, admin(), { ...edits, existingId: 'show', rootFolderId: 'rf-tv' });
+		expect(testDb.db.select().from(series).get()).toMatchObject({
+			scoringProfileId: 'uhd',
+			desiredResolution: '2160p',
+			path: 'folder-show'
+		});
+		expect(triggerSeriesSearch).toHaveBeenCalledWith(
+			expect.objectContaining({ episodeIds: new Set(['ep-show-1-2']) })
+		);
+		expect(addSeriesToLibrary).not.toHaveBeenCalled();
+	});
 
 	it('offers viewers nothing until the admin allows profiles, then only those, in order', async () => {
 		const svc = getRequestService();

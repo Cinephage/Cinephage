@@ -1,3 +1,5 @@
+import { approvalContext, type ApprovalSettings } from './approval.js';
+import { qualityFilter } from '#lib/server/quality/index.js';
 import { db } from '#lib/server/db/index.js';
 import {
 	requests,
@@ -915,8 +917,31 @@ export class RequestService {
 	// Decisions
 	// ---------------------------------------------------------------------------
 
-	async approve(requestId: string, admin: RequesterContext) {
-		return this.approveInternal(requestId, admin, false);
+	async reviewApproval(requestId: string, admin: RequesterContext) {
+		const request = await this.getRequest(requestId);
+		const { existing, qualities, maxResolution, folders } = approvalContext(request);
+		const rootFolderId = existing
+			? existing.rootFolderId
+			: await this.resolveTargetRootFolder(request.mediaType as RequestMediaType, request.tmdbId);
+		const profiles = await this.getSelectableProfiles(await this.getQualityLimits(admin));
+		const chosen = existing ? existing.scoringProfileId : request.scoringProfileId;
+		const scoringProfileId = profiles.find((p) => p.id === chosen)?.id ?? null;
+		const defaultProfileId = (await qualityFilter.getDefaultScoringProfile()).id;
+		return {
+			title: request.title,
+			existingId: existing?.id ?? null,
+			qualities,
+			maxResolution,
+			folders,
+			rootFolderId,
+			profiles,
+			scoringProfileId,
+			defaultProfileId
+		};
+	}
+
+	async approve(requestId: string, admin: RequesterContext, settings?: ApprovalSettings) {
+		return this.approveInternal(requestId, admin, false, settings);
 	}
 
 	/**
@@ -926,9 +951,42 @@ export class RequestService {
 	private async approveInternal(
 		requestId: string,
 		actor: RequesterContext | null,
-		autoApproved: boolean
+		autoApproved: boolean,
+		settings?: ApprovalSettings
 	) {
 		const request = await this.getRequest(requestId);
+		if (settings) {
+			const { existing, folders, qualities, maxResolution } = approvalContext(request);
+			if (
+				!actor ||
+				actor.role !== 'admin' ||
+				settings.existingId !== (existing?.id ?? null) ||
+				!folders.some((f) => f.id === settings.rootFolderId)
+			) {
+				throw new RequestError('invalid_status', 'Review the title and root folder again', 409);
+			}
+			const limits = await this.getQualityLimits(actor);
+			limits.maxResolution = maxResolution;
+			limits.resolutions = limits.resolutions.filter((q) => !isAboveResolution(q, maxResolution));
+			request.scoringProfileId = await this.validateRequestedProfile(
+				actor,
+				settings.scoringProfileId,
+				limits
+			);
+			if (settings.desiredResolution === 'keep') {
+				if (qualities.length < 2)
+					throw new RequestError('invalid_resolution', 'No multiple resolutions to keep', 400);
+				for (const quality of qualities)
+					await this.validateRequestedResolution(quality, request.scoringProfileId, limits);
+				request.desiredResolution = null;
+			} else {
+				request.desiredResolution = await this.validateRequestedResolution(
+					settings.desiredResolution ?? undefined,
+					request.scoringProfileId,
+					limits
+				);
+			}
+		}
 		if (!['pending', 'awaiting_target', 'failed'].includes(request.status)) {
 			throw new RequestError(
 				'invalid_status',
@@ -945,6 +1003,10 @@ export class RequestService {
 			.update(requests)
 			.set({
 				status: 'approved',
+				...(settings && {
+					scoringProfileId: request.scoringProfileId,
+					desiredResolution: request.desiredResolution
+				}),
 				decidedBy: actor?.id ?? null,
 				autoApproved,
 				decidedAt: claimedAt,
@@ -955,7 +1017,9 @@ export class RequestService {
 			.where(
 				and(
 					eq(requests.id, requestId),
-					inArray(requests.status, ['pending', 'awaiting_target', 'failed'])
+					settings
+						? eq(requests.status, 'pending')
+						: inArray(requests.status, ['pending', 'awaiting_target', 'failed'])
 				)
 			)
 			.returning({ id: requests.id });
@@ -969,10 +1033,9 @@ export class RequestService {
 		}
 
 		try {
-			const targetFolderId = await this.resolveTargetRootFolder(
-				request.mediaType as RequestMediaType,
-				request.tmdbId
-			);
+			const targetFolderId =
+				settings?.rootFolderId ??
+				(await this.resolveTargetRootFolder(request.mediaType as RequestMediaType, request.tmdbId));
 			if (!targetFolderId) {
 				await this.setStatus(request, 'awaiting_target', {
 					failureReason: 'No writable root folder is configured for this media type'
@@ -983,9 +1046,17 @@ export class RequestService {
 			if (request.mediaType === 'music') {
 				await this.approveMusic(request, targetFolderId);
 			} else if (request.mediaType === 'movie') {
-				await this.approveMovie(request as typeof request & { tmdbId: number }, targetFolderId);
+				await this.approveMovie(
+					request as typeof request & { tmdbId: number },
+					targetFolderId,
+					settings
+				);
 			} else {
-				await this.approveSeries(request as typeof request & { tmdbId: number }, targetFolderId);
+				await this.approveSeries(
+					request as typeof request & { tmdbId: number },
+					targetFolderId,
+					settings
+				);
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Approval failed';
@@ -1069,7 +1140,8 @@ export class RequestService {
 			maxResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
-		targetFolderId: string
+		targetFolderId: string,
+		settings?: ApprovalSettings
 	) {
 		const [existing] = await db
 			.select({
@@ -1085,8 +1157,24 @@ export class RequestService {
 			.where(eq(movies.tmdbId, request.tmdbId))
 			.limit(1);
 
+		if (settings && settings.existingId !== (existing?.id ?? null))
+			throw new RequestError('invalid_status', 'Library title changed', 409);
 		if (existing) {
-			if (!existing.monitored) {
+			if (settings) {
+				await db
+					.update(movies)
+					.set({
+						monitored: true,
+						scoringProfileId: settings.scoringProfileId,
+						desiredQualities:
+							settings.desiredResolution === 'keep'
+								? undefined
+								: request.desiredResolution
+									? [request.desiredResolution]
+									: null
+					})
+					.where(eq(movies.id, existing.id));
+			} else if (!existing.monitored) {
 				await db.update(movies).set({ monitored: true }).where(eq(movies.id, existing.id));
 			}
 			await db.update(requests).set({ movieId: existing.id }).where(eq(requests.id, request.id));
@@ -1097,7 +1185,7 @@ export class RequestService {
 				imdbId: existing.imdbId ?? null,
 				title: existing.title,
 				year: existing.year ?? undefined,
-				scoringProfileId: existing.scoringProfileId ?? undefined
+				scoringProfileId: settings?.scoringProfileId ?? existing.scoringProfileId ?? undefined
 			});
 			return;
 		}
@@ -1129,7 +1217,8 @@ export class RequestService {
 			maxResolution: DesiredQuality | null;
 			streamNow: boolean;
 		},
-		targetFolderId: string
+		targetFolderId: string,
+		settings?: ApprovalSettings
 	) {
 		// TMDB may have changed since create: approval proceeds with the
 		// intersection of the stored scope and what TMDB still reports, and
@@ -1162,6 +1251,8 @@ export class RequestService {
 
 		const requested = { seasons: requestedSeasons, episodes: requestedEpisodes };
 		let show = await findLibrarySeries({ tmdbId: request.tmdbId });
+		if (settings && settings.existingId !== (show?.id ?? null))
+			throw new RequestError('invalid_status', 'Library title changed', 409);
 		let fresh = false;
 		if (!show) {
 			const result = await addSeriesToLibrary(
@@ -1202,6 +1293,15 @@ export class RequestService {
 			// The request fails, so nothing it added stays wanted.
 			if (fresh) monitorExactly(show, new Set(), { fresh });
 			throw error;
+		}
+		if (settings?.existingId) {
+			await db
+				.update(series)
+				.set({
+					scoringProfileId: settings.scoringProfileId,
+					desiredResolution: request.desiredResolution
+				})
+				.where(eq(series.id, show.id));
 		}
 		const wanted = episodesInScope(rows, requested);
 		const episodeIds = new Set(wanted.map((e) => e.id));

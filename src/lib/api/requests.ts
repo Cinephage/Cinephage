@@ -1,3 +1,5 @@
+import type { ApprovalSettings } from '#lib/server/requests/approval.js';
+import type { RequestService } from '#lib/server/requests/RequestService.js';
 import { apiGet, apiPost, apiPut, apiDelete } from './client.js';
 import type { DesiredQuality } from '#lib/types/library.js';
 
@@ -248,8 +250,20 @@ export async function deleteRequest(
 	return { cancelled: !response.deleted, request: response.request };
 }
 
-export async function approveRequest(id: string): Promise<MediaRequest> {
-	const response = await apiPost<{ request: MediaRequest }>(`/api/requests/${id}/approve`, {});
+export type ApprovalReview = Awaited<ReturnType<RequestService['reviewApproval']>>;
+
+export async function reviewApproval(id: string) {
+	const response = await apiGet<{ review: ApprovalReview }>(`/api/requests/${id}/approve`);
+	return response.review;
+}
+
+export async function approveRequest(
+	id: string,
+	settings?: ApprovalSettings
+): Promise<MediaRequest> {
+	const response = await apiPost<{ request: MediaRequest }>(`/api/requests/${id}/approve`, {
+		settings
+	});
 	return response.request;
 }
 
