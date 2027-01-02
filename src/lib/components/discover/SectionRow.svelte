@@ -20,6 +20,7 @@
 		onAddToLibrary,
 		itemClass,
 		excludeInLibrary,
+		onPlainPage = false,
 		selectable = false,
 		isSelected,
 		onToggleSelect
@@ -33,6 +34,12 @@
 		onAddToLibrary?: (item: T) => void;
 		itemClass?: string;
 		excludeInLibrary?: boolean;
+		/**
+		 * The row sits on the plain page background, not on artwork. Browsers only scroll a row
+		 * on the GPU when its background is opaque, so it gets the color of the page. Any other
+		 * row gets its own layer, which changes how the edges of its text are smoothed.
+		 */
+		onPlainPage?: boolean;
 		/** Multi-select mode pass-through for the default MediaCard rendering. */
 		selectable?: boolean;
 		isSelected?: (item: T) => boolean;
@@ -214,7 +221,8 @@
 			onscroll={handleScroll}
 			class={[
 				'flex scroll-px-1 scrollbar-none gap-3 overflow-x-auto px-1 pb-4 sm:gap-4 pointer-coarse:snap-x pointer-coarse:snap-mandatory [&::-webkit-scrollbar]:hidden',
-				touched && 'snap-x snap-mandatory'
+				touched && 'snap-x snap-mandatory',
+				onPlainPage ? 'bg-base-100' : 'will-change-transform'
 			]}
 		>
 			{#each displayedItems as item (getItemKey(item))}

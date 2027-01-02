@@ -21,6 +21,9 @@
 		if (window.history.length > 1) window.history.back();
 		else window.location.href = withBase('/discover');
 	}
+
+	// The picture of the page ends behind its first row, the cast.
+	const belowPicture = $derived((data.tv?.credits.cast.length ?? 0) > 0);
 </script>
 
 <svelte:head>
@@ -97,6 +100,7 @@
 		<!-- Recommendations -->
 		{#if data.tv.recommendations.results.length > 0}
 			<SectionRow
+				onPlainPage={belowPicture}
 				title={m.discover_tv_recommendations()}
 				items={data.tv.recommendations.results}
 				endpoint={`tv/${data.tv.id}/recommendations`}
@@ -106,6 +110,7 @@
 		<!-- Similar -->
 		{#if data.tv.similar.results.length > 0}
 			<SectionRow
+				onPlainPage={belowPicture}
 				title={m.discover_tv_similarTitles()}
 				items={data.tv.similar.results}
 				endpoint={`tv/${data.tv.id}/similar`}

@@ -20,6 +20,9 @@
 		if (window.history.length > 1) window.history.back();
 		else window.location.href = withBase('/discover');
 	}
+
+	// The picture of the page ends behind its first row, the cast.
+	const belowPicture = $derived((data.movie?.credits.cast.length ?? 0) > 0);
 </script>
 
 <svelte:head>
@@ -88,6 +91,7 @@
 		<!-- Collection Section -->
 		{#if data.collection && data.collection.parts}
 			<SectionRow
+				onPlainPage={belowPicture}
 				title={data.collection.name}
 				items={data.collection.parts.sort(
 					(a, b) => new Date(a.release_date).getTime() - new Date(b.release_date).getTime()
@@ -98,6 +102,7 @@
 		<!-- Recommendations -->
 		{#if data.movie.recommendations.results.length > 0}
 			<SectionRow
+				onPlainPage={belowPicture}
 				title={m.discover_movie_recommendations()}
 				items={data.movie.recommendations.results}
 				endpoint={`movie/${data.movie.id}/recommendations`}
@@ -107,6 +112,7 @@
 		<!-- Similar -->
 		{#if data.movie.similar.results.length > 0}
 			<SectionRow
+				onPlainPage={belowPicture}
 				title={m.discover_movie_similarTitles()}
 				items={data.movie.similar.results}
 				endpoint={`movie/${data.movie.id}/similar`}

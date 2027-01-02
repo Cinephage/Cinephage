@@ -105,3 +105,22 @@ describe('SectionRow snapping', () => {
 		expect(row.classList.contains('snap-mandatory')).toBe(false);
 	});
 });
+
+describe('SectionRow background', () => {
+	const row = (props: { onPlainPage?: boolean }) => {
+		const items: Credit[] = [{ id: 1, credit_id: 'credit-one', character: 'First role' }];
+		const { container } = render(SectionRow<Credit>, {
+			intro: false,
+			props: { title: 'Cast', items, cardSnippet, ...props }
+		});
+		return container.querySelector('.overflow-x-auto')?.classList;
+	};
+
+	it('is opaque on the plain page only, so that rows on artwork do not cover it', () => {
+		expect(row({ onPlainPage: true })?.contains('bg-base-100')).toBe(true);
+		cleanup();
+		expect(row({})?.contains('bg-base-100')).toBe(false);
+		cleanup();
+		expect(row({})?.contains('will-change-transform')).toBe(true);
+	});
+});
