@@ -839,7 +839,8 @@ export const MIGRATION_COLUMN_MAP: Record<number, Array<{ table: string; column:
 		{ table: 'smart_lists', column: 'add_scope' },
 		{ table: 'smart_list_refresh_history', column: 'albums_auto_added' },
 		{ table: 'smart_list_refresh_history', column: 'tracks_auto_added' }
-	]
+	],
+	250: [{ table: 'download_queue', column: 'seed_time_goal' }]
 };
 
 /**

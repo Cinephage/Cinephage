@@ -545,7 +545,9 @@ export class TorrentHandler {
 			releaseGroup: parsed.releaseGroup ?? undefined,
 			isAutomatic: options.isAutomatic ?? false,
 			isUpgrade: options.isUpgrade ?? false,
-			grabReason: options.grabReason
+			grabReason: options.grabReason,
+			// A torrent that was already there keeps the rules it was added with.
+			seedTimeGoal: existingTorrent ? undefined : seedTimeLimit
 		});
 
 		logger.info(

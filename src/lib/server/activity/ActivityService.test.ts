@@ -119,6 +119,7 @@ function createQueueRecord(
 		isAutomatic: false,
 		isUpgrade: false,
 		grabReason: null,
+		seedTimeGoal: null,
 		importFailed: false,
 		releaseGroup: null,
 		origin: null,

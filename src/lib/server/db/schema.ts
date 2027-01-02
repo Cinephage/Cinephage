@@ -1710,6 +1710,9 @@ export const downloadQueue = sqliteTable(
 		// Why the release was grabbed. NULL for rows that no grab created and for
 		// grabs from before it was recorded.
 		grabReason: text('grab_reason').$type<GrabReason>(),
+		// Minutes the torrent was asked to seed when it was grabbed. NULL = no such
+		// goal, or a grab from before it was recorded.
+		seedTimeGoal: integer('seed_time_goal'),
 		// Set when markFailed() is called due to exhausted import attempts.
 		// Prevents the polling loop from treating the download client's
 		// persistent 'completed' status as a client-side recovery.

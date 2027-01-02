@@ -240,6 +240,9 @@ export interface IDownloadClient {
 	/** Set by torrent clients whose removeDownload() ignores deleteFiles. */
 	readonly keepsFilesOnRemoval?: boolean;
 
+	/** Set by torrent clients that cannot stop at a seeding time: the monitor watches it for them. */
+	readonly ignoresSeedTimeLimit?: boolean;
+
 	/** Set by clients without categories: none can be asked of them. */
 	readonly hasNoCategories?: boolean;
 

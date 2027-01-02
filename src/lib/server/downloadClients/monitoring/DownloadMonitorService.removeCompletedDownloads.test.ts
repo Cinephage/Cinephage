@@ -261,4 +261,50 @@ describe('removeCompletedDownloads', () => {
 		expect(await rowExists(row.id)).toBe(true);
 		expect(instance.removeDownload).not.toHaveBeenCalled();
 	});
+
+	describe('a client that cannot stop at a seeding time', () => {
+		const after = async (
+			minutes: number,
+			goal: number | null,
+			overrides: { client?: Partial<DownloadClient>; download?: Partial<DownloadInfo> } = {}
+		) => {
+			const row = await insertQueueRow({ seedTimeGoal: goal });
+			const instance = makeInstance(
+				makeDownload({ seedingTime: minutes * 60, ...overrides.download })
+			);
+			Object.assign(instance, { ignoresSeedTimeLimit: true });
+			await callRemoveCompleted(makeClient(overrides.client), instance);
+			const removed = instance.removeDownload.mock.calls.length > 0;
+			expect(await rowExists(row.id)).toBe(!removed);
+			return removed;
+		};
+
+		it('removes the torrent once it seeded for the time asked', async () => {
+			expect(await after(94, 95)).toBe(false);
+			expect(await after(95, 95)).toBe(true);
+		});
+
+		it('leaves a torrent with no recorded goal alone', async () => {
+			expect(await after(100_000, null)).toBe(false);
+		});
+
+		it('keeps the torrent when the client policy disables removal', async () => {
+			expect(await after(96, 95, { client: { removeAfterImport: false } })).toBe(false);
+		});
+
+		it('waits while Deluge does not say how long it seeded, or is not seeding', async () => {
+			expect(await after(96, 95, { download: { seedingTime: undefined } })).toBe(false);
+			expect(await after(96, 95, { download: { status: 'downloading' } })).toBe(false);
+		});
+	});
+
+	it('leaves the seeding time to a client that stops by itself', async () => {
+		const row = await insertQueueRow({ seedTimeGoal: 95 });
+		const instance = makeInstance(makeDownload({ seedingTime: 96 * 60 }));
+
+		await callRemoveCompleted(makeClient(), instance);
+
+		expect(instance.removeDownload).not.toHaveBeenCalled();
+		expect(await rowExists(row.id)).toBe(true);
+	});
 });
