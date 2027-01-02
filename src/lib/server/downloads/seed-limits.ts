@@ -1,13 +1,14 @@
 /**
  * The seeding limits a grab must carry, from every source that can declare one.
  *
- * Precedence, per field:
- *   1. the value parsed off this release, when the tracker states one per torrent
- *      (it is the tracker's word about this specific grab);
- *   2. the per-indexer Seed Ratio / Seed Time the user set - an explicit value is
+ * Per field, the goal is:
+ *   1. the per-indexer Seed Ratio / Seed Time the user set - an explicit value is
  *      the answer, in either direction;
- *   3. otherwise the highest of the definition's static declaration and the
+ *   2. otherwise the highest of the definition's static declaration and the
  *      download client's own default.
+ *
+ * The value parsed off this release is the least the tracker accepts for this
+ * specific grab: it raises that goal, and never lowers what the user chose.
  *
  * The user's value is deliberately not a floor under the definition. A tracker
  * that relaxes its rule leaves a stale number in the YAML and nothing can
@@ -65,14 +66,14 @@ export async function resolveSeedLimits(input: SeedLimitInput): Promise<SeedLimi
 			: Number.parseFloat(String(input.client.seedRatioLimit));
 
 	return {
-		ratio:
-			usable(input.release?.minimumRatio) ??
-			usable(indexerRatio) ??
-			maxSeedLimit(declaredRatio, clientRatio),
-		timeMinutes:
-			usable(input.release?.minimumSeedTime) ??
-			usable(indexerTime) ??
-			maxSeedLimit(declaredTime, input.client.seedTimeLimit ?? undefined)
+		ratio: maxSeedLimit(
+			input.release?.minimumRatio,
+			usable(indexerRatio) ?? maxSeedLimit(declaredRatio, clientRatio)
+		),
+		timeMinutes: maxSeedLimit(
+			input.release?.minimumSeedTime,
+			usable(indexerTime) ?? maxSeedLimit(declaredTime, input.client.seedTimeLimit ?? undefined)
+		)
 	};
 }
 

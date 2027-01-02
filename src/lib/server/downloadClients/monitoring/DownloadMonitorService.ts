@@ -1868,7 +1868,14 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					continue;
 				}
 
-				if (download.canBeRemoved && (clientConfig?.removeAfterImport ?? true)) {
+				const canBeRemoved =
+					download.canBeRemoved ||
+					(clientInstance.ignoresSeedTimeLimit === true &&
+						download.status === 'seeding' &&
+						!!item.seedTimeGoal &&
+						(download.seedingTime ?? 0) >= item.seedTimeGoal * 60);
+
+				if (canBeRemoved && (clientConfig?.removeAfterImport ?? true)) {
 					// Download has met requirements (seeding limits for torrents, completed for usenet)
 					// and the client's remove-after-import policy allows removal.
 					logger.info(
@@ -1879,7 +1886,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							ratio: download.ratio,
 							seedingTime: download.seedingTime,
 							ratioLimit: download.ratioLimit,
-							seedingTimeLimit: download.seedingTimeLimit
+							seedingTimeLimit: download.seedingTimeLimit ?? item.seedTimeGoal
 						},
 						'Removing completed download from client'
 					);
@@ -1902,7 +1909,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 
 					this.emit('queue:removed', item.id);
 					this.emitSSE('queue:removed', { id: item.id });
-				} else if (download.canBeRemoved) {
+				} else if (canBeRemoved) {
 					// Goals met, but this client's remove-after-import policy keeps
 					// the torrent in the client (user opted out of auto-removal).
 					logger.debug(
@@ -1922,7 +1929,7 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 							hash: downloadHash,
 							ratio: download.ratio,
 							status: download.status,
-							canBeRemoved: download.canBeRemoved
+							canBeRemoved
 						},
 						'Imported download still active'
 					);
@@ -2911,6 +2918,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 		isAtClient?: boolean;
 		isUpgrade?: boolean;
 		grabReason?: GrabReason;
+		/** Minutes of seeding asked of the client. */
+		seedTimeGoal?: number;
 	}): Promise<QueueItem> {
 		const infoHash = resolveInfoHash(params.infoHash, params.magnetUrl, params.downloadUrl);
 
@@ -3019,7 +3028,8 @@ export class DownloadMonitorService extends EventEmitter implements BackgroundSe
 					addedAt: now,
 					isAutomatic: params.isAutomatic || false,
 					isUpgrade: params.isUpgrade || false,
-					grabReason: params.grabReason ?? null
+					grabReason: params.grabReason ?? null,
+					seedTimeGoal: params.seedTimeGoal ?? null
 				})
 				.run();
 

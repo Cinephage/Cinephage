@@ -8,11 +8,12 @@
  * consumes the grab, while a refusal leaves the retry loop alive (#663).
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GrabRequest, ResolvedContext } from '../grab-types.js';
 
 const addDownload = vi.fn();
 const addToQueue = vi.fn();
+const seedLimits: { ratio?: number; timeMinutes?: number } = {};
 const resolveDownload = vi.fn();
 const getIndexerConfig = vi.fn();
 const logWarn = vi.fn();
@@ -51,7 +52,7 @@ vi.mock('../DownloadResolutionService.js', () => ({
 }));
 
 vi.mock('../seed-limits.js', () => ({
-	resolveSeedLimits: async () => ({ ratio: undefined, timeMinutes: undefined })
+	resolveSeedLimits: async () => seedLimits
 }));
 
 vi.mock('../episode-pack-selection.js', () => ({ resolveEpisodePackSelection: vi.fn() }));
@@ -174,5 +175,46 @@ describe('TorrentHandler magnet fallback', () => {
 
 		expect(result.success).toBe(true);
 		expect(addDownload).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('TorrentHandler seed time goal', () => {
+	beforeEach(() => {
+		addDownload.mockReset().mockResolvedValue('0c309339');
+		addToQueue.mockReset().mockResolvedValue({ id: 'queue-1' });
+		resolveDownload.mockReset().mockResolvedValue({ success: true, magnetUrl: MAGNET });
+		getIndexerConfig.mockReset();
+		settingsReturning({});
+		seedLimits.timeMinutes = 95;
+	});
+
+	afterEach(() => {
+		seedLimits.timeMinutes = undefined;
+	});
+
+	it('records in the queue what it asks of the client', async () => {
+		await new TorrentHandler().handle(request({ magnetUrl: MAGNET }), resolved);
+
+		expect(addDownload.mock.calls[0][0]).toMatchObject({ seedTimeLimit: 95 });
+		expect(addToQueue.mock.calls[0][0]).toMatchObject({ seedTimeGoal: 95 });
+	});
+
+	it('records no goal for a torrent the client already had', async () => {
+		addDownload.mockRejectedValue(
+			Object.assign(new Error('Torrent already exists'), {
+				isDuplicate: true,
+				existingTorrent: { hash: '0c309339', name: 'x', status: 'seeding', progress: 1 }
+			})
+		);
+
+		const movie = request({ magnetUrl: MAGNET });
+		movie.release.title = 'Some.Movie.2024.1080p.WEB-DL.x264-GRP';
+		const result = await new TorrentHandler().handle(movie, {
+			movieId: 'movie-1',
+			mediaType: 'movie'
+		} as unknown as ResolvedContext);
+
+		expect(result.success).toBe(true);
+		expect(addToQueue.mock.calls[0][0].seedTimeGoal).toBeUndefined();
 	});
 });
