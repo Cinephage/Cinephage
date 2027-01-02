@@ -19,6 +19,7 @@
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
 	import { deriveSeriesSubtitleProgress } from '#lib/utils/subtitle-status-display.js';
 	import type { SubtitleRequirement } from '#lib/shared/language-profile.js';
+	import HeldReleasesCard from '#lib/components/activity/HeldReleasesCard.svelte';
 	import CancelDownloadsModal from '#lib/components/library/CancelDownloadsModal.svelte';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
 	import { ModalWrapper, ModalHeader, ModalFooter } from '#lib/components/ui/modal/index.js';
@@ -1915,6 +1916,10 @@
 		cleanupKept={data.cleanupKept}
 		readOnly={!isAdminUser}
 	/>
+
+	{#if isAdminUser}
+		<HeldReleasesCard seriesId={series.id} />
+	{/if}
 
 	<!-- Main Content -->
 	<div class="grid gap-4 md:gap-6 xl:grid-cols-3 xl:grid-rows-[auto_1fr]">

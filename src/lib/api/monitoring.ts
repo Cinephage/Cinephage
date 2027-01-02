@@ -4,6 +4,7 @@ import type {
 	CaptchaSolverTestRequest
 } from '#lib/validation/schemas.js';
 
+import type { HeldRelease } from '#lib/types/held-release.js';
 import { apiGet, apiPut, apiDelete, apiPost } from './client.js';
 
 // ---------------------------------------------------------------------------
@@ -80,25 +81,6 @@ export interface MonitoringSettingsResponse {
 /** Response of PUT /api/monitoring/settings. */
 export interface MonitoringSettingsUpdateResponse extends MonitoringSettingsResponse {
 	message: string;
-}
-
-/** Result of one monitoring task run, as reported by the scheduler. */
-export interface MonitoringTaskResult {
-	taskType: string;
-	itemsProcessed: number;
-	itemsGrabbed: number;
-	errors: number;
-	executedAt: string;
-}
-
-/**
- * Response of the manual search/processing trigger endpoints (missing,
- * new-episodes, cutoff-unmet, release-feed, pending-releases,
- * missing-subtitles, subtitle-upgrade, and the non-dry-run upgrade search).
- */
-export interface MonitoringSearchResponse {
-	message: string;
-	result: MonitoringTaskResult;
 }
 
 /** Captcha solver settings as masked by the captcha-solver endpoints. */
@@ -206,8 +188,21 @@ export async function getCaptchaSolverHealth() {
 	return apiGet<CaptchaSolverHealthResponse>('/api/captcha-solver/health');
 }
 
-export async function getPendingReleases() {
-	return apiGet<MonitoringSearchResponse>('/api/monitoring/search/pending-releases');
+/** Releases that a delay profile holds back, for one title or for all of them. */
+export async function getHeldReleases(filter: { movieId?: string; seriesId?: string } = {}) {
+	const params = Object.fromEntries(Object.entries(filter).filter(([, id]) => id)) as Record<
+		string,
+		string
+	>;
+	return apiGet<{ releases: HeldRelease[] }>('/api/pending-releases', params);
+}
+
+export async function grabHeldRelease(id: string) {
+	return apiPost(`/api/pending-releases/${id}/grab`);
+}
+
+export async function removeHeldRelease(id: string, { blocklist = false } = {}) {
+	return apiDelete(`/api/pending-releases/${id}${blocklist ? '?blocklist=true' : ''}`);
 }
 
 export async function clearCaptchaSolverCache() {

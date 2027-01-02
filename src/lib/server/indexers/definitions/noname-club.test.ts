@@ -72,6 +72,7 @@ describe('NoNaMe Club definition', () => {
 
 		expect(request).toBeDefined();
 		expect(request.method).toBe('POST');
+		expect(request.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
 		expect(request.url).toBe('https://nnmclub.to/forum/tracker.php');
 		expect(request.body).toContain('%66%5B%5D=%32%31%36');
 		expect(request.body).toContain('%66%5B%5D=%31%33%33%39');
@@ -111,6 +112,7 @@ describe('NoNaMe Club definition', () => {
 		expect(result.releases).toHaveLength(1);
 		expect(result.releases[0].title).toBe('Despicable Me 4 (2024)');
 		expect(result.releases[0].categories).toContain(Category.MOVIES);
-		expect(result.releases[0].downloadUrl).toBe('https://nnmclub.to/download.php?id=42');
+		expect(result.releases[0].downloadUrl).toBe('https://nnmclub.to/forum/download.php?id=42');
+		expect(result.releases[0].commentsUrl).toBe('https://nnmclub.to/forum/viewtopic.php?t=42');
 	});
 });

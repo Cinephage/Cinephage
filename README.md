@@ -76,7 +76,7 @@ Open `http://localhost:3000` and follow the setup wizard.
 
 - **Image tags** - `latest` is the newest stable release; use `X.Y.Z` / `X.Y` / `X` to pin a version. `dev` and `dev-YYYYMMDD-RUN` are previews from the `dev` branch. Images are built for `amd64` and `arm64`.
 - **Data** - `./config` holds the database and generated files; logs go to container stdout. Never mount `/app`.
-- **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → System**.
+- **Behind a proxy** - set `BETTER_AUTH_URL` and `ORIGIN` to the public URL, or the External URL under **Settings → Instance → General**.
 
 Bare metal, systemd and the full environment reference are in the docs: [Docker](https://docs.cinephage.net/getting-started/installation/docker), [Bare metal](https://docs.cinephage.net/getting-started/installation/bare-metal), [Environment variables](https://docs.cinephage.net/reference/environment-variables/).
 
@@ -139,13 +139,13 @@ Cinephage Streaming is a hosted service (closed source) at `api.cinephage.net`. 
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/dashboard.webp" alt="Dashboard with library totals, quick actions, recently added movies and TV, and recent history" width="100%">
+  <img src="screenshots/dashboard.webp" alt="Dashboard with the latest addition, what needs attention, downloads, library totals, recently added movies and upcoming releases" width="100%">
   <br>
-  <sub><b>Dashboard</b> - library totals, quick actions and recent history</sub>
+  <sub><b>Dashboard</b> - what needs attention, downloads, library totals and upcoming releases</sub>
 </p>
 
 <p align="center">
-  <img src="screenshots/discover.webp" alt="Discover with a poster grid across movies and TV" width="100%">
+  <img src="screenshots/discover.webp" alt="Discover with rows of posters for films in theaters and trending titles" width="100%">
   <br>
   <sub><b>Discover</b> - catalogue search with filters and smart lists</sub>
 </p>

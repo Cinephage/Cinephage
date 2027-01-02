@@ -18,6 +18,7 @@
 	import { SubtitleSearchModal } from '#lib/components/subtitles/index.js';
 	import SubtitleSyncModal from '#lib/components/subtitles/SubtitleSyncModal.svelte';
 	import SubtitleRequirementsSection from '#lib/components/subtitles/SubtitleRequirementsSection.svelte';
+	import HeldReleasesCard from '#lib/components/activity/HeldReleasesCard.svelte';
 	import CancelDownloadsModal from '#lib/components/library/CancelDownloadsModal.svelte';
 	import { downloadsInProgress } from '#lib/utils/unwanted-downloads.js';
 	import DeleteConfirmationModal from '#lib/components/ui/modal/DeleteConfirmationModal.svelte';
@@ -938,6 +939,10 @@
 		cleanupKept={data.cleanupKept}
 		readOnly={!isAdminUser}
 	/>
+
+	{#if isAdminUser}
+		<HeldReleasesCard movieId={movie.id} />
+	{/if}
 
 	<!-- Main Content -->
 	<div class="grid gap-4 md:gap-6 xl:grid-cols-3 xl:grid-rows-[auto_1fr]">

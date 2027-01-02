@@ -11,6 +11,7 @@ import {
 	smartLists,
 	smartListItems,
 	smartListRefreshHistory,
+	user,
 	movies,
 	series,
 	seasons,
@@ -47,6 +48,7 @@ import type {
 	UpdateSmartListInput,
 	RefreshResult,
 	ItemQueryOptions,
+	SmartListStats,
 	BulkAddResult
 } from './types.js';
 import { providerRegistry } from './providers/ProviderRegistry.js';
@@ -55,9 +57,13 @@ import type { CsvImportSnapshot } from './import/types.js';
 import { externalIdResolver } from './ExternalIdResolver.js';
 import { presetService } from './presets/PresetService.js';
 import type { ExternalListItem } from './providers/types.js';
-import { addMusicItem } from './music/add.js';
+import type { MusicAddScope } from '#lib/validation/schemas.js';
+import { addMusicItem, addMusicWithScope, type MusicAddSummary } from './music/add.js';
 import { refreshMusicList } from './music/refresh.js';
+import { autoAddLimitFor } from './auto-add-limit.js';
 import { musicSourceConfigError } from './music/types.js';
+import { resolveMusicLibraryTarget } from '#lib/server/music/addAlbum.js';
+import { PERSONAL_LIST_DEFAULT_NAME } from '#lib/utils/smartlist-display.js';
 
 type SmartListExternalSourceConfig = {
 	url?: string;
@@ -101,6 +107,11 @@ export class SmartListService {
 
 		const listSourceType =
 			input.listSourceType ?? (input.mediaType === 'music' ? 'playlist' : 'tmdb-discover');
+		const ownerId = input.userId?.trim() || null;
+		if (listSourceType === 'user-listening' && !ownerId) {
+			throw new ValidationError('A listening list needs an owner');
+		}
+		if (ownerId) await this.assertUserExists(ownerId);
 		const externalSourceConfig = this.resolveExternalSourceConfig({
 			listSourceType,
 			presetId: input.presetId,
@@ -127,6 +138,7 @@ export class SmartListService {
 				name: input.name,
 				description: input.description,
 				mediaType: input.mediaType,
+				userId: ownerId,
 				filters: input.filters,
 				sortBy: input.sortBy ?? 'popularity.desc',
 				itemLimit: input.itemLimit ?? 100,
@@ -137,6 +149,8 @@ export class SmartListService {
 				autoAddBehavior: input.autoAddBehavior ?? 'disabled',
 				rootFolderId: input.rootFolderId,
 				autoAddMonitored: input.autoAddMonitored ?? true,
+				autoAddLimit: input.autoAddLimit ?? 10,
+				addScope: input.mediaType === 'music' ? (input.addScope ?? 'track') : null,
 				minimumAvailability: input.minimumAvailability ?? 'released',
 				wantsSubtitles: input.wantsSubtitles ?? true,
 				languageProfileId: input.languageProfileId,
@@ -173,6 +187,17 @@ export class SmartListService {
 
 		if (input.name !== undefined) updates.name = input.name;
 		if (input.description !== undefined) updates.description = input.description;
+		if (input.userId !== undefined) {
+			const ownerId = input.userId?.trim() || null;
+			if (ownerId) await this.assertUserExists(ownerId);
+			updates.userId = ownerId;
+		}
+		const effectiveSource = input.listSourceType ?? existing.listSourceType;
+		const effectiveOwnerId =
+			input.userId !== undefined ? input.userId?.trim() || null : existing.userId;
+		if (effectiveSource === 'user-listening' && !effectiveOwnerId) {
+			throw new ValidationError('A listening list needs an owner');
+		}
 		if (input.filters !== undefined) updates.filters = input.filters;
 		if (input.sortBy !== undefined) updates.sortBy = input.sortBy;
 		if (input.itemLimit !== undefined) updates.itemLimit = input.itemLimit;
@@ -184,6 +209,10 @@ export class SmartListService {
 		if (input.autoAddBehavior !== undefined) updates.autoAddBehavior = input.autoAddBehavior;
 		if (input.rootFolderId !== undefined) updates.rootFolderId = input.rootFolderId;
 		if (input.autoAddMonitored !== undefined) updates.autoAddMonitored = input.autoAddMonitored;
+		if (input.autoAddLimit !== undefined) updates.autoAddLimit = input.autoAddLimit;
+		if (input.addScope !== undefined) {
+			updates.addScope = existing.mediaType === 'music' ? input.addScope : null;
+		}
 		if (input.minimumAvailability !== undefined)
 			updates.minimumAvailability = input.minimumAvailability;
 		if (input.wantsSubtitles !== undefined) updates.wantsSubtitles = input.wantsSubtitles;
@@ -292,11 +321,53 @@ export class SmartListService {
 		});
 	}
 
+	/** The lists one account may see: their own; admins use getAllSmartLists. */
+	async getAllSmartListsForUser(userId: string): Promise<SmartListRecord[]> {
+		return db.query.smartLists.findMany({
+			where: eq(smartLists.userId, userId),
+			orderBy: [desc(smartLists.createdAt)]
+		});
+	}
+
+	/**
+	 * One personal music list per account: a `user-listening` smart list owned
+	 * by that user. Created on first visit, with a writable music root folder
+	 * picked the same way the old preview did, and filled by the normal
+	 * refresh (the background kick in createSmartList). Never duplicated.
+	 */
+	async ensurePersonalMusicList(userId: string): Promise<SmartListRecord> {
+		const existing = await db.query.smartLists.findFirst({
+			where: and(eq(smartLists.userId, userId), eq(smartLists.listSourceType, 'user-listening')),
+			orderBy: [desc(smartLists.createdAt)]
+		});
+		if (existing) return existing;
+
+		const target = await resolveMusicLibraryTarget(null, null);
+		return this.createSmartList({
+			name: PERSONAL_LIST_DEFAULT_NAME,
+			description: 'Songs and albums from your listening',
+			mediaType: 'music',
+			userId,
+			filters: {},
+			listSourceType: 'user-listening',
+			itemLimit: 200,
+			refreshIntervalHours: 24,
+			rootFolderId: target.rootFolderId ?? undefined,
+			autoAddBehavior: 'disabled'
+		});
+	}
+
 	async getEnabledSmartLists(): Promise<SmartListRecord[]> {
 		return db.query.smartLists.findMany({
 			where: eq(smartLists.enabled, true),
 			orderBy: [desc(smartLists.createdAt)]
 		});
+	}
+
+	/** The list owner (or admin-chosen owner) must be a real account. */
+	private async assertUserExists(userId: string): Promise<void> {
+		const row = await db.select({ id: user.id }).from(user).where(eq(user.id, userId)).get();
+		if (!row) throw new ValidationError('Owner account not found');
 	}
 
 	private resolveExternalSourceConfig(params: {
@@ -738,7 +809,8 @@ export class SmartListService {
 			isExcluded = false,
 			includeExcluded = false,
 			query,
-			activeOnly = false
+			activeOnly = false,
+			sort = 'position'
 		} = options;
 		const offset = (page - 1) * limit;
 
@@ -768,10 +840,21 @@ export class SmartListService {
 
 		const whereCondition = and(...conditions);
 
+		// The list keeps its own order (position); browsing can sort the page by
+		// rating, release date or title without rewriting positions.
+		const orderBy =
+			sort === 'rating'
+				? [desc(sql`CAST(${smartListItems.voteAverage} AS REAL)`), asc(smartListItems.position)]
+				: sort === 'newest'
+					? [desc(smartListItems.releaseDate), asc(smartListItems.position)]
+					: sort === 'title'
+						? [asc(smartListItems.title), asc(smartListItems.position)]
+						: [asc(smartListItems.position)];
+
 		const [items, countResult] = await Promise.all([
 			db.query.smartListItems.findMany({
 				where: whereCondition,
-				orderBy: [asc(smartListItems.position)],
+				orderBy,
 				limit,
 				offset
 			}),
@@ -789,6 +872,52 @@ export class SmartListService {
 			page,
 			totalPages,
 			totalItems
+		};
+	}
+
+	/**
+	 * Counts for the list page: in the list, in the library, on disk, auto-added
+	 * and excluded. One query: the library file flags live on movies, series
+	 * (episode counts) and albums, not on the list item itself.
+	 */
+	async getSmartListStats(
+		id: string,
+		options: { activeOnly?: boolean } = {}
+	): Promise<SmartListStats> {
+		const activeFilter = options.activeOnly ? sql`and ${smartListItems.position} < 9999` : sql``;
+		const rows = await db.all<{
+			total: number | null;
+			inLibrary: number | null;
+			onDisk: number | null;
+			autoAdded: number | null;
+			excluded: number | null;
+		}>(sql`
+			select
+				sum(case when ${smartListItems.isExcluded} = 0 then 1 else 0 end) as total,
+				sum(case when ${smartListItems.isExcluded} = 0 and ${smartListItems.inLibrary} = 1 then 1 else 0 end) as inLibrary,
+				sum(case when ${smartListItems.isExcluded} = 0 and ${smartListItems.inLibrary} = 1 and (
+					(${smartListItems.mediaType} = 'movie' and m.has_file = 1)
+					or (${smartListItems.mediaType} = 'tv' and s.episode_file_count > 0)
+					or (${smartListItems.mediaType} = 'music' and a.has_file = 1)
+				) then 1 else 0 end) as onDisk,
+				sum(case when ${smartListItems.isExcluded} = 0 and ${smartListItems.wasAutoAdded} = 1 then 1 else 0 end) as autoAdded,
+				sum(case when ${smartListItems.isExcluded} = 1 then 1 else 0 end) as excluded
+			from smart_list_items
+			left join movies m on m.id = ${smartListItems.movieId}
+			left join series s on s.id = ${smartListItems.seriesId}
+			left join albums a on a.id = ${smartListItems.albumId}
+			where ${smartListItems.smartListId} = ${id} ${activeFilter}
+		`);
+		const row = rows[0];
+		const total = Number(row?.total ?? 0);
+		const inLibrary = Number(row?.inLibrary ?? 0);
+		return {
+			total,
+			inLibrary,
+			onDisk: Number(row?.onDisk ?? 0),
+			autoAdded: Number(row?.autoAdded ?? 0),
+			excluded: Number(row?.excluded ?? 0),
+			notInLibrary: Math.max(0, total - inLibrary)
 		};
 	}
 
@@ -1156,6 +1285,39 @@ export class SmartListService {
 		}
 	}
 
+	/**
+	 * Add one music item at the scope the user picked: its track, its album, or
+	 * every studio album and EP of its artist. Unlike auto-add this also serves
+	 * an item already flagged in library (discography can still fill the gaps).
+	 */
+	async addMusicItemScoped(
+		smartListId: string,
+		itemId: string,
+		scope: MusicAddScope
+	): Promise<MusicAddSummary> {
+		const empty = (error: string): MusicAddSummary => ({
+			albumsFound: 0,
+			added: 0,
+			alreadyInLibrary: 0,
+			tracksAdded: 0,
+			tracksDeferred: 0,
+			failed: 1,
+			errors: [{ error }]
+		});
+		const item = await db.query.smartListItems.findFirst({
+			where: and(eq(smartListItems.id, itemId), eq(smartListItems.smartListId, smartListId))
+		});
+		if (!item) return empty('Item not found');
+		if (item.mediaType !== 'music') return empty('Not a music item');
+		const list = await this.getSmartList(smartListId);
+		if (!list) return empty('Smart list not found');
+		const result = await addMusicWithScope(list, item, scope);
+		if (result.added > 0 || result.alreadyInLibrary > 0) {
+			await this.refreshItemsInLibraryCount(smartListId);
+		}
+		return result;
+	}
+
 	async bulkAddToLibrary(smartListId: string, itemIds: string[]): Promise<BulkAddResult> {
 		const result: BulkAddResult = {
 			added: 0,
@@ -1484,6 +1646,8 @@ export class SmartListService {
 			return { added: 0 };
 		}
 
+		const autoAddCap = autoAddLimitFor(list);
+
 		// Get items not in library, ordered by position (highest ranked first)
 		const itemsToAdd = await db.query.smartListItems.findMany({
 			where: and(
@@ -1492,7 +1656,7 @@ export class SmartListService {
 				lt(smartListItems.position, 9999) // exclude removed items
 			),
 			orderBy: asc(smartListItems.position),
-			limit: 10 // Add max 10 items per refresh to avoid overwhelming the system
+			limit: autoAddCap
 		});
 
 		if (itemsToAdd.length === 0) {

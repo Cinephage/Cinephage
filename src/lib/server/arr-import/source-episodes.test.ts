@@ -140,6 +140,9 @@ describe('the monitored episodes of an imported show', () => {
 			folders: [{ path: '/tv', target: root }],
 			clients: [],
 			profiles: [],
+			naming: [],
+			delays: [],
+			blocklist: false,
 			titles: true
 		});
 		await vi.waitFor(() => expect(service.getStatus().running).toBe(false));

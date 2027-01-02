@@ -1,5 +1,13 @@
 <script lang="ts">
-	import { Database, Globe, Loader2, Check, AlertCircle, FileUp } from '@lucide/svelte';
+	import {
+		Database,
+		Globe,
+		Loader2,
+		Check,
+		AlertCircle,
+		FileUp,
+		CheckCircle2
+	} from '@lucide/svelte';
 	import type { SmartListMediaType } from '#lib/server/smartlists/types.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
@@ -39,7 +47,12 @@
 	// Props
 	interface Props {
 		/** Widened for the editor's shared source state; this panel renders video sources. */
-		sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+		sourceType:
+			| 'tmdb-discover'
+			| 'external-json'
+			| 'playlist'
+			| 'musicbrainz-new-releases'
+			| 'user-listening';
 		presetId?: string;
 		presetProvider?: string;
 		presetSettings?: Record<string, unknown>;
@@ -48,7 +61,12 @@
 		csvImport?: CsvImportSnapshot;
 		mediaType: SmartListMediaType;
 		onChange?: (data: {
-			sourceType: 'tmdb-discover' | 'external-json' | 'playlist' | 'musicbrainz-new-releases';
+			sourceType:
+				| 'tmdb-discover'
+				| 'external-json'
+				| 'playlist'
+				| 'musicbrainz-new-releases'
+				| 'user-listening';
 			presetId?: string;
 			presetProvider?: string;
 			presetSettings?: Record<string, unknown>;
@@ -84,28 +102,6 @@
 	const isCsvImport = $derived(
 		sourceType === 'external-json' && !presetId && presetProvider === CSV_IMPORT
 	);
-
-	// List source options - will be populated from fetched presets
-	let listSourceOptions = $state<Array<{ value: string; label: string; icon: typeof Database }>>([
-		{ value: 'tmdb-discover', label: m.smartlists_source_tmdbDiscover(), icon: Database }
-	]);
-
-	// Update options when presets are loaded
-	$effect(() => {
-		if (presets.length > 0) {
-			const presetOptions = presets.map((preset) => ({
-				value: preset.id,
-				label: `${preset.providerName} - ${preset.name}`,
-				icon: Globe
-			}));
-			listSourceOptions = [
-				{ value: 'tmdb-discover', label: m.smartlists_source_tmdbDiscover(), icon: Database },
-				...presetOptions,
-				{ value: 'custom', label: m.smartlists_source_customUrl(), icon: Globe },
-				{ value: CSV_IMPORT, label: m.smartlists_source_csvImport(), icon: FileUp }
-			];
-		}
-	});
 
 	// Fetch presets on mount
 	onMount(async () => {
@@ -297,47 +293,165 @@
 		}
 	}
 
-	// Get current selection value for dropdown
-	function getCurrentSelection(): string {
-		if (sourceType === 'tmdb-discover') return 'tmdb-discover';
-		if (presetId) return presetId;
-		if (presetProvider === CSV_IMPORT) return CSV_IMPORT;
-		return 'custom';
+	type SourceTile = 'tmdb' | 'presets' | 'custom' | 'csv';
+
+	let activeTile = $derived<SourceTile>(
+		sourceType === 'tmdb-discover' ? 'tmdb' : isCsvImport ? 'csv' : presetId ? 'presets' : 'custom'
+	);
+
+	function chooseTile(tile: SourceTile) {
+		if (activeTile === tile) return;
+		if (tile === 'tmdb') {
+			handleSourceChange('tmdb-discover');
+		} else if (tile === 'custom') {
+			handleSourceChange('custom');
+		} else if (tile === 'csv') {
+			handleSourceChange(CSV_IMPORT);
+		} else if (presets.length > 0) {
+			handleSourceChange(presets[0].id);
+		}
 	}
 </script>
 
-<div class="space-y-4">
-	<!-- List Source Dropdown -->
-	<div class="form-control">
-		<label class="label py-1" for="listSource">
-			<span class="label-text text-xs font-medium text-base-content/60">
-				{m.smartlists_label_listSource()}
+<div class="space-y-3">
+	<!-- Source tiles: one per family of source -->
+	<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+		<button
+			type="button"
+			class="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors {activeTile ===
+			'tmdb'
+				? 'border-primary bg-primary/10'
+				: 'border-base-content/10 bg-base-200/30 hover:bg-base-200/60'}"
+			onclick={() => chooseTile('tmdb')}
+		>
+			<span
+				class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg {activeTile === 'tmdb'
+					? 'bg-primary text-primary-content'
+					: 'bg-base-100 text-base-content/70'}"
+			>
+				<Database class="h-4 w-4" />
 			</span>
-		</label>
-		{#if loading}
-			<div class="h-10 w-full skeleton"></div>
-		{:else if error}
-			<div class="alert-sm alert py-2 alert-error">
-				<AlertCircle class="h-4 w-4" />
-				<span class="text-sm">{error}</span>
-			</div>
-		{:else}
+			<span class="min-w-0 flex-1">
+				<span class="block text-sm font-semibold">{m.smartlists_source_tmdbDiscover()}</span>
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{m.smartlists_source_sub_tmdb()}
+				</span>
+			</span>
+			{#if activeTile === 'tmdb'}
+				<CheckCircle2 class="h-4 w-4 shrink-0 text-primary" />
+			{/if}
+		</button>
+
+		<button
+			type="button"
+			class="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors {activeTile ===
+			'presets'
+				? 'border-primary bg-primary/10'
+				: 'border-base-content/10 bg-base-200/30 hover:bg-base-200/60'}"
+			disabled={loading || presets.length === 0}
+			onclick={() => chooseTile('presets')}
+		>
+			<span
+				class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg {activeTile === 'presets'
+					? 'bg-primary text-primary-content'
+					: 'bg-base-100 text-base-content/70'}"
+			>
+				<Globe class="h-4 w-4" />
+			</span>
+			<span class="min-w-0 flex-1">
+				<span class="block text-sm font-semibold">{m.smartlists_source_sub_externalTitle()}</span>
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{m.smartlists_source_sub_external()}
+				</span>
+			</span>
+			{#if activeTile === 'presets'}
+				<CheckCircle2 class="h-4 w-4 shrink-0 text-primary" />
+			{/if}
+		</button>
+
+		<button
+			type="button"
+			class="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors {activeTile ===
+			'custom'
+				? 'border-primary bg-primary/10'
+				: 'border-base-content/10 bg-base-200/30 hover:bg-base-200/60'}"
+			onclick={() => chooseTile('custom')}
+		>
+			<span
+				class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg {activeTile === 'custom'
+					? 'bg-primary text-primary-content'
+					: 'bg-base-100 text-base-content/70'}"
+			>
+				<Globe class="h-4 w-4" />
+			</span>
+			<span class="min-w-0 flex-1">
+				<span class="block text-sm font-semibold">{m.smartlists_source_sub_customTitle()}</span>
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{m.smartlists_source_sub_custom()}
+				</span>
+			</span>
+			{#if activeTile === 'custom'}
+				<CheckCircle2 class="h-4 w-4 shrink-0 text-primary" />
+			{/if}
+		</button>
+
+		<button
+			type="button"
+			class="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors {activeTile ===
+			'csv'
+				? 'border-primary bg-primary/10'
+				: 'border-base-content/10 bg-base-200/30 hover:bg-base-200/60'}"
+			onclick={() => chooseTile('csv')}
+		>
+			<span
+				class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg {activeTile === 'csv'
+					? 'bg-primary text-primary-content'
+					: 'bg-base-100 text-base-content/70'}"
+			>
+				<FileUp class="h-4 w-4" />
+			</span>
+			<span class="min-w-0 flex-1">
+				<span class="block text-sm font-semibold">{m.smartlists_source_sub_csvTitle()}</span>
+				<span class="mt-0.5 block text-xs text-base-content/60">
+					{m.smartlists_source_sub_csv()}
+				</span>
+			</span>
+			{#if activeTile === 'csv'}
+				<CheckCircle2 class="h-4 w-4 shrink-0 text-primary" />
+			{/if}
+		</button>
+	</div>
+
+	{#if loading}
+		<div class="h-9 w-full skeleton"></div>
+	{:else if error}
+		<div class="alert-sm alert py-2 alert-error">
+			<AlertCircle class="h-4 w-4" />
+			<span class="text-sm">{error}</span>
+		</div>
+	{:else if activeTile === 'presets'}
+		<div class="form-control">
+			<label class="label py-1" for="listSource">
+				<span class="label-text text-xs font-medium text-base-content/60">
+					{m.smartlists_label_preset()}
+				</span>
+			</label>
 			<select
 				id="listSource"
-				class="select-bordered select w-full"
-				value={getCurrentSelection()}
+				class="select w-full select-sm"
+				value={presetId ?? ''}
 				onchange={(e) => handleSourceChange(e.currentTarget.value)}
 			>
-				{#each listSourceOptions as option (option.value)}
-					<option value={option.value}>{option.label}</option>
+				{#each presets as preset (preset.id)}
+					<option value={preset.id}>{preset.providerName} - {preset.name}</option>
 				{/each}
 			</select>
-		{/if}
-	</div>
+		</div>
+	{/if}
 
 	<!-- Preset Settings -->
 	{#if selectedPreset && selectedPreset.settings.length > 0}
-		<div class="space-y-3 rounded-lg border border-base-300 bg-base-100 p-4">
+		<div class="space-y-3 rounded-xl border border-base-content/10 bg-base-200/30 p-3">
 			<div class="flex items-center gap-2">
 				<Globe class="h-4 w-4 text-primary" />
 				<span class="font-medium">{selectedPreset.name} {m.smartlists_label_settings()}</span>
@@ -378,7 +492,7 @@
 					{:else if setting.type === 'select' && setting.options}
 						<select
 							id={setting.name}
-							class="select-bordered select w-full select-sm"
+							class="select w-full select-sm"
 							value={presetSettings[setting.name] ?? setting.default}
 							onchange={(e) => handleSettingChange(setting.name, e.currentTarget.value)}
 						>
@@ -392,7 +506,7 @@
 							id={setting.name}
 							value={presetSettings[setting.name] ?? setting.default}
 							oninput={(e) => handleSettingChange(setting.name, e.currentTarget.value)}
-							class="input-bordered input w-full input-sm"
+							class="input w-full input-sm"
 						/>
 					{/if}
 
@@ -447,7 +561,7 @@
 
 	<!-- CSV Import -->
 	{#if isCsvImport}
-		<div class="space-y-3 rounded-lg border border-base-300 bg-base-100 p-4">
+		<div class="space-y-3 rounded-xl border border-base-content/10 bg-base-200/30 p-3">
 			<div class="flex items-center gap-2">
 				<FileUp class="h-4 w-4 text-primary" />
 				<span class="font-medium">{m.smartlists_csvImport_title()}</span>
@@ -464,7 +578,7 @@
 					type="file"
 					id="csvImportFile"
 					accept=".csv,text/csv"
-					class="file-input-bordered file-input w-full file-input-sm"
+					class="file-input w-full file-input-sm"
 					disabled={csvImporting}
 					onchange={handleCsvFile}
 				/>
@@ -543,7 +657,7 @@
 
 	<!-- Custom URL Configuration -->
 	{#if sourceType === 'external-json' && !presetId && !isCsvImport}
-		<div class="space-y-4 rounded-lg border border-base-300 bg-base-100 p-4">
+		<div class="space-y-4 rounded-xl border border-base-content/10 bg-base-200/30 p-3">
 			<div class="flex items-center gap-2">
 				<Globe class="h-4 w-4 text-primary" />
 				<span class="font-medium">{m.smartlists_customUrlConfig_title()}</span>
@@ -562,7 +676,7 @@
 					value={customUrl || ''}
 					oninput={(e) => handleCustomUrlChange(e.currentTarget.value)}
 					placeholder="https://example.com/movies.json"
-					class="input-bordered input w-full input-sm"
+					class="input w-full input-sm"
 				/>
 				<p class="mt-1 text-xs text-base-content/60">
 					{m.smartlists_customUrlConfig_urlDescription()}
@@ -581,7 +695,7 @@
 					value={headersText}
 					oninput={(e) => handleHeadersChange(e.currentTarget.value)}
 					placeholder={`{\n  "Authorization": "Bearer token"\n}`}
-					class="textarea-bordered textarea h-24 font-mono text-xs"></textarea>
+					class="textarea h-24 font-mono text-xs"></textarea>
 				<p class="mt-1 text-xs text-base-content/60">
 					{m.smartlists_customUrlConfig_headersDescription()}
 				</p>
