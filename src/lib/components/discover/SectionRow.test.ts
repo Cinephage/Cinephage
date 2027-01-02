@@ -120,5 +120,7 @@ describe('SectionRow background', () => {
 		expect(row({ onPlainPage: true })?.contains('bg-base-100')).toBe(true);
 		cleanup();
 		expect(row({})?.contains('bg-base-100')).toBe(false);
+		cleanup();
+		expect(row({})?.contains('will-change-transform')).toBe(true);
 	});
 });

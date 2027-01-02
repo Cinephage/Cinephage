@@ -30,6 +30,7 @@
 {#if loaded?.endpoint === endpoint && loaded.items.length > 0}
 	{#key endpoint}
 		<SectionRow
+			onPlainPage
 			title={mediaType === 'movie'
 				? m.discover_movie_recommendations()
 				: m.discover_tv_recommendations()}
