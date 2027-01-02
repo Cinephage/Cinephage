@@ -8,7 +8,12 @@ process.env.DOWNLOAD_CLIENT_FAILURES_BEFORE_FAILING = '2';
 process.env.DOWNLOAD_CLIENT_FAILURE_INCREMENT_INTERVAL_MS = '1';
 
 import { createTestDb, destroyTestDb, type TestDatabase } from '../../../test/db-helper.js';
-import { downloadClients as downloadClientsTable, rootFolders } from '#lib/server/db/schema.js';
+import {
+	downloadClients as downloadClientsTable,
+	downloadQueue,
+	movies,
+	rootFolders
+} from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
 const testDb: TestDatabase = createTestDb();
@@ -46,6 +51,7 @@ vi.mock('#lib/server/notifications/core/app-events.js', () => ({
 }));
 
 const { DownloadClientManager, mediaFoldersOf } = await import('./DownloadClientManager.js');
+const { acquisitionService } = await import('#lib/server/acquisition/AcquisitionService.js');
 
 afterAll(() => {
 	destroyTestDb(testDb);
@@ -228,5 +234,65 @@ describe('mediaFoldersOf', () => {
 		expect(
 			(await mediaFoldersOf({ ...client, allowMovies: false, musicCategory: '' }))?.categories
 		).toEqual({ tv: 'tv' });
+	});
+});
+
+describe('DownloadClientManager.deleteClient', () => {
+	function download(clientId: string, tmdbId: number) {
+		const movieId = randomUUID();
+		const queueId = randomUUID();
+		testDb.db
+			.insert(movies)
+			.values({ id: movieId, tmdbId, title: `Movie ${tmdbId}`, path: `Movie ${tmdbId}` })
+			.run();
+		testDb.db
+			.insert(downloadQueue)
+			.values({
+				id: queueId,
+				downloadClientId: clientId,
+				downloadId: queueId,
+				title: `Movie.${tmdbId}.1080p`,
+				movieId,
+				status: 'downloading'
+			})
+			.run();
+		const reserve = () =>
+			acquisitionService.createIntent({
+				mediaType: 'movie',
+				movieId,
+				qualitySlot: 'single',
+				protocol: 'torrent',
+				identity: { kind: 'info_hash', value: randomUUID() },
+				releaseTitle: `Movie.${tmdbId}.1080p`,
+				source: 'manual',
+				upgradeStatus: 'new'
+			});
+		const first = reserve();
+		if (!first.ok) throw new Error('the slot should be free');
+		acquisitionService.attachQueueId(first.intentId, queueId);
+		return { queueId, reserve };
+	}
+
+	it('frees the titles its downloads held, and only those', async () => {
+		const deleted = seedClient();
+		const kept = seedClient();
+		const gone = download(deleted, 9001);
+		const active = download(kept, 9002);
+		expect(gone.reserve().ok).toBe(false);
+
+		await new DownloadClientManager().deleteClient(deleted);
+
+		const queue = testDb.db.select({ id: downloadQueue.id }).from(downloadQueue).all();
+		expect(queue).toEqual([{ id: active.queueId }]);
+		expect(gone.reserve().ok).toBe(true);
+		expect(active.reserve().ok).toBe(false);
+	});
+
+	it('deletes a client that has no download', async () => {
+		const id = seedClient();
+		await new DownloadClientManager().deleteClient(id);
+		expect(
+			testDb.db.select().from(downloadClientsTable).where(eq(downloadClientsTable.id, id)).all()
+		).toEqual([]);
 	});
 });
