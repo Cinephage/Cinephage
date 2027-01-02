@@ -57,7 +57,7 @@ describe('resolveSeedLimits', () => {
 		expect(limits.timeMinutes).toBe(4320);
 	});
 
-	it('lets the per-release value win over everything', async () => {
+	it('raises every other limit to the per-release value', async () => {
 		withDefinition('1.0', '172800');
 		indexer.row = { seedRatio: '1.5', seedTime: 3000, definitionId: 'def' };
 		const limits = await resolveSeedLimits({
@@ -67,6 +67,20 @@ describe('resolveSeedLimits', () => {
 		});
 		expect(limits.ratio).toBe(2.5);
 		expect(limits.timeMinutes).toBe(5000);
+	});
+
+	it.each([
+		{ set: 'indexer', row: { seedRatio: '2.0', seedTime: 4320 }, client: {} },
+		{ set: 'client', row: {}, client: { seedRatioLimit: '2.0', seedTimeLimit: 4320 } }
+	])('keeps a higher $set setting over the per-release value', async ({ row, client }) => {
+		indexer.row = { ...row, definitionId: 'def' };
+		const limits = await resolveSeedLimits({
+			indexerId: 'i',
+			client,
+			release: { minimumRatio: 1, minimumSeedTime: 2880 }
+		});
+		expect(limits.ratio).toBe(2);
+		expect(limits.timeMinutes).toBe(4320);
 	});
 
 	it('ignores a ratioless declaration', async () => {
