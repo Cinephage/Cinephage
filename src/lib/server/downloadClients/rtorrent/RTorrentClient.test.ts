@@ -597,6 +597,115 @@ describe('RTorrentClient', () => {
 	});
 });
 
+describe('RTorrentClient download folder', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const infoHash = '3bd0fecad68932cb2e320d4dc19b750a36824173';
+
+	/** Adds a torrent and returns the folder and load calls, in order. */
+	async function add(options: { savePath?: string; category?: string }, allowed = true) {
+		const calls: string[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (_url: string, init?: RequestInit) => {
+				const body = String(init?.body ?? '');
+				const method = body.match(/<methodName>([^<]+)<\/methodName>/)?.[1] ?? '';
+				if (method.startsWith('execute')) {
+					if (!allowed) return new Response('', { status: 403 });
+					const args = [...body.matchAll(/<string>([^<]*)<\/string>/g)].map((match) => match[1]);
+					calls.push(args.join(' ').trim());
+				}
+				if (method === 'load.start') calls.push('load');
+				if (method === 'directory.default') return new Response(xmlString('/downloads'));
+				if (/multicall|download_list/.test(method)) return new Response(xmlStringArray([]));
+				return new Response(xmlInt(0));
+			})
+		);
+		const client = new RTorrentClient({ host: 'localhost', port: 80, useSsl: false });
+		expect(await client.addDownload({ infoHash, category: '', ...options })).toBe(infoHash);
+		return calls;
+	}
+
+	it('is created before the torrent is loaded', async () => {
+		expect(await add({ category: 'tv shows' })).toEqual(['mkdir -p /downloads/tv shows', 'load']);
+		expect(await add({ savePath: '/data/music', category: 'music' })).toEqual([
+			'mkdir -p /data/music',
+			'load'
+		]);
+	});
+
+	it('is left to rTorrent when nobody chose one', async () => {
+		expect(await add({})).toEqual(['load']);
+	});
+
+	it('does not stop the download when ruTorrent refuses to create it', async () => {
+		expect(await add({ category: 'movies' }, false)).toEqual(['load']);
+	});
+
+	const FAILURE = "Could not resume download: Could not create directory '/downloads/music/Album'";
+
+	it.each([
+		{ state: 'did not start', rpc: {}, message: FAILURE, shown: FAILURE },
+		{ state: 'runs', rpc: { 'd.is_active': 1 }, message: FAILURE, shown: undefined },
+		{ state: 'is complete', rpc: { 'd.complete': 1 }, message: FAILURE, shown: undefined },
+		{
+			state: 'got no answer',
+			rpc: {},
+			message: 'Tracker: [Timeout was reached]',
+			shown: undefined
+		},
+		{ state: 'was paused', rpc: {}, message: '', shown: undefined }
+	])('tells why a torrent that $state is stuck: $shown', async ({ rpc, message, shown }) => {
+		const values: Record<string, number | undefined> = {
+			'd.state': 1,
+			'd.size_bytes': 100,
+			...rpc
+		};
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (_url: string, init?: RequestInit) => {
+				const method = String(init?.body).match(/<methodName>([^<]+)<\/methodName>/)?.[1] ?? '';
+				if (/multicall|download_list/.test(method)) return new Response(xmlStringArray([infoHash]));
+				if (method === 'd.message') return new Response(xmlString(message));
+				return new Response(xmlInt(values[method] ?? 0));
+			})
+		);
+		const client = new RTorrentClient({ host: 'localhost', port: 80, useSsl: false });
+		const download = await client.getDownload(infoHash);
+
+		expect(download?.errorMessage).toBe(shown);
+		// A failed download is blocklisted and searched again, which cannot help here.
+		expect(download?.status).not.toBe('error');
+	});
+});
+
+describe('RTorrentClient resumeDownload', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it.each([
+		{ state: 'does not run', active: 0, sent: ['d.stop', 'd.start'] },
+		{ state: 'runs', active: 1, sent: ['d.start'] }
+	])('sends $sent to a torrent that $state', async ({ active, sent }) => {
+		const methods: string[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (_url: string, init?: RequestInit) => {
+				const method = String(init?.body).match(/<methodName>([^<]+)<\/methodName>/)?.[1] ?? '';
+				if (method !== 'd.is_active') methods.push(method);
+				return new Response(xmlInt(method === 'd.is_active' ? active : 0));
+			})
+		);
+
+		await new RTorrentClient({ host: 'localhost', port: 80, useSsl: false }).resumeDownload('ABC');
+
+		expect(methods).toEqual(sent);
+	});
+});
+
 describe('RTorrentClient canBeRemoved', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();

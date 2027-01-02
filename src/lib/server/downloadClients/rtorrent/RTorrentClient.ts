@@ -137,6 +137,12 @@ function resolveContentPath(savePath: string, basePath: unknown, name: string): 
 	return `${normalizedSavePath}/${normalizedName}`;
 }
 
+/** Why rTorrent cannot run a torrent. What a tracker answers is no such reason: it often passes. */
+function localFailure(message: unknown): string | undefined {
+	const text = typeof message === 'string' ? message.trim() : '';
+	return text && !/^tracker:/i.test(text) ? text : undefined;
+}
+
 function escapeXml(value: string): string {
 	return value
 		.replace(/&/g, '&amp;')
@@ -455,6 +461,26 @@ export class RTorrentClient implements IDownloadClient {
 		return fallback;
 	}
 
+	/**
+	 * rTorrent creates the folder of a torrent, not the ones above it: a torrent
+	 * of several files never starts when its category folder is missing. An
+	 * interface that lets no command through (ruTorrent) refuses this, and the
+	 * torrent is then still added, as the folder is often there already.
+	 */
+	private async createDirectory(path: string): Promise<void> {
+		try {
+			await this.callFirstSuccess<unknown>([
+				{ method: 'execute.throw', params: ['', 'mkdir', '-p', path] },
+				{ method: 'execute_throw', params: ['mkdir', '-p', path] }
+			]);
+		} catch (error) {
+			logger.warn(
+				{ err: error, path },
+				'[rTorrent] Could not create the download folder; a torrent with several files needs it to exist'
+			);
+		}
+	}
+
 	private async setCategory(hash: string, category: string): Promise<void> {
 		const normalized = category.trim();
 		if (!normalized) return;
@@ -506,7 +532,8 @@ export class RTorrentClient implements IDownloadClient {
 			category,
 			ratio,
 			createdAt,
-			finishedTs
+			finishedTs,
+			message
 		] = await Promise.all([
 			this.getTorrentField<string>(hash, ['d.name', 'd.get_name'], hash),
 			this.getTorrentField<number | string>(hash, ['d.size_bytes', 'd.get_size_bytes'], 0),
@@ -525,7 +552,8 @@ export class RTorrentClient implements IDownloadClient {
 			this.getTorrentField<string>(hash, ['d.custom1', 'd.get_custom1'], ''),
 			this.getTorrentField<number | string>(hash, ['d.ratio', 'd.get_ratio'], 0),
 			this.getTorrentField<number | string>(hash, ['d.creation_date', 'd.get_creation_date'], 0),
-			this.getTorrentField<number | string>(hash, ['d.timestamp.finished'], 0)
+			this.getTorrentField<number | string>(hash, ['d.timestamp.finished'], 0),
+			this.getTorrentField<string>(hash, ['d.message', 'd.get_message'], '')
 		]);
 
 		const size = toNumber(sizeBytes);
@@ -574,6 +602,7 @@ export class RTorrentClient implements IDownloadClient {
 			seedingTime: completeFlag > 0 && finishedAt > 0 ? secondsSinceFinished : undefined,
 			ratioLimit: this.config.seedRatioLimit,
 			seedingTimeLimit: this.config.seedTimeLimit,
+			errorMessage: completeFlag > 0 || activeFlag > 0 ? undefined : localFailure(message),
 			canMoveFiles: status !== 'downloading' && status !== 'seeding' && status !== 'queued',
 			// 'completed' means the torrent finished downloading and has no active
 			// transfer or upload - an actively seeding torrent is never removable.
@@ -676,6 +705,7 @@ export class RTorrentClient implements IDownloadClient {
 		const normalizedCategory = options.category?.trim() || '';
 		const extraCommands: string[] = [];
 		if (effectiveSavePath) {
+			await this.createDirectory(effectiveSavePath);
 			extraCommands.push(`d.directory.set=${quoteRtorrentArg(effectiveSavePath)}`);
 		}
 		if (normalizedCategory) {
@@ -784,6 +814,16 @@ export class RTorrentClient implements IDownloadClient {
 	}
 
 	async resumeDownload(id: string): Promise<void> {
+		// A torrent that failed to run still counts as started, and starting it again
+		// does nothing until it is stopped.
+		const active = await this.getTorrentField<number | string>(
+			id,
+			['d.is_active', 'd.get_is_active'],
+			0
+		);
+		if (toNumber(active) === 0) {
+			await this.rpcRequest<unknown>('d.stop', [id]);
+		}
 		await this.callFirstSuccess<unknown>([
 			{ method: 'd.start', params: [id] },
 			{ method: 'd.resume', params: [id] }
