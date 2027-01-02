@@ -5,7 +5,13 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearTestDb, createTestDb, destroyTestDb } from '../../../test/db-helper.js';
-import { albums, artists, downloadClients, mediaItems } from '#lib/server/db/schema.js';
+import {
+	albums,
+	artists,
+	downloadClients,
+	downloadQueue,
+	mediaItems
+} from '#lib/server/db/schema.js';
 
 const testDb = createTestDb();
 const indexers = vi.hoisted(() => ({
@@ -121,5 +127,12 @@ describe('the seed goals of an album torrent', () => {
 
 	it('are left out when nobody set one', async () => {
 		expect(await grab({})).toEqual({});
+	});
+
+	it('include a time recorded with the download, for a client that cannot watch it', async () => {
+		indexers.torrent = { minimumSeedTime: 4320 };
+		await grab({ seedTimeLimit: 95 });
+
+		expect(testDb.db.select().from(downloadQueue).get()).toMatchObject({ seedTimeGoal: 4320 });
 	});
 });

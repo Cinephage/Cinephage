@@ -484,6 +484,7 @@ export class MusicGrabService {
 			release: { minimumRatio: chosen.minimumRatio, minimumSeedTime: chosen.minimumSeedTime }
 		});
 
+		let wasThere = false;
 		const downloadId = await instance
 			.addDownload({
 				magnetUri: resolved.magnetUrl,
@@ -507,6 +508,7 @@ export class MusicGrabService {
 				if (options.isAutomatic || !hash || !this.wasTakenBySearch(album.mediaItemId, hash)) {
 					throw error;
 				}
+				wasThere = true;
 				return hash;
 			});
 		if (!downloadId) {
@@ -531,7 +533,9 @@ export class MusicGrabService {
 			isUpgrade,
 			grabReason,
 			quality: this.qualityFromCandidate(chosen),
-			isAtClient: true
+			isAtClient: true,
+			// A torrent that was already there keeps the rules it was added with.
+			seedTimeGoal: wasThere ? undefined : seedLimits.timeMinutes
 		});
 		// A search that took the same torrent at this moment can have written the row.
 		if (!options.isAutomatic && queueItem.isAutomatic) this.importWhole(queueItem.id);
