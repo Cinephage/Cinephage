@@ -134,7 +134,8 @@ export interface GrabDecisionOptions {
 	overrideHardStages?: boolean;
 	/**
 	 * A person was shown the identity mismatch of this very release and confirmed
-	 * that it is the target. Ignored for automatic grabs.
+	 * that it is the target. Covers the title and the year, not the season or the
+	 * episode. Ignored for automatic grabs.
 	 */
 	identityConfirmed?: boolean;
 	isUpgrade?: boolean;

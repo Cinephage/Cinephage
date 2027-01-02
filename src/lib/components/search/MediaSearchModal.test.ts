@@ -302,6 +302,7 @@ describe('MediaSearchModal', () => {
 			await fireEvent.click(findGrab()!);
 			await waitFor(() => expect(screen.getByText('Grab anyway')).toBeTruthy());
 			expect(grabReleaseMock.mock.calls[0][0]).not.toHaveProperty('identityConfirmed');
+			return findGrab;
 		}
 
 		it('is sent again with the confirmation', async () => {
@@ -317,11 +318,13 @@ describe('MediaSearchModal', () => {
 		});
 
 		it('is not sent again when the user cancels', async () => {
-			await grabRefusedRelease();
+			const findGrab = await grabRefusedRelease();
 			await fireEvent.click(screen.getByText('Cancel'));
 
 			await waitFor(() => expect(screen.queryByText('Grab anyway')).toBeNull());
 			expect(grabReleaseMock).toHaveBeenCalledTimes(1);
+			await waitFor(() => expect(findGrab()).toBeTruthy());
+			expect(screen.queryByText('Failed')).toBeNull();
 		});
 	});
 });

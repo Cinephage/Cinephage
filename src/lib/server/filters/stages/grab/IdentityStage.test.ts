@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IdentityStage } from './IdentityStage.js';
+import { grabDecisionPipeline } from '../../GrabDecisionPipeline.js';
 import { makeGrabDecisionContext } from '../../../../../test/fixtures/filters.js';
 
 describe('IdentityStage', () => {
@@ -221,23 +222,52 @@ describe('IdentityStage', () => {
 		expect(result.details?.matchReason).toBe('season_scope_mismatch');
 	});
 
-	it.each([
-		{ isAutomatic: false, enabled: false },
-		{ isAutomatic: true, enabled: true }
-	])(
-		'a confirmed mismatch skips the check only for a manual grab (automatic: $isAutomatic)',
-		({ isAutomatic, enabled }) => {
-			const ctx = makeGrabDecisionContext({
-				targetInfo: movieInfo,
-				options: {
-					force: true,
-					skipBlocklist: false,
-					allowSidegrade: false,
-					isAutomatic,
-					identityConfirmed: true
-				}
-			});
-			expect(stage.isEnabled(ctx)).toBe(enabled);
-		}
-	);
+	describe('once a person confirmed the mismatch', () => {
+		const confirmed = (isAutomatic: boolean) => ({
+			force: true,
+			skipBlocklist: false,
+			allowSidegrade: false,
+			isAutomatic,
+			identityConfirmed: true
+		});
+
+		it.each([
+			{ isAutomatic: false, accepted: true },
+			{ isAutomatic: true, accepted: false }
+		])(
+			'accepts another title only for a manual grab (automatic: $isAutomatic)',
+			async ({ isAutomatic, accepted }) => {
+				const result = await grabDecisionPipeline.evaluateIdentity(
+					makeGrabDecisionContext({
+						release: {
+							title: 'Completely.Different.Film.2005.1080p.BluRay.x264-GRP',
+							protocol: 'torrent'
+						},
+						targetInfo: movieInfo,
+						options: confirmed(isAutomatic)
+					})
+				);
+				expect(result.accepted).toBe(accepted);
+			}
+		);
+
+		it.each([
+			{ title: 'Other.Name.S01E05.1080p.WEB-DL.x264-GRP', accepted: true },
+			{ title: 'Other.Name.S01E06.1080p.WEB-DL.x264-GRP', accepted: false },
+			{ title: 'Other.Name.S02E05.1080p.WEB-DL.x264-GRP', accepted: false }
+		])('still checks the season and the episode: $title', async ({ title, accepted }) => {
+			const result = await grabDecisionPipeline.evaluateIdentity(
+				makeGrabDecisionContext({
+					release: { title, protocol: 'torrent' },
+					targetInfo: {
+						...seriesInfo,
+						seasonNumber: 1,
+						episodeScope: [{ seasonNumber: 1, episodeNumber: 5 }]
+					},
+					options: confirmed(false)
+				})
+			);
+			expect(result.accepted).toBe(accepted);
+		});
+	});
 });

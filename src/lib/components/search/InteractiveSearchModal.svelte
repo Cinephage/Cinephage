@@ -82,7 +82,13 @@
 			release: Release,
 			streaming?: boolean,
 			acquisitionProtocol?: 'default' | 'torrent' | 'debrid'
-		) => Promise<{ success: boolean; error?: string; errorCode?: string }>;
+		) => Promise<{
+			success: boolean;
+			/** The user gave up on this grab, so there is no failure to show. */
+			cancelled?: boolean;
+			error?: string;
+			errorCode?: string;
+		}>;
 	}
 
 	let {
@@ -445,7 +451,7 @@
 			const result = await onGrab(release, streaming, acquisitionProtocol);
 			if (result.success) {
 				grabbedIds.add(key);
-			} else {
+			} else if (!result.cancelled) {
 				grabErrors.set(key, getGrabErrorMessage(result.errorCode, result.error));
 			}
 		} catch (err) {

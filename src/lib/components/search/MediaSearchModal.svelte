@@ -218,7 +218,7 @@
 		streaming?: boolean,
 		acquisitionProtocol: AcquisitionProtocol = 'default',
 		identityConfirmed = false
-	): Promise<{ success: boolean; error?: string; errorCode?: string }> {
+	): Promise<{ success: boolean; cancelled?: boolean; error?: string; errorCode?: string }> {
 		try {
 			const result = await grabRelease({
 				// The search API redacts absent URLs to null; the grab schema
@@ -259,10 +259,11 @@
 			if (
 				!identityConfirmed &&
 				e instanceof ApiError &&
-				(e.response as GrabResponse).rejectionType === 'identity_mismatch' &&
-				(await confirmMismatch(release, e.message))
+				(e.response as GrabResponse).rejectionType === 'identity_mismatch'
 			) {
-				return handleGrab(release, streaming, acquisitionProtocol, true);
+				return (await confirmMismatch(release, e.message))
+					? handleGrab(release, streaming, acquisitionProtocol, true)
+					: { success: false, cancelled: true };
 			}
 			return {
 				success: false,

@@ -7,8 +7,9 @@ import { hasReleaseEvidence, matchReleaseToTarget } from '#lib/server/releases/r
  * HARD stage: verifies the release actually refers to the target media.
  *
  * Runs for EVERY grab - manual, forced, and arr-interactive included. `force`
- * may skip policy (scoring, size, language, delay), never identity: only a
- * person who confirms the mismatch of this release can. This is
+ * may skip policy (scoring, size, language, delay), never identity. Only a
+ * person who confirms the mismatch of this very release can pass the title and
+ * year check; the season and episode are still checked. This is
  * the grab-time counterpart of the search-time target filter; it closes the
  * gap where server-side callers (auto-search, cascading strategies, arr
  * pushes) bypassed the old route-level title check, and extends it to movies
@@ -27,7 +28,6 @@ export class IdentityStage implements DecisionStage<GrabDecisionContext> {
 	// Fail-open only when the caller built a context without resolved target
 	// information (legacy unit tests). Production always resolves it.
 	isEnabled(ctx: GrabDecisionContext): boolean {
-		if (ctx.options.identityConfirmed && !ctx.options.isAutomatic) return false;
 		return !!ctx.targetInfo && ctx.targetInfo.titles.length > 0;
 	}
 
@@ -57,7 +57,8 @@ export class IdentityStage implements DecisionStage<GrabDecisionContext> {
 			return { accepted: true, details: { identityMethod: `external_id:${idMethod}` } };
 		}
 
-		if (!match.matched) {
+		const confirmed = ctx.options.identityConfirmed && !ctx.options.isAutomatic;
+		if (!match.matched && !confirmed) {
 			const targetLabel = `${info.titles[0]}${info.year != null ? ` (${info.year})` : ''}`;
 			return {
 				accepted: false,
@@ -100,7 +101,10 @@ export class IdentityStage implements DecisionStage<GrabDecisionContext> {
 		const scopeRejection = this.checkEpisodeScope(ctx, parsed);
 		if (scopeRejection) return scopeRejection;
 
-		return { accepted: true, details: { identityMethod: match.method } };
+		return {
+			accepted: true,
+			details: { identityMethod: match.matched ? match.method : 'user_confirmed' }
+		};
 	}
 
 	private matchExternalId(
