@@ -3016,6 +3016,8 @@
 	"requestsSettings_userQuotaOverride": "Sostituisci quota globale",
 	"requests_adminPendingHint": "Una richiesta per questo titolo è in attesa di approvazione",
 	"requests_allRequests": "Tutte le richieste",
+	"requests_editApprove": "Modifica e approva",
+	"requests_titleQualityHint": "Le modifiche alla qualità si applicano all’intero titolo. La cartella rimane la stessa e nessun file verrà spostato.",
 	"requests_approve": "Approva",
 	"requests_autoApproveBanner": "Questa richiesta sarà approvata automaticamente.",
 	"requests_profileTitle": "Profilo qualità",

@@ -3016,6 +3016,8 @@
 	"requestsSettings_userQuotaOverride": "Globaal quotum overschrijven",
 	"requests_adminPendingHint": "Een aanvraag voor deze titel wacht op goedkeuring",
 	"requests_allRequests": "Alle aanvragen",
+	"requests_editApprove": "Bewerken en goedkeuren",
+	"requests_titleQualityHint": "De kwaliteitswijzigingen gelden voor de hele titel. De map blijft hetzelfde en er worden geen bestanden verplaatst.",
 	"requests_approve": "Goedkeuren",
 	"requests_autoApproveBanner": "Deze aanvraag wordt automatisch goedgekeurd.",
 	"requests_profileTitle": "Kwaliteitsprofiel",

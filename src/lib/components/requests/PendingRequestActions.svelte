@@ -4,9 +4,10 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { approveRequest, declineRequest } from '#lib/api/requests.js';
 	import { toasts } from '#lib/stores/toast.svelte.js';
+	import EditApproval from './EditApproval.svelte';
 	import RequestStatusBadge from './RequestStatusBadge.svelte';
 
-	let { requestId }: { requestId: string } = $props();
+	let { requestId, video = false }: { requestId: string; video?: boolean } = $props();
 
 	let declining = $state(false);
 	let reason = $state('');
@@ -49,10 +50,11 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<RequestStatusBadge status="pending" size="xs" />
 		<span class="text-base-content/70">{m.requests_adminPendingHint()}</span>
-		<div class="ml-auto flex items-center gap-2">
+		<div class="ml-auto flex flex-wrap items-center gap-2">
 			<button type="button" class="btn btn-primary btn-xs" disabled={acting} onclick={approve}>
 				{m.requests_approve()}
 			</button>
+			{#if video}<EditApproval {requestId} disabled={acting} onDone={refreshAll} compact />{/if}
 			<button
 				type="button"
 				class="btn btn-ghost text-error btn-xs"

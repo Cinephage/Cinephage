@@ -3016,6 +3016,8 @@
 	"requestsSettings_userQuotaOverride": "Anular cuota global",
 	"requests_adminPendingHint": "Una solicitud de este título espera aprobación",
 	"requests_allRequests": "Todas las peticiones",
+	"requests_editApprove": "Editar y aprobar",
+	"requests_titleQualityHint": "Los cambios de calidad se aplican a todo el título. Se conserva la carpeta y no se mueven archivos.",
 	"requests_approve": "Aprobar",
 	"requests_autoApproveBanner": "Esta petición se aprobará automáticamente.",
 	"requests_profileTitle": "Perfil de calidad",

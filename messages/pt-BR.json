@@ -3016,6 +3016,8 @@
 	"requestsSettings_userQuotaOverride": "Substituir a cota global",
 	"requests_adminPendingHint": "Uma solicitação deste título aguarda aprovação",
 	"requests_allRequests": "Todas as solicitações",
+	"requests_editApprove": "Editar e aprovar",
+	"requests_titleQualityHint": "As alterações de qualidade se aplicam ao título inteiro. A pasta será mantida e nenhum arquivo será movido.",
 	"requests_approve": "Aprovar",
 	"requests_autoApproveBanner": "Esta solicitação será aprovada automaticamente.",
 	"requests_profileTitle": "Perfil de qualidade",

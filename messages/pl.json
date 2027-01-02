@@ -3016,6 +3016,8 @@
 	"requestsSettings_userQuotaOverride": "Własny limit zamiast globalnego",
 	"requests_adminPendingHint": "Prośba o ten tytuł czeka na zatwierdzenie",
 	"requests_allRequests": "Wszystkie prośby",
+	"requests_editApprove": "Edytuj i zatwierdź",
+	"requests_titleQualityHint": "Zmiany jakości dotyczą całego tytułu. Folder pozostanie ten sam, a pliki nie zostaną przeniesione.",
 	"requests_approve": "Zatwierdź",
 	"requests_autoApproveBanner": "Ta prośba zostanie zatwierdzona automatycznie.",
 	"requests_profileTitle": "Profil jakości",

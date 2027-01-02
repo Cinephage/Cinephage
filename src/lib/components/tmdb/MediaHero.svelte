@@ -642,7 +642,7 @@
 			<!-- Admin request actions: an open request for this title can be
 				     approved or declined right from the detail page. -->
 			{#if !readOnly && requestState?.requestId && requestState?.requested === 'pending'}
-				<PendingRequestActions requestId={requestState.requestId} />
+				<PendingRequestActions video requestId={requestState.requestId} />
 			{/if}
 
 			<!-- External links -->

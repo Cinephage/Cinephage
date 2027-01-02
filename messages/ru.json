@@ -3016,6 +3016,8 @@
 	"requestsSettings_userQuotaOverride": "Переопределить глобальную квоту",
 	"requests_adminPendingHint": "По этому названию есть заявка, ожидающая одобрения",
 	"requests_allRequests": "Все заявки",
+	"requests_editApprove": "Изменить и одобрить",
+	"requests_titleQualityHint": "Изменения качества применяются ко всему фильму или сериалу. Папка останется прежней, файлы не будут перемещены.",
 	"requests_approve": "Одобрить",
 	"requests_autoApproveBanner": "Эта заявка будет одобрена автоматически.",
 	"requests_profileTitle": "Профиль качества",
