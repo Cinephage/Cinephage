@@ -3017,6 +3017,7 @@
 	"requests_adminPendingHint": "A request for this title is waiting for approval",
 	"requests_allRequests": "All requests",
 	"requests_editApprove": "Edit and approve",
+	"requests_approvalResolutionHint": "Any follows the selected quality profile. Choose a specific resolution to download only releases in that resolution.",
 	"requests_titleQualityHint": "Quality changes apply to the entire title. The folder stays the same and no files will move.",
 	"requests_approve": "Approve",
 	"requests_autoApproveBanner": "This request will be approved automatically.",

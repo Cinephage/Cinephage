@@ -3017,6 +3017,7 @@
 	"requests_adminPendingHint": "Une demande pour ce titre attend une approbation",
 	"requests_allRequests": "Toutes les demandes",
 	"requests_editApprove": "Modifier et approuver",
+	"requests_approvalResolutionHint": "L’option « Toutes » suit le profil de qualité sélectionné. Si vous choisissez une résolution précise, seuls les fichiers dans cette résolution seront téléchargés.",
 	"requests_titleQualityHint": "Les réglages de qualité s’appliquent à tout le titre. Le dossier reste le même et aucun fichier ne sera déplacé.",
 	"requests_approve": "Approuver",
 	"requests_autoApproveBanner": "Cette demande sera approuvée automatiquement.",

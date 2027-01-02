@@ -68,6 +68,9 @@ test('an admin can cancel review and then approve with a chosen resolution', asy
 	await admin.goto(path);
 	await admin.getByRole('button', { name: 'Edit and approve' }).click();
 	await expect(resolution).toHaveValue('');
+	await expect(resolution).toHaveAccessibleDescription(
+		'Any follows the selected quality profile. Choose a specific resolution to download only releases in that resolution.'
+	);
 	await resolution.selectOption('1080p');
 	const response = admin.waitForResponse(
 		(r) => r.url().endsWith('/approve') && r.request().method() === 'POST'

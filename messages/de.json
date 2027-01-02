@@ -3017,6 +3017,7 @@
 	"requests_adminPendingHint": "Eine Anfrage für diesen Titel wartet auf Genehmigung",
 	"requests_allRequests": "Alle Anfragen",
 	"requests_editApprove": "Bearbeiten und genehmigen",
+	"requests_approvalResolutionHint": "Bei „Jede“ gelten die Auflösungen des gewählten Qualitätsprofils. Wählst du eine bestimmte Auflösung, werden nur Dateien in dieser Auflösung heruntergeladen.",
 	"requests_titleQualityHint": "Qualitätsänderungen gelten für den gesamten Titel. Der Ordner bleibt gleich und es werden keine Dateien verschoben.",
 	"requests_approve": "Genehmigen",
 	"requests_autoApproveBanner": "Diese Anfrage wird automatisch genehmigt.",

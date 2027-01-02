@@ -145,7 +145,12 @@
 			</label>
 			<label class="block text-sm">
 				{m.library_resolution()}
-				<select class="select mt-1 w-full" bind:value={resolution} disabled={busy}>
+				<select
+					class="select mt-1 w-full"
+					aria-describedby={uid + '-resolution-hint'}
+					bind:value={resolution}
+					disabled={busy}
+				>
 					{#if review.qualities.length > 1}
 						<option value="keep">
 							{review.qualities.join(', ')}
@@ -159,6 +164,9 @@
 					{/each}
 				</select>
 			</label>
+			<p id={uid + '-resolution-hint'} class="-mt-2.5 text-xs text-base-content/70">
+				{m.requests_approvalResolutionHint()}
+			</p>
 			{#if review.maxResolution}
 				<p class="text-sm">
 					{m.requests_maxResolution({ resolution: review.maxResolution })}
