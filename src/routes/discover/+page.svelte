@@ -992,6 +992,7 @@
 			<!-- Dashboard View -->
 			<div class="animate-in fade-in space-y-12 duration-500">
 				<SectionRow
+					onPlainPage
 					title={m.common_inTheaters()}
 					items={view.sections.nowPlaying}
 					link="/discover?now_playing=true{excludeInLibrary ? '&exclude_in_library=true' : ''}"
@@ -1003,6 +1004,7 @@
 					onToggleSelect={toggleItemSelect}
 				/>
 				<SectionRow
+					onPlainPage
 					title={m.discover_trendingThisWeek()}
 					items={view.sections.trendingWeek}
 					link="/discover?trending=week{excludeInLibrary ? '&exclude_in_library=true' : ''}"
@@ -1020,6 +1022,7 @@
 				{#if belowFoldReady}
 					{#if view.sections.topAlbums.length > 0}
 						<SectionRow
+							onPlainPage
 							title={m.music_topAlbums()}
 							items={view.sections.topAlbums}
 							link="/discover?type=music"
@@ -1037,6 +1040,7 @@
 						</SectionRow>
 					{/if}
 					<SectionRow
+						onPlainPage
 						title={m.discover_popularMovies()}
 						items={view.sections.popularMovies}
 						link="/discover?type=movie&sort_by=popularity.desc{excludeInLibrary
@@ -1050,6 +1054,7 @@
 						onToggleSelect={toggleItemSelect}
 					/>
 					<SectionRow
+						onPlainPage
 						title={m.discover_popularTvShows()}
 						items={view.sections.popularTV}
 						link="/discover?type=tv&sort_by=popularity.desc{excludeInLibrary
@@ -1063,6 +1068,7 @@
 						onToggleSelect={toggleItemSelect}
 					/>
 					<SectionRow
+						onPlainPage
 						title={m.discover_topRatedMovies()}
 						items={view.sections.topRatedMovies}
 						link="/discover?type=movie&top_rated=true{excludeInLibrary
@@ -1076,6 +1082,7 @@
 						onToggleSelect={toggleItemSelect}
 					/>
 					<SectionRow
+						onPlainPage
 						title={m.discover_topRatedTvShows()}
 						items={view.sections.topRatedTV}
 						link="/discover?type=tv&top_rated=true{excludeInLibrary
