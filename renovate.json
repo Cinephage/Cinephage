@@ -8,9 +8,9 @@
 	"automergeType": "pr",
 	"packageRules": [
 		{
-			"description": "camoucat (formerly camoufox) ships a browser build paired with each launcher release, and the pair is what Cloudflare sees, so raising the launcher raises the browser too. Pinned at 0.5.11 (browser v159.0-beta.47) on the rename because the previously verified build, v156.0.1-beta.36, only exists under the old camoufox name and its last good state was a stored cf_clearance cookie, not a cold login. Lift only after a release is re-verified against RuTracker's login from a cold profile: measured 2026-12-13, both v156.0.1-beta.36 and v159.0-beta.47 return the challenge page on a cold login, so the browser build is not currently the deciding factor.",
+			"description": "camoucat (formerly camoufox) ships a browser build paired with each launcher release, and the pair is what Cloudflare sees, so raising the launcher raises the browser too. Pinned at 0.5.13 (browser v159.0-beta.54): measured 2026-12-31 from a cold profile on one host, it passed the challenge of RuTracker's login page, 1337x and a demo page 9 times out of 9, against 1 out of 9 for 0.5.12 (v159.0-beta.48). 0.5.11 (v159.0-beta.47) did not pass RuTracker or 1337x either. Lift only after a release is re-verified the same way.",
 			"matchPackageNames": ["camoucat", "camoufox"],
-			"allowedVersions": "<=0.5.11"
+			"allowedVersions": "<=0.5.13"
 		},
 		{
 			"description": "playwright-core is capped by camoucat (formerly camoufox) at <1.63: the launcher and the paired browser build implement the Juggler protocol for the Playwright versions the release was tested with. Lift only after the package raises its peer range.",
